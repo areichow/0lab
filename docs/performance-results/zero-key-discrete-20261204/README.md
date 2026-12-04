@@ -23,3 +23,24 @@ APPLaunch was active after each of the four captures. A subsequent fixture verif
 reliability for the remaining workflows or justify a full no-regression claim.
 See `tests/zero-key-reference/README.md` for the reproduction commands and
 fixture limitations.
+
+## Committed-runner retry
+
+After the device returned, a precheck showed `rev`, `zero`, `aarch64`, an active
+APPLaunch and no ZeroAcid process. A five-minute device-side systemd timer named
+`zero-key-watchdog` was armed to stop `zero-key-discrete-*.service` and start
+APPLaunch. The exact fixture invocation was:
+
+```sh
+python3 tests/zero-key-discrete.py /tmp/zeroacid-qualify/zeroacid playing /tmp/zero-key-candidate-playing-verify
+```
+
+The runner exited nonzero (Python traceback, status 1) before transferring its
+first screenshot. Its `ls -t .../Pictures/Screenshots/*.png | head -1` SSH
+command failed with `Connection timed out during banner exchange` and status
+255. The driver wait then timed out, and the cleanup SSH commands encountered
+the same banner timeout. No `results.json` was produced. This is not a measured
+screenshot mismatch or evidence of a wrong app state. An immediate separate
+cleanup attempt also timed out. The watchdog was confirmed active before the
+failure; its actual execution and launcher status require verification after
+connectivity returns. The existing four capture sets above are unchanged.
