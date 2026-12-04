@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+amy=${1:?usage: build.sh /path/to/amy}
+[ "$(git -C "$amy" rev-parse HEAD)" = d91a2b53ed25c3e56b4845a3a135067d3a0f45f1 ] || { echo 'Unexpected AMY revision' >&2; exit 1; }
+[ -z "$(git -C "$amy" status --porcelain -- src)" ] || { echo 'AMY src has local changes' >&2; exit 1; }
+mkdir -p build/amy-live
+sources='algorithms amy envelope examples parse filters oscillators pcm interp_partials custom delay log2_exp2 patches transfer sequencer instrument amy_midi api midi_mappings cv_trigger note_output i2s'
+set --
+for source in $sources; do set -- "$@" "$amy/src/$source.c"; done
+cc -O3 -DNDEBUG -DAMY_NO_MINIAUDIO -DAMY_WAVETABLE -I"$amy/src" $(pkg-config --cflags sdl2 freetype2) experiments/amy-live/live.c experiments/amy-live/input.c experiments/amy-live/adapter.c "$@" $(pkg-config --libs sdl2 freetype2) -lm -pthread -o build/amy-live/amy-live
+cc -O3 -DNDEBUG -DAMY_NO_MINIAUDIO -DAMY_WAVETABLE -I"$amy/src" experiments/amy-live/probe.c experiments/amy-live/adapter.c "$@" -lm -pthread -o build/amy-live/probe
+cc -std=c11 -Wall -Wextra experiments/amy-live/input.c experiments/amy-live/test_input.c -o build/amy-live/test-input
+build/amy-live/test-input
+build/amy-live/probe
