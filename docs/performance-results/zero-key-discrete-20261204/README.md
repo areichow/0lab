@@ -44,3 +44,7 @@ screenshot mismatch or evidence of a wrong app state. An immediate separate
 cleanup attempt also timed out. The watchdog was confirmed active before the
 failure; its actual execution and launcher status require verification after
 connectivity returns. The existing four capture sets above are unchanged.
+After the timer deadline, a status check instead failed with `ssh: connect to
+host zero port 22: No route to host`; the launcher and watchdog state remain
+unconfirmed. The first missing case on recovery is the committed-runner
+candidate-playing verification.
