@@ -19,7 +19,7 @@ the same sequence; the committed fixture makes the comparison repeatable.
 
 Control `cb11cbe` SHA-256 `921508d6b3d2c5d36eb4d7a5f0042e49d157ee4e0cc3eb7e429b898a6df73050`;
 candidate `d2d9c9f` SHA-256 `6ed8956f2742b9307774ea83c51372a01e2f171baca7eac30aa3ac65949244a1`.
-APPLaunch was active after each of the four captures. A subsequent fixture verification was interrupted by an SSH banner timeout after four screenshots. Its cleanup could not reconnect to restore APPLaunch; its present status is unconfirmed. The results do not establish keyboard
+APPLaunch was active after each of the four captures. A subsequent fixture verification was interrupted by an SSH banner timeout after four screenshots. Its cleanup could not reconnect to restore APPLaunch. After connectivity returned, the interrupted test unit was stopped and APPLaunch was restored and verified active. The system journal shows the same boot throughout the run and records a launcher restart after each of the four captures; those restarts explain the repeated launcher startup sounds. SSH authentication slowed and timed out, but the logs inspected do not establish why. The results do not establish keyboard
 reliability for the remaining workflows or justify a full no-regression claim.
 See `tests/zero-key-reference/README.md` for the reproduction commands and
 fixture limitations.
