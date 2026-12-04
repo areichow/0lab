@@ -48,3 +48,15 @@ After the timer deadline, a status check instead failed with `ssh: connect to
 host zero port 22: No route to host`; the launcher and watchdog state remain
 unconfirmed. The first missing case on recovery is the committed-runner
 candidate-playing verification.
+
+After SSH returned, boot history showed a new boot at 17:28:49, during the
+failed verification. The preceding boot's final recorded kernel message at
+17:27:24 reported an MMC rescan worker blocked for over 120 seconds. The
+previous journal shows the recovery timer was armed at 17:23:52, but does not
+show its service running before the reboot. The current boot has a hardware
+watchdog configured; the available logs do not establish the reset cause or
+whether this test caused the MMC hang. No reboot command was issued by the
+fixture. After reboot, APPLaunch was active, no ZeroAcid process or test unit
+was present, and the installed executable retained SHA-256
+`f181124f414874c502f922e90be9a555ea29dce49ae017c6c8ad7e9a896240be`.
+A device-side user timer cannot be assumed to recover a kernel-level hang.
