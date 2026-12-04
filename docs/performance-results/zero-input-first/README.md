@@ -1,0 +1,3 @@
+# Initial physical key observation
+
+On the Zero, candidate `d2d9c9f` binary SHA-256 `6ed8956f2742b9307774ea83c51372a01e2f171baca7eac30aa3ac65949244a1` ran with a disposable home and the baseline busy scene, transport stopped. The existing virtual evdev driver started before the app. Print Screen, D, and Print Screen were injected in that order. The first screenshot shows 303A Params cutoff 800 Hz; the second shows 895 Hz. This verifies one visible change, not the complete input qualification or timing. The launcher was restored and installed executable hash remained `f181124f414874c502f922e90be9a555ea29dce49ae017c6c8ad7e9a896240be`.
