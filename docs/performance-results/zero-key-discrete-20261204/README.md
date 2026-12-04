@@ -1,0 +1,25 @@
+# Physical Zero: discrete cutoff checkpoints
+
+These captures are a partial keyboard investigation, not a completed input
+qualification. Each case started a fresh process with a disposable home,
+configuration and busy scene, and a virtual evdev keyboard started before the
+app. Playing cases sent Space and the initial screenshots show the green playing
+indicator. Each then captured the initial 303A Params screen and sent seven
+separate D presses, capturing after each. Screenshots were compared to the
+visually checked crops in `tests/zero-key-reference`; `results.json` records each
+expected value and comparison. A driver acknowledgment alone was not counted as
+an observation. The initial captures were made with a development runner using
+the same sequence; the committed fixture makes the comparison repeatable.
+
+| Check | Control stopped | Candidate stopped | Control playing | Candidate playing |
+| --- | --- | --- | --- | --- |
+| Transport indicator | Pass | Pass | Pass | Pass |
+| Initial 800 Hz and seven D edits (895, 991, 1086, 1181, 1277, 1372, 1467 Hz) | 8/8 | 8/8 | 8/8 | 8/8 |
+| Modifier release, drum edits, auto-repeat, one-shot hold, help/quit/relaunch | Not tested | Not tested | Not tested | Not tested |
+
+Control `cb11cbe` SHA-256 `921508d6b3d2c5d36eb4d7a5f0042e49d157ee4e0cc3eb7e429b898a6df73050`;
+candidate `d2d9c9f` SHA-256 `6ed8956f2742b9307774ea83c51372a01e2f171baca7eac30aa3ac65949244a1`.
+APPLaunch was active after each of the four captures. A subsequent fixture verification was interrupted by an SSH banner timeout after four screenshots. Its cleanup could not reconnect to restore APPLaunch; its present status is unconfirmed. The results do not establish keyboard
+reliability for the remaining workflows or justify a full no-regression claim.
+See `tests/zero-key-reference/README.md` for the reproduction commands and
+fixture limitations.

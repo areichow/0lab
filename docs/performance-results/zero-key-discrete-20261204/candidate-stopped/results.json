@@ -1,0 +1,64 @@
+{
+  "build": "candidate",
+  "mode": "stopped",
+  "transport_reference_matches": true,
+  "checks": [
+    {
+      "input": "initial",
+      "expected_hz": 800,
+      "observed": "matches reference",
+      "screenshot": "0.png",
+      "pass": true
+    },
+    {
+      "input": "D",
+      "expected_hz": 895,
+      "observed": "matches reference",
+      "screenshot": "1.png",
+      "pass": true
+    },
+    {
+      "input": "D",
+      "expected_hz": 991,
+      "observed": "matches reference",
+      "screenshot": "2.png",
+      "pass": true
+    },
+    {
+      "input": "D",
+      "expected_hz": 1086,
+      "observed": "matches reference",
+      "screenshot": "3.png",
+      "pass": true
+    },
+    {
+      "input": "D",
+      "expected_hz": 1181,
+      "observed": "matches reference",
+      "screenshot": "4.png",
+      "pass": true
+    },
+    {
+      "input": "D",
+      "expected_hz": 1277,
+      "observed": "matches reference",
+      "screenshot": "5.png",
+      "pass": true
+    },
+    {
+      "input": "D",
+      "expected_hz": 1372,
+      "observed": "matches reference",
+      "screenshot": "6.png",
+      "pass": true
+    },
+    {
+      "input": "D",
+      "expected_hz": 1467,
+      "observed": "matches reference",
+      "screenshot": "7.png",
+      "pass": true
+    }
+  ],
+  "pass": true
+}
