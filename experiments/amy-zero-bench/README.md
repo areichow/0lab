@@ -54,3 +54,16 @@ For the combined workload calculate p99 budget use as `p99_us / 5804.99 * 100` a
 This benchmark intentionally retains the fixed-tempo phrase. A later sequencer must support editable tempo, a song-level swing default and a per-track override, where an explicit 50% means straight timing even if the song swings. Swing belongs to the sequencer track and survives instrument changes. Store note starts, note ends and track automation in musical time and derive deadlines from tempo and effective track swing; preserve chord simultaneity and exact bar and loop boundaries. Apply swing changes prospectively at the next swing-pair boundary without restarting transport. Track sounding notes explicitly so tempo or swing changes cannot lose releases, duplicate attacks or leave notes hanging.
 
 Its deterministic tests must include two tracks playing sixteenths at 120 BPM: at 50% and 60%, the second sixteenth falls at 125 ms and 150 ms respectively, and both reunite at 250 ms before block rounding. Test changing the song default with one track inheriting and another overriding, and changing swing while a note crosses the loop boundary. These are future requirements, not claims about the fixed-tempo benchmark.
+
+## Physical result: 2026-12-04
+
+One session completed at 21:59 CST on Raspberry Pi Compute Module 0 Rev 1.0, boot `bb4d0f40-493b-49aa-8d97-dc9bd080a518`. The runner hash matched the SHA-256 above; `/dev/shm` was verified tmpfs and APPLaunch was active. No named test process was found and the recorded process list showed no other apparent benchmark. No new kernel warnings appeared between workloads. CPU temperature went from 44.546 to 45.084 °C, governor was `ondemand`, reported frequency was 1 GHz at both snapshots, and `vcgencmd` reported `throttled=0x0` at both snapshots. Frequency snapshots do not rule out transient changes.
+
+| Workload | blocks | median µs | p95 µs | p99 µs | max µs | over budget | peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Silence | 2048 | 30.10 | 33.33 | 39.43 | 58.18 | 0 | 896 |
+| Juno | 2048 | 273.19 | 288.97 | 358.17 | 402.95 | 0 | 896 |
+| DX7 | 2048 | 165.42 | 181.66 | 215.92 | 245.29 | 0 | 896 |
+| Both | 2048 | 411.44 | 428.31 | 555.46 | 1438.89 | 0 | 896 |
+
+Combined p99 is 9.57% of the 5804.99 µs budget, leaving 90.43% compute headroom; the maximum was 24.79% of budget. Both parts reached full configured ownership for 1548 measured blocks and output RMS was 3559.9. This supports proceeding to an interactive Zero prototype, subject to a later audio-device and full-app scheduling trial. The benchmark was offline and does not measure underruns or end-to-end latency. Evidence archive: `build/amy-zero-bench/zero-evidence.tar.gz`.
