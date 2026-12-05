@@ -35,3 +35,5 @@ cc -std=c11 -Wall -Wextra -Werror -Iexperiments/amy-live experiments/amy-zero-li
 ```
 
 The existing `build/amy-live/test-input`, `test-phrase` and `probe` also passed. The 100-loop trace reported maximum dispatch error of 254 frames. Human listening, physical keyboard event delivery and chord rollover remain open.
+
+A second `--trial` at 22:15 CST verified the final launcher with warning polling enabled. Smoke again passed with 1,211 callbacks, 10,473 returning-loop and 11,005 layer nonzero frames, maximum render 809.07 µs, maximum callback 819.85 µs, zero queue overflows, 4,896 KiB peak RSS and 0.808 s combined CPU time. Startup passed with 349 callbacks. No new warnings were reported and APPLaunch was active after restoration. This repeat was also scripted rather than physical-key or human-listening verification; its transcript is `build/amy-zero-live/final-trial.txt`.
