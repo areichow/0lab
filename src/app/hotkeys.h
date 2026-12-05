@@ -202,6 +202,10 @@ public:
                 if (scope == item.context &&
                     equal(key, *parse(label(std::string(scope) + "." + item.action, item.factory))))
                     return item.action;
+        if (!key.shift && key.ctrl && !key.alt && !key.meta) {
+            if (key.key == LV_KEY_UP) return "previous_card";
+            if (key.key == LV_KEY_DOWN) return "next_card";
+        }
         return {};
     }
 
@@ -236,14 +240,20 @@ public:
                 if (action == "decrease") description = "Lower value";
                 if (action == "increase") description = "Raise value";
             }
-            result.push_back({name, std::move(description), label(name, item.factory)});
+            auto binding = label(name, item.factory);
+            if (name == "polyphonic.previous_card") binding = "Ctrl+Up / " + binding;
+            if (name == "polyphonic.next_card") binding = "Ctrl+Down / " + binding;
+            result.push_back({name, std::move(description), std::move(binding)});
         }
         return result;
     }
 
     std::string label(const std::string& name, const char* factory) const {
         const auto found = labels_.find(name);
-        return found == labels_.end() ? factory : found->second;
+        if (found != labels_.end()) return found->second;
+        if (name == "polyphonic.next_card") return label("global.next_subpage", factory);
+        if (name == "polyphonic.previous_card") return label("global.previous_subpage", factory);
+        return factory;
     }
 
     std::vector<zero_keys::HelpBinding> help(const std::string& context) const {

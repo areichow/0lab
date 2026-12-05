@@ -52,8 +52,12 @@ class DesktopKeyboard:
             *modifiers, key = combo.lower().split("+")
             mod = sum({"ctrl": 0x0040, "alt": 0x0100, "shift": 1}[item] for item in modifiers)
             sym = ord(key) if len(key) == 1 else special[key]
-            for released in (0, 1):
-                os.write(self.fd, struct.pack("=IHH", sym, mod, released))
+            if modifiers == ["alt"]:
+                os.write(self.fd, struct.pack("=IHH", 0x400000e2, mod, 0))
+            for state in ((0, 2, 1) if modifiers == ["alt"] else (0, 1)):
+                os.write(self.fd, struct.pack("=IHH", sym, mod, state))
+            if modifiers == ["alt"]:
+                os.write(self.fd, struct.pack("=IHH", 0x400000e2, 0, 1))
             time.sleep(.022)
 
 
@@ -79,6 +83,8 @@ class DeviceKeyboard:
             events = []
             for value, order in ((1, codes), (0, reversed(codes))):
                 events.extend(EVENT.pack(0, 0, 1, code, value) for code in order)
+                if value == 1 and combo.lower().startswith("alt+"):
+                    events.append(EVENT.pack(0, 0, 1, codes[-1], 2))
                 events.append(EVENT.pack(0, 0, 0, 0, 0))
             os.write(self.fd, b"".join(events))
             time.sleep(.035)
@@ -113,7 +119,7 @@ poly_edit.step_right=Right
             values = self.config.read_text().replace("dark_mode=1", "dark_mode=0").splitlines()
             if self.physical_midi:
                 values = ["source=" if row.startswith("source=") else row for row in values]
-            self.config.write_text("\n".join(values) + "\n")
+            self.config.write_text("\n".join(values) + "\nglobal.previous_subpage=Alt+Z\n")
         log = self.root / (label + ".log")
         env = dict(os.environ, HOME=str(self.home), XDG_CONFIG_HOME=str(self.home / ".config"),
                    XDG_DATA_HOME=str(self.root / "data"))
@@ -281,7 +287,7 @@ def run(trial, master):
         # One previous card from Edit is Files.
         wrong = trial.project.with_name("OLD.zpoly")
         wrong.write_text("AMYLAB 1\n")
-        trial.keys("Alt+l", "3", *"old", "Return", "Escape", "3", *"roundtrip", "Return")
+        trial.keys("Alt+z", "3", *"old", "Return", "Escape", "3", *"roundtrip", "Return")
         trial.wait(lambda: "Loaded ROUNDTRIP" in trial.log.read_text(), "reopened project")
         trial.keys("Ctrl+e", "6", "space")
         time.sleep(5)

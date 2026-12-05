@@ -26,13 +26,14 @@ int SDL_PollEvent(SDL_Event *event)
         input = path ? open(path, O_NONBLOCK | O_RDONLY) : -1;
     }
     if (input < 0) return 0;
-    struct { uint32_t key; uint16_t modifiers, released; } packet;
+    struct { uint32_t key; uint16_t modifiers, state; } packet;
     if (read(input, &packet, sizeof packet) != sizeof packet) return 0;
     memset(event, 0, sizeof *event);
-    event->type = packet.released ? SDL_KEYUP : SDL_KEYDOWN;
+    event->type = packet.state == 1 ? SDL_KEYUP : SDL_KEYDOWN;
+    event->key.repeat = packet.state == 2;
     event->key.keysym.sym = packet.key;
     event->key.keysym.mod = packet.modifiers;
-    if (!packet.released && !packet.modifiers && packet.key > ' ' && packet.key < 127)
+    if (!packet.state && !packet.modifiers && packet.key > ' ' && packet.key < 127)
         text = packet.key;
     return 1;
 }
