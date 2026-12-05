@@ -1,7 +1,7 @@
 #ifndef LIVE_INPUT_H
 #define LIVE_INPUT_H
 #include <stdbool.h>
-typedef enum { NOTE_ON, NOTE_OFF, STOP_PART, PANIC } EventType;
+typedef enum { NOTE_ON, NOTE_OFF, STOP_PART, PANIC, ARM_RECORD, TRANSPORT, CLEAR_PHRASE } EventType;
 typedef struct { EventType type; int part, note; } Event;
 typedef void (*Emit)(void *, Event);
 typedef struct { int part, octave; struct { bool down; int part, note; } keys[32]; Emit emit; void *context; } Input;
