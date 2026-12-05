@@ -8,6 +8,8 @@ extern "C" {
 
 typedef struct {
     int track, bar, step, tone, octave;
+    int lane; /* MIDI identity of the selected drum lane. */
+    TrackKind clip_kind;
     unsigned clip_count;
     LabNote clipboard[LAB_NOTES];
 } LabEditor;

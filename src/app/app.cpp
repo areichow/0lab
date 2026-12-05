@@ -129,7 +129,7 @@ private:
         }
         const bool retained = model_.groove_dirty();
         if (!model_.activate_polyphonic(true)) {
-            toast_.show("Cannot start AMY", view::widgets::ToastTone::Error, 2800);
+            toast_.show("Cannot prepare Polyphonic instruments", view::widgets::ToastTone::Error, 2800);
             return;
         }
         poly_.reset();
@@ -139,7 +139,7 @@ private:
         editor_.set_overlay([this](IGfx& gfx) {
             const auto view = poly_.snapshot();
             const auto context = screen::polyphonic_context(view.card);
-            const auto help = poly_help_ ? hotkeys_.poly_help(context) : std::vector<zero_keys::HelpBinding>{};
+            const auto help = poly_help_ ? hotkeys_.poly_help(context, view.project.tracks[view.editor.track].kind == TRACK_DRUM) : std::vector<zero_keys::HelpBinding>{};
             std::string shortcuts = hotkeys_.label("polyphonic.next_card", "Alt+M") + " Cards   " +
                 hotkeys_.label("global.help", "Esc") + " Help   " + hotkeys_.label("global.play", "Space") + " Play";
             screen::draw_polyphonic(gfx, view, model_.external_status(), help, poly_help_page_, shortcuts);

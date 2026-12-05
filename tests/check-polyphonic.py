@@ -85,13 +85,14 @@ class DeviceKeyboard:
 
 
 class Trial:
-    def __init__(self, root, binary, keyboard, user, midi_path):
+    def __init__(self, root, binary, keyboard, user, midi_path, physical_midi=False):
         self.root, self.binary, self.keyboard, self.user = root, binary, keyboard, user
+        self.physical_midi = physical_midi
         self.home = root / "home"
         self.home.mkdir(exist_ok=True)
         conf = self.home / ".zeroacid.conf"
         conf.write_text(f"""[application]
-dark_mode=yes
+dark_mode=1
 [external]
 midi_in=no
 source={midi_path}
@@ -108,9 +109,11 @@ poly_edit.step_right=Right
 
     @contextlib.contextmanager
     def launch(self, label):
-        if self.user and label == "reopen":
-            values = self.config.read_text().splitlines()
-            self.config.write_text("\n".join("source=" if row.startswith("source=") else row for row in values) + "\n")
+        if label == "reopen":
+            values = self.config.read_text().replace("dark_mode=1", "dark_mode=0").splitlines()
+            if self.physical_midi:
+                values = ["source=" if row.startswith("source=") else row for row in values]
+            self.config.write_text("\n".join(values) + "\n")
         log = self.root / (label + ".log")
         env = dict(os.environ, HOME=str(self.home), XDG_CONFIG_HOME=str(self.home / ".config"),
                    XDG_DATA_HOME=str(self.root / "data"))
@@ -173,20 +176,30 @@ poly_edit.step_right=Right
             assert wav.getframerate() == 44100 and wav.getnchannels() == 1 and wav.getsampwidth() == 2
             pcm = array.array("h", wav.readframes(wav.getnframes()))
             assert sum(sample != 0 for sample in pcm) > 10000, "WAV has insufficient audio"
-            print(f"WAV {len(pcm)} frames, peak {max(map(abs, pcm))}", flush=True)
+            peak = max(map(abs, pcm))
+            assert peak < 32767, "WAV contains clipped samples"
+            print(f"WAV {len(pcm)} frames, peak {peak}", flush=True)
 
 
 def inspect(project):
     text = project.read_text()
-    assert text.startswith("ZEROACID POLYPHONIC 1\nsong 125 60 2 1 ")
-    a, b = text.strip().split("\nend\n")
-    assert "track 31 100 0 1 0 Bass" in a
-    assert "track 135 75 0 2 55 Chords" in b
-    notes = lambda track: [list(map(int, line.split()[1:])) for line in track.splitlines()
-                           if line.startswith("note ")]
+    assert text.startswith("ZEROACID POLYPHONIC 2\nsong 125 60 2 1 ")
+    a, b, drums, kits = text.split("\nend\n")
+    assert "track a melody amy 31 100 0 1 0 0 Bass" in a
+    assert "track b melody amy 135 75 0 2 55 0 Chords" in b
+    assert "track c drum 6w6 0 80 0 10 65 0 Drums" in drums
+    def notes(track):
+        return [list(map(int, line.split()[1:])) for line in track.splitlines()
+                if line.startswith("note ")]
     assert {n[-1] for n in notes(a)} == {38, 81, 101}
     assert {n[-2] for n in notes(b)} == {60, 64, 67}
     assert len(notes(b)) == 6
+    drum_notes = notes(drums)
+    assert {(n[-2], n[-1]) for n in drum_notes} >= {(36, 73), (38, 41), (46, 113), (42, 100)}
+    assert sum(n[-2] == 42 for n in drum_notes) >= 2
+    assert "base bd_tune 36 41" in kits
+    assert "auto bd_decay 36 16 34" in kits, kits
+    assert "auto bd_decay 36 17 19" in kits, kits
     return text
 
 
@@ -214,14 +227,36 @@ def run(trial, master):
         time.sleep(.25)
         midi(39, 0)
         time.sleep(2.65)
-        trial.keys("Ctrl+r")
-        for i in range(90):
-            midi(0x91, 72+i%4, 60+i%65)
-            if i % 15 == 0:
-                trial.keys("Ctrl+e", "2", "a", "g", "Right")
-            time.sleep(.025)
-            midi(0x91, 72+i%4, 0)
-            time.sleep(.022)
+        trial.keys("space", "Ctrl+e", "6", "5")
+        midi(0x99, 36, 73, 0x89, 36, 0)
+        time.sleep(.18)
+        midi(0x99, 38, 41, 0x89, 38, 0)
+        time.sleep(.18)
+        midi(0x99, 46, 113, 0x89, 46, 0)
+        time.sleep(.2)
+        trial.keys("space", "Ctrl+e", "Right", "c", "8", "b", "backspace", "Alt+g", "Alt+g")
+        trial.keys("h", "s", "j", "s", "a", "Escape", "8", "Escape")
+        trial.card(3)
+        trial.keys("8")  # Timing retains the selected track-swing field.
+        trial.card(2)
+        trial.keys("f", "8")  # Kit -> Kick tune.
+        trial.card(1)
+        trial.keys("g", "h", *("8" for _ in range(10)), "d", "h", "backspace", "h", *("7" for _ in range(5)))
+        trial.keys("Ctrl+e", "space", "Ctrl+r")
+        for engine in range(3):
+            for i in range(32):
+                midi(0x91, 72+i%4, 60+i%65, 0x99, (36, 38, 42, 46)[i%4], 70+i)
+                if i % 15 == 0:
+                    trial.keys("Ctrl+e", "6", "a", "g", "Right")
+                time.sleep(.033)
+                midi(0x81, 72+i%4, 0, 0x89, (36, 38, 42, 46)[i%4], 0)
+                time.sleep(.025)
+            trial.keys("Ctrl+e")
+            trial.card(2)
+            if engine == 0:
+                trial.keys("f")
+            trial.keys("8")
+            trial.keys("Ctrl+e")
         trial.keys("Ctrl+r", "space", "Ctrl+s", *"roundtrip", "Return")
         trial.wait(trial.project.exists, "named project")
         trial.wait(lambda: list(trial.wavs.glob("*.wav")), "master recording")
@@ -240,7 +275,7 @@ def run(trial, master):
 
     with trial.launch("reopen"):
         trial.enter()
-        if trial.user:
+        if trial.physical_midi:
             trial.wait(lambda: "Polyphonic MIDI input opened: CH345:0" in trial.log.read_text(),
                        "physical MIDI adapter")
         # One previous card from Edit is Files.
@@ -248,17 +283,51 @@ def run(trial, master):
         wrong.write_text("AMYLAB 1\n")
         trial.keys("Alt+l", "3", *"old", "Return", "Escape", "3", *"roundtrip", "Return")
         trial.wait(lambda: "Loaded ROUNDTRIP" in trial.log.read_text(), "reopened project")
-        trial.keys("Ctrl+e", "space")
+        trial.keys("Ctrl+e", "6", "space")
         time.sleep(5)
         trial.keys("space", "Ctrl+s", "Ctrl+q")
     assert trial.project.read_text() == original
+
+
+def run_dense(trial, master):
+    for index, engine in enumerate(("6w6", "8w8", "9w9")):
+        existing = set(trial.wavs.glob("*.wav"))
+        with trial.launch("dense-" + engine):
+            trial.enter()
+            trial.keys("Alt+l", "4", "Ctrl+e", "6")
+            trial.card(2)
+            trial.keys(*(["8"] * index))
+            trial.card(4)  # Mix -> Auto.
+            trial.keys("f", "g", "h", "8", "8", "8", "d", "h", "7", "7", "7")
+            trial.keys("Ctrl+e", "space", "Ctrl+r")
+            for i in range(100):
+                notes = (48+i%4, 60+i%4, (36, 38, 42, 46)[i%4])
+                status = (0x90, 0x91, 0x99)
+                for channel, note in zip(status, notes):
+                    os.write(master, bytes((channel, note, 90+i%35)))
+                if i % 25 == 0:
+                    trial.keys("Right", "g", "a", "8", "7")
+                time.sleep(.038)
+                for channel, note in zip(status, notes):
+                    os.write(master, bytes((channel-0x10, note, 0)))
+                time.sleep(.028)
+            trial.keys("Ctrl+r", "space")
+            trial.wait(lambda: set(trial.wavs.glob("*.wav")) - existing, "dense master recording")
+            trial.keys("Ctrl+q", "Ctrl+q")
+        (new_recording,) = set(trial.wavs.glob("*.wav")) - existing
+        trial.capture(new_recording)
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("binary", type=lambda value: str(Path(value).resolve()))
     parser.add_argument("--zero", action="store_true")
+    parser.add_argument("--dense", action="store_true", help="Profile a bounded groove for each kit")
+    parser.add_argument("--physical-midi", action="store_true",
+                        help="Require the CH345 adapter after reopening on the Zero")
     options = parser.parse_args()
+    if options.physical_midi and not options.zero:
+        parser.error("--physical-midi requires --zero")
     user = pwd.getpwnam("rev") if options.zero else None
     master, slave = pty.openpty()
     tty.setraw(slave)
@@ -269,7 +338,8 @@ def main():
             root = Path(temp)
             source = Path(__file__).resolve().with_name("polyphonic-sdl-input.c")
             with (DeviceKeyboard() if user else DesktopKeyboard(root, source)) as keyboard:
-                run(Trial(root, options.binary, keyboard, user, os.ttyname(slave)), master)
+                trial = Trial(root, options.binary, keyboard, user, os.ttyname(slave), options.physical_midi)
+                (run_dense if options.dense else run)(trial, master)
     finally:
         os.close(master)
         os.close(slave)

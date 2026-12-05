@@ -3,11 +3,10 @@
 #include "amy_catalog.h"
 #include <array>
 #include "amy_driver.h"
+#include "../model/polyphonic/project.h"
 
 namespace instrument {
 namespace {
-constexpr Parameter parameters[] = {{ParameterId::Level, "Level", "%", 0, 100}};
-
 class Amy final : public Instrument {
 public:
     ~Amy() override {
@@ -15,8 +14,7 @@ public:
     }
 
     const Descriptor& descriptor() const override {
-        static const Descriptor info{"amy", "AMY", lab_patches, lab_patch_count, parameters, 1};
-        return info;
+        return *amy_descriptor();
     }
 
     bool prepare(unsigned sample_rate) override {
@@ -30,7 +28,7 @@ public:
         const auto* candidate = lab_patch(id);
         if (!candidate || !valid_track(track)) return false;
         unsigned oscs = amy_patch_oscs(id) * LAB_VOICES;
-        for (int t = 0; t < LAB_TRACKS; ++t)
+        for (int t = 0; t < LAB_SYNTHS; ++t)
             if (t != track && patches_[t]) oscs += amy_patch_oscs(patches_[t]->id) * LAB_VOICES;
         if (oscs > LAB_OSCS) return false;
         amy_driver_patch(track, id);
@@ -50,28 +48,20 @@ public:
         amy_driver_release(track);
     }
 
-    bool set(int track, ParameterId id, int value) override {
-        if (!valid_track(track) || id != ParameterId::Level || value < 0 || value > 100) return false;
-        amy_driver_level(track, value);
-        levels_[track] = value;
-        return true;
+    void level(int track, int value) override {
+        if (valid_track(track)) amy_driver_level(track, value);
     }
 
-    int get(int track, ParameterId id) const override {
-        return valid_track(track) && id == ParameterId::Level ? levels_[track] : 0;
-    }
-
-    void render(int16_t (&mono)[PHRASE_BLOCK]) override {
+    void render(float* mono, unsigned frames) override {
         const auto* samples = amy_driver_render();
-        for (unsigned i = 0; i < PHRASE_BLOCK; ++i)
-            mono[i] = (static_cast<int>(samples[2*i]) + samples[2*i+1]) / 2;
+        for (unsigned i = 0; i < frames; ++i)
+            mono[i] = (static_cast<int>(samples[2*i]) + samples[2*i+1]) / 65536.0f;
     }
 
 private:
-    static bool valid_track(int track) { return track >= 0 && track < LAB_TRACKS; }
+    static bool valid_track(int track) { return track >= 0 && track < LAB_SYNTHS; }
     bool prepared_ = false;
-    std::array<const LabPatch*, LAB_TRACKS> patches_{};
-    std::array<int, LAB_TRACKS> levels_{100, 100};
+    std::array<const InstrumentPatch*, LAB_SYNTHS> patches_{};
 };
 }
 std::unique_ptr<Instrument> make_amy() { return std::make_unique<Amy>(); }

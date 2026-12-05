@@ -272,6 +272,23 @@ void sd606_silence(sd606_engine_t *e)
     e->mutes = 0;
 }
 
+/* ZeroAcid transport reset: drop wet tails while retaining controls. */
+void sd606_clear_tails(sd606_engine_t *e)
+{
+    e->verb.hp.reset();
+    e->dly.hp.reset();
+    e->glue.env_db = e->glue.det = 0.0f;
+    memset(e->verb.comb, 0, sizeof e->verb.comb);
+    memset(e->verb.cpos, 0, sizeof e->verb.cpos);
+    memset(e->verb.cdmp, 0, sizeof e->verb.cdmp);
+    memset(e->verb.apb, 0, sizeof e->verb.apb);
+    memset(e->verb.apos, 0, sizeof e->verb.apos);
+    memset(e->dly.buf, 0, sizeof e->dly.buf);
+    e->dly.w = 0;
+    e->dly.lp = 0.0f;
+    e->dly.dcur = e->dly.time_ms * 0.001f * e->sample_rate;
+}
+
 void sd606_set_mutes(sd606_engine_t *e, unsigned mask)
 {
     const unsigned previous_mutes = e->mutes;

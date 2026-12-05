@@ -63,6 +63,7 @@ w8_engine_t *w8_create(float sample_rate);
 void  w8_destroy(w8_engine_t *e);
 /* ZeroAcid port: silence all voice gates without allocating or rebuilding. */
 void  w8_silence(w8_engine_t *e);
+void w8_clear_tails(w8_engine_t *e);
 
 /* velocity 0 is treated as a note-off and ignored (drums are one-shots). */
 void  w8_trigger(w8_engine_t *e, int voice, int velocity);

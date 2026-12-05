@@ -22,12 +22,12 @@ build/amy-live/test-input
 build/amy-live/test-phrase
 build/amy-live/probe
 cc -std=c11 -Wall -Wextra -Werror -Isrc/model -Isrc/model/polyphonic -Iexperiments/amy-zero-live \
-    experiments/amy-live/test_lab.c src/model/polyphonic/project.c src/instrument/amy_catalog.c src/model/polyphonic/project_file.c \
+    experiments/amy-live/test_lab.c src/model/polyphonic/project.c src/instrument/catalog.c src/instrument/amy_catalog.c src/model/polyphonic/project_file.c \
     experiments/amy-live/phrase.c src/model/polyphonic/sequencer.c src/model/polyphonic/editor.c \
     src/model/polyphonic/midi_route.c experiments/amy-zero-live/midi_port.c -lm -lutil -o build/amy-live/test-lab
 build/amy-live/test-lab
 cc -O3 -DAMY_NO_MINIAUDIO -DAMY_WAVETABLE -I"$amy/src" -Iexperiments/amy-live -Isrc/model/polyphonic \
     experiments/amy-zero-live/test_synth.c experiments/amy-zero-live/synth.c \
-    experiments/amy-live/adapter.c src/instrument/amy_platform.c src/instrument/amy_driver.c experiments/amy-live/phrase.c src/model/polyphonic/project.c src/instrument/amy_catalog.c \
+    experiments/amy-live/adapter.c src/instrument/amy_platform.c src/instrument/amy_driver.c experiments/amy-live/phrase.c src/model/polyphonic/project.c src/instrument/catalog.c src/instrument/amy_catalog.c \
     src/model/polyphonic/sequencer.c "$@" -lm -pthread -o build/amy-live/test-lab-synth
 build/amy-live/test-lab-synth

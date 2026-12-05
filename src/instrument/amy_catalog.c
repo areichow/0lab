@@ -3,16 +3,25 @@
 #include <stddef.h>
 #include "amy_catalog.h"
 
-const LabPatch lab_patches[] = {
+static const InstrumentPatch patches[] = {
     {31,"Synth Bass I"}, {18,"Xylophone"}, {4,"Moving Strings"},
     {14,"Juno Elect Piano I"}, {129,"DX7 Brass 2"}, {135,"DX7 Piano 1"},
 };
-const unsigned lab_patch_count = sizeof lab_patches / sizeof *lab_patches;
+static const unsigned patch_count = sizeof patches / sizeof *patches;
 
-const LabPatch *lab_patch(int id)
+const InstrumentDescriptor *amy_descriptor(void)
 {
-    for (unsigned i = 0; i < lab_patch_count; ++i)
-        if (lab_patches[i].id == id) return &lab_patches[i];
+    static const InstrumentDescriptor d = {
+        ENGINE_AMY, "amy", "AMY", TRACK_MELODIC, patches, sizeof patches / sizeof *patches,
+        NULL, 0, NULL, 0
+    };
+    return &d;
+}
+
+const InstrumentPatch *lab_patch(int id)
+{
+    for (unsigned i = 0; i < patch_count; ++i)
+        if (patches[i].id == id) return &patches[i];
     return NULL;
 }
 
@@ -20,17 +29,17 @@ const LabPatch *lab_patch(int id)
 int amy_patch_oscs(int id)
 {
     static const int costs[] = {6, 6, 6, 6, 8, 8};
-    const LabPatch *patch = lab_patch(id);
-    return patch ? costs[patch - lab_patches] : 0;
+    const InstrumentPatch *patch = lab_patch(id);
+    return patch ? costs[patch - patches] : 0;
 }
 
-int lab_default_patch(int track) { return lab_patches[track].id; }
+int lab_default_patch(int track) { return patches[track].id; }
 
-bool lab_patches_fit(const int patches[LAB_TRACKS])
+bool lab_patches_fit(const int ids[LAB_SYNTHS])
 {
     unsigned used = 0;
-    for (int t = 0; t < LAB_TRACKS; ++t) {
-        int cost = amy_patch_oscs(patches[t]);
+    for (int t = 0; t < LAB_SYNTHS; ++t) {
+        int cost = amy_patch_oscs(ids[t]);
         if (!cost) return false;
         used += cost * LAB_VOICES;
     }

@@ -12,7 +12,9 @@ class PolyphonicSession {
 public:
     explicit PolyphonicSession(std::unique_ptr<instrument::Instrument>);
     bool prepare();
-    const instrument::Descriptor& descriptor() const { return engine_->descriptor(); }
+    const instrument::Descriptor& descriptor(int track) const {
+        return *instrument_descriptor(seq.project.tracks[track].engine);
+    }
     bool playing() const { return seq.playing; }
     void install(const LabProject&);
     void panic();
@@ -34,6 +36,14 @@ private:
     };
     void queue(Event);
     void consume();
+    void drum_parameters(int step);
+    instrument::Instrument& active_drum();
+    std::array<std::unique_ptr<instrument::Instrument>, DRUM_KITS> drums_;
+    std::array<std::array<int, DRUM_CONTROLS>, DRUM_KITS> applied_{};
+    int parameter_step_ = -2, parameter_engine_ = 0, tempo_ = 0;
+    unsigned parameter_revision_ = 0;
+    uint32_t drum_mutes_ = 0;
+    float synth_[PHRASE_BLOCK]{}, drum_[PHRASE_BLOCK]{};
 
     std::unique_ptr<instrument::Instrument> engine_;
     MidiBytesParser parser_{};

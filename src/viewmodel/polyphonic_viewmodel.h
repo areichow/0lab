@@ -8,14 +8,14 @@
 
 namespace viewmodel {
 
-enum class PolyCard { Edit, Live, Mix, Timing, Midi, Files };
+enum class PolyCard { Edit, Live, Mix, Timing, Midi, Kit, Automation, Files, Count };
 
 struct PolyView {
     LabProject project{};
     LabEditor editor{};
     const instrument::Descriptor* instrument = nullptr;
     PolyCard card = PolyCard::Edit;
-    int field = 0, playing_step = -1, armed = -1, recording = -1, swing = 50;
+    int field = 0, parameter = 0, scope = 0, playing_step = -1, armed = -1, recording = -1, swing = 50;
     bool dirty = false, naming = false, wav = false;
     std::string name, prompt, message;
 };
@@ -39,6 +39,8 @@ private:
     enum class File { None, SaveAs, Load };
     void save(bool replace);
     void load(bool demo);
+    void change_parameter(const InstrumentDescriptor&, int delta);
+    void change_scope(const InstrumentDescriptor&);
     void adjust(model::PolyphonicSession&, int delta);
     bool dirty();
 
@@ -46,6 +48,7 @@ private:
     std::filesystem::path directory_;
     LabEditor editor_{};
     PolyCard card_ = PolyCard::Edit;
+    int parameter_ = 0, scope_ = 0;
     int edit_field_ = 0, mix_field_ = 0, time_field_ = 0;
     unsigned saved_revision_ = 0;
     std::string name_, typed_, message_, confirm_;

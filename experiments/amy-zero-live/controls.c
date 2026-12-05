@@ -1,4 +1,5 @@
 #include "controls.h"
+#include "../../src/instrument/amy_catalog.h"
 #include <linux/input.h>
 #include <string.h>
 
@@ -95,9 +96,10 @@ static void mix_key(LabControls *c, LabSequencer *s, MidiBytesParser *p, unsigne
     }
     if (code != KEY_7 && code != KEY_8) return;
     if (c->mix_field == 0) {
-        int index = (int)(lab_patch(track->patch) - lab_patches);
-        int next = (index + direction + lab_patch_count) % lab_patch_count;
-        lab_change_patch(s, t, lab_patches[next].id);
+        const InstrumentDescriptor *amy = amy_descriptor();
+        int index = (int)(lab_patch(track->patch) - amy->patches);
+        int next = (index + direction + amy->patch_count) % amy->patch_count;
+        lab_change_patch(s, t, amy->patches[next].id);
     } else if (c->mix_field == 1) {
         lab_level(s, t, lab_clamp(track->level + 5 * direction, 0, 100));
     } else {

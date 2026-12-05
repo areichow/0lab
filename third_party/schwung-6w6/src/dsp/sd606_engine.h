@@ -40,6 +40,7 @@ sd606_engine_t *sd606_create(float sample_rate);
 void  sd606_destroy(sd606_engine_t *e);
 /* ZeroAcid port: silence all voice gates without allocating or rebuilding. */
 void  sd606_silence(sd606_engine_t *e);
+void sd606_clear_tails(sd606_engine_t *e);
 
 /* velocity 0 is treated as a note-off and ignored (drums are one-shots). */
 void  sd606_trigger(sd606_engine_t *e, int voice, int velocity);

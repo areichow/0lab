@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+set -euo pipefail
+root="$(cd -- "$(dirname -- "$0")/.." && pwd)"
+cd "$root"
+build="${1:-build/linux-x86-64/Debug}"
+scratch="$(mktemp -d)"
+trap 'rm -rf -- "$scratch"' EXIT
+export ZEROACID_9W9_ASSETS="$root/third_party/schwung-9w9"
+"${CXX:-c++}" -std=c++17 -O2 -Wall -Wextra -Isrc/model -Ithird_party/miniacid/src/dsp \
+    -Ithird_party/schwung-6w6/src/dsp -Ithird_party/schwung-8w8/src/dsp -Ithird_party/schwung-9w9/src/dsp \
+    tests/polyphonic-engine.cpp "$build/libzeroacid_model.a" "$build/libzeroacid_drums.a" \
+    "$build/libzeroacid_amy.a" "$build/libschwung_6w6.a" "$build/libschwung_8w8.a" \
+    "$build/libschwung_9w9.a" -lm -pthread -o "$scratch/engine"
+"$scratch/engine"

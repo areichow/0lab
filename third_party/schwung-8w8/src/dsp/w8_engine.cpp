@@ -436,6 +436,15 @@ void w8_silence(w8_engine_t *e)
     e->mutes = 0;
 }
 
+/* ZeroAcid transport reset: drop wet tails while retaining controls. */
+void w8_clear_tails(w8_engine_t *e)
+{
+    w8_verb_init(&e->verb, e->sample_rate);
+    w8_dly_init(&e->dly, e->sample_rate);
+    e->glue.env_db = e->glue.det = 0.0f;
+    e->dly.dcur = e->dly.time_ms * 0.001f * e->sample_rate;
+}
+
 void w8_set_mutes(w8_engine_t *e, unsigned mask)
 {
     const unsigned previous_mutes = e->mutes;

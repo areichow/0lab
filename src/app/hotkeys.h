@@ -23,6 +23,7 @@ class Hotkeys {
         {"global", "polyphonic", "Ctrl+J"},
         {"polyphonic", "next_card", "Alt+M"}, {"polyphonic", "previous_card", "Alt+L"},
         {"polyphonic", "track_a", "1"}, {"polyphonic", "track_b", "2"},
+        {"polyphonic", "track_drums", "6"},
         {"polyphonic", "octave_down", "3"}, {"polyphonic", "octave_up", "4"},
         {"polyphonic", "arm", "5"}, {"polyphonic", "panic", "9"},
         {"polyphonic", "live", "Enter"}, {"polyphonic", "edit", "Ctrl+E"},
@@ -31,10 +32,17 @@ class Hotkeys {
         {"poly_edit", "step_left", "A"}, {"poly_edit", "step_right", "D"},
         {"poly_edit", "bar", "S"}, {"poly_edit", "tone", "G"},
         {"poly_edit", "delete", "Backspace"},
+        {"poly_edit", "lane_previous", "Shift+G"}, {"poly_edit", "lane_mute", "Alt+G"},
+        {"poly_edit", "hit", "Ctrl+G"},
         {"poly_edit", "copy", "H"}, {"poly_edit", "paste", "J"},
         {"poly_edit", "transpose_down", "K"}, {"poly_edit", "transpose_up", "L"},
         {"poly_edit", "octave_bar_down", "Shift+K"}, {"poly_edit", "octave_bar_up", "Shift+L"},
         {"poly_mix", "mute", "G"}, {"poly_timing", "inherit", "G"},
+        {"poly_kit", "parameter_next", "G"}, {"poly_kit", "parameter_previous", "Shift+G"},
+        {"poly_kit", "factory", "Backspace"},
+        {"poly_auto", "parameter_next", "G"}, {"poly_auto", "parameter_previous", "Shift+G"},
+        {"poly_auto", "step_left", "A"}, {"poly_auto", "step_right", "D"}, {"poly_auto", "bar", "S"},
+        {"poly_auto", "point_add", "H"}, {"poly_auto", "point_remove", "Backspace"},
         {"poly_midi", "enable_midi", "M"},
         {"poly_files", "save", "1"}, {"poly_files", "save_as", "2"},
         {"poly_files", "load", "3"}, {"poly_files", "demo", "4"},
@@ -197,7 +205,7 @@ public:
         return {};
     }
 
-    std::vector<zero_keys::HelpBinding> poly_help(std::string_view context) const {
+    std::vector<zero_keys::HelpBinding> poly_help(std::string_view context, bool drums) const {
         std::vector<zero_keys::HelpBinding> result;
         for (const auto& item : bindings_) {
             const std::string_view scope = item.context;
@@ -207,10 +215,27 @@ public:
                  action == "help" || action == "quit" || action == "polyphonic"))) continue;
             if (context == "poly_files" && scope == "polyphonic" &&
                 (action == "track_a" || action == "track_b" || action == "octave_up" || action == "octave_down")) continue;
+            if (drums && (action == "octave_up" || action == "octave_down" ||
+                action == "transpose_up" || action == "transpose_down" ||
+                action == "octave_bar_up" || action == "octave_bar_down")) continue;
+            if (!drums && (action == "hit" || action == "lane_previous" || action == "lane_mute")) continue;
             const auto name = std::string(scope) + "." + item.action;
             auto description = descriptionFor(item);
             if (scope == "global" && action == "save") description = "Save project";
             if (scope == "global" && action == "polyphonic") description = "Return to Groovebox";
+            if (drums && context == "poly_edit") {
+                if (action == "tone") description = "Next drum lane";
+                if (action == "hit") description = "Place hit in lane";
+                if (action == "delete") description = "Delete selected hit";
+                if (action == "decrease") description = "Lower hit velocity";
+                if (action == "increase") description = "Raise hit velocity";
+                if (action == "field") continue;
+            }
+            if (context == "poly_kit" || context == "poly_auto") {
+                if (action == "field") description = "Next scope (kit or voice)";
+                if (action == "decrease") description = "Lower value";
+                if (action == "increase") description = "Raise value";
+            }
             result.push_back({name, std::move(description), label(name, item.factory)});
         }
         return result;

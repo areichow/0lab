@@ -168,6 +168,7 @@ void w9_engine_free(w9_engine_t *e);
 /* ZeroAcid port: per-trigger mute gates and allocation-free tail discard. */
 void w9_engine_set_mutes(w9_engine_t *e, uint32_t mask);
 void w9_engine_silence(w9_engine_t *e);
+void w9_engine_clear_tails(w9_engine_t *e);
 
 /* velocity 0..127; scales the voice, reaching the Accent gain at 127. */
 void w9_engine_trigger(w9_engine_t *e, w9_trigger_t which, int velocity);

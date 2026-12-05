@@ -7,7 +7,7 @@ extern "C" {
 #endif
 
 typedef enum { LAB_KEYBOARD, LAB_MIDI, LAB_SOURCES } LabSource;
-typedef enum { LAB_ATTACK, LAB_RELEASE, LAB_PATCH, LAB_LEVEL } LabSound;
+typedef enum { LAB_ATTACK, LAB_RELEASE, LAB_PATCH, LAB_LEVEL, LAB_PARAMETERS, LAB_DRUM_RESET } LabSound;
 typedef void (*LabOutput)(void *, LabSound, int track, int pitch_or_patch, int velocity);
 
 typedef struct {
@@ -37,7 +37,7 @@ typedef struct {
     int armed, recording, effective[LAB_TRACKS];
     double position, anchor;
     uint64_t frame, anchor_frame, pair;
-    LabOutput output;
+    LabOutput output, drum_control;
     void *context;
 } LabSequencer;
 
@@ -52,6 +52,7 @@ void lab_live(LabSequencer *, int track, LabSource, int pitch, int velocity);
 void lab_pedal(LabSequencer *, int track, bool down);
 void lab_all_notes(LabSequencer *, int track);
 void lab_release_source(LabSequencer *, int track, LabSource);
+bool lab_change_engine(LabSequencer *, int track, EngineId);
 void lab_change_patch(LabSequencer *, int track, int id);
 void lab_level(LabSequencer *, int track, int level);
 void lab_mute(LabSequencer *, int track);

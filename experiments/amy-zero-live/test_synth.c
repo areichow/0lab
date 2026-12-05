@@ -16,8 +16,9 @@ int main(void)
     assert(instrument_get_num_voices(0, a) == LAB_VOICES);
     lab_live(&s, 0, LAB_KEYBOARD, 48, 96);
     adapter_block();
-    for (unsigned i = 0; i < lab_patch_count; ++i) {
-        int id = lab_patches[i].id;
+    const InstrumentDescriptor *amy = amy_descriptor();
+    for (unsigned i = 0; i < amy->patch_count; ++i) {
+        int id = amy->patches[i].id;
         lab_live(&s, 1, LAB_KEYBOARD, 60, 96);
         adapter_block();
         lab_change_patch(&s, 1, id);

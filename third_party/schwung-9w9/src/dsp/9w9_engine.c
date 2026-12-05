@@ -311,6 +311,23 @@ void w9_engine_silence(w9_engine_t *e)
     e->za_mutes = 0;
 }
 
+/* ZeroAcid transport reset: drop wet tails while retaining controls. */
+void w9_engine_clear_tails(w9_engine_t *e)
+{
+    wa_biquad_reset(&e->verb.hp);
+    wa_biquad_reset(&e->dly.hp);
+    e->master.comp_env_db = e->master.comp_det = 0.0f;
+    memset(e->verb.comb, 0, sizeof e->verb.comb);
+    memset(e->verb.cpos, 0, sizeof e->verb.cpos);
+    memset(e->verb.cdmp, 0, sizeof e->verb.cdmp);
+    memset(e->verb.apb, 0, sizeof e->verb.apb);
+    memset(e->verb.apos, 0, sizeof e->verb.apos);
+    memset(e->dly.buf, 0, sizeof e->dly.buf);
+    e->dly.w = 0;
+    e->dly.lp = 0.0f;
+    e->dly.dcur = e->dly.time_ms * 0.001f * e->sample_rate;
+}
+
 void w9_engine_trigger(w9_engine_t *e, const w9_trigger_t _which, const int _velocity)
 {
     if ((int)_which < 0 || _which >= W9_NUM_TRIGGERS || _velocity <= 0) return;

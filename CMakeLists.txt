@@ -486,7 +486,7 @@ target_link_libraries(${PROJECT_NAME}_platform
 # ====================================================
 file(GLOB AMY_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/amy/src/*.c")
 add_library(zeroacid_amy STATIC ${AMY_SOURCES}
-    src/instrument/amy_catalog.c src/instrument/amy_driver.c
+    src/instrument/catalog.c src/instrument/amy_catalog.c src/instrument/amy_driver.c
     src/instrument/amy_instrument.cpp src/instrument/amy_platform.c)
 target_include_directories(zeroacid_amy PRIVATE third_party/amy/src)
 if(NOT USE_DESKTOP)
@@ -496,6 +496,16 @@ target_compile_definitions(zeroacid_amy PRIVATE AMY_NO_MINIAUDIO AMY_WAVETABLE)
 target_link_libraries(zeroacid_amy PRIVATE Threads::Threads)
 if(NOT MSVC)
     target_link_libraries(zeroacid_amy PRIVATE m)
+endif()
+
+add_library(zeroacid_drums STATIC src/instrument/drum_instrument.cpp)
+target_include_directories(zeroacid_drums PRIVATE
+    third_party/schwung-6w6/src/dsp third_party/schwung-8w8/src/dsp third_party/schwung-9w9/src/dsp)
+target_link_libraries(zeroacid_drums PUBLIC schwung_6w6 schwung_8w8 schwung_9w9)
+if(USE_DESKTOP)
+    target_compile_definitions(zeroacid_drums PRIVATE ZEROACID_W9_ASSETS="${CMAKE_CURRENT_SOURCE_DIR}/third_party/schwung-9w9")
+else()
+    target_include_directories(zeroacid_drums SYSTEM BEFORE PRIVATE ${CM0_MULTIARCH_INCLUDE_DIRS})
 endif()
 
 file(GLOB_RECURSE MODEL_SOURCES CONFIGURE_DEPENDS
@@ -513,7 +523,7 @@ target_include_directories(${PROJECT_NAME}_model
         "${CMAKE_CURRENT_SOURCE_DIR}/src/model"
 )
 
-target_link_libraries(${PROJECT_NAME}_model PUBLIC miniacid_engine zeroacid_amy)
+target_link_libraries(${PROJECT_NAME}_model PUBLIC miniacid_engine zeroacid_amy zeroacid_drums)
 target_link_libraries(${PROJECT_NAME}_platform PRIVATE ${PROJECT_NAME}_model Threads::Threads)
 if(NOT USE_DESKTOP)
     target_include_directories(${PROJECT_NAME}_platform SYSTEM PRIVATE "${miniaudio_SOURCE_DIR}")

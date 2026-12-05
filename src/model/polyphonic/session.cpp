@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "session.h"
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace model {
@@ -10,21 +11,70 @@ PolyphonicSession::PolyphonicSession(std::unique_ptr<instrument::Instrument> ins
 
 bool PolyphonicSession::prepare() {
     if (!engine_->prepare(44100)) return false;
-    lab_init(&seq, output, engine_.get());
+    for (int k = 0; k < DRUM_KITS; ++k) {
+        drums_[k] = instrument::make_drum(static_cast<EngineId>(ENGINE_6W6 + k));
+        if (!drums_[k]->prepare(44100)) return false;
+        applied_[k].fill(-1);
+    }
+    lab_init(&seq, output, this);
+    seq.drum_control = output;
     return true;
 }
 
+instrument::Instrument& PolyphonicSession::active_drum() {
+    return *drums_[seq.project.tracks[LAB_DRUM].engine - ENGINE_6W6];
+}
+
 void PolyphonicSession::output(void* context, LabSound event, int track, int item, int velocity) {
-    auto& engine = *static_cast<instrument::Instrument*>(context);
+    auto& session = *static_cast<PolyphonicSession*>(context);
+    auto& engine = track == LAB_DRUM ? session.active_drum() : *session.engine_;
     switch (event) {
         case LAB_ATTACK: engine.note_on(track, item, velocity); break;
         case LAB_RELEASE: engine.note_off(track, item); break;
         case LAB_PATCH: engine.patch(track, item); break;
-        case LAB_LEVEL: engine.set(track, instrument::ParameterId::Level, item); break;
+        case LAB_LEVEL: engine.level(track, item); break;
+        case LAB_PARAMETERS: session.drum_parameters(item); break;
+        case LAB_DRUM_RESET:
+            engine.release(track);
+            session.parameter_step_ = -2;
+            session.tempo_ = 0;
+            session.drum_mutes_ = 0;
+            break;
+    }
+}
+
+void PolyphonicSession::drum_parameters(int step) {
+    const auto& track = seq.project.tracks[LAB_DRUM];
+    auto& drum = active_drum();
+    if (tempo_ != seq.project.bpm) {
+        tempo_ = seq.project.bpm;
+        drum.tempo(tempo_);
+    }
+    if (drum_mutes_ != track.lane_mutes) {
+        drum_mutes_ = track.lane_mutes;
+        drum.mute_lanes(drum_mutes_);
+    }
+    if (parameter_step_ == step && parameter_engine_ == track.engine &&
+        parameter_revision_ == seq.revision) return;
+    parameter_step_ = step;
+    parameter_engine_ = track.engine;
+    parameter_revision_ = seq.revision;
+
+    const int index = track.engine - ENGINE_6W6;
+    const auto& kit = seq.project.kits[index];
+    const auto count = drum.descriptor().parameter_count;
+    auto& applied = applied_[index];
+    int values[DRUM_CONTROLS];
+    lab_automation_values(&kit, count, step, values);
+    for (unsigned i = 0; i < count; ++i) {
+        if (values[i] == applied[i]) continue;
+        drum.set(i, values[i]);
+        applied[i] = values[i];
     }
 }
 
 void PolyphonicSession::install(const LabProject& project) {
+    if (!lab_project_valid(&project)) return;
     panic();
     lab_install(&seq, &project);
 }
@@ -33,7 +83,7 @@ void PolyphonicSession::panic() {
     seq.armed = seq.recording = -1;
     lab_stop(&seq);
     lab_midi_disconnect(&seq, &parser_);
-    for (int t = 0; t < LAB_TRACKS; ++t) {
+    for (int t = 0; t < LAB_SYNTHS; ++t) {
         lab_release_source(&seq, t, LAB_KEYBOARD);
         engine_->release(t);
     }
@@ -104,7 +154,15 @@ void PolyphonicSession::render(int16_t* output, size_t frames) {
             lab_advance(&seq, frame_);
             consume();
             lab_dispatch(&seq);
-            engine_->render(block_);
+            if (!seq.playing) drum_parameters(-1);
+            engine_->render(synth_, PHRASE_BLOCK);
+            active_drum().render(drum_, PHRASE_BLOCK);
+            const auto& track = seq.project.tracks[LAB_DRUM];
+            const float drum_gain = track.mute ? 0.0f : .24f * track.level / 100;
+            for (unsigned i = 0; i < PHRASE_BLOCK; ++i) {
+                const float sample = .68f * synth_[i] + drum_gain * drum_[i];
+                block_[i] = static_cast<int16_t>(std::lround(std::clamp(sample, -1.0f, 32767.0f/32768) * 32768));
+            }
             position_ = 0;
             frame_ += PHRASE_BLOCK;
         }

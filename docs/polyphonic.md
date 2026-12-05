@@ -1,66 +1,72 @@
 # ZeroAcid Polyphonic
 
-Launch **ZeroAcid** from APPLaunch and press **Ctrl+J** to open a new Polyphonic project. Press it again to return to Groovebox. Groovebox scene edits are retained in memory while Polyphonic is open. Save a scene before quitting if you want to keep its edits. Polyphonic asks before abandoning an edited project or unfinished take.
+Launch **ZeroAcid** from APPLaunch and press **Ctrl+J** to open Polyphonic. Press it again to return to Groovebox. Polyphonic asks before abandoning an edited project or unfinished take. **1**, **2**, and **6** select AMY Bass A, AMY Chords B, and Drums C. **Alt+M/L** moves through Edit, Live, Mix, Time, MIDI, Kit, Auto, and Files. **Esc** opens contextual help and **7/8** pages through it. Help shows the effective bindings from `~/.zeroacid.conf`.
 
-## Play the example
+## Audition the example on the Zero
 
-1. Press **Alt+L** from Edit to open Files, then **4** for the timing demo.
-2. Press **Ctrl+E** for Edit and **Space** to play. Press **Space** again to stop.
-3. Press **Alt+M** or **Alt+L** to move between Edit, Live, Mix, Timing, MIDI, and Files. **Esc** opens help for the current card. **7/8** changes help page.
+1. From Edit press **Alt+L, 4, Ctrl+E, 6, Space**. The example plays bass and chords over 6W6. The song swing is 55%, with track overrides of 60%, 50%, and 65%.
+2. Listen to the open hats on steps 8 and 16 of each bar. Decay is short on step 8 and long on step 16. From Edit press **Alt+L** twice for Auto, then **F** four times to select Open Hat and **G** once to select Decay. Press **D** seven times from step 1 to view the short point. Press **D** eight more times to view the long point. **8/7** changes a point's value, **Backspace** removes it, and **H** adds a point at the cursor.
+3. From Auto press **Alt+L** for Kit. With Open Hat / Decay selected, press **G** three times to reach Level, then **7** several times to lower that voice. The Kit card edits the base value. Press **Backspace** to restore the factory value.
+4. While playing, press **Ctrl+E**, then **Alt+M** twice for Mix. With Engine selected, press **8** for 8W8, **8** for 9W9, and **8** for 6W6. The AMY tracks keep playing. Returning to 6W6 restores its automation. **F** selects track level, **7/8** adjusts it, and **G** toggles track mute.
+5. Press **Ctrl+R** to start master WAV capture, then **Ctrl+R** again to finish. Use **Space** to stop.
 
-The same two-bar timing demo is installed at `/usr/share/zeroacid/projects/timing-demo.zpoly`.
+The editable example is installed at `/usr/share/zeroacid/projects/groove-demo.zpoly`. Files **4** loads the same groove from the application. The original two-part timing fixture is also installed as `timing-demo.zpoly`.
 
-## Program and perform
+## Program and edit
 
-These steps start from a fresh Polyphonic project.
+- **AMY.** From Edit use **A/D** to move the step and **S** to switch bars. **Z X C V B N M Q W E R T Y U I O P** enter chromatic notes, with **3/4** changing octave. Multiple pitches on the step form a chord. **G** selects the tone. **F** selects pitch, velocity, or duration, adjusted with **7/8**. **Backspace** deletes the tone. **K/L** transposes the bar by semitone, or by octave with Shift.
+- **Drums.** Select C with **6**. **G/Shift+G** moves between named lanes and **Ctrl+G** places a hit in the selected lane. The chromatic keys also place hits directly in the displayed kit's lane order, beginning with **Z** for Kick, **X** for Snare, **C** for Closed Hat, and **V** for Open Hat. **7/8** adjusts hit velocity, **Backspace** deletes the selected hit, and **Alt+G** toggles lane mute. Several lanes can play on the same step. The outlined cell is the cursor and the underline is the playhead.
+- **Copy and paste.** **H/J** copies and adds a bar's notes or hits. The clipboard accepts paste within its track kind. Neither lane mutes nor automation points travel with the clipboard. Paste reports when the destination has insufficient note space.
+- **Kit controls.** On Kit, **F** cycles the kit-wide processing and then the individual native voices in grid order. **G/Shift+G** selects the next or previous control within that scope. **7/8** edits its base value and **Backspace** restores its exact DSP factory value. The card identifies the voice, position in its parameter list, choices or pot units, and automation support. Tempo on the Time card also supplies each kit's delay clock.
+- **Automation.** Auto shares the selected kit scope and parameter with Kit. **A/D, S** move the cursor, **H** inserts a point initialized from the base position, **7/8** edits it, and **Backspace** removes it. All Kit controls shown at launch support step automation. The point at the current step overrides the base until the next point or the loop boundary. Each loop starts from base values plus any points on step 1. Stop restores base values, and live editing or deleting a point recalculates the active value on the next render quantum.
+- **Swing.** In Time, **F** selects tempo, song swing, or track swing. **7/8** adjusts the field. **G** restores inheritance. The card shows the effective swing. Drum hits and their automation use the same mapping and a point takes effect before hits at its onset.
 
-- **Bass A.** Press **1, 3, Z**, **D** four times, then **Q**. **H, S, J, S** copies the bar to bar 2 and returns to bar 1.
-- **Chords B.** Press **2**, **A** four times, and **4** twice. Press **Z, B, Q** on the same step. **G** selects a chord tone. **F** cycles pitch, velocity, and duration, adjusted by **7/8**. **Backspace** deletes that tone. **H/J** copies and adds a bar across tracks or bars. **K/L** transposes by semitone, or by octave with Shift.
-- **Patches and mix.** From Edit, press **Alt+M** twice to reach Mix. Select A/B with **1/2**. **7/8** cycles patches. From B's Xylophone, two presses of **7** select DX7 Piano 1. **F** selects level and **G** mutes the selected track's sequence. Live monitoring continues at the track level.
-- **Timing.** Press **Alt+M** from Mix. **F** selects tempo, song swing, or the selected track's override. **7/8** adjusts the field and **G** restores swing inheritance. The card shows both the setting and effective swing.
+The drum track keeps a separate base and automation bank for each engine. Engine changes park the old bank and discard its sounding voices and effect tails. A drum take must finish or be cancelled before switching. Hits and lane mutes keep their MIDI identities across engines. Lanes missing from a kit stay in the project and resume playing when a kit with the lane is selected.
 
-**Enter** toggles Edit and Live. The same chromatic keys enter notes in Edit and monitor the selected track in Live. The renderer processes edits at AMY's 256-frame boundary. Deleting a sounding note or shortening it past the playhead releases its sequence ownership. New or transposed notes with an onset behind the playhead wait for the next loop. The existing output queue adds delivery latency after scheduling.
+| MIDI note | Lane | Kits |
+| --- | --- | --- |
+| 36, 38 | Kick, Snare | All |
+| 42, 46 | Closed Hat, Open Hat | All |
+| 45, 50 | Low Tom, High Tom | All |
+| 47, 37 | Mid Tom, Rim | 8W8, 9W9 |
+| 39 | Clap | All |
+| 49 | Cymbal (6W6/8W8) or Crash (9W9) | All |
+| 51 | Ride | 9W9 |
+| 64, 63, 62 | Low, Mid, High Conga | 8W8 |
+| 75, 70, 56 | Claves, Maracas, Cowbell | 8W8 |
+
+These lanes use stable GM-style notes. 8W8 adds a separate Mid Conga on note 63. 6W6's low tom and cymbal retain their voices when switching. They never turn into a mid tom or rim. The kit's native MIDI-map selector is handled by ZeroAcid's routing.
 
 ## Record MIDI, save, reopen, and record audio
 
-Connect the controller's DIN **MIDI OUT** to the USB adapter's **MIDI IN**. The MIDI card shows the open port. The project defaults to **channel 1 for A**, **channel 2 for B**. **7/8** changes the selected track's channel and **M** toggles input. MIDI works on every card and honors velocity and sustain.
+Connect the controller's DIN **MIDI OUT** to the USB adapter's **MIDI IN**. The MIDI card shows the open port. The default channels are **1** for A, **2** for B, and **10** for C. **7/8** changes the selected track's channel and **M** toggles input. MIDI works on every card and honors velocity. AMY honors sustain and releases a disconnected source's notes without releasing notes owned by another source. Drum note-on triggers a one-shot. Note-off and sustain leave the kit's native decay and choke behavior in control.
 
-1. Select A/B and press **5** to arm replacement. If the transport is running, wait for **REC** at the next loop downbeat. If stopped, the first addressed note starts the take, or press **Space** to start on the downbeat.
-2. Play the phrase. The take commits after two bars or when you stop with **Space**. **5** cancels, and **9** cancels and releases all notes. An empty or over-capacity take retains the preceding notes.
-3. Press **Ctrl+S**, type a name, and press **Enter**. Subsequent **Ctrl+S** saves under that name. In Files, **2** is Save As and **3** opens another project. Names created on the device use uppercase letters, digits, hyphens, or underscores.
-4. Press **Ctrl+Q** to quit. After relaunch, **Ctrl+J, Alt+L, 3**, type the saved name, press **Enter, Ctrl+E, Space**.
-5. While playing, press **Ctrl+R** to start master WAV capture. **Ctrl+R** again finishes it. The toast shows the result. The mono 44.1 kHz S16 WAV is stored in `~/.local/share/zeroacid/recordings/` by default and uses the same sample stream as playback.
+1. Select a track and press **5** to arm replacement. While playing, wait for **REC** at the next loop downbeat. When stopped, an addressed note or **Space** starts the take. **Enter** toggles Edit and Live for keyboard monitoring.
+2. Play the phrase. After two bars or a stop with **Space**, the take replaces that track's notes. **5** cancels and **9** cancels and releases all sound. An empty or over-capacity take retains the preceding notes. Drum recording keeps performed onset and velocity.
+3. **Ctrl+S** saves. For an untitled project, type a name and press **Enter**. In Files, **2** is Save As and **3** opens another project. Names created on the device use uppercase letters, digits, hyphens, or underscores.
+4. Quit with **Ctrl+Q**. After relaunch, press **Ctrl+J, Alt+L, 3**, type the saved name, then press **Enter, Ctrl+E, Space**.
+5. During playback use **Ctrl+R** to start or finish master WAV capture. It writes the same mono 44.1 kHz S16 sample stream sent to the audio output.
 
-Projects use the `ZEROACID POLYPHONIC 1` header and the `.zpoly` extension under `~/.local/share/zeroacid/polyphonic/` by default. The application honors `XDG_DATA_HOME`. Saves snapshot the committed musical state and publish a synced temporary file atomically. Invalid files leave the current project open. MiniAcid scenes keep their existing format.
-
-Keyboard action overrides use the **[hotkeys]** section of `~/.zeroacid.conf`. The installed `/etc/zeroacid.conf` lists the defaults and the card help displays the effective bindings.
+The default directories are `~/.local/share/zeroacid/polyphonic/` and `~/.local/share/zeroacid/recordings/`. The app honors `XDG_DATA_HOME`. Revision 15 saves `ZEROACID POLYPHONIC 2` files. The file carries explicit track IDs and kinds, engine IDs, parameter keys and voice identities. It stores base overrides separately from automation. The loader validates the complete file before applying it. Rev14 and earlier formats show “Incompatible project version” and leave the current project open. Saves use a synced temporary file and an atomic publish. Groovebox scenes retain their existing format.
 
 ## Instrument and host contract
 
-`src/model/polyphonic` contains the project, editor operations, musical scheduler, MIDI routing, and codec shared with AMY Lab. The two tracks and two bars are explicit model limits. Notes retain stable IDs, start/duration in musical ticks, and velocities 1–127. The realtime producer renders a 256-frame quantum. The session can carry a partial quantum across host buffer requests. AMY's stereo renderer is downmixed into the existing mono producer queue, and the device callback sends that same queue to output and master capture.
+The project has two bars, 128 note or hit slots per track, and 128 automation points per drum engine. The scheduler uses musical ticks and dispatches at a 256-frame boundary. The session adapts quanta to audio host buffer sizes. AMY shares one runtime with independent four-voice pools. All three Schwung engines and 9W9 sample files are prepared on Polyphonic entry. Rendering and switching allocate no resources. Only the selected kit renders. Kit parameters use native controls and preserve the native factory values when no override is set.
 
-`src/instrument/instrument.h` exposes the engine descriptor, patch selection, track-level release, note-on/off, parameter access, and fixed-size render. AMY exports its ROM patch descriptors and level in percent. Its implementation owns four voices per track and checks the oscillator budget. A future sampler can prepare sample banks outside rendering, map patch IDs to prepared banks or kits, map note-on to a bounded track-local voice pool, implement track-local release and expose its supported parameter descriptors. A drum instrument can use the same pitched trigger and velocity calls with note IDs mapped to kit pieces. File identity and descriptor selection would need an engine selection when more than one instrument is shipped.
+The host combines the AMY downmix at 0.68 gain and drums at 0.24 times the drum track level before S16 conversion. Mix level controls are independent of engine parameter identities. Drum track mute suppresses live and sequenced sound. AMY mute suppresses the sequence while allowing live monitoring. Attribution and licenses for the Schwung ports and the 9W9 samples are installed with the package.
 
-The existing device service opens the configured MIDI endpoint. Polyphonic selects the first adapter when no source is configured. With Polyphonic active, incoming bytes are owned by its recorder/monitor and legacy MIDI output and encoder polling are suspended. The playback sink selection set in Groovebox Setup also applies to Polyphonic.
-
-Polyphonic omits the Groovebox 303 and drum editors, automation, song arrangement, scene import/export, MIDI output, and Grove encoder mapping. Use **Ctrl+J** to return to those features. Polyphonic keeps a two-bar loop, one replacement take at a time, and mono output through the shared audio host.
-
-## Tests
+## Verification commands
 
 ```sh
 experiments/amy-live/build.sh
 bash tests/check-external-core.sh
 cmake --build build/linux-x86-64 --config Debug
-c++ -std=c++17 -Isrc/model tests/polyphonic-engine.cpp \
-    build/linux-x86-64/Debug/libzeroacid_model.a \
-    build/linux-x86-64/Debug/libzeroacid_amy.a -lm -pthread -o /tmp/zeroacid-polyphonic-engine
-/tmp/zeroacid-polyphonic-engine
-python3 tests/check-polyphonic.py build/linux-x86-64/Debug/zeroacid
+bash tests/check-polyphonic-engine.sh
+env -u DISPLAY python3 tests/check-polyphonic.py build/linux-x86-64/Debug/zeroacid
 cmake --workflow --preset cp0-cross-package
 ```
 
-The desktop application check uses deterministic SDL events, SDL disk audio, and a MIDI PTY. The same script can drive the installed ZeroAcid with `--zero` as root via uinput, while the application itself runs as `rev`. Run it with APPLaunch stopped and restore APPLaunch after the run.
-
+The desktop app check uses SDL keyboard events, SDL disk audio, and the MIDI service through a PTY. The same script drives the installed ZeroAcid with `--zero` as root through uinput, while the application runs as `rev`. Run it with APPLaunch stopped and restore the launcher afterward.
 
 ## Installed rev14 verification
 

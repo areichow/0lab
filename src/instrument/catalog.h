@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include <stdbool.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum { TRACK_MELODIC = 1, TRACK_DRUM } TrackKind;
+typedef enum { ENGINE_AMY = 1, ENGINE_6W6, ENGINE_8W8, ENGINE_9W9 } EngineId;
+enum { DRUM_KITS = 3, DRUM_CONTROLS = 160, DRUM_LANES = 17 };
+
+typedef struct { int id; const char *name; } InstrumentPatch;
+typedef struct {
+    const char *id, *name, *unit;
+    int minimum, maximum, initial;
+    const char *const *choices;
+    int voice; /* Stable MIDI note, or zero for kit-wide controls. */
+    bool automatable;
+    int native_control;
+} InstrumentParameter;
+
+typedef struct {
+    int note;
+    const char *name;
+    int native_voice;
+} InstrumentVoice;
+
+typedef struct {
+    EngineId engine;
+    const char *id, *name;
+    TrackKind kind;
+    const InstrumentPatch *patches;
+    unsigned patch_count;
+    const InstrumentParameter *parameters;
+    unsigned parameter_count;
+    const InstrumentVoice *voices;
+    unsigned voice_count;
+} InstrumentDescriptor;
+
+const InstrumentDescriptor *instrument_descriptor(EngineId);
+const InstrumentDescriptor *instrument_by_id(const char *);
+int instrument_parameter(const InstrumentDescriptor *, const char *id, int voice);
+int instrument_voice(const InstrumentDescriptor *, int note);
+int drum_lane(int note);
+int drum_note(int lane);
+#ifdef __cplusplus
+}
+#endif

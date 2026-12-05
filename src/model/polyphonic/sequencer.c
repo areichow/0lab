@@ -59,7 +59,7 @@ void lab_init(LabSequencer *s, LabOutput output, void *context)
     s->output = output;
     s->context = context;
     lab_swing(s);
-    for (int t = 0; t < LAB_TRACKS; ++t)
+    for (int t = 0; t < LAB_SYNTHS; ++t)
         output(context, LAB_PATCH, t, s->project.tracks[t].patch, 0);
 }
 
@@ -157,11 +157,47 @@ void lab_advance(LabSequencer *s, uint64_t frame)
     }
 }
 
+static bool drum_enabled(const LabTrack *track, int pitch)
+{
+    int lane = drum_lane(pitch);
+    return lane >= 0 && !(track->lane_mutes & (1u << lane)) &&
+           instrument_voice(instrument_descriptor(track->engine), pitch) >= 0;
+}
+
+static void drum_dispatch(LabSequencer *s, int t)
+{
+    LabTrack *track = &s->project.tracks[t];
+    double straight = phrase_unwarp(s->position, s->effective[t]);
+    unsigned step = (uint64_t)straight / LAB_STEP;
+    unsigned loop_steps = s->project.bars * LAB_STEPS;
+    /* A render quantum is shorter than one step, even at maximum tempo and swing.
+       Play hits preceding the boundary before applying the new step's controls. */
+    for (int phase = 0; phase < 2; ++phase) {
+        for (int i = 0; i < LAB_NOTES; ++i) {
+            const LabNote *n = &track->notes[i];
+            LabDeadline *d = &s->playback[t].deadlines[i];
+            if (!n->id) continue;
+            double onset = d->next * (double)length(s) + n->start;
+            if (onset > straight || ((uint64_t)onset / LAB_STEP == step) != (phase == 1)) continue;
+            ++d->next;
+            if (track->mute || s->recording == t || !drum_enabled(track, n->pitch)) continue;
+            int hit_step = (uint64_t)onset / LAB_STEP % loop_steps;
+            if (s->drum_control) s->drum_control(s->context, LAB_PARAMETERS, t, hit_step, 0);
+            send(s, t, n->pitch, n->velocity);
+        }
+    }
+    if (s->drum_control) s->drum_control(s->context, LAB_PARAMETERS, t, step % loop_steps, 0);
+}
+
 void lab_dispatch(LabSequencer *s)
 {
     if (!s->playing) return;
     for (int t = 0; t < LAB_TRACKS; ++t) {
         LabTrack *track = &s->project.tracks[t];
+        if (track->kind == TRACK_DRUM) {
+            drum_dispatch(s, t);
+            continue;
+        }
         LabPlayback *p = &s->playback[t];
         for (int i = 0; i < LAB_NOTES; ++i) {
             LabDeadline *d = &p->deadlines[i];
@@ -192,6 +228,8 @@ void lab_stop(LabSequencer *s)
     s->playing = false;
     for (int t = 0; t < LAB_TRACKS; ++t) release_track(s, t);
     lab_swing(s);
+    if (s->drum_control) s->drum_control(s->context, LAB_PARAMETERS, LAB_DRUM, -1, 0);
+    if (s->drum_control) s->drum_control(s->context, LAB_DRUM_RESET, LAB_DRUM, 0, 0);
 }
 
 void lab_transport(LabSequencer *s)
@@ -240,6 +278,21 @@ static void record(LabSequencer *s, int t, LabSource source, int pitch, int velo
 
 void lab_live(LabSequencer *s, int t, LabSource source, int pitch, int velocity)
 {
+    if (t < 0 || t >= LAB_TRACKS || pitch < 0 || pitch > 127) return;
+    LabTrack *track = &s->project.tracks[t];
+    if (track->kind == TRACK_DRUM) {
+        if (!velocity || instrument_voice(instrument_descriptor(track->engine), pitch) < 0) return;
+        if (!s->playing && s->armed == t) lab_transport(s);
+        unsigned captured = s->captured;
+        record(s, t, source, pitch, velocity);
+        if (s->captured > captured)
+            s->take[s->captured - 1].note.duration = 1;
+        double straight = phrase_unwarp(s->position, s->effective[t]);
+        int step = s->playing ? (int)((uint64_t)straight / LAB_STEP % (s->project.bars * LAB_STEPS)) : -1;
+        if (s->drum_control) s->drum_control(s->context, LAB_PARAMETERS, t, step, 0);
+        if (!track->mute && drum_enabled(track, pitch)) send(s, t, pitch, velocity);
+        return;
+    }
     LabPlayback *p = &s->playback[t];
     if (velocity && !s->playing && s->armed == t) lab_transport(s);
     bool before = sounding(p, pitch);
@@ -283,10 +336,11 @@ void lab_release_source(LabSequencer *s, int t, LabSource source)
 
 void lab_change_patch(LabSequencer *s, int t, int id)
 {
-    const LabPatch *patch = lab_patch(id);
+    if (t < 0 || t >= LAB_SYNTHS) return;
+    const InstrumentPatch *patch = lab_patch(id);
     if (!patch || id == s->project.tracks[t].patch) return;
-    int patches[LAB_TRACKS];
-    for (int u = 0; u < LAB_TRACKS; ++u)
+    int patches[LAB_SYNTHS];
+    for (int u = 0; u < LAB_SYNTHS; ++u)
         patches[u] = u == t ? id : s->project.tracks[u].patch;
     if (!lab_patches_fit(patches)) return;
     release_track(s, t);
@@ -298,17 +352,34 @@ void lab_change_patch(LabSequencer *s, int t, int id)
     ++s->revision;
 }
 
+bool lab_change_engine(LabSequencer *s, int t, EngineId id)
+{
+    const InstrumentDescriptor *d = instrument_descriptor(id);
+    LabTrack *track = &s->project.tracks[t];
+    if (!d || d->kind != track->kind || id == track->engine ||
+        s->armed == t || s->recording == t) return false;
+    if (s->drum_control) s->drum_control(s->context, LAB_DRUM_RESET, t, 0, 0);
+    track->engine = id;
+    track->patch = d->patches[0].id;
+    if (s->drum_control) s->drum_control(s->context, LAB_DRUM_RESET, t, 0, 0);
+    ++s->revision;
+    return true;
+}
+
 void lab_level(LabSequencer *s, int t, int level)
 {
     s->project.tracks[t].level = level;
-    s->output(s->context, LAB_LEVEL, t, level, 0);
+    if (t < LAB_SYNTHS) s->output(s->context, LAB_LEVEL, t, level, 0);
     ++s->revision;
 }
 
 void lab_mute(LabSequencer *s, int t)
 {
     s->project.tracks[t].mute ^= 1;
-    if (s->project.tracks[t].mute) release_track(s, t);
+    if (s->project.tracks[t].mute) {
+        release_track(s, t);
+        if (t == LAB_DRUM && s->drum_control) s->drum_control(s->context, LAB_DRUM_RESET, t, 0, 0);
+    }
     ++s->revision;
 }
 
@@ -319,11 +390,13 @@ void lab_install(LabSequencer *s, const LabProject *project)
     for (int t = 0; t < LAB_TRACKS; ++t) {
         lab_release_source(s, t, LAB_KEYBOARD);
         lab_release_source(s, t, LAB_MIDI);
+        if (t >= LAB_SYNTHS) continue;
         if (s->project.tracks[t].patch != project->tracks[t].patch)
             s->output(s->context, LAB_PATCH, t, project->tracks[t].patch, 0);
         s->output(s->context, LAB_LEVEL, t, project->tracks[t].level, 0);
     }
     s->project = *project;
+    if (s->drum_control) s->drum_control(s->context, LAB_DRUM_RESET, LAB_DRUM, 0, 0);
     s->position = 0;
     lab_swing(s);
     ++s->revision;
