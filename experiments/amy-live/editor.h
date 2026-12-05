@@ -1,0 +1,18 @@
+#ifndef AMY_EDITOR_H
+#define AMY_EDITOR_H
+#include "sequencer.h"
+
+typedef struct {
+    int track, bar, step, tone, octave;
+    unsigned clip_count;
+    LabNote clipboard[LAB_NOTES];
+} LabEditor;
+
+typedef enum {
+    ED_ADD, ED_DELETE, ED_PITCH, ED_VELOCITY, ED_DURATION,
+    ED_COPY, ED_PASTE, ED_TRANSPOSE
+} LabEdit;
+
+int lab_tones(const LabEditor *, const LabProject *, int slots[LAB_NOTES]);
+const char *lab_edit(LabEditor *, LabSequencer *, LabEdit, int value);
+#endif

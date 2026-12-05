@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "external_settings.h"
+#include "midi_bytes.h"
 #include "miniacid_engine.h"
 #include <algorithm>
 #include <array>
@@ -9,28 +10,17 @@
 
 namespace model {
 
-struct MidiMessage { uint8_t status, first, second; };
+using MidiMessage = MidiBytesMessage;
 
 class MidiParser {
 public:
     template<typename Handler>
     void byte(uint8_t value, Handler receive) {
-        if (value >= 0xf8) return; // Real-time bytes do not cancel running status.
-        if (value & 0x80) {
-            status_ = value < 0xf0 ? value : 0;
-            count_ = 0;
-            return;
-        }
-        if (!status_) return;
-        const auto kind = status_ & 0xf0;
-        data_[count_++] = value;
-        if (count_ == (kind == 0xc0 || kind == 0xd0 ? 1 : 2)) {
-            receive(MidiMessage{status_, data_[0], data_[1]});
-            count_ = 0;
-        }
+        MidiMessage message;
+        if (midi_bytes_feed(&parser_, value, &message)) receive(message);
     }
 private:
-    uint8_t status_ = 0, count_ = 0, data_[2]{};
+    MidiBytesParser parser_{};
 };
 
 inline constexpr uint8_t synth_cc[] = {74, 71, 79, 75, 70, 72, 7, 91, 92};

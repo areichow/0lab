@@ -19,3 +19,8 @@ build/amy-live/test-zero-keys
 build/amy-live/test-input
 build/amy-live/test-phrase
 build/amy-live/probe
+cc -std=c11 -Wall -Wextra -Werror -Isrc/model -Iexperiments/amy-zero-live \
+    experiments/amy-live/test_lab.c experiments/amy-live/project.c experiments/amy-live/project_file.c \
+    experiments/amy-live/phrase.c experiments/amy-live/sequencer.c experiments/amy-live/editor.c \
+    experiments/amy-live/midi_route.c experiments/amy-zero-live/midi_port.c -lm -lutil -o build/amy-live/test-lab
+build/amy-live/test-lab

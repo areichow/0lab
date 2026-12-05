@@ -1,0 +1,59 @@
+#ifndef AMY_SEQUENCER_H
+#define AMY_SEQUENCER_H
+#include "project.h"
+
+typedef enum { LAB_KEYBOARD, LAB_MIDI, LAB_SOURCES } LabSource;
+typedef enum { LAB_ATTACK, LAB_RELEASE, LAB_PATCH, LAB_LEVEL } LabSound;
+typedef void (*LabOutput)(void *, LabSound, int track, int pitch_or_patch, int velocity);
+
+typedef struct {
+    uint64_t next;
+    double onset;
+    bool active;
+} LabDeadline;
+
+typedef struct {
+    LabDeadline deadlines[LAB_NOTES];
+    uint8_t sequence[128];
+    bool held[LAB_SOURCES][128], sustained[128], pedal;
+} LabPlayback;
+
+typedef struct {
+    LabNote note;
+    double start;
+    int source;
+} LabCapture;
+
+typedef struct {
+    LabProject project;
+    LabPlayback playback[LAB_TRACKS];
+    LabCapture take[LAB_NOTES];
+    unsigned captured, dropped, revision;
+    bool take_failed, playing;
+    int armed, recording, effective[LAB_TRACKS];
+    double position, anchor;
+    uint64_t frame, anchor_frame, pair;
+    LabOutput output;
+    void *context;
+} LabSequencer;
+
+void lab_init(LabSequencer *, LabOutput, void *);
+void lab_install(LabSequencer *, const LabProject *);
+void lab_advance(LabSequencer *, uint64_t frame);
+void lab_dispatch(LabSequencer *);
+void lab_transport(LabSequencer *);
+void lab_stop(LabSequencer *);
+void lab_arm(LabSequencer *, int track);
+void lab_live(LabSequencer *, int track, LabSource, int pitch, int velocity);
+void lab_pedal(LabSequencer *, int track, bool down);
+void lab_all_notes(LabSequencer *, int track);
+void lab_release_source(LabSequencer *, int track, LabSource);
+void lab_change_patch(LabSequencer *, int track, int id);
+void lab_level(LabSequencer *, int track, int level);
+void lab_mute(LabSequencer *, int track);
+void lab_tempo(LabSequencer *, int bpm);
+void lab_swing(LabSequencer *);
+int lab_insert(LabSequencer *, int track, LabNote);
+void lab_remove(LabSequencer *, int track, int slot);
+void lab_pitch(LabSequencer *, int track, int slot, int pitch);
+#endif

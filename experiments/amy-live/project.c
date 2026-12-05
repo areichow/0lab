@@ -3,7 +3,7 @@
 
 const LabPatch lab_patches[] = {
     {31,6,"Synth Bass I"}, {18,6,"Xylophone"}, {4,6,"Moving Strings"},
-    {14,6,"Juno Elect Piano I"}, {129,9,"DX7 Brass 2"}, {135,9,"DX7 Piano 1"},
+    {14,6,"Juno Elect Piano I"}, {129,8,"DX7 Brass 2"}, {135,8,"DX7 Piano 1"},
 };
 const unsigned lab_patch_count = sizeof lab_patches / sizeof *lab_patches;
 
@@ -60,6 +60,15 @@ void lab_project_demo(LabProject *p)
     }
 }
 
+static bool track_name_valid(const char name[13])
+{
+    const char *end = memchr(name, 0, 13);
+    if (!end || !name[0] || name[0] == ' ') return false;
+    for (const char *c = name; c < end; ++c)
+        if (*c < ' ' || *c > '~') return false;
+    return true;
+}
+
 bool lab_project_valid(const LabProject *p)
 {
     if (p->bars != LAB_BARS || p->bpm < 40 || p->bpm > 240 ||
@@ -69,7 +78,7 @@ bool lab_project_valid(const LabProject *p)
     for (int t = 0; t < LAB_TRACKS; ++t) {
         const LabTrack *track = &p->tracks[t];
         const LabPatch *patch = lab_patch(track->patch);
-        if (!patch || !track->name[0] || !memchr(track->name, 0, sizeof track->name) ||
+        if (!patch || !track_name_valid(track->name) ||
             track->level < 0 || track->level > 100 || track->mute < 0 || track->mute > 1 ||
             track->channel < 1 || track->channel > 16 ||
             (track->swing && (track->swing < 50 || track->swing > 75))) return false;
