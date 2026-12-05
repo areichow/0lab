@@ -41,11 +41,23 @@ static void simulated(App *a){ uint64_t f=a->frame;
  if(a->stage==3 && f>=88200){ zero_keys_event(&a->keys,EV_KEY,KEY_X,0); zero_keys_event(&a->keys,EV_KEY,KEY_N,0); zero_keys_event(&a->keys,EV_KEY,KEY_W,0); zero_keys_event(&a->keys,EV_KEY,KEY_R,0); a->stage++; }
  if(a->stage==4 && f>=209475){ zero_keys_event(&a->keys,EV_KEY,KEY_2,1); zero_keys_event(&a->keys,EV_KEY,KEY_W,1); zero_keys_event(&a->keys,EV_KEY,KEY_E,1); a->stage++; }
  if(a->stage==5 && f>=220500){ zero_keys_event(&a->keys,EV_KEY,KEY_8,1); a->stage++; }
- if(a->stage==6 && f>=308700){ zero_keys_event(&a->keys,EV_KEY,KEY_0,1); a->stage++; }
+ if(a->stage==6 && f>=308700){ zero_keys_event(&a->keys,EV_KEY,KEY_5,1); a->stage++; }
+ if(a->stage==7 && f>=386000){ zero_keys_event(&a->keys,EV_KEY,KEY_W,1); zero_keys_event(&a->keys,EV_KEY,KEY_E,1); a->stage++; }
+ if(a->stage==8 && f>=397000){ zero_keys_event(&a->keys,EV_KEY,KEY_W,0); zero_keys_event(&a->keys,EV_KEY,KEY_E,0); a->stage++; }
+ if(a->stage==9 && a->phrase.seq[0][60] && a->phrase.seq[1][68]){
+    zero_keys_event(&a->keys,EV_KEY,KEY_ENTER,1);
+    zero_keys_event(&a->keys,EV_KEY,KEY_4,1);
+    zero_keys_event(&a->keys,EV_KEY,KEY_8,1);
+    a->stage++;
+ }
+ if(a->stage==10 && f>=600000 && a->phrase.bpm==125 && a->phrase.effective[1]==55){
+    zero_keys_event(&a->keys,EV_KEY,KEY_0,1);
+    a->stage++;
+ }
 }
 static void audio(ma_device *d,void *output,const void *input,ma_uint32 frames){ (void)input; App *a=d->pUserData; int16_t *out=output; uint64_t t=now();
  pthread_mutex_lock(&a->lock);
- for(unsigned i=0;i<frames;i++) { if(a->pos==256){ uint64_t begin=now(); a->phrase.frame=a->frame; if(a->smoke) simulated(a); while(a->rd!=a->wr) phrase_event(&a->phrase,a->q[a->rd++%QCAP]); phrase_tick(&a->phrase,a->frame); memcpy(a->pcm,adapter_block(),sizeof(a->pcm)); a->frame+=256; a->blocks++; a->pos=0; uint64_t elapsed=now()-begin; if(elapsed>a->render_max_ns)a->render_max_ns=elapsed; }
+ for(unsigned i=0;i<frames;i++) { if(a->pos==256){ uint64_t begin=now(); phrase_advance(&a->phrase,a->frame); if(a->smoke) simulated(a); while(a->rd!=a->wr) phrase_event(&a->phrase,a->q[a->rd++%QCAP]); phrase_tick(&a->phrase,a->frame); memcpy(a->pcm,adapter_block(),sizeof(a->pcm)); a->frame+=256; a->blocks++; a->pos=0; uint64_t elapsed=now()-begin; if(elapsed>a->render_max_ns)a->render_max_ns=elapsed; }
   out[2*i]=a->pcm[2*a->pos]; out[2*i+1]=a->pcm[2*a->pos+1]; if(out[2*i]||out[2*i+1]) { a->nonzero++; if(a->frame>=198450 && a->frame<209475) a->loop_nonzero++; if(a->frame>=209475 && a->frame<220500) a->layer_nonzero++; } a->pos++; }
  a->callbacks++; uint64_t elapsed=now()-t; if(elapsed>a->delivery_max_ns)a->delivery_max_ns=elapsed; pthread_mutex_unlock(&a->lock);
 }
@@ -61,11 +73,43 @@ G('0',"01110100011001110101110011000101110"); G('1',"001000110000100001000010000
 } }
 static void pixel(Screen *s,int x,int y,int on){ if(x<0||y<0||x>=(int)s->v.xres||y>=(int)s->v.yres)return; unsigned bytes=s->v.bits_per_pixel/8; size_t off=(size_t)(y+s->v.yoffset)*s->f.line_length+(x+s->v.xoffset)*bytes; if(off+bytes>s->size)return; unsigned val=on?(((1u<<s->v.red.length)-1)<<s->v.red.offset)|(((1u<<s->v.green.length)-1)<<s->v.green.offset)|(((1u<<s->v.blue.length)-1)<<s->v.blue.offset):0; memcpy(s->map+off,&val,bytes); }
 static void line(Screen *s,int y,const char *str){ for(int x=0;*str;str++,x+=12){ const char *g=glyph(*str); for(int j=0;j<7;j++)for(int i=0;i<5;i++)for(int dy=0;dy<2;dy++)for(int dx=0;dx<2;dx++)pixel(s,x+i*2+dx,y+j*2+dy,g[j*5+i]=='1'); } }
-static void screen_draw(Screen *s,App *a){ char text[100]; pthread_mutex_lock(&a->lock); const char *state[]={"STOP","ARMED","RECORD","PLAY"}; unsigned beat=(a->phrase.state==PH_PLAYING||a->phrase.state==PH_RECORDING)?(unsigned)(((a->phrase.frame-a->phrase.origin)%PHRASE_LOOP)/PHRASE_BEAT):0; int part=a->keys.input.part,oct=a->keys.input.octave; PhraseState status=a->phrase.state; pthread_mutex_unlock(&a->lock); memset(s->map,0,s->size); snprintf(text,sizeof text,"AMY PART %c OCT %d",'A'+part,oct); line(s,0,text); snprintf(text,sizeof text,"%s BAR %u BEAT %u",state[status],beat/4+1,beat%4+1); line(s,22,text); line(s,44,"1/2 PART 3/4 OCT"); line(s,66,"5 REC 6 PLAY 7 CLEAR"); line(s,88,"8 STOP 9 PANIC 0 QUIT"); line(s,110,"Z X C V B N M Q W E"); line(s,132,"R T Y U I O P"); }
+static void screen_draw(Screen *s, App *a)
+{
+    static const char *states[] = {"STOP","ARMED","RECORD","PLAY"};
+    char text[40];
+    pthread_mutex_lock(&a->lock);
+    int part = a->keys.input.part, octave = a->keys.input.octave;
+    int bpm = a->phrase.bpm, song = a->phrase.song_swing;
+    int setting = a->phrase.swing[part], swing = a->phrase.effective[part];
+    unsigned beat = phrase_beat(&a->phrase);
+    PhraseState status = phrase_state(&a->phrase,part);
+    bool timing = a->keys.timing;
+    pthread_mutex_unlock(&a->lock);
+    memset(s->map,0,s->size);
+    snprintf(text,sizeof text,"AMY LAB %c OCT %d BPM %d",'A'+part,octave,bpm);
+    line(s,0,text);
+    snprintf(text,sizeof text,"%s BAR %u BEAT %u",states[status],beat/4+1,beat%4+1);
+    line(s,21,text);
+    snprintf(text,sizeof text,"%s %d SONG %d",setting ? "OVERRIDE" : "INHERIT",swing,song);
+    line(s,42,text);
+    if (timing) {
+        line(s,63,"1/2 TRACK 3/4 BPM");
+        line(s,84,"5/6 SONG SWING");
+        line(s,105,"7/8 TRACK SWING");
+        line(s,126,"9 INHERIT 0 QUIT");
+        line(s,147,"ENTER PLAY CONTROLS");
+    } else {
+        line(s,63,"1/2 TRACK 3/4 OCT");
+        line(s,84,"5 ARM 6 PLAY 7 CLEAR");
+        line(s,105,"8 STOP 9 PANIC 0 QUIT");
+        line(s,126,"NOTES ZXCVBNMQWERTYUIOP");
+        line(s,147,"ENTER TIMING CONTROLS");
+    }
+}
 int main(int argc,char **argv){ App a={0}; a.pos=256; a.smoke=argc>1&&!strcmp(argv[1],"--smoke"); int startup=argc>1&&!strcmp(argv[1],"--startup-test"); pthread_mutex_init(&a.lock,0); zero_keys_init(&a.keys,emit,&a); phrase_init(&a.phrase,synth,0); signal(SIGINT,signal_quit); signal(SIGTERM,signal_quit);
  int kb=keyboard(); if(kb<0){perror("tca8418 keyboard");return 1;} Screen screen={.fd=-1}; if(screen_open(&screen)){perror("framebuffer");close(kb);return 1;}
- adapter_start(); ma_context context; ma_backend backend=ma_backend_pulseaudio; ma_context_config cc=ma_context_config_init(); cc.pulse.pApplicationName="ZeroAcid AMY"; ma_result result=ma_context_init(&backend,1,&cc,&context); if(result!=MA_SUCCESS){fprintf(stderr,"context %s\n",ma_result_description(result));return 1;}
+ adapter_start(); ma_context context; ma_backend backend=ma_backend_pulseaudio; ma_context_config cc=ma_context_config_init(); cc.pulse.pApplicationName="AMY Lab"; ma_result result=ma_context_init(&backend,1,&cc,&context); if(result!=MA_SUCCESS){fprintf(stderr,"context %s\n",ma_result_description(result));return 1;}
  ma_device_config config=ma_device_config_init(ma_device_type_playback); config.sampleRate=44100; config.playback.format=ma_format_s16; config.playback.channels=2; config.periodSizeInFrames=256; config.periods=3; config.dataCallback=audio; config.pUserData=&a; ma_device device; result=ma_device_init(&context,&config,&device); if(result!=MA_SUCCESS){fprintf(stderr,"device %s\n",ma_result_description(result));return 1;}
  fprintf(stderr,"audio backend=pulseaudio default_sink internal_rate=%u internal_channels=%u period=%u periods=%u AMY_block=256\n",device.playback.internalSampleRate,device.playback.internalChannels,device.playback.internalPeriodSizeInFrames,device.playback.internalPeriods);
  if(ma_device_start(&device)!=MA_SUCCESS){fprintf(stderr,"audio start failed\n");return 1;} uint64_t begin=now(); while(!quit){ struct input_event ev; while(read(kb,&ev,sizeof ev)==sizeof ev){ pthread_mutex_lock(&a.lock); zero_keys_event(&a.keys,ev.type,ev.code,ev.value); pthread_mutex_unlock(&a.lock); } screen_draw(&screen,&a); pthread_mutex_lock(&a.lock); int done=a.keys.quit; pthread_mutex_unlock(&a.lock); if(done || (startup && now()-begin>2000000000ull))break; struct timespec delay={0,50000000}; nanosleep(&delay,0); }
- ma_device_uninit(&device); struct rusage ru; getrusage(RUSAGE_SELF,&ru); fprintf(stderr,"callbacks=%llu blocks=%llu frames=%llu nonzero_frames=%llu loop_nonzero=%llu layer_nonzero=%llu render_max_us=%.2f callback_max_us=%.2f queue_overflows=%u rss_kib=%ld cpu_user_s=%.3f cpu_system_s=%.3f backend_underruns=unavailable\n",(unsigned long long)a.callbacks,(unsigned long long)a.blocks,(unsigned long long)a.frame,(unsigned long long)a.nonzero,(unsigned long long)a.loop_nonzero,(unsigned long long)a.layer_nonzero,a.render_max_ns/1000.,a.delivery_max_ns/1000.,a.over,ru.ru_maxrss,ru.ru_utime.tv_sec+ru.ru_utime.tv_usec/1e6,ru.ru_stime.tv_sec+ru.ru_stime.tv_usec/1e6); adapter_stop(); ma_context_uninit(&context); munmap(screen.map,screen.size); close(screen.fd); close(kb); return a.smoke && (!a.loop_nonzero || !a.layer_nonzero || a.stage<7) ? 1:0; }
+ ma_device_uninit(&device); struct rusage ru; getrusage(RUSAGE_SELF,&ru); fprintf(stderr,"callbacks=%llu blocks=%llu frames=%llu nonzero_frames=%llu loop_nonzero=%llu layer_nonzero=%llu render_max_us=%.2f callback_max_us=%.2f queue_overflows=%u rss_kib=%ld cpu_user_s=%.3f cpu_system_s=%.3f backend_underruns=unavailable smoke_stage=%d bpm=%d track_B_swing=%d\n",(unsigned long long)a.callbacks,(unsigned long long)a.blocks,(unsigned long long)a.frame,(unsigned long long)a.nonzero,(unsigned long long)a.loop_nonzero,(unsigned long long)a.layer_nonzero,a.render_max_ns/1000.,a.delivery_max_ns/1000.,a.over,ru.ru_maxrss,ru.ru_utime.tv_sec+ru.ru_utime.tv_usec/1e6,ru.ru_stime.tv_sec+ru.ru_stime.tv_usec/1e6,a.stage,a.phrase.bpm,a.phrase.effective[1]); adapter_stop(); ma_context_uninit(&context); munmap(screen.map,screen.size); close(screen.fd); close(kb); return a.smoke && (!a.loop_nonzero || !a.layer_nonzero || a.stage<11) ? 1:0; }

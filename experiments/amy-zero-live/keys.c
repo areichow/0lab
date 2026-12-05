@@ -19,14 +19,23 @@ void zero_keys_event(ZeroKeys *z, unsigned type, unsigned code, int value) {
     int index=pitch(code);
     if(index>=0) { input_key(in,index,value!=0,value==2); return; }
     if(value!=1) return;
+    if (code == KEY_ENTER) { z->timing = !z->timing; return; }
+    if (z->timing && code >= KEY_3 && code <= KEY_9) {
+        static const EventType actions[] = {TEMPO_STEP,TEMPO_STEP,SONG_SWING_STEP,
+            SONG_SWING_STEP,TRACK_SWING_STEP,TRACK_SWING_STEP,TRACK_INHERIT};
+        static const int changes[] = {-5,5,-5,5,-5,5,0};
+        unsigned i = code - KEY_3;
+        in->emit(in->context,(Event){actions[i],in->part,changes[i]});
+        return;
+    }
     switch(code) {
         case KEY_1: in->part=0; break;
         case KEY_2: in->part=1; break;
         case KEY_3: if(in->octave>0) in->octave--; break;
         case KEY_4: if(in->octave<8) in->octave++; break;
-        case KEY_5: in->emit(in->context,(Event){ARM_RECORD,0,0}); break;
+        case KEY_5: in->emit(in->context,(Event){ARM_RECORD,in->part,0}); break;
         case KEY_6: in->emit(in->context,(Event){TRANSPORT,0,0}); break;
-        case KEY_7: in->emit(in->context,(Event){CLEAR_PHRASE,0,0}); break;
+        case KEY_7: in->emit(in->context,(Event){CLEAR_PHRASE,in->part,0}); break;
         case KEY_8: input_stop(in,in->part); break;
         case KEY_9: input_panic(in); break;
         case KEY_0: input_panic(in); z->quit=true; break;

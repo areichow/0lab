@@ -28,14 +28,14 @@ static void run(const char *name, int a, int b) {
     uint64_t times[MEASURE], sumsq=0, nonzero=0; unsigned over=0, max_held[2]={0}, full_blocks[2]={0}; Counter counts={0}; Phrase phrase;
     adapter_start(); phrase_init(&phrase,output,&counts);
     if(a) for(unsigned beat=0;beat<8;beat++) for(int n=0;n<4;n++)
-        phrase.notes[phrase.count++]=(PhraseNote){0,chords[beat][n],beat*PHRASE_BEAT,PHRASE_BEAT*3/4,false,false};
+        phrase.notes[phrase.count++]=(PhraseNote){.part=0,.note=chords[beat][n],.start=beat*PHRASE_BEAT,.duration=PHRASE_BEAT*3/4};
     if(a) phrase_event(&phrase,(Event){TRANSPORT,0,0});
     uint64_t next_on=0, next_off=0; int active=0, notes[2]={0}; unsigned step=0;
     for(unsigned block=0;block<WARMUP+MEASURE;block++) {
         uint64_t start=timestamp(), frame=(uint64_t)block*PHRASE_BLOCK;
-        phrase.frame=frame;
+        phrase_advance(&phrase,frame);
         if(b && active && frame>=next_off) { for(int n=0;n<2;n++) phrase_event(&phrase,(Event){NOTE_OFF,1,notes[n]}); active=0; }
-        if(b && frame>=next_on) { notes[0]=72+(int)(step%4)*2; notes[1]=notes[0]+4; for(int n=0;n<2;n++) phrase_event(&phrase,(Event){NOTE_ON,1,notes[n]}); active=1; next_off=(uint64_t)step*PHRASE_BEAT+PHRASE_BEAT*3/4; next_on=(uint64_t)(++step)*PHRASE_BEAT; }
+        if(b && frame>=next_on) { notes[0]=72+(int)(step%4)*2; notes[1]=notes[0]+4; for(int n=0;n<2;n++) phrase_event(&phrase,(Event){NOTE_ON,1,notes[n]}); active=1; next_off=(uint64_t)step*22050+22050*3/4; next_on=(uint64_t)(++step)*22050; }
         phrase_tick(&phrase,frame);
         const int16_t *pcm=adapter_block();
         uint64_t elapsed=timestamp()-start;

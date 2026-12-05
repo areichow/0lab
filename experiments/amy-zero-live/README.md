@@ -1,26 +1,43 @@
-# AMY on the physical Zero
+# AMY Lab on the Zero
 
-Build the standalone arm64 executable from the repository root using the pinned `.local/amy` checkout, `.cache/miniaudio-src`, BSP sysroot and cross compiler already used by the project:
+AMY Lab 0.1.0 runs as a separate user app under `~/.local/opt/amy-lab/`. Build and install from the workstation using the pinned AMY checkout, cached miniaudio, CardputerZero BSP and cross compiler:
 
 ```sh
 experiments/amy-zero-live/build.sh .local/amy
+experiments/amy-zero-live/install.sh
 ```
 
-It verifies AMY revision `d91a2b53ed25c3e56b4845a3a135067d3a0f45f1`. The executable uses the existing AMY adapter, phrase clock and ownership, with a separate fbdev screen, raw evdev keyboard reader and miniaudio PulseAudio output. It does not modify the shipping build or installed package. The ARM ELF is dynamically linked to libc and libm and loads the PulseAudio backend at runtime.
-
-From the workstation, stage and start the interactive instrument with this command (it re-stages after tmpfs is cleared):
+Launch from Windows or the workstation with a terminal attached:
 
 ```sh
-experiments/amy-zero-live/run.sh --interactive
+ssh -t rev@zero ~/.local/opt/amy-lab/start
 ```
 
-The single SSH session verifies `/dev/shm` is tmpfs, checks for named tests, confirms APPLaunch is active, stages and verifies the binary, stops APPLaunch, and restores it after quit. It polls for kernel warnings during and after the run, uses a 15-minute interactive bound and does not retry on failure. Process-name screening cannot find every possible test; coordinate before starting. Connection loss or a kernel stall can prevent restoration; the owner may need to restore APPLaunch with `ssh rev@zero 'systemctl --user start APPLaunch.service'`. The script records phase times and returns a small report after the run.
+Keep the SSH session open during the audition. The script uses the user’s PipeWire PulseAudio socket, stops APPLaunch if active, and restores it when AMY Lab exits. Press **0** on the Zero to quit. The SSH install provides the launch entry point and version and checksum files.
 
-The screen shows part, octave, state, bar and beat. The pitched order is `Z X C V B N M Q W E R T Y U I O P`, starting at C of the selected octave. Number keys **1/2** select part, **3/4** change octave, **5** arms record, **6** toggles transport, **7** clears, **8** stops the part, **9** panics, and **0** panics and quits back to APPLaunch. On the inspected device the keyboard was `tca8418c` at `/dev/input/event3`; it is discovered by name because the event number can change. Physical key events and rollover are not yet verified.
+| Key | Play card | Timing card |
+| --- | --- | --- |
+| 1 / 2 | Select track A / B | Select track A / B |
+| 3 / 4 | Octave down / up | Tempo down / up 5 BPM |
+| 5 / 6 | Arm selected track / transport toggle | Song swing down / up 5 points |
+| 7 / 8 | Clear selected track / stop selected track | Track swing down / up 5 points |
+| 9 | Panic | Set selected track to Inherit |
+| 0 | Quit | Quit |
+| Enter | Timing card | Play card |
 
-For a 30-second audition: press 1, then 5; hold **Z–B–Q** for the proposed C-major chord and release it. Play additional A notes, wait for the two-bar loop to return, press 2, and play B over A. Press 8 to stop B, 6 to stop the loop, and 0 to quit. Verify that all three Z–B–Q presses and releases register and that all chord tones sound: keyboard rollover requires physical fingers and ears. A note held through the recording boundary retains live ownership; sequenced and live notes sharing a pitch release only when both owners are done. The fixed 120 BPM phrase is unchanged; the future musical-time, tempo and per-track swing requirements are preserved in the [benchmark handoff](../amy-zero-bench/README.md).
+The pitched keys `Z X C V B N M Q W E R T Y U I O P` work on both cards. Press **1, 5**, then play and release **Z–B–Q** and add another chord before the first loop returns. Press **2, 5**, wait for B to show RECORD at the next downbeat, then play a B phrase. Press **Enter, 6, 6** to set song swing to 60% from its default. Select A with **1** and press **7** twice to set it explicitly to 50%. Switch to **2** and press **9** to keep B inheriting 60%, or adjust B independently with **7/8**. Press **4** during playback to raise tempo to 125 BPM. Press **Enter, 6** to stop, or **0** from either card to return to APPLaunch.
 
-## Physical trial, 2026-12-04
+Arming clears only the selected track. The first played note on an armed empty song starts the clock. With transport running, a take begins at the next two-bar downbeat and captures attacks for two bars. An outstanding key release can extend past the wrap, up to a full loop measured from its attack. Part Stop cancels that track’s current take or arm and releases its voices until its next scheduled attack. Transport Stop finishes the take and releases sequence owners while live notes can continue. Panic releases both live and sequenced ownership, stops transport and retains the phrases. Key-up retains the originating track and pitch. The phrase is held in memory during the session.
+
+Notes use 96,000 ticks per quarter note at 44.1 kHz with 256-frame audio blocks. Each eighth-note pair has fixed endpoints. Two linear segments place the midpoint at the effective swing percentage. Recording applies the inverse to presses and releases. At 120 BPM, swing 50% places the second sixteenth at 125 ms and swing 60% at 150 ms, with both reaching the pair endpoint at 250 ms before block rounding. The same map can be used for future track automation. A live tempo step anchors the current musical position at the current audio frame and changes the rate from there. Swing edits take effect at the next pair boundary, with the card showing the requested setting and current effective track percentage. A sounding note retains its musical end, whose dispatch follows the current tempo and the swing effective in its end pair. Separate sequence and live ownership prevent premature release when keys overlap. Deadlines use the absolute timeline and round up to a block. The steady-tempo 100-loop trace measured a worst delay of 254 frames.
+
+## Installed verification
+
+The installed ARM64 executable at `/home/rev/.local/opt/amy-lab/amy-lab` belongs to `rev` and has SHA-256 `04561a37f173596d9cf46286d9543d98cbe08b1aa3698b614be9ae4367c734a9`. Installation verified the binary and start script hashes. The installed smoke completed its second-track take and dual-track playback, changed tempo to 125 BPM and applied B swing at 55%, then followed the mapper’s **0** quit path. It delivered 602,112 frames in 2,352 callbacks, with zero input queue overflows and maximum render and callback times of 856.87 and 867.24 µs. Backend underruns were unavailable. Two subsequent interactive launches using the installed SSH entry point ended with Ctrl+C and restored APPLaunch. SSH remained connected during all three runs. The workstation uses `-F /dev/null` to bypass a local SSH configuration permissions error.
+
+The host timing and ownership tests, desktop PCM comparison, Zero key mapper and host benchmark passed. Physical chord rollover and speaker listening remain for the owner.
+
+## Historical physical trial, 2026-12-04 (6919dc9)
 
 Binary SHA-256 `15d01e64a08f819359a0521188a4990180c4f51ffe21cf41b4a2743662225a6d`, boot `bb4d0f40-493b-49aa-8d97-dc9bd080a518`. One bounded session staged in verified tmpfs with no named competing test, stopped APPLaunch once and verified it active after restoration. No new kernel warnings were reported by the checks after each trial run. The smoke used the real framebuffer, discovered keyboard, phrase scheduler, AMY renderer and audio backend, but injected key events **directly into the mapper**; it did not test physical evdev delivery. It idled, recorded and released two four-note A chords, let the first return, layered two B notes, stopped B and quit. The separate startup test exercised the normal no-script path for two seconds.
 

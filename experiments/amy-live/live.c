@@ -34,17 +34,17 @@ static void test_events(App *a) {
         phrase_event(p,(Event){ARM_RECORD,0,0});
         phrase_event(p,(Event){NOTE_ON,0,60}); phrase_event(p,(Event){NOTE_ON,0,64}); phrase_event(p,(Event){NOTE_ON,0,67}); a->test_stage++;
     }
-    if(a->test_stage==1 && f>=PHRASE_BEAT) {
+    if(a->test_stage==1 && f>=22050) {
         phrase_event(p,(Event){NOTE_OFF,0,60}); phrase_event(p,(Event){NOTE_OFF,0,64}); phrase_event(p,(Event){NOTE_OFF,0,67}); a->test_stage++;
     }
-    if(a->test_stage==2 && f>=PHRASE_LOOP+11025) { if(!a->test_reference) phrase_event(p,(Event){NOTE_ON,1,72}); a->test_stage++; }
-    if(a->test_stage==3 && f>=PHRASE_LOOP+20000) { if(!a->test_reference) phrase_event(p,(Event){NOTE_OFF,1,72}); a->test_stage++; }
+    if(a->test_stage==2 && f>=176400u+11025) { if(!a->test_reference) phrase_event(p,(Event){NOTE_ON,1,72}); a->test_stage++; }
+    if(a->test_stage==3 && f>=176400u+20000) { if(!a->test_reference) phrase_event(p,(Event){NOTE_OFF,1,72}); a->test_stage++; }
 }
 static void callback(void *ctx, Uint8 *stream, int len) {
     App *a=ctx; Uint64 begin=SDL_GetPerformanceCounter(); int16_t *out=(int16_t *)stream; int frames=len/4;
     for(int n=0;n<frames;n++) {
         if(a->pos==BLOCK) {
-            a->phrase.frame=a->rendered;
+            phrase_advance(&a->phrase,a->rendered);
             while(a->read!=a->write) phrase_event(&a->phrase,a->queue[a->read++ % CAPACITY]);
             if(a->test_phrase) test_events(a);
             phrase_tick(&a->phrase,a->rendered);
@@ -123,10 +123,10 @@ int main(int argc,char **argv) {
             if(e.type==SDL_WINDOWEVENT && e.window.event==SDL_WINDOWEVENT_FOCUS_LOST) input_panic(&a.input);
             if(e.type==SDL_KEYDOWN || e.type==SDL_KEYUP) { int down=e.type==SDL_KEYDOWN; SDL_Scancode k=e.key.keysym.scancode; int idx=key_index(k);
                 if(idx>=0) input_key(&a.input,idx,down,e.key.repeat);
-                else if(down && !e.key.repeat) { if(k==SDL_SCANCODE_1) a.input.part=0; else if(k==SDL_SCANCODE_2) a.input.part=1; else if(k==SDL_SCANCODE_UP && a.input.octave<8) a.input.octave++; else if(k==SDL_SCANCODE_DOWN && a.input.octave>0) a.input.octave--; else if(k==SDL_SCANCODE_SPACE) input_stop(&a.input,a.input.part); else if(k==SDL_SCANCODE_ESCAPE) input_panic(&a.input); else if(k==SDL_SCANCODE_F1) emit(&a,(Event){ARM_RECORD,0,0}); else if(k==SDL_SCANCODE_RETURN) emit(&a,(Event){TRANSPORT,0,0}); else if(k==SDL_SCANCODE_BACKSPACE) emit(&a,(Event){CLEAR_PHRASE,0,0}); }
+                else if(down && !e.key.repeat) { if(k==SDL_SCANCODE_1) a.input.part=0; else if(k==SDL_SCANCODE_2) a.input.part=1; else if(k==SDL_SCANCODE_UP && a.input.octave<8) a.input.octave++; else if(k==SDL_SCANCODE_DOWN && a.input.octave>0) a.input.octave--; else if(k==SDL_SCANCODE_SPACE) input_stop(&a.input,a.input.part); else if(k==SDL_SCANCODE_ESCAPE) input_panic(&a.input); else if(k==SDL_SCANCODE_F1) emit(&a,(Event){ARM_RECORD,a.input.part,0}); else if(k==SDL_SCANCODE_RETURN) emit(&a,(Event){TRANSPORT,0,0}); else if(k==SDL_SCANCODE_BACKSPACE) emit(&a,(Event){CLEAR_PHRASE,a.input.part,0}); }
             }
         } SDL_LockAudioDevice(a.device);
-            PhraseState state=a.phrase.state; unsigned beat=(state==PH_PLAYING || state==PH_RECORDING)?(unsigned)(((a.phrase.frame-a.phrase.origin)%PHRASE_LOOP)/PHRASE_BEAT):0; unsigned dropped=a.phrase.dropped;
+            PhraseState state=phrase_state(&a.phrase,a.input.part); unsigned beat=phrase_beat(&a.phrase); unsigned dropped=a.phrase.dropped;
             SDL_UnlockAudioDevice(a.device);
             display(renderer,face,&a.input,state,beat,dropped); SDL_Delay(16); }
         input_panic(&a.input); SDL_Delay(30);

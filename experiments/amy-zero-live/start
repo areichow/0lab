@@ -1,0 +1,38 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+export PULSE_SERVER="unix:$XDG_RUNTIME_DIR/pulse/native"
+exec 9>"$XDG_RUNTIME_DIR/amy-lab.lock"
+flock -n 9 || { echo 'AMY Lab is already running' >&2; exit 1; }
+case "${1:-}" in
+    '') limit=900 ;;
+    --smoke|--startup-test) limit=25 ;;
+    *) exit 2 ;;
+esac
+
+restore=0
+runner=
+cleanup() {
+    if [ -n "$runner" ]; then
+        kill -TERM "$runner" 2>/dev/null || :
+        wait "$runner" 2>/dev/null || :
+    fi
+    if [ "$restore" -eq 1 ]; then
+        systemctl --user start APPLaunch.service &&
+            systemctl --user is-active APPLaunch.service || return 1
+    fi
+}
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+if systemctl --user is-active --quiet APPLaunch.service; then
+    restore=1
+    systemctl --user stop APPLaunch.service
+fi
+timeout -k 2 "$limit" ./amy-lab "$@" &
+runner=$!
+wait "$runner"
+runner=
