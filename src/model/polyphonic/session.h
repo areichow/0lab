@@ -18,7 +18,7 @@ public:
     bool playing() const { return seq.playing; }
     void install(const LabProject&);
     void panic();
-    void render(int16_t*, size_t);
+    bool render(int16_t*, size_t);
     void midi(const uint8_t*, size_t);
     void disconnect_midi();
     void enable_midi();
@@ -36,12 +36,17 @@ private:
     };
     void queue(Event);
     void consume();
-    void drum_parameters(int step);
+    void parameters(int track, int step);
     instrument::Instrument& active_drum();
     std::array<std::unique_ptr<instrument::Instrument>, DRUM_KITS> drums_;
     std::array<std::array<int, DRUM_CONTROLS>, DRUM_KITS> applied_{};
-    int parameter_step_ = -2, parameter_engine_ = 0, tempo_ = 0;
-    unsigned parameter_revision_ = 0;
+    struct ParameterState {
+        int step = -2, engine = 0, pattern = -1, level = -1;
+        unsigned revision = 0;
+    };
+    std::array<ParameterState, LAB_TRACKS> parameters_{};
+    int tempo_ = 0;
+    uint64_t tail_end_ = 0;
     uint32_t drum_mutes_ = 0;
     float synth_[PHRASE_BLOCK]{}, drum_[PHRASE_BLOCK]{};
 

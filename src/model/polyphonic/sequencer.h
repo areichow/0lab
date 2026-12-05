@@ -11,14 +11,13 @@ typedef enum { LAB_ATTACK, LAB_RELEASE, LAB_PATCH, LAB_LEVEL, LAB_PARAMETERS, LA
 typedef void (*LabOutput)(void *, LabSound, int track, int pitch_or_patch, int velocity);
 
 typedef struct {
-    uint64_t next;
-    double onset;
+    bool sent;
     bool active;
 } LabDeadline;
 
 typedef struct {
     LabDeadline deadlines[LAB_NOTES];
-    uint8_t sequence[128];
+    uint16_t sequence[128];
     bool held[LAB_SOURCES][128], sustained[128], pedal;
 } LabPlayback;
 
@@ -35,7 +34,10 @@ typedef struct {
     unsigned captured, dropped, revision;
     bool take_failed, playing;
     int armed, recording, effective[LAB_TRACKS];
+    int sound, queued, entry, repeat, take_pattern;
     double position, anchor;
+    uint64_t origin;
+    bool song_finished, take_playback;
     uint64_t frame, anchor_frame, pair;
     LabOutput output, drum_control;
     void *context;
@@ -46,6 +48,10 @@ void lab_install(LabSequencer *, const LabProject *);
 void lab_advance(LabSequencer *, uint64_t frame);
 void lab_dispatch(LabSequencer *);
 void lab_transport(LabSequencer *);
+bool lab_start_entry(LabSequencer *, int entry);
+bool lab_select_playback(LabSequencer *, int slot);
+void lab_pattern_changed(LabSequencer *, int track);
+int lab_playing_step(const LabSequencer *, int track);
 void lab_stop(LabSequencer *);
 void lab_arm(LabSequencer *, int track);
 void lab_live(LabSequencer *, int track, LabSource, int pitch, int velocity);

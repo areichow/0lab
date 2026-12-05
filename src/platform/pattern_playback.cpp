@@ -46,9 +46,13 @@ public:
         return write_.load(std::memory_order_relaxed) - read_.load(std::memory_order_acquire);
     }
 
-    void push(const int16_t* samples, uint32_t count) {
+    void push(const int16_t* samples, uint32_t count, bool capture_end) {
         const auto write = write_.load(std::memory_order_relaxed);
         for (uint32_t i = 0; i < count; ++i) data_[(write + i) % kCapacity] = samples[i];
+        if (capture_end && recording_.active()) {
+            capture_frame_.store(write + count, std::memory_order_relaxed);
+            capture_generation_.store(recording_.generation(), std::memory_order_release);
+        }
         write_.store(write + count, std::memory_order_release);
     }
 
@@ -76,7 +80,15 @@ public:
         missing_frames_ += frames - count;
         read_.store(read + count, std::memory_order_release);
         timeline_.presented.store(first_ + read + count, std::memory_order_release);
-        recording_.capture(samples, frames);
+        const auto generation = capture_generation_.load(std::memory_order_acquire);
+        const auto until_end = capture_frame_.load(std::memory_order_relaxed) - read;
+        if (generation && until_end <= count) {
+            capture_generation_.store(0, std::memory_order_relaxed);
+            if (generation == recording_.generation()) {
+                recording_.capture(samples, until_end);
+                recording_.stop();
+            } else recording_.capture(samples, frames);
+        } else recording_.capture(samples, frames);
         if (measure_) {
             callback_peak_ = std::max(callback_peak_, Clock::now() - start);
             ++callbacks_;
@@ -97,6 +109,7 @@ private:
     const uint32_t first_;
     std::array<int16_t, kCapacity> data_{};
     std::atomic<uint32_t> read_{0};
+    std::atomic<uint32_t> capture_frame_{0}, capture_generation_{0};
     std::atomic<uint32_t> write_{0};
     uint32_t missing_frames_ = 0;
     const bool measure_;
@@ -304,8 +317,9 @@ void PatternPlayback::run() {
             for (uint32_t i = 0; i < target_frames / block_frames; ++i) {
                 if (queue.queued_for_producer() > target_frames - block_frames) break;
                 const auto start = measure ? Clock::now() : Clock::time_point{};
-                if (!pattern_.try_render(block.data(), block.size())) break;
-                queue.push(block.data(), block.size());
+                bool capture_end = false;
+                if (!pattern_.try_render(block.data(), block.size(), &capture_end)) break;
+                queue.push(block.data(), block.size(), capture_end);
                 if (measure) {
                     const auto elapsed = Clock::now() - start;
                     render_peak = std::max(render_peak, elapsed);

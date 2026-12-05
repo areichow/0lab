@@ -22,6 +22,8 @@ class Hotkeys {
     static constexpr Binding bindings_[] = {
         {"global", "polyphonic", "Ctrl+J"},
         {"polyphonic", "next_card", "Alt+M"}, {"polyphonic", "previous_card", "Alt+L"},
+        {"polyphonic", "patterns", "Ctrl+B"}, {"polyphonic", "arrangement", "Ctrl+T"},
+        {"polyphonic", "transport_mode", "Ctrl+P"},
         {"polyphonic", "track_a", "1"}, {"polyphonic", "track_b", "2"},
         {"polyphonic", "track_drums", "6"},
         {"polyphonic", "octave_down", "3"}, {"polyphonic", "octave_up", "4"},
@@ -45,12 +47,25 @@ class Hotkeys {
         {"poly_auto", "point_add", "H"}, {"poly_auto", "point_remove", "Backspace"},
         {"poly_midi", "enable_midi", "M"},
         {"poly_files", "save", "1"}, {"poly_files", "save_as", "2"},
-        {"poly_files", "load", "3"}, {"poly_files", "demo", "4"},
+        {"poly_files", "load", "3"}, {"poly_files", "demo", "4"}, {"poly_files", "example_song", "D"},
+        {"poly_edit", "rotate_right", "Alt+F"}, {"poly_edit", "rotate_left", "Alt+V"},
+        {"poly_edit", "bar_previous", "Shift+S"}, {"poly_auto", "bar_previous", "Shift+S"},
+        {"poly_patterns", "pattern_previous", "A"}, {"poly_patterns", "pattern_next", "D"},
+        {"poly_patterns", "pattern_new", "N"}, {"poly_patterns", "pattern_duplicate", "J"},
+        {"poly_patterns", "pattern_rename", "F"}, {"poly_patterns", "pattern_delete", "Backspace"},
+        {"poly_patterns", "pattern_playback", "G"}, {"poly_patterns", "queue_cancel", "X"},
+        {"poly_patterns", "pattern_up", "K"}, {"poly_patterns", "pattern_down", "L"},
+        {"poly_song", "entry_previous", "A"}, {"poly_song", "entry_next", "D"},
+        {"poly_song", "entry_add", "H"}, {"poly_song", "entry_remove", "Backspace"},
+        {"poly_song", "entry_pattern", "G"}, {"poly_song", "entry_up", "K"},
+        {"poly_song", "entry_down", "L"}, {"poly_song", "entry_play", "Enter"},
+        {"poly_song", "song_loop", "Ctrl+L"},
         {"global", "setup", "Ctrl+U"}, {"global", "quit", "Ctrl+Q"},
         {"global", "record", "Ctrl+R"}, {"global", "save", "Ctrl+S"},
         {"global", "play", "Space"}, {"global", "song_mode", "Ctrl+P"},
         {"global", "help", "Esc"}, {"global", "previous_subpage", "Alt+L"},
         {"global", "next_subpage", "Alt+M"},
+        {"global", "previous_card_alias", "Ctrl+K"}, {"global", "next_card_alias", "Ctrl+N"},
         {"global", "previous_page", "["}, {"global", "next_page", "]"},
         {"global", "tempo_down", "K"}, {"global", "tempo_up", "L"},
         {"global", "master_down", "-"}, {"global", "master_up", "="},
@@ -168,6 +183,15 @@ public:
     }
 
     bool resolve(const std::string& context, platform::KeyboardEvent& key) const {
+        if (context != "dialog" && context != "setup") {
+            const int navigation = card_alias(key);
+            if (navigation) {
+                const bool repeat = key.repeat;
+                key = *parse(navigation < 0 ? "Ctrl+Up" : "Ctrl+Down");
+                key.repeat = repeat;
+                return true;
+            }
+        }
         bool original = false;
         for (const auto& item : bindings_) {
             const std::string scope = item.context;
@@ -202,10 +226,8 @@ public:
                 if (scope == item.context &&
                     equal(key, *parse(label(std::string(scope) + "." + item.action, item.factory))))
                     return item.action;
-        if (!key.shift && key.ctrl && !key.alt && !key.meta) {
-            if (key.key == LV_KEY_UP) return "previous_card";
-            if (key.key == LV_KEY_DOWN) return "next_card";
-        }
+        const int navigation = card_alias(key);
+        if (navigation) return navigation < 0 ? "previous_card" : "next_card";
         return {};
     }
 
@@ -236,13 +258,18 @@ public:
                 if (action == "field") continue;
             }
             if (context == "poly_kit" || context == "poly_auto") {
-                if (action == "field") description = "Next scope (kit or voice)";
+                if (action == "field" && drums) description = "Next scope (kit or voice)";
                 if (action == "decrease") description = "Lower value";
                 if (action == "increase") description = "Raise value";
             }
+            if (context == "poly_patterns" && (action == "decrease" || action == "increase"))
+                description = action == "increase" ? "Double pattern length" : "Halve pattern length";
+            if (context == "poly_song" && (action == "decrease" || action == "increase"))
+                description = action == "increase" ? "Increase repeats" : "Decrease repeats";
+            if (context == "poly_song" && action == "live") continue;
             auto binding = label(name, item.factory);
-            if (name == "polyphonic.previous_card") binding = "Ctrl+Up / " + binding;
-            if (name == "polyphonic.next_card") binding = "Ctrl+Down / " + binding;
+            if (name == "polyphonic.previous_card") binding = "Ctrl+Up / " + label("global.previous_card_alias", "Ctrl+K") + " / " + binding;
+            if (name == "polyphonic.next_card") binding = "Ctrl+Down / " + label("global.next_card_alias", "Ctrl+N") + " / " + binding;
             result.push_back({name, std::move(description), std::move(binding)});
         }
         return result;
@@ -253,6 +280,8 @@ public:
         if (found != labels_.end()) return found->second;
         if (name == "polyphonic.next_card") return label("global.next_subpage", factory);
         if (name == "polyphonic.previous_card") return label("global.previous_subpage", factory);
+        if (name == "polyphonic.transport_mode") return label("global.song_mode", factory);
+        if (name == "poly_song.song_loop") return label("song.loop", factory);
         return factory;
     }
 
@@ -261,13 +290,14 @@ public:
         for (const auto& item : bindings_) {
             const std::string scope = item.context;
             if (scope != "global" && scope != "dialog" && scope != context) continue;
+            if (std::string_view(item.action).find("_card_alias") != std::string_view::npos) continue;
             // The individual parameter cards supply the meanings of these pairs.
             if (scope == "drum_settings" || scope == "synth_output") continue;
             const auto action = scope + "." + item.action;
             auto description = descriptionFor(item);
             auto binding = label(action, item.factory);
-            if (action == "global.previous_subpage") binding = "Ctrl+Up / " + binding;
-            if (action == "global.next_subpage") binding = "Ctrl+Down / " + binding;
+            if (action == "global.previous_subpage") binding = "Ctrl+Up / " + label("global.previous_card_alias", "Ctrl+K") + " / " + binding;
+            if (action == "global.next_subpage") binding = "Ctrl+Down / " + label("global.next_card_alias", "Ctrl+N") + " / " + binding;
             result.push_back({action, std::move(description), std::move(binding)});
         }
         return result;
@@ -275,6 +305,14 @@ public:
 
     std::string errors;
 private:
+    int card_alias(const platform::KeyboardEvent& key) const {
+        if (equal(key, *parse(label("global.previous_card_alias", "Ctrl+K"))) ||
+            equal(key, *parse("Ctrl+Up"))) return -1;
+        if (equal(key, *parse(label("global.next_card_alias", "Ctrl+N"))) ||
+            equal(key, *parse("Ctrl+Down"))) return 1;
+        return 0;
+    }
+
     static std::string descriptionFor(const Binding& binding) {
         const std::string action = binding.action;
         if (action == "previous_subpage") return "Previous card";

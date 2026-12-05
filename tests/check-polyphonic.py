@@ -67,7 +67,7 @@ class DeviceKeyboard:
         fcntl.ioctl(self.fd, 0x40045564, 1)
         for code in sorted(set(KEY.values())):
             fcntl.ioctl(self.fd, 0x40045565, code)
-        packet = struct.pack("=80sHHHHi", b"ZeroAcid workflow keyboard", 3, 1, 1, 1, 0)
+        packet = struct.pack("=80sHHHHi", b"tca8418 ZeroAcid workflow keyboard", 3, 1, 1, 1, 0)
         os.write(self.fd, packet + bytes(64*16))
         fcntl.ioctl(self.fd, 0x5501)
         time.sleep(.4)
@@ -155,8 +155,8 @@ poly_edit.step_right=Right
                 now = resource.getrusage(resource.RUSAGE_CHILDREN)
                 print(f"wall={time.monotonic()-start:.3f}s CPU={now.ru_utime-before.ru_utime+now.ru_stime-before.ru_stime:.3f}s peak_child_rss={now.ru_maxrss}KiB", flush=True)
 
-    def wait(self, predicate, what):
-        deadline = time.monotonic() + 7
+    def wait(self, predicate, what, timeout=7):
+        deadline = time.monotonic() + timeout
         while not predicate():
             if time.monotonic() > deadline or self.app.poll() is not None:
                 raise RuntimeError(f"Waiting for {what}")
@@ -177,6 +177,20 @@ poly_edit.step_right=Right
                   "audio open")
         time.sleep(.15)
 
+    def recording_ready(self):
+        for path in self.wavs.glob("*.wav"):
+            with path.open("rb") as stream:
+                header = stream.read(44)
+            if len(header) == 44 and int.from_bytes(header[40:44], "little"):
+                return True
+        return False
+
+    def asset_project(self, name):
+        assets = Path(__file__).resolve().parents[1] / "assets/projects"
+        if self.user and not assets.is_dir():
+            assets = Path("/usr/share/zeroacid/projects")
+        return assets / f"{name}.zpoly"
+
     def capture(self, path):
         with wave.open(str(path), "rb") as wav:
             assert wav.getframerate() == 44100 and wav.getnchannels() == 1 and wav.getsampwidth() == 2
@@ -189,11 +203,11 @@ poly_edit.step_right=Right
 
 def inspect(project):
     text = project.read_text()
-    assert text.startswith("ZEROACID POLYPHONIC 2\nsong 125 60 2 1 ")
-    a, b, drums, kits = text.split("\nend\n")
-    assert "track a melody amy 31 100 0 1 0 0 Bass" in a
-    assert "track b melody amy 135 75 0 2 55 0 Chords" in b
-    assert "track c drum 6w6 0 80 0 10 65 0 Drums" in drums
+    assert text.startswith("ZEROACID POLYPHONIC 3\nsong 125 60 1 ")
+    a, b, drums = (text.split(f"notes {t}\n")[1].split("end\n")[0] for t in "abc")
+    assert "track a melody amy 31 100 0 1 0 0 Bass" in text
+    assert "track b melody amy 135 75 0 2 55 0 Chords" in text
+    assert "track c drum 6w6 0 80 0 10 65 0 Drums" in text
     def notes(track):
         return [list(map(int, line.split()[1:])) for line in track.splitlines()
                 if line.startswith("note ")]
@@ -203,9 +217,9 @@ def inspect(project):
     drum_notes = notes(drums)
     assert {(n[-2], n[-1]) for n in drum_notes} >= {(36, 73), (38, 41), (46, 113), (42, 100)}
     assert sum(n[-2] == 42 for n in drum_notes) >= 2
-    assert "base bd_tune 36 41" in kits
-    assert "auto bd_decay 36 16 34" in kits, kits
-    assert "auto bd_decay 36 17 19" in kits, kits
+    assert "base bd_tune 36 41" in text
+    assert "auto bd_decay 36 16 34" in text, text
+    assert "auto bd_decay 36 17 19" in text, text
     return text
 
 
@@ -324,11 +338,135 @@ def run_dense(trial, master):
         trial.capture(new_recording)
 
 
+def navigation(trial):
+    shipped = trial.asset_project("groove-demo")
+    for label, next_card, previous in (("factory-keys", "Alt+m", "Alt+l"),
+                                        ("remapped-keys", "Alt+m", "Alt+z"),
+                                        ("alternate-keys", "Ctrl+n", "Ctrl+k")):
+        if label == "remapped-keys":
+            with trial.config.open("a") as config:
+                config.write("global.previous_subpage=Alt+Z\n")
+        with trial.launch(label):
+            trial.enter()
+            trial.keys(next_card, previous, previous, "4")
+            trial.wait(lambda: "Groove demo loaded" in trial.log.read_text(), f"{label} previous card")
+            trial.keys(next_card, next_card, previous, "x",
+                       "Ctrl+s", *label.replace("-", ""), "Return")
+            saved = trial.project.with_name(label.replace("-", "").upper() + ".zpoly")
+            trial.wait(saved.exists, f"{label} keyboard edit")
+            data = saved.read_text()
+            def pitch_velocity(notes):
+                return [tuple(map(int, line.split()[-2:])) for line in notes.splitlines()
+                        if line.startswith("note ")]
+            old = shipped.read_text().split("track a ", 1)[1].split("end\n", 1)[0]
+            after = (data.split("notes a\n", 1)[1] if "notes a\n" in data else
+                     data.split("track a ", 1)[1]).split("end\n", 1)[0]
+            assert pitch_velocity(after) == pitch_velocity(old) + [(49, 96)], label
+            trial.keys("Ctrl+q")
+
+
+def profile_rss(trial):
+    status = Path(f"/proc/{trial.app.pid}/status").read_text()
+    print(next(line for line in status.splitlines() if line.startswith("VmHWM:")), flush=True)
+
+
+def song_variation(trial):
+    with trial.launch("arrange"):
+        trial.enter()
+        trial.keys("Alt+l", "d")
+        trial.wait(lambda: "Example song loaded" in trial.log.read_text(), "example song")
+        trial.keys("Ctrl+b", "j", *"custom", "Return")
+        trial.keys("Ctrl+e", "6", "Backspace", "Right", "Ctrl+g", "1", "z")
+        trial.keys("Ctrl+t", "d", "h", "8", "l", "k")
+        trial.keys("Ctrl+e")
+        trial.card(3)
+        trial.keys(*(["8"] * 24), "Ctrl+s", *"roundtrip", "Return")
+        trial.wait(trial.project.exists, "saved arrangement")
+        trial.keys("Ctrl+q")
+    text = trial.project.read_text()
+    assert text.splitlines()[1].startswith("song 240 ")
+    assert "pattern 4 5 2 CUSTOM\n" in text
+    assert [line for line in text.splitlines() if line.startswith("entry ")] == [
+        "entry 2 1", "entry 1 2", "entry 5 2", "entry 3 1", "entry 4 1",
+    ]
+    main = text.split("pattern 0 1 2 Main\n")[1].split("endpattern\n")[0]
+    custom = text.split("pattern 4 5 2 CUSTOM\n")[1].split("endpattern\n")[0]
+    for track in ("a", "c"):
+        assert main.split(f"notes {track}\n")[1].split("end\n")[0] != custom.split(f"notes {track}\n")[1].split("end\n")[0]
+    with trial.launch("reopen"):
+        trial.enter()
+        trial.keys("Alt+z", "3", *"roundtrip", "Return")
+        trial.wait(lambda: "Loaded ROUNDTRIP" in trial.log.read_text(), "reopened arrangement")
+        trial.keys("Ctrl+s", "Ctrl+r")
+        trial.wait(trial.recording_ready, "complete song WAV", timeout=22)
+        profile_rss(trial)
+        trial.keys("Ctrl+q")
+    assert text == trial.project.read_text()
+    (recording,) = trial.wavs.glob("*.wav")
+    trial.capture(recording)
+    with wave.open(str(recording), "rb") as wav:
+        # 14 bars at 240 BPM plus a one-second tail and the output queue lead.
+        assert 15.0 <= wav.getnframes() / 44100 <= 15.3, wav.getnframes()
+        if not trial.user:
+            pcm = wav.readframes(wav.getnframes())
+            disk = (trial.root / "reopen.pcm").read_bytes()
+            samples = array.array("h", disk)
+            assert pcm in disk or pcm in samples[::2].tobytes()
+
+
+def dense_song(trial, master):
+    example = trial.asset_project("arrangement-demo").read_text()
+    tracks = example.split("pattern ", 1)[0].splitlines()[2:]
+    dense = ["ZEROACID POLYPHONIC 3", "song 240 55 1 3841 3 0 1 1 0 2 2", *tracks]
+    for slot in range(2):
+        dense.append(f"pattern {slot} {slot+1} 8 DENSE{slot+1}")
+        note_id = slot * 1920 + 1
+        for t, pitches in zip("abc", ((48, 52, 55, 59), (60, 64, 67, 71), (36, 38, 42, 46, 45, 50, 49))):
+            dense.append(f"notes {t}")
+            for i, (step, pitch) in enumerate((step, pitch) for step in range(128) for pitch in pitches):
+                dense.append(f"note {i} {note_id} {step*24000} {1 if t == 'c' else 12000} {pitch+slot if t != 'c' else pitch} 64")
+                note_id += 1
+            dense.append("end")
+        dense.extend(["kit c 6w6", "auto oh_decay 46 0 22", "auto oh_decay 46 63 127",
+                      "endkit", "kit c 8w8", "endkit", "kit c 9w9", "endkit",
+                      "level a", "point 31 52", "end", "level b", "point 127 44", "end", "endpattern"])
+    dense.extend(["entry 1 1", "entry 2 1"])
+    trial.project.parent.mkdir(parents=True)
+    trial.project.write_text("\n".join(dense) + "\n")
+    if trial.user:
+        for path in (trial.root / "data", trial.root / "data/zeroacid", trial.project.parent, trial.project):
+            os.chown(path, trial.user.pw_uid, trial.user.pw_gid)
+    with trial.launch("dense-song"):
+        trial.enter()
+        trial.keys("Alt+l", "3", *"roundtrip", "Return", "Ctrl+e", "Ctrl+r")
+        trial.wait(lambda: "Loaded ROUNDTRIP" in trial.log.read_text(), "dense song")
+        started = time.monotonic()
+        for i in range(160):
+            os.write(master, bytes((0x90, 48+i%4, 90, 0x91, 60+i%4, 91, 0x99, 36, 88)))
+            if i % 25 == 0:
+                trial.keys("6", "Right", "g", "8", "7")
+            time.sleep(.045)
+            os.write(master, bytes((0x80, 48+i%4, 0, 0x81, 60+i%4, 0, 0x89, 36, 0)))
+            time.sleep(.037)
+        trial.wait(trial.recording_ready, "dense song WAV", timeout=12)
+        print(f"Dense capture elapsed {time.monotonic()-started:.3f}s", flush=True)
+        profile_rss(trial)
+        trial.keys("Ctrl+q", "Ctrl+q")
+    (recording,) = trial.wavs.glob("*.wav")
+    trial.capture(recording)
+    with wave.open(str(recording), "rb") as wav:
+        assert 17.0 <= wav.getnframes() / 44100 <= 17.3, wav.getnframes()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("binary", type=lambda value: str(Path(value).resolve()))
     parser.add_argument("--zero", action="store_true")
-    parser.add_argument("--dense", action="store_true", help="Profile a bounded groove for each kit")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dense", action="store_true", help="Profile a bounded groove for each kit")
+    mode.add_argument("--song", action="store_true", help="Arrange a variation and capture the reopened song")
+    mode.add_argument("--dense-song", action="store_true", help="Profile two dense eight-bar patterns")
+    mode.add_argument("--keys-only", action="store_true", help="Check the default and remapped card navigation")
     parser.add_argument("--physical-midi", action="store_true",
                         help="Require the CH345 adapter after reopening on the Zero")
     options = parser.parse_args()
@@ -345,7 +483,13 @@ def main():
             source = Path(__file__).resolve().with_name("polyphonic-sdl-input.c")
             with (DeviceKeyboard() if user else DesktopKeyboard(root, source)) as keyboard:
                 trial = Trial(root, options.binary, keyboard, user, os.ttyname(slave), options.physical_midi)
-                (run_dense if options.dense else run)(trial, master)
+                if options.keys_only:
+                    navigation(trial)
+                elif options.song:
+                    song_variation(trial)
+                else:
+                    check = dense_song if options.dense_song else run_dense if options.dense else run
+                    check(trial, master)
     finally:
         os.close(master)
         os.close(slave)

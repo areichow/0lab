@@ -19,7 +19,7 @@ typedef enum {
     ED_COPY, ED_PASTE, ED_TRANSPOSE
 } LabEdit;
 
-int lab_tones(const LabEditor *, const LabProject *, int slots[LAB_NOTES]);
+int lab_tones(const LabEditor *, const LabPattern *, int slots[LAB_NOTES]);
 const char *lab_edit(LabEditor *, LabSequencer *, LabEdit, int value);
 #ifdef __cplusplus
 }

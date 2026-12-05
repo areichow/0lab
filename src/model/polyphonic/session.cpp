@@ -31,20 +31,42 @@ void PolyphonicSession::output(void* context, LabSound event, int track, int ite
     switch (event) {
         case LAB_ATTACK: engine.note_on(track, item, velocity); break;
         case LAB_RELEASE: engine.note_off(track, item); break;
-        case LAB_PATCH: engine.patch(track, item); break;
-        case LAB_LEVEL: engine.level(track, item); break;
-        case LAB_PARAMETERS: session.drum_parameters(item); break;
+        case LAB_PATCH:
+            engine.patch(track, item);
+            session.parameters_[track].level = -1;
+            break;
+        case LAB_LEVEL:
+            engine.level(track, item);
+            session.parameters_[track].level = item;
+            break;
+        case LAB_PARAMETERS: session.parameters(track, item); break;
         case LAB_DRUM_RESET:
             engine.release(track);
-            session.parameter_step_ = -2;
+            session.parameters_[track].step = -2;
             session.tempo_ = 0;
             session.drum_mutes_ = 0;
             break;
     }
 }
 
-void PolyphonicSession::drum_parameters(int step) {
-    const auto& track = seq.project.tracks[LAB_DRUM];
+void PolyphonicSession::parameters(int t, int step) {
+    const auto& track = seq.project.tracks[t];
+    const auto& pattern = seq.project.patterns[seq.sound];
+    auto& state = parameters_[t];
+    if (state.step == step && state.engine == track.engine && state.pattern == seq.sound &&
+        state.revision == seq.revision) return;
+    state.step = step;
+    state.engine = track.engine;
+    state.pattern = seq.sound;
+    state.revision = seq.revision;
+    int values[DRUM_CONTROLS];
+    if (t < LAB_SYNTHS) {
+        lab_automation_values(&pattern.levels[t], nullptr, 1, step, values);
+        const int level = values[0] < 0 ? track.level : values[0];
+        if (state.level != level) engine_->level(t, level);
+        state.level = level;
+        return;
+    }
     auto& drum = active_drum();
     if (tempo_ != seq.project.bpm) {
         tempo_ = seq.project.bpm;
@@ -54,18 +76,10 @@ void PolyphonicSession::drum_parameters(int step) {
         drum_mutes_ = track.lane_mutes;
         drum.mute_lanes(drum_mutes_);
     }
-    if (parameter_step_ == step && parameter_engine_ == track.engine &&
-        parameter_revision_ == seq.revision) return;
-    parameter_step_ = step;
-    parameter_engine_ = track.engine;
-    parameter_revision_ = seq.revision;
-
     const int index = track.engine - ENGINE_6W6;
-    const auto& kit = seq.project.kits[index];
     const auto count = drum.descriptor().parameter_count;
     auto& applied = applied_[index];
-    int values[DRUM_CONTROLS];
-    lab_automation_values(&kit, count, step, values);
+    lab_automation_values(&pattern.kits[index], seq.project.base[index], count, step, values);
     for (unsigned i = 0; i < count; ++i) {
         if (values[i] == applied[i]) continue;
         drum.set(i, values[i]);
@@ -90,6 +104,7 @@ void PolyphonicSession::panic() {
     read_ = write_;
     recover_ = false;
     position_ = PHRASE_BLOCK;
+    tail_end_ = 0;
 }
 
 void PolyphonicSession::queue(Event event) {
@@ -148,13 +163,22 @@ void PolyphonicSession::consume() {
     }
 }
 
-void PolyphonicSession::render(int16_t* output, size_t frames) {
+bool PolyphonicSession::render(int16_t* output, size_t frames) {
+    constexpr uint64_t tail_frames = ((44100 + PHRASE_BLOCK - 1) / PHRASE_BLOCK) * PHRASE_BLOCK;
+    bool capture_end = false;
     while (frames) {
         if (position_ == PHRASE_BLOCK) {
             lab_advance(&seq, frame_);
             consume();
             lab_dispatch(&seq);
-            if (!seq.playing) drum_parameters(-1);
+            if (!seq.song_finished) tail_end_ = 0;
+            else if (!tail_end_) tail_end_ = frame_ + tail_frames;
+            if (tail_end_ && frame_ >= tail_end_) {
+                seq.song_finished = false;
+                tail_end_ = 0;
+            }
+            if (!seq.playing && !tail_end_)
+                for (int t = 0; t < LAB_TRACKS; ++t) parameters(t, -1);
             engine_->render(synth_, PHRASE_BLOCK);
             active_drum().render(drum_, PHRASE_BLOCK);
             const auto& track = seq.project.tracks[LAB_DRUM];
@@ -169,8 +193,10 @@ void PolyphonicSession::render(int16_t* output, size_t frames) {
         const auto count = std::min(frames, PHRASE_BLOCK - position_);
         std::copy_n(block_ + position_, count, output);
         position_ += count;
+        if (tail_end_ && frame_ == tail_end_ && position_ == PHRASE_BLOCK) capture_end = true;
         output += count;
         frames -= count;
     }
+    return capture_end;
 }
 }

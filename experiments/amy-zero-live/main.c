@@ -202,9 +202,7 @@ static void snapshot(App *a, View *v)
     v->recording = a->seq.recording;
     int t = a->controls.editor.track;
     v->effective = a->seq.effective[t];
-    unsigned steps = a->seq.project.bars * LAB_STEPS;
-    v->play_step = a->seq.playing ?
-        (uint64_t)phrase_unwarp(a->seq.position, v->effective) / LAB_STEP % steps : -1;
+    v->play_step = lab_playing_step(&a->seq, t);
     v->dropped = a->seq.dropped;
     v->revision = a->seq.revision;
     pthread_mutex_unlock(&a->lock);
@@ -213,10 +211,11 @@ static void snapshot(App *a, View *v)
 static void edit_screen(Screen *s, const View *v)
 {
     const LabEditor *e = &v->controls.editor;
-    const LabTrack *track = &v->project.tracks[e->track];
+    const LabPattern *pattern = &v->project.patterns[0];
+    const LabNote *notes = lab_notes_const(pattern, e->track);
     char text[40], grid[] = "................", markers[] = "                ";
-    for (int i = 0; i < LAB_NOTES; ++i) {
-        LabNote n = track->notes[i];
+    for (int i = 0; i < pattern->used[e->track]; ++i) {
+        LabNote n = notes[i];
         if (n.id && n.start / LAB_BAR == (unsigned)e->bar)
             grid[n.start / LAB_STEP % LAB_STEPS] = '+';
     }
@@ -230,7 +229,7 @@ static void edit_screen(Screen *s, const View *v)
     line(s, 55, text);
     snprintf(text, sizeof text, "Bar %d Step %02d Oct %d", e->bar+1, e->step+1, e->octave);
     line(s, 19, text);
-    int slots[LAB_NOTES], count = lab_tones(e, &v->project, slots);
+    int slots[LAB_NOTES], count = lab_tones(e, pattern, slots);
     if (!count) line(s, 74, "Empty step");
     else {
         int tone = lab_clamp(e->tone, 0, count-1);
@@ -238,9 +237,9 @@ static void edit_screen(Screen *s, const View *v)
         size_t used = 0;
         for (int i = first; i < count && i < first+5; ++i)
             used += snprintf(text+used, sizeof text-used, "%c%03u ",
-                             i == tone ? '>' : ' ', track->notes[slots[i]].pitch);
+                             i == tone ? '>' : ' ', notes[slots[i]].pitch);
         line(s, 74, text);
-        LabNote n = track->notes[slots[tone]];
+        LabNote n = notes[slots[tone]];
         snprintf(text, sizeof text, "%d/%d Vel %u Dur %u",
                  tone+1, count, n.velocity, n.duration);
         line(s, 92, text);

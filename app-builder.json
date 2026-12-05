@@ -2,10 +2,10 @@
   "app_name": "ZeroAcid",
   "package_name": "zeroacid",
   "version": "0.2.1",
-  "description": "Miniacid pattern and song editor for CardputerZero",
+  "description": "Groovebox and polyphonic song sequencer for CardputerZero",
   "store": {
-    "summary": "Edit miniacid bass, drum, and song patterns on CardputerZero.",
-    "description": "A keyboard-controlled acid instrument with two 303 lines, drums, automation, and a song arranger.",
+    "summary": "Write grooves and arrange songs on CardputerZero.",
+    "description": "A keyboard-controlled groovebox and polyphonic sequencer with AMY bass and chords, three drum engines, a pattern bank, automation, song arrangement, and master WAV capture.",
     "categories": [
       "Media"
     ],

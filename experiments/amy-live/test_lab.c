@@ -26,6 +26,7 @@ typedef struct {
 
 static void output(void *ctx, LabSound what, int track, int pitch, int velocity)
 {
+    if (what == LAB_PARAMETERS) return;
     Trace *trace = ctx;
     assert(trace->count < sizeof trace->events / sizeof *trace->events);
     trace->events[trace->count++] = (Sound){what, track, pitch, velocity, trace->frame};
@@ -83,13 +84,13 @@ static void capacity_and_mute(void)
     lab_stop(&s);
 
     lab_arm(&s, 0);
-    for (int i = 0; i <= LAB_NOTES; ++i) {
+    for (int i = 0; i <= LAB_MELODIC_NOTES; ++i) {
         lab_live(&s, 0, LAB_MIDI, 60, 77);
         lab_live(&s, 0, LAB_MIDI, 60, 0);
     }
     assert(s.take_failed && s.dropped == 1);
     lab_stop(&s);
-    assert(s.project.tracks[0].notes[0].pitch == 55);
+    assert(s.project.patterns[0].melody[0][0].pitch == 55);
 }
 
 int main(void)
@@ -106,14 +107,14 @@ int main(void)
     e.bar = 1;
     lab_edit(&e, &s, ED_PASTE, 0);
     lab_edit(&e, &s, ED_TRANSPOSE, 12);
-    assert(s.project.tracks[0].notes[2].pitch == 48);
-    assert(s.project.tracks[0].notes[2].start == LAB_BAR);
+    assert(s.project.patterns[0].melody[0][2].pitch == 48);
+    assert(s.project.patterns[0].melody[0][2].start == LAB_BAR);
     e.track = 1; e.bar = e.step = 0;
     lab_edit(&e, &s, ED_ADD, 60);
     lab_edit(&e, &s, ED_ADD, 64);
     lab_edit(&e, &s, ED_ADD, 67);
     int slots[LAB_NOTES];
-    assert(lab_tones(&e, &s.project, slots) == 3);
+    assert(lab_tones(&e, &s.project.patterns[0], slots) == 3);
     assert(e.tone == 2);
     lab_transport(&s);
     tick(&s, &trace, 0);
@@ -174,7 +175,7 @@ int main(void)
     tick(&s, &trace, attack + 21 * PHRASE_BLOCK);
     BYTES(65, 0, 69, 0);
     lab_stop(&s);
-    LabNote n = s.project.tracks[1].notes[0];
+    LabNote n = s.project.patterns[0].melody[1][0];
     assert(n.pitch == 65 && n.velocity == 37);
     double back = phrase_warp(n.start, 60) / (120. * PHRASE_BEAT / (60 * 44100));
     assert(fabs(back - (attack - 256 - 176400)) < 1);
@@ -201,8 +202,8 @@ int main(void)
     memset(&s, 0, sizeof s);
     assert(!poly_file_load(dir, "ROUNDTRIP", &s.project));
     for (int t = 0; t < LAB_TRACKS; ++t)
-        for (int i = 0; i < LAB_NOTES; ++i) {
-            const LabNote a = expected.tracks[t].notes[i], b = s.project.tracks[t].notes[i];
+        for (int i = 0; i < lab_note_capacity(t); ++i) {
+            const LabNote a = lab_notes_const(&expected.patterns[0], t)[i], b = lab_notes_const(&s.project.patterns[0], t)[i];
             assert(a.id == b.id && a.pitch == b.pitch && a.velocity == b.velocity &&
                    a.start == b.start && a.duration == b.duration);
         }

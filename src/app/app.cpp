@@ -73,9 +73,9 @@ void quit_requested_observer(lv_observer_t* observer, lv_subject_t* subject) {
 class ShortcutController {
 public:
     ShortcutController(viewmodel::BaseViewModel& model, screen::EditorScreen& editor,
-                       ApplicationConfig& config, std::string path)
+                       ApplicationConfig& config, std::string path, const AssetManager& assets)
         : model_(model), editor_(editor), toast_(lv_layer_top()), config_(config),
-          path_(std::move(path)), setup_(config), hotkeys_(config.hotkeys), poly_(model) {
+          path_(std::move(path)), setup_(config), hotkeys_(config.hotkeys), poly_(model, assets.resolve("projects/arrangement-demo.zpoly").parent_path()) {
         toast_.build();
         zero_keys::shortcut_label = [this](const std::string& name, const char* fallback) {
             return hotkeys_.label(name, fallback);
@@ -139,10 +139,10 @@ private:
         editor_.set_overlay([this](IGfx& gfx) {
             const auto view = poly_.snapshot();
             const auto context = screen::polyphonic_context(view.card);
-            const auto help = poly_help_ ? hotkeys_.poly_help(context, view.project.tracks[view.editor.track].kind == TRACK_DRUM) : std::vector<zero_keys::HelpBinding>{};
+            const auto help = poly_help_ ? hotkeys_.poly_help(context, view.tracks[view.editor.track].kind == TRACK_DRUM) : std::vector<zero_keys::HelpBinding>{};
             std::string shortcuts = hotkeys_.label("polyphonic.next_card", "Alt+M") + " Cards   " +
                 hotkeys_.label("global.help", "Esc") + " Help   " + hotkeys_.label("global.play", "Space") + " Play";
-            screen::draw_polyphonic(gfx, view, model_.external_status(), help, poly_help_page_, shortcuts);
+            screen::draw_polyphonic(gfx, view, model_.external_status(), help, poly_help_page_, shortcuts, model_.is_dark_mode());
         });
     }
 
@@ -177,8 +177,10 @@ private:
         }
         if (hotkeys_.matches("global.record", key)) {
             if (model_.recording_active()) model_.stop_recording();
-            else if (!model_.is_playing())
-                toast_.show("Start transport to record a WAV", view::widgets::ToastTone::Warning, 2200);
+            else if (!model_.is_playing()) {
+                if (!model_.capture_song())
+                    toast_.show("Select a song or start Pattern playback", view::widgets::ToastTone::Warning, 2200);
+            }
             else if (!model_.start_recording())
                 toast_.show("Recording unavailable", view::widgets::ToastTone::Warning, 2200);
         } else if (hotkeys_.matches("global.play", key)) poly_.action("play");
@@ -395,7 +397,7 @@ int Application::run(bool reference_size) {
 
     screen::EditorScreen editor(view_model, assets, reference_size);
     lv_screen_load(editor.root());
-    ShortcutController shortcuts(view_model, editor, config, config_path);
+    ShortcutController shortcuts(view_model, editor, config, config_path, assets);
 
     auto previous_playback = platform::PlaybackState::Stopped;
     bool running = true;

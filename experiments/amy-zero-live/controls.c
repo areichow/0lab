@@ -58,10 +58,10 @@ static void edit_key(LabControls *c, LabSequencer *s, unsigned code)
     switch (code) {
     case KEY_A: case KEY_LEFT: e->step = (e->step + LAB_STEPS - 1) % LAB_STEPS; e->tone = 0; break;
     case KEY_D: case KEY_RIGHT: e->step = (e->step + 1) % LAB_STEPS; e->tone = 0; break;
-    case KEY_S: e->bar = (e->bar + 1) % s->project.bars; e->tone = 0; break;
+    case KEY_S: e->bar = (e->bar + 1) % s->project.patterns[0].bars; e->tone = 0; break;
     case KEY_G: {
         int slots[LAB_NOTES];
-        int count = lab_tones(e, &s->project, slots);
+        int count = lab_tones(e, &s->project.patterns[0], slots);
         e->tone = count ? (e->tone + 1) % count : 0;
         break;
     }

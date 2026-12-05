@@ -85,7 +85,8 @@ struct DrumTrace {
         if (type == LAB_PARAMETERS) {
             int values[DRUM_CONTROLS];
             const auto engine = tap.seq->project.tracks[track].engine;
-            lab_automation_values(&tap.seq->project.kits[engine - ENGINE_6W6],
+            lab_automation_values(&tap.seq->project.patterns[tap.seq->sound].kits[engine - ENGINE_6W6],
+                                  tap.seq->project.base[engine - ENGINE_6W6],
                                   instrument_descriptor(engine)->parameter_count, note, values);
             tap.applied = engine == ENGINE_6W6 ? values[tap.parameter] : -1;
         } else if (type == LAB_ATTACK) tap.hits.emplace_back(note, tap.applied);
@@ -100,8 +101,8 @@ static void verify_automation() {
     assert(trace.parameter >= 0);
     lab_init(&s, DrumTrace::output, &trace);
     s.drum_control = DrumTrace::output;
-    auto& saved = s.project.kits[0];
-    saved.base[trace.parameter] = 25;
+    auto& saved = s.project.patterns[0].kits[0];
+    s.project.base[0][trace.parameter] = 25;
     assert(lab_automation_set(&saved, trace.parameter, 1, 97));
     s.project.tracks[LAB_DRUM].swing = 65;
     for (int pitch : {36, 38})
@@ -158,7 +159,7 @@ static void verify_automation() {
     assert(std::string_view(lab_edit(&edit, &s, ED_PASTE, 0)) == "Cannot paste across track kinds");
     assert(lab_project_valid(&s.project));
     auto invalid = s.project;
-    invalid.kits[0].events[0].parameter = 255;
+    invalid.patterns[0].kits[0].events[0].parameter = 255;
     assert(!lab_project_valid(&invalid));
 }
 
@@ -187,11 +188,11 @@ static void verify_example_decay() {
 static void verify_groove() {
     LabProject groove{};
     assert(!poly_file_load("assets/projects", "groove-demo", &groove));
-    assert(groove.tracks[LAB_DRUM].channel == 10 && groove.kits[0].count == 4);
+    assert(groove.tracks[LAB_DRUM].channel == 10 && groove.patterns[0].kits[0].count == 4);
     // Fill the first step with a four-note chord on each synth and every possible drum lane.
-    for (auto& track : groove.tracks)
-        for (auto& note : track.notes)
-            if (note.start == 0) note = {};
+    for (int t = 0; t < LAB_TRACKS; ++t)
+        for (int i = 0; i < groove.patterns[0].used[t]; ++i)
+            if (auto& note = lab_notes(&groove.patterns[0], t)[i]; note.start == 0) note = {};
     for (int track = 0; track < LAB_SYNTHS; ++track)
         for (uint8_t pitch : {48, 55, 60, 67})
             assert(lab_add(&groove, track, LabNote{0, 0, LAB_STEP * 3, pitch, 127}) >= 0);
@@ -216,7 +217,195 @@ static void verify_groove() {
     }
 }
 
+static void verify_bank() {
+    LabProject p;
+    lab_project_init(&p);
+    assert(lab_pattern_trim(&p.patterns[0], 8, true).notes == 0);
+    for (unsigned step = 0; step < 128; ++step) {
+        for (int t = 0; t < LAB_SYNTHS; ++t)
+            for (uint8_t pitch = 48; pitch < 54; ++pitch)
+                assert(lab_add(&p, t, {0, step * LAB_STEP, LAB_STEP, pitch, 90}) >= 0);
+        for (int lane = 0; lane < DRUM_LANES; ++lane)
+            assert(lab_add(&p, LAB_DRUM,
+                {0, step * LAB_STEP, 1, static_cast<uint8_t>(drum_note(lane)), 90}) >= 0);
+    }
+    const auto& source = p.patterns[0];
+    assert(source.used[0] == LAB_MELODIC_NOTES);
+    assert(source.used[LAB_DRUM] == 128 * DRUM_LANES);
+    const auto next = p.next_id;
+    assert(lab_add(&p, 0, {0, 0, 1, 60, 90}) < 0 && p.next_id == next);
+    assert(lab_automation_set(&p.patterns[0].levels[0], 0, 127, 63));
+    const int copy = lab_pattern_create(&p, 0, "Duplicate", 8);
+    assert(copy == 1);
+    auto& duplicate = p.patterns[copy];
+    lab_pattern_rotate(&duplicate, 0, 1);
+    assert(source.melody[0][0].start == 0 && duplicate.melody[0][0].start == LAB_STEP);
+    assert(duplicate.melody[0][LAB_MELODIC_NOTES - 1].start == 0);
+    assert(source.levels[0].events[0].step == 127 && duplicate.levels[0].events[0].step == 0);
+    assert(duplicate.melody[1][0].start == 0 && duplicate.drums[0].start == 0);
+    duplicate.melody[0][0].duration = LAB_BAR;
+    assert(lab_automation_set(&duplicate.levels[0], 0, 127, 70));
+    const auto trim = lab_pattern_trim(&duplicate, 1, false);
+    assert(trim.notes > 0 && trim.ends == 1 && trim.points == 1 && duplicate.bars == 8);
+    lab_pattern_trim(&duplicate, 1, true);
+    assert(duplicate.bars == 1 && duplicate.melody[0][0].duration == LAB_BAR - LAB_STEP);
+    assert(duplicate.levels[0].count == 1 && source.used[0] == LAB_MELODIC_NOTES);
+    const auto id = duplicate.id;
+    p.entries[0] = {source.id, 1};
+    p.entries[1] = {id, 3};
+    p.entry_count = 2;
+    std::swap(p.entries[0], p.entries[1]);
+    std::swap(p.patterns[0], p.patterns[1]);
+    p.edit = lab_pattern_find(&p, p.playback_id);
+    assert(lab_pattern_find(&p, p.entries[0].pattern) == 0);
+    assert(lab_pattern_references(&p, id) == 1);
+    assert(lab_pattern_delete(&p, 0));
+    assert(p.entry_count == 1 && p.entries[0].pattern == p.playback_id);
+    for (int i = 1; i < LAB_PATTERNS; ++i)
+        assert(lab_pattern_create(&p, -1, "New", 1 << (i % 4)) >= 0);
+    assert(lab_pattern_create(&p, -1, "Full", 1) == -1);
+    assert(lab_pattern_find(&p, id) < 0 && lab_project_valid(&p));
+    std::printf("Project %zu bytes, pattern %zu bytes, sequencer %zu bytes\n",
+                sizeof p, sizeof source, sizeof(LabSequencer));
+}
+
+struct SongTrace {
+    LabSequencer* seq;
+    int level = -1, drum = -1;
+    int control;
+    // frame, event, track, note, effective level or drum parameter
+    std::vector<std::tuple<uint64_t, LabSound, int, int, int>> events;
+    static void output(void* ptr, LabSound event, int track, int item, int) {
+        auto& trace = *static_cast<SongTrace*>(ptr);
+        const auto& s = *trace.seq;
+        const auto& p = s.project.patterns[s.sound];
+        if (event == LAB_PARAMETERS) {
+            int values[DRUM_CONTROLS];
+            if (track == 0) {
+                lab_automation_values(&p.levels[0], nullptr, 1, item, values);
+                trace.level = values[0] < 0 ? s.project.tracks[0].level : values[0];
+            }
+            if (track == LAB_DRUM) {
+                lab_automation_values(&p.kits[0], s.project.base[0],
+                    instrument_descriptor(ENGINE_6W6)->parameter_count, item, values);
+                trace.drum = values[trace.control];
+            }
+        }
+        if (event == LAB_ATTACK || event == LAB_RELEASE)
+            trace.events.emplace_back(s.frame, event, track, item, track == LAB_DRUM ? trace.drum : trace.level);
+    }
+};
+
+static void verify_song_clock() {
+    LabSequencer s;
+    SongTrace tap{&s, -1, -1, instrument_parameter(instrument_descriptor(ENGINE_6W6), "bd_decay", 36), {}};
+    lab_init(&s, SongTrace::output, &tap);
+    s.drum_control = SongTrace::output;
+    auto& p = s.project;
+    auto& first = p.patterns[0];
+    lab_pattern_trim(&first, 1, true);
+    p.tracks[0].swing = 65;
+    p.tracks[LAB_DRUM].swing = 60;
+    p.base[0][tap.control] = 25;
+    assert(lab_insert(&s, 0, {0, 0, LAB_BAR, 50, 96}) >= 0);
+    assert(lab_insert(&s, 0, {0, 0, LAB_BAR, 48, 96}) >= 0);
+    assert(lab_insert(&s, LAB_DRUM, {0, 0, 1, 36, 96}) >= 0);
+    assert(lab_insert(&s, LAB_DRUM, {0, LAB_STEP, 1, 36, 96}) >= 0);
+    assert(lab_automation_set(&first.levels[0], 0, 0, 60));
+    assert(lab_automation_set(&first.kits[0], tap.control, 1, 71));
+    const int second_slot = lab_pattern_create(&p, -1, "Longer", 2);
+    auto& second = p.patterns[second_slot];
+    p.edit = second_slot;
+    assert(lab_insert(&s, 0, {0, 0, LAB_BAR * 2, 48, 96}) >= 0);
+    assert(lab_insert(&s, 0, {0, LAB_STEP, LAB_STEP, 52, 96}) >= 0);
+    assert(lab_insert(&s, LAB_DRUM, {0, 0, 1, 36, 96}) >= 0);
+    assert(lab_automation_set(&second.levels[0], 0, 1, 73));
+    p.entries[0] = {first.id, 1};
+    p.entries[1] = {second.id, 2};
+    p.entry_count = 2;
+    p.song_mode = true;
+    lab_transport(&s);
+    lab_dispatch(&s);
+    using Hit = decltype(tap.events)::value_type;
+    assert(tap.events[0] == Hit(0, LAB_ATTACK, 0, 50, 60));
+    assert(tap.events[2] == Hit(0, LAB_ATTACK, LAB_DRUM, 36, 24));
+    lab_live(&s, 0, LAB_MIDI, 48, 88);
+    lab_advance(&s, 6614);
+    lab_dispatch(&s);
+    assert(tap.events.size() == 3);
+    lab_advance(&s, 6615); // The drum's 60% swing moves its second sixteenth to 150 ms.
+    lab_dispatch(&s);
+    assert(tap.events.back() == Hit(6615, LAB_ATTACK, LAB_DRUM, 36, 71));
+    lab_advance(&s, 44100);
+    lab_tempo(&s, 180);
+    lab_advance(&s, 73499);
+    lab_dispatch(&s);
+    assert(s.sound == 0 && s.entry == 0);
+    lab_advance(&s, 73500);
+    lab_dispatch(&s);
+    assert(s.sound == second_slot && s.entry == 1 && s.origin == LAB_BAR);
+    assert(tap.events[tap.events.size() - 2] == Hit(73500, LAB_RELEASE, 0, 50, 60));
+    assert(tap.events.back() == Hit(73500, LAB_ATTACK, LAB_DRUM, 36, 24));
+    assert(s.playback[0].held[LAB_MIDI][48] && s.playback[0].sequence[48] == 1);
+    lab_live(&s, 0, LAB_MIDI, 48, 0);
+    assert(tap.events.back() == Hit(73500, LAB_ATTACK, LAB_DRUM, 36, 24));
+    lab_advance(&s, 78277);
+    lab_dispatch(&s);
+    assert(tap.events.back() == Hit(73500, LAB_ATTACK, LAB_DRUM, 36, 24));
+    lab_advance(&s, 78278); // 65% of the new eighth-note interval is 4777.5 frames.
+    lab_dispatch(&s);
+    assert(tap.events.back() == Hit(78278, LAB_ATTACK, 0, 52, 73));
+    lab_advance(&s, 191100);
+    lab_dispatch(&s);
+    assert(s.repeat == 1 && s.sound == second_slot && s.origin == 3 * LAB_BAR);
+    assert(tap.level == 100 && tap.drum == 24);
+    lab_advance(&s, 308700);
+    lab_dispatch(&s);
+    assert(!s.playing && s.song_finished && !s.playback[0].sequence[48]);
+    lab_stop(&s);
+    p.song_loop = true;
+    assert(lab_start_entry(&s, 1));
+    lab_dispatch(&s);
+    assert(tap.level == 100 && tap.drum == 24);
+    lab_advance(&s, 308700 + 235200);
+    lab_dispatch(&s);
+    assert(s.playing && s.entry == 0 && s.origin == 4 * LAB_BAR);
+    lab_stop(&s);
+    p.song_mode = false;
+    lab_transport(&s);
+    assert(lab_select_playback(&s, second_slot) && s.queued == second_slot);
+    assert(lab_select_playback(&s, 0) && s.queued == -1);
+    const int third = lab_pattern_create(&p, -1, "Eight", 8);
+    assert(lab_select_playback(&s, third) && s.queued == third);
+    assert(lab_select_playback(&s, second_slot) && s.queued == second_slot);
+    const auto frame = s.frame;
+    lab_advance(&s, frame + 58800);
+    assert(s.sound == second_slot && s.origin == LAB_BAR && s.queued == -1);
+
+    p.edit = third;
+    lab_arm(&s, 1);
+    lab_advance(&s, frame + 176400);
+    assert(s.sound == third && s.recording == 1 && s.origin == 3 * LAB_BAR);
+    lab_advance(&s, frame + 176400 + 7 * 58800 + 3675);
+    lab_live(&s, 1, LAB_MIDI, 60, 83);
+    lab_advance(&s, frame + 176400 + 7 * 58800 + 7350);
+    lab_live(&s, 1, LAB_MIDI, 60, 0);
+    lab_advance(&s, frame + 176400 + 8 * 58800);
+    const auto& take = p.patterns[third];
+    assert(s.recording == -1 && s.sound == second_slot);
+    assert(take.used[1] == 1 && take.melody[1][0].velocity == 83);
+    assert(take.melody[1][0].start == 7 * LAB_BAR + LAB_STEP);
+    lab_arm(&s, 1);
+    lab_advance(&s, s.frame + 117600);
+    lab_live(&s, 1, LAB_MIDI, 64, 88);
+    lab_arm(&s, 1);
+    lab_advance(&s, s.frame + 470400);
+    assert(take.used[1] == 1 && take.melody[1][0].pitch == 60);
+}
+
 int main() {
+    verify_bank();
+    verify_song_clock();
     auto engine = std::make_unique<Probe>();
     auto* probe = engine.get();
     model::PolyphonicSession session(std::move(engine));

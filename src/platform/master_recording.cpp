@@ -23,6 +23,7 @@ bool MasterRecording::start() {
     write_.store(0, std::memory_order_relaxed);
     overflow_.store(false, std::memory_order_relaxed);
     finished_.store(false, std::memory_order_relaxed);
+    if (++generation_ == 0) ++generation_;
     state_.store(State::Opening);
     try {
         writer_ = std::thread([this] {

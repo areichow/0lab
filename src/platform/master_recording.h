@@ -21,6 +21,8 @@ public:
     bool start(); // UI thread only
     void stop();
     bool active() const;
+    bool ready() const { return state_.load() == State::Active; }
+    uint32_t generation() const { return generation_.load(); }
     void capture(const int16_t* samples, uint32_t frames); // playback callback only
     std::optional<Result> take_result();
     void finish(); // after playback has closed
@@ -36,6 +38,7 @@ private:
     std::array<int16_t, kCapacity> queue_{};
     std::atomic<uint32_t> write_{0};
     std::atomic<uint32_t> read_{0};
+    std::atomic<uint32_t> generation_{0};
     std::atomic<State> state_{State::Idle};
     std::atomic<bool> in_callback_{false};
     std::atomic<bool> overflow_{false};

@@ -8,10 +8,18 @@
 
 namespace viewmodel {
 
-enum class PolyCard { Edit, Live, Mix, Timing, Midi, Kit, Automation, Files, Count };
+enum class PolyCard { Edit, Live, Mix, Timing, Midi, Kit, Automation, Patterns, Song, Files, Count };
 
 struct PolyView {
-    LabProject project{};
+    LabPattern pattern{};
+    std::array<LabTrack, LAB_TRACKS> tracks{};
+    std::array<uint8_t, DRUM_CONTROLS> base{};
+    std::array<std::string, LAB_PATTERNS> patterns;
+    std::array<std::string, LAB_ENTRIES> entries;
+    int bpm = 0, project_swing = 0, midi = 0, slot = 0, entry = 0, entry_count = 0, sounding_entry = -1;
+    int position = -1, repeat = 0, repeats = 0;
+    bool song = false, loop = false;
+    std::string playing, queued, take;
     LabEditor editor{};
     const instrument::Descriptor* instrument = nullptr;
     PolyCard card = PolyCard::Edit;
@@ -22,7 +30,7 @@ struct PolyView {
 
 class PolyphonicViewModel {
 public:
-    explicit PolyphonicViewModel(BaseViewModel&);
+    PolyphonicViewModel(BaseViewModel&, std::filesystem::path examples);
     void reset();
     PolyCard card() const { return card_; }
     bool naming() const { return file_ != File::None; }
@@ -36,19 +44,23 @@ public:
     PolyView snapshot();
 
 private:
-    enum class File { None, SaveAs, Load };
+    enum class File { None, SaveAs, Load, Create, Duplicate, Rename };
     void save(bool replace);
-    void load(bool demo);
+    void load(std::string_view demo);
+    void name_pattern();
+    void patterns(model::PolyphonicSession&, std::string_view);
+    void arrangement(model::PolyphonicSession&, std::string_view);
+    void reset_cursor();
     void change_parameter(const InstrumentDescriptor&, int delta);
     void change_scope(const InstrumentDescriptor&);
     void adjust(model::PolyphonicSession&, int delta);
     bool dirty();
 
     BaseViewModel& app_;
-    std::filesystem::path directory_;
+    std::filesystem::path directory_, examples_;
     LabEditor editor_{};
     PolyCard card_ = PolyCard::Edit;
-    int parameter_ = 0, scope_ = 0;
+    int parameter_ = 0, scope_ = 0, entry_ = 0;
     int edit_field_ = 0, mix_field_ = 0, time_field_ = 0;
     unsigned saved_revision_ = 0;
     std::string name_, typed_, message_, confirm_;

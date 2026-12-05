@@ -39,6 +39,7 @@ public:
     template <typename Action>
     void with_polyphonic(Action action) { pattern_.with_polyphonic(action); }
     void toggle_playback();
+    bool start_polyphonic_entry(int entry);
     void set_playing(bool playing);
     platform::PlaybackState refresh_playback_status();
     void request_quit();
@@ -51,7 +52,8 @@ public:
     bool external_audio_connected() const { return playback_->external_connected(); }
     bool recording_active() const { return recording_.active(); }
     bool start_recording() { return recording_.start(); }
-    void stop_recording() { recording_.stop(); }
+    bool capture_song();
+    void stop_recording() { song_capture_pending_ = false; recording_.stop(); }
     std::optional<platform::MasterRecording::Result> recording_result() { return recording_.take_result(); }
     bool recovered_at_startup() const { return scenes_.recovered_at_startup(); }
     model::SceneSession::Flush flush_scenes();
@@ -67,6 +69,7 @@ private:
     model::SceneSession scenes_;
     model::Pattern pattern_{&scenes_};
     platform::MasterRecording recording_;
+    bool song_capture_pending_ = false;
     std::optional<platform::ExternalIo> io_{std::in_place, pattern_};
     std::string groove_baseline_;
     std::optional<platform::PatternPlayback> playback_{std::in_place, pattern_, recording_};

@@ -8,5 +8,5 @@ namespace screen {
 std::string_view polyphonic_context(viewmodel::PolyCard);
 void draw_polyphonic(IGfx&, const viewmodel::PolyView&, const platform::ExternalStatus&,
                      const std::vector<zero_keys::HelpBinding>& help, unsigned help_page,
-                     const std::string& shortcuts);
+                     const std::string& shortcuts, bool dark);
 }

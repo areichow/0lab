@@ -54,7 +54,7 @@ void BaseViewModel::toggle_dark_mode() {
 }
 
 bool BaseViewModel::activate_polyphonic(bool active) {
-    recording_.stop();
+    stop_recording();
     playback_->suspend();
     const bool changed = pattern_.activate_polyphonic(active);
     last_status_ = platform::PlaybackState::Stopped;
@@ -63,7 +63,7 @@ bool BaseViewModel::activate_polyphonic(bool active) {
 }
 
 void BaseViewModel::install_polyphonic(const LabProject& project) {
-    recording_.stop();
+    stop_recording();
     playback_->suspend();
     pattern_.with_polyphonic([&](model::PolyphonicSession& session) { session.install(project); });
     last_status_ = platform::PlaybackState::Stopped;
@@ -71,6 +71,7 @@ void BaseViewModel::install_polyphonic(const LabProject& project) {
 }
 
 void BaseViewModel::toggle_playback() {
+    if (song_capture_pending_) return;
     if (polyphonic()) {
         pattern_.with_polyphonic([](model::PolyphonicSession& session) { lab_transport(&session.seq); });
         set_playing(pattern_.is_playing());
@@ -84,8 +85,28 @@ void BaseViewModel::toggle_playback() {
     set_playing(playing);
 }
 
+bool BaseViewModel::start_polyphonic_entry(int entry) {
+    if (song_capture_pending_) return false;
+    bool started = false;
+    pattern_.with_polyphonic([&](auto& session) { started = lab_start_entry(&session.seq, entry); });
+    if (started) set_playing(true);
+    return started;
+}
+
+bool BaseViewModel::capture_song() {
+    bool ready = false;
+    pattern_.with_polyphonic([&](auto& session) {
+        const auto& s = session.seq;
+        ready = s.project.song_mode && s.project.entry_count && !s.song_finished &&
+                !s.playing && s.armed < 0;
+    });
+    if (!ready || !start_recording()) return false;
+    song_capture_pending_ = true;
+    return true;
+}
+
 void BaseViewModel::set_playing(bool playing) {
-    if (!playing) recording_.stop();
+    if (!playing) stop_recording();
     if (!playing) pattern_.midi.transport(false);
     const auto needs = pattern_.needs_audio();
     playback_->set_playing(needs);
@@ -97,6 +118,11 @@ void BaseViewModel::configure_external(const model::ExternalSettings& settings) 
 }
 
 platform::PlaybackState BaseViewModel::refresh_playback_status() {
+    if (song_capture_pending_ && recording_.ready()) {
+        song_capture_pending_ = false;
+        if (!start_polyphonic_entry(0)) stop_recording();
+    }
+    if (song_capture_pending_ && !recording_.active()) song_capture_pending_ = false;
     const auto needs = pattern_.needs_audio();
     if (last_status_ != platform::PlaybackState::Error || !needs)
         playback_->set_playing(needs);
@@ -111,7 +137,7 @@ platform::PlaybackState BaseViewModel::refresh_playback_status() {
         case PlaybackState::Playing: status_subject_.set("Playing"); break;
         case PlaybackState::Stopping: status_subject_.set("Stopping..."); break;
         case PlaybackState::Error:
-            recording_.stop();
+            stop_recording();
             pattern_.with_active([](MiniAcid& engine) { if (engine.isPlaying()) engine.stop(); },
                                  [](model::PolyphonicSession& session) { session.panic(); });
 #if USE_DESKTOP
@@ -129,7 +155,7 @@ void BaseViewModel::request_quit() {
 }
 
 void BaseViewModel::shutdown_audio() {
-    recording_.stop();
+    stop_recording();
     pattern_.midi.transport(false);
     playback_.reset();
     io_.reset();

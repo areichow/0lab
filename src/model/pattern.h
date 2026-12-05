@@ -49,7 +49,7 @@ public:
         else legacy(engine_);
     }
     MidiTimeline midi;
-    bool try_render(int16_t* samples, size_t frames);
+    bool try_render(int16_t* samples, size_t frames, bool* capture_end = nullptr);
 
 private:
     std::mutex mutex_;

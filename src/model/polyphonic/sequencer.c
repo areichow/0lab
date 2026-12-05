@@ -4,8 +4,15 @@
 #define PAIR (PHRASE_BEAT / 2)
 #define TICKS_PER_FRAME (PHRASE_BEAT / (44100.0 * 60))
 
-static unsigned length(const LabSequencer *s) { return s->project.bars * LAB_BAR; }
-static uint64_t cycle(const LabSequencer *s) { return s->position / length(s); }
+static LabPattern *sounding_pattern(LabSequencer *s) { return &s->project.patterns[s->sound]; }
+static unsigned length(const LabSequencer *s) { return s->project.patterns[s->sound].bars * LAB_BAR; }
+
+int lab_playing_step(const LabSequencer *s, int track)
+{
+    if (!s->playing) return -1;
+    double straight = phrase_unwarp(s->position, s->effective[track]);
+    return (uint64_t)(straight - s->origin) / LAB_STEP;
+}
 
 static bool sounding(const LabPlayback *p, int pitch)
 {
@@ -33,12 +40,12 @@ static void release_slot(LabSequencer *s, int t, int i)
     LabDeadline *d = &s->playback[t].deadlines[i];
     if (!d->active) return;
     d->active = false;
-    seq_voice(s, t, s->project.tracks[t].notes[i].pitch, 0);
+    seq_voice(s, t, lab_notes(sounding_pattern(s), t)[i].pitch, 0);
 }
 
 static void release_track(LabSequencer *s, int t)
 {
-    for (int i = 0; i < LAB_NOTES; ++i) release_slot(s, t, i);
+    for (int i = 0; i < sounding_pattern(s)->used[t]; ++i) release_slot(s, t, i);
 }
 
 void lab_swing(LabSequencer *s)
@@ -55,7 +62,7 @@ void lab_init(LabSequencer *s, LabOutput output, void *context)
 {
     memset(s, 0, sizeof *s);
     lab_project_init(&s->project);
-    s->armed = s->recording = -1;
+    s->armed = s->recording = s->queued = s->entry = s->take_pattern = -1;
     s->output = output;
     s->context = context;
     lab_swing(s);
@@ -65,17 +72,17 @@ void lab_init(LabSequencer *s, LabOutput output, void *context)
 
 static void assign_deadline(LabSequencer *s, int t, int i)
 {
-    uint64_t next = cycle(s);
-    double onset = next * (double)length(s) + s->project.tracks[t].notes[i].start;
-    if (s->playing && phrase_warp(onset, s->effective[t]) < s->position) ++next;
-    s->playback[t].deadlines[i] = (LabDeadline){.next=next};
+    double onset = s->origin + lab_notes(sounding_pattern(s), t)[i].start;
+    s->playback[t].deadlines[i] = (LabDeadline){
+        .sent = s->playing && phrase_warp(onset, s->effective[t]) < s->position
+    };
 }
 
 int lab_insert(LabSequencer *s, int t, LabNote n)
 {
     int i = lab_add(&s->project, t, n);
     if (i >= 0) {
-        assign_deadline(s, t, i);
+        if (s->project.edit == s->sound) assign_deadline(s, t, i);
         ++s->revision;
     } else ++s->dropped;
     return i;
@@ -83,29 +90,55 @@ int lab_insert(LabSequencer *s, int t, LabNote n)
 
 void lab_remove(LabSequencer *s, int t, int i)
 {
-    release_slot(s, t, i);
-    s->project.tracks[t].notes[i] = (LabNote){0};
+    LabPattern *pattern = &s->project.patterns[s->project.edit];
+    LabNote *notes = lab_notes(pattern, t);
+    if (s->project.edit == s->sound) release_slot(s, t, i);
+    notes[i] = (LabNote){0};
+    while (pattern->used[t] && !notes[pattern->used[t]-1].id) --pattern->used[t];
     ++s->revision;
 }
 
 void lab_pitch(LabSequencer *s, int t, int i, int pitch)
 {
-    LabNote *n = &s->project.tracks[t].notes[i];
+    LabNote *n = &lab_notes(&s->project.patterns[s->project.edit], t)[i];
     if (n->pitch == pitch) return;
-    release_slot(s, t, i);
+    if (s->project.edit == s->sound) release_slot(s, t, i);
     n->pitch = pitch;
-    assign_deadline(s, t, i);
+    if (s->project.edit == s->sound) assign_deadline(s, t, i);
     ++s->revision;
 }
 
-static void start(LabSequencer *s)
+void lab_pattern_changed(LabSequencer *s, int track)
 {
-    s->position = s->anchor = 0;
-    s->anchor_frame = s->frame;
-    lab_swing(s);
-    s->playing = true;
+    if (s->project.edit != s->sound) return;
+    release_track(s, track);
+    for (int i = 0; i < sounding_pattern(s)->used[track]; ++i) assign_deadline(s, track, i);
+}
+
+static void release_sequence(LabSequencer *s)
+{
+    for (int t = 0; t < LAB_TRACKS; ++t) release_track(s, t);
+}
+
+static void enter_pattern(LabSequencer *s, int slot, uint64_t origin)
+{
+    s->sound = slot;
+    s->origin = origin;
     for (int t = 0; t < LAB_TRACKS; ++t)
-        memset(s->playback[t].deadlines, 0, sizeof s->playback[t].deadlines);
+        memset(s->playback[t].deadlines, 0,
+               sounding_pattern(s)->used[t] * sizeof s->playback[t].deadlines[0]);
+}
+
+bool lab_select_playback(LabSequencer *s, int slot)
+{
+    if (slot < 0 || slot >= LAB_PATTERNS || !s->project.patterns[slot].id ||
+        s->project.song_mode || s->armed >= 0 || s->take_playback) return false;
+    if (s->playing) s->queued = slot == s->sound ? -1 : slot;
+    else {
+        s->project.playback_id = s->project.patterns[slot].id;
+        ++s->revision;
+    }
+    return true;
 }
 
 static void finish_note(LabCapture *n, double end, unsigned limit)
@@ -116,44 +149,86 @@ static void finish_note(LabCapture *n, double end, unsigned limit)
     n->note.duration = (uint32_t)(duration + .5);
 }
 
-static void finish_take(LabSequencer *s, double end, bool seam)
+static void finish_take(LabSequencer *s, double end)
 {
-    int t = s->recording;
+    const int t = s->recording;
     s->recording = -1;
     if (t < 0 || !s->captured || s->take_failed) return;
     if (UINT32_MAX - s->project.next_id < s->captured) {
         ++s->dropped;
         return;
     }
+    LabPattern *pattern = sounding_pattern(s);
     release_track(s, t);
-    memset(s->project.tracks[t].notes, 0, sizeof s->project.tracks[t].notes);
+    memset(lab_notes(pattern, t), 0, pattern->used[t] * sizeof(LabNote));
+    pattern->used[t] = 0;
     for (unsigned i = 0; i < s->captured; ++i) {
         LabCapture *n = &s->take[i];
         if (!n->note.duration) finish_note(n, end, length(s));
-        int slot = lab_insert(s, t, n->note);
-        if (seam) s->playback[t].deadlines[slot].next = cycle(s);
+        int slot = lab_add_to(&s->project, pattern, t, n->note);
+        if (slot >= 0) assign_deadline(s, t, slot);
     }
+    ++s->revision;
 }
 
 static void begin_take(LabSequencer *s)
 {
-    release_track(s, s->armed);
     s->recording = s->armed;
+    s->take_playback = true;
     s->armed = -1;
     s->captured = 0;
     s->take_failed = false;
+}
+
+static int entry_pattern(const LabSequencer *s, int entry)
+{
+    return lab_pattern_find(&s->project, s->project.entries[entry].pattern);
 }
 
 void lab_advance(LabSequencer *s, uint64_t frame)
 {
     s->frame = frame;
     if (!s->playing) return;
-    uint64_t previous = cycle(s);
     s->position = s->anchor + (frame - s->anchor_frame) * s->project.bpm * TICKS_PER_FRAME;
     lab_swing(s);
-    if (cycle(s) != previous) {
-        finish_take(s, cycle(s) * (double)length(s), true);
-        if (s->armed >= 0) begin_take(s);
+    while (s->playing && s->position >= s->origin + length(s)) {
+        const uint64_t boundary = s->origin + length(s);
+        const bool took = s->take_playback;
+        release_sequence(s);
+        finish_take(s, boundary);
+        s->take_playback = false;
+        int next = s->sound;
+        if (s->armed >= 0) {
+            next = s->take_pattern;
+            begin_take(s);
+        } else if (s->project.song_mode && s->entry >= 0) {
+            if (!took && ++s->repeat >= s->project.entries[s->entry].repeats) {
+                s->repeat = 0;
+                if (++s->entry == s->project.entry_count) {
+                    if (!s->project.song_loop) {
+                        s->playing = false;
+                        s->song_finished = true;
+                        s->entry = -1;
+                        break;
+                    }
+                    s->entry = 0;
+                }
+            }
+            next = entry_pattern(s, s->entry);
+        } else if (s->queued >= 0) {
+            next = s->queued;
+            s->project.playback_id = s->project.patterns[next].id;
+            s->queued = -1;
+            ++s->revision;
+        } else if (took) {
+            if (s->project.song_mode) {
+                /* A take started from stop has no arrangement entry to resume. */
+                s->playing = false;
+                break;
+            }
+            next = lab_pattern_find(&s->project, s->project.playback_id);
+        }
+        enter_pattern(s, next, boundary);
     }
 }
 
@@ -164,88 +239,108 @@ static bool drum_enabled(const LabTrack *track, int pitch)
            instrument_voice(instrument_descriptor(track->engine), pitch) >= 0;
 }
 
-static void drum_dispatch(LabSequencer *s, int t)
+static void drum_dispatch(LabSequencer *s, const LabPattern *pattern, int t)
 {
-    LabTrack *track = &s->project.tracks[t];
+    const LabTrack *track = &s->project.tracks[t];
+    const LabNote *notes = lab_notes_const(pattern, t);
     double straight = phrase_unwarp(s->position, s->effective[t]);
-    unsigned step = (uint64_t)straight / LAB_STEP;
-    unsigned loop_steps = s->project.bars * LAB_STEPS;
-    /* A render quantum is shorter than one step, even at maximum tempo and swing.
-       Play hits preceding the boundary before applying the new step's controls. */
+    int step = lab_playing_step(s, t);
+    /* Dispatch hits just before a step edge with their original controls. */
     for (int phase = 0; phase < 2; ++phase) {
-        for (int i = 0; i < LAB_NOTES; ++i) {
-            const LabNote *n = &track->notes[i];
+        for (int i = 0; i < pattern->used[t]; ++i) {
+            const LabNote *n = &notes[i];
             LabDeadline *d = &s->playback[t].deadlines[i];
-            if (!n->id) continue;
-            double onset = d->next * (double)length(s) + n->start;
-            if (onset > straight || ((uint64_t)onset / LAB_STEP == step) != (phase == 1)) continue;
-            ++d->next;
+            const int hit_step = n->start / LAB_STEP;
+            if (!n->id || d->sent || s->origin + n->start > straight ||
+                (hit_step == step) != (phase == 1)) continue;
+            d->sent = true;
             if (track->mute || s->recording == t || !drum_enabled(track, n->pitch)) continue;
-            int hit_step = (uint64_t)onset / LAB_STEP % loop_steps;
             if (s->drum_control) s->drum_control(s->context, LAB_PARAMETERS, t, hit_step, 0);
             send(s, t, n->pitch, n->velocity);
         }
     }
-    if (s->drum_control) s->drum_control(s->context, LAB_PARAMETERS, t, step % loop_steps, 0);
+    if (s->drum_control) s->drum_control(s->context, LAB_PARAMETERS, t, step, 0);
 }
 
 void lab_dispatch(LabSequencer *s)
 {
     if (!s->playing) return;
+    const LabPattern *pattern = sounding_pattern(s);
     for (int t = 0; t < LAB_TRACKS; ++t) {
-        LabTrack *track = &s->project.tracks[t];
+        const LabTrack *track = &s->project.tracks[t];
         if (track->kind == TRACK_DRUM) {
-            drum_dispatch(s, t);
+            drum_dispatch(s, pattern, t);
             continue;
         }
+        const LabNote *notes = lab_notes_const(pattern, t);
+        const double straight = phrase_unwarp(s->position, s->effective[t]);
         LabPlayback *p = &s->playback[t];
-        for (int i = 0; i < LAB_NOTES; ++i) {
+        for (int i = 0; i < pattern->used[t]; ++i) {
             LabDeadline *d = &p->deadlines[i];
-            const LabNote *n = &track->notes[i];
-            if (d->active && s->position >= phrase_warp(d->onset + n->duration, s->effective[t]))
-                release_slot(s, t, i);
+            if (d->active && straight >= s->origin + notes[i].start + notes[i].duration) release_slot(s, t, i);
         }
-        for (int i = 0; i < LAB_NOTES; ++i) {
-            const LabNote *n = &track->notes[i];
+        for (int i = 0; i < pattern->used[t]; ++i) {
             LabDeadline *d = &p->deadlines[i];
-            if (!n->id || d->active) continue;
-            double onset = d->next * (double)length(s) + n->start;
-            if (s->position < phrase_warp(onset, s->effective[t])) continue;
-            ++d->next;
+            const LabNote *n = &notes[i];
+            const double onset = s->origin + n->start;
+            if (!n->id || d->sent || straight < onset) continue;
+            d->sent = true;
             if (track->mute || s->recording == t) continue;
+            s->output(s->context, LAB_PARAMETERS, t, n->start / LAB_STEP, 0);
             seq_voice(s, t, n->pitch, n->velocity);
             d->active = true;
-            d->onset = onset;
         }
+        s->output(s->context, LAB_PARAMETERS, t, lab_playing_step(s, t), 0);
     }
 }
 
 void lab_stop(LabSequencer *s)
 {
     if (s->recording >= 0)
-        finish_take(s, phrase_unwarp(s->position, s->effective[s->recording]), false);
-    s->armed = -1;
-    s->playing = false;
-    for (int t = 0; t < LAB_TRACKS; ++t) release_track(s, t);
+        finish_take(s, phrase_unwarp(s->position, s->effective[s->recording]));
+    s->armed = s->queued = s->entry = -1;
+    s->playing = s->song_finished = s->take_playback = false;
+    release_sequence(s);
     lab_swing(s);
-    if (s->drum_control) s->drum_control(s->context, LAB_PARAMETERS, LAB_DRUM, -1, 0);
-    if (s->drum_control) s->drum_control(s->context, LAB_DRUM_RESET, LAB_DRUM, 0, 0);
+    if (s->drum_control) {
+        s->drum_control(s->context, LAB_PARAMETERS, LAB_DRUM, -1, 0);
+        s->drum_control(s->context, LAB_DRUM_RESET, LAB_DRUM, 0, 0);
+    }
+}
+
+bool lab_start_entry(LabSequencer *s, int entry)
+{
+    const bool song = s->project.song_mode && s->armed < 0;
+    if (s->playing || s->song_finished || (song && (entry < 0 || entry >= s->project.entry_count))) return false;
+    s->position = s->anchor = 0;
+    s->anchor_frame = s->frame;
+    s->song_finished = false;
+    s->entry = song ? entry : -1;
+    s->repeat = 0;
+    lab_swing(s);
+    s->playing = true;
+    const int slot = s->armed >= 0 ? s->take_pattern :
+                     song ? entry_pattern(s, entry) : lab_pattern_find(&s->project, s->project.playback_id);
+    enter_pattern(s, slot, 0);
+    if (s->armed >= 0) begin_take(s);
+    return true;
 }
 
 void lab_transport(LabSequencer *s)
 {
     if (s->playing) lab_stop(s);
-    else {
-        start(s);
-        if (s->armed >= 0) begin_take(s);
-    }
+    else lab_start_entry(s, 0);
 }
 
 void lab_arm(LabSequencer *s, int track)
 {
     if (s->recording >= 0 || s->armed == track) {
         s->recording = s->armed = -1;
-    } else s->armed = track;
+    } else {
+        s->armed = track;
+        s->take_pattern = s->project.edit;
+        s->queued = -1;
+    }
 }
 
 void lab_tempo(LabSequencer *s, int bpm)
@@ -266,13 +361,13 @@ static void record(LabSequencer *s, int t, LabSource source, int pitch, int velo
             finish_note(n, straight, length(s));
     }
     if (!velocity) return;
-    if (s->captured == LAB_NOTES) {
+    if (s->captured == (unsigned)lab_note_capacity(t)) {
         ++s->dropped;
         s->take_failed = true;
         return;
     }
     s->take[s->captured++] = (LabCapture){
-        .note={.pitch=pitch, .velocity=velocity, .start=lab_clamp((int)(straight - cycle(s)*(double)length(s)), 0, length(s)-1)},
+        .note={.pitch=pitch, .velocity=velocity, .start=lab_clamp((int)(straight - s->origin), 0, length(s)-1)},
         .start=straight, .source=source};
 }
 
@@ -287,8 +382,7 @@ void lab_live(LabSequencer *s, int t, LabSource source, int pitch, int velocity)
         record(s, t, source, pitch, velocity);
         if (s->captured > captured)
             s->take[s->captured - 1].note.duration = 1;
-        double straight = phrase_unwarp(s->position, s->effective[t]);
-        int step = s->playing ? (int)((uint64_t)straight / LAB_STEP % (s->project.bars * LAB_STEPS)) : -1;
+        int step = lab_playing_step(s, t);
         if (s->drum_control) s->drum_control(s->context, LAB_PARAMETERS, t, step, 0);
         if (!track->mute && drum_enabled(track, pitch)) send(s, t, pitch, velocity);
         return;
@@ -396,6 +490,7 @@ void lab_install(LabSequencer *s, const LabProject *project)
         s->output(s->context, LAB_LEVEL, t, project->tracks[t].level, 0);
     }
     s->project = *project;
+    enter_pattern(s, lab_pattern_find(project, project->playback_id), 0);
     if (s->drum_control) s->drum_control(s->context, LAB_DRUM_RESET, LAB_DRUM, 0, 0);
     s->position = 0;
     lab_swing(s);

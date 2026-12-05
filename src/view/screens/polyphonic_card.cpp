@@ -1,20 +1,33 @@
 // SPDX-License-Identifier: MIT
 #include "polyphonic_card.h"
+#include "theme.h"
 #include "ui_colors.h"
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <optional>
 
 namespace screen {
 using viewmodel::PolyCard;
 
 std::string_view polyphonic_context(PolyCard card) {
-    constexpr std::string_view contexts[]{"poly_edit", "poly_live", "poly_mix", "poly_timing", "poly_midi", "poly_kit", "poly_auto", "poly_files"};
+    constexpr std::string_view contexts[]{"poly_edit", "poly_live", "poly_mix", "poly_timing", "poly_midi", "poly_kit", "poly_auto", "poly_patterns", "poly_song", "poly_files"};
     return contexts[static_cast<int>(card)];
 }
 
-static void drum_grid(IGfx& gfx, const viewmodel::PolyView& v) {
-    const auto& track = v.project.tracks[v.editor.track];
+struct PolyColors {
+    IGfxColor background = COLOR_BACKGROUND, panel = COLOR_PANEL, foreground = COLOR_TEXT, secondary = COLOR_LABEL;
+};
+
+static PolyColors card_colors(bool dark) {
+    if (dark) return {};
+    const auto theme = view::palette(false);
+    const auto color = [](lv_color_t value) { return IGfxColor(lv_color_to_u32(value) & 0xffffff); };
+    return {color(theme.background), color(theme.border), color(theme.text), color(lv_color_mix(theme.text, theme.background, 175))};
+}
+
+static void drum_grid(IGfx& gfx, const viewmodel::PolyView& v, const PolyColors& colors) {
+    const auto& track = v.tracks[v.editor.track];
     const auto& kit = *v.instrument;
     const int selected = instrument_voice(&kit, v.editor.lane);
     constexpr int visible = 6;
@@ -22,74 +35,76 @@ static void drum_grid(IGfx& gfx, const viewmodel::PolyView& v) {
     const int left = gfx.width() >= 280 ? 96 : 73;
     const int cell = (gfx.width() - left - 4) / LAB_STEPS;
     std::array<std::array<int, LAB_STEPS>, DRUM_LANES> velocities{};
-    for (const auto& note : track.notes) {
+    for (int i = 0; i < v.pattern.used[LAB_DRUM]; ++i) {
+        const auto& note = v.pattern.drums[i];
         if (!note.id || note.start / LAB_BAR != static_cast<unsigned>(v.editor.bar)) continue;
         const int voice = instrument_voice(&kit, note.pitch);
         if (voice >= 0) velocities[voice][note.start / LAB_STEP % LAB_STEPS] = note.velocity;
     }
     char heading[72];
     const int velocity = selected >= 0 ? velocities[selected][v.editor.step] : 0;
-    std::snprintf(heading, sizeof heading, "%s  Bar %d.%02d  Vel %d  Lane %d/%u",
-                  kit.name, v.editor.bar+1, v.editor.step+1, velocity, selected+1, kit.voice_count);
-    gfx.setTextColor(COLOR_TEXT);
+    std::snprintf(heading, sizeof heading, "%s  Bar %d/%d.%02d  Vel %d  Lane %d/%u",
+                  kit.name, v.editor.bar+1, v.pattern.bars, v.editor.step+1, velocity, selected+1, kit.voice_count);
+    gfx.setTextColor(colors.foreground);
     gfx.drawText(8, 41, heading);
     for (int i = first; i < first + visible && static_cast<unsigned>(i) < kit.voice_count; ++i) {
         const auto& lane = kit.voices[i];
         const bool muted = track.lane_mutes & (1u << drum_lane(lane.note));
         const int y = 55 + (i - first) * 13;
-        gfx.setTextColor(i == selected ? COLOR_TEXT : COLOR_LABEL);
+        gfx.setTextColor(i == selected ? colors.foreground : colors.secondary);
         const std::string label = std::string(i == selected ? ">" : " ") + lane.name + (muted ? " M" : "");
         gfx.drawText(4, y, label.c_str());
         for (int step = 0; step < LAB_STEPS; ++step) {
             const int x = left + step * cell;
-            gfx.fillRect(x, y+1, cell-2, 9, velocities[i][step] && !muted ? COLOR_LABEL : COLOR_PANEL);
-            if (i == selected && step == v.editor.step) gfx.drawRect(x, y, cell-2, 11, COLOR_TEXT);
+            gfx.fillRect(x, y+1, cell-2, 9, velocities[i][step] && !muted ? colors.secondary : colors.panel);
+            if (i == selected && step == v.editor.step) gfx.drawRect(x, y, cell-2, 11, colors.foreground);
             if (v.playing_step == v.editor.bar * LAB_STEPS + step)
-                gfx.fillRect(x, y+10, cell-2, 2, COLOR_TEXT);
+                gfx.fillRect(x, y+10, cell-2, 2, colors.foreground);
         }
     }
 }
 
 void draw_polyphonic(IGfx& gfx, const viewmodel::PolyView& v, const platform::ExternalStatus& status,
                      const std::vector<zero_keys::HelpBinding>& help, unsigned help_page,
-                     const std::string& shortcuts) {
-    const std::array<const char*,8> cards{"Edit","Live","Mix","Time","MIDI","Kit","Auto","Files"};
-    auto text = [&](int x, int y, const std::string& value, IGfxColor color = COLOR_TEXT) {
-        gfx.setTextColor(color);
+                     const std::string& shortcuts, bool dark) {
+    const auto colors = card_colors(dark);
+    const std::array<const char*,10> cards{"Edit","Live","Mix","Time","MIDI","Kit","Auto","Bank","Song","Files"};
+    auto text = [&](int x, int y, const std::string& value, std::optional<IGfxColor> color = {}) {
+        gfx.setTextColor(color.value_or(colors.foreground));
         auto clipped = value;
         while (!clipped.empty() && gfx.textWidth(clipped.c_str()) > gfx.width() - x - 5)
             clipped.pop_back();
         gfx.drawText(x, y, clipped.c_str());
     };
-    auto row = [&](int i, const std::string& value, IGfxColor color = COLOR_TEXT) {
+    auto row = [&](int i, const std::string& value, std::optional<IGfxColor> color = {}) {
         text(8, 44 + i*15, value, color);
     };
     const bool native = gfx.width() >= 280;
     const auto small = native ? GfxFont::kDinaCompact : GfxFont::kFont5x7;
-    gfx.clear(COLOR_BACKGROUND);
-    gfx.fillRect(0, 0, gfx.width(), 23, COLOR_PANEL);
+    gfx.clear(colors.background);
+    gfx.fillRect(0, 0, gfx.width(), 23, colors.panel);
     gfx.setFont(native ? GfxFont::kDinaBold : small);
-    text(8, 5, "POLYPHONIC");
+    text(8, 5, std::string("Edit ") + v.pattern.name + "  " + std::to_string(v.pattern.bars) + "b");
     gfx.setFont(small);
     const int t = v.editor.track;
-    const auto& track = v.project.tracks[t];
+    const auto& track = v.tracks[t];
     char header[80];
     const std::string state = v.recording >= 0 ? std::string("REC ") + char('A'+v.recording) :
                               v.armed >= 0 ? std::string("ARM ") + char('A'+v.armed) :
-                              v.playing_step >= 0 ? "PLAY" : "STOP";
+                              v.position >= 0 ? "PLAY" : "STOP";
     std::snprintf(header, sizeof header, "%c %s%s  %s", 'A'+t, track.name, v.dirty ? "*" : "", state.c_str());
-    text(native ? 125 : 90, 6, header);
+    text(native ? 156 : 130, 6, header);
     if (v.wav) text(gfx.width()-31, 6, "WAV");
 
     int tab_x = 7;
     for (unsigned i = 0; i < cards.size(); ++i) {
-        const int width = gfx.textWidth(cards[i]) + 10;
-        if (i == static_cast<unsigned>(v.card)) gfx.fillRect(tab_x-2, 25, width, 14, COLOR_PANEL);
-        text(tab_x, 26, cards[i], i == static_cast<unsigned>(v.card) ? COLOR_TEXT : COLOR_LABEL);
+        const int width = gfx.textWidth(cards[i]) + 8;
+        if (i == static_cast<unsigned>(v.card)) gfx.fillRect(tab_x-2, 25, width, 14, colors.panel);
+        text(tab_x, 26, cards[i], i == static_cast<unsigned>(v.card) ? colors.foreground : colors.secondary);
         tab_x += width;
     }
 
-    const auto footer = [&](const std::string& value) { text(8, gfx.height()-16, value, COLOR_LABEL); };
+    const auto footer = [&](const std::string& value) { text(8, gfx.height()-16, value, colors.secondary); };
     if (!help.empty()) {
         const unsigned per_page = (gfx.height() - 60) / 13;
         const unsigned first = std::min<unsigned>(help_page * per_page, (help.size()-1)/per_page*per_page);
@@ -103,28 +118,28 @@ void draw_polyphonic(IGfx& gfx, const viewmodel::PolyView& v, const platform::Ex
 
     const bool drums = track.kind == TRACK_DRUM;
     if (v.card == PolyCard::Edit && drums && v.instrument) {
-        drum_grid(gfx, v);
+        drum_grid(gfx, v, colors);
     } else if (v.card == PolyCard::Edit) {
         char line[90];
-        const std::string play = v.playing_step < 0 ? "Stopped" :
-            "Play " + std::to_string(v.playing_step / LAB_STEPS + 1) + "/" +
-            std::to_string(v.playing_step % LAB_STEPS + 1);
-        std::snprintf(line, sizeof line, "Bar %d   Step %02d   Oct %d   %s",
-                      v.editor.bar+1, v.editor.step+1, v.editor.octave, play.c_str());
+        std::snprintf(line, sizeof line, "Bar %d/%d   Step %02d   Oct %d",
+                      v.editor.bar+1, v.pattern.bars, v.editor.step+1, v.editor.octave);
         row(0, line);
         std::array<bool, LAB_STEPS> occupied{};
-        for (const auto& n : track.notes)
-            if (n.id && n.start / LAB_BAR == static_cast<unsigned>(v.editor.bar))
-                occupied[n.start / LAB_STEP % LAB_STEPS] = true;
+        const auto* notes = lab_notes_const(&v.pattern, t);
+        for (int i = 0; i < v.pattern.used[t]; ++i) {
+            const auto& note = notes[i];
+            if (note.id && note.start / LAB_BAR == static_cast<unsigned>(v.editor.bar))
+                occupied[note.start / LAB_STEP % LAB_STEPS] = true;
+        }
         const int cell = (gfx.width()-16)/LAB_STEPS;
         for (int i = 0; i < LAB_STEPS; ++i) {
             const int x = 8+i*cell;
-            gfx.fillRect(x, 62, cell-2, 14, occupied[i] ? COLOR_LABEL : COLOR_PANEL);
-            if (i == v.editor.step) gfx.drawRect(x, 61, cell-2, 16, COLOR_TEXT);
-            if (v.playing_step == v.editor.bar*LAB_STEPS+i) gfx.fillRect(x, 78, cell-2, 2, COLOR_TEXT);
+            gfx.fillRect(x, 62, cell-2, 14, occupied[i] ? colors.secondary : colors.panel);
+            if (i == v.editor.step) gfx.drawRect(x, 61, cell-2, 16, colors.foreground);
+            if (v.playing_step == v.editor.bar*LAB_STEPS+i) gfx.fillRect(x, 78, cell-2, 2, colors.foreground);
         }
         int slots[LAB_NOTES];
-        int count = lab_tones(&v.editor, &v.project, slots);
+        int count = lab_tones(&v.editor, &v.pattern, slots);
         const char* fields[]{"Pitch","Velocity","Duration"};
         if (count) {
             const int tone = lab_clamp(v.editor.tone, 0, count-1);
@@ -132,23 +147,24 @@ void draw_polyphonic(IGfx& gfx, const viewmodel::PolyView& v, const platform::Ex
             const int first = std::max(0, tone-visible/2);
             std::string list;
             for (int i = first; i < count && i < first+visible; ++i) {
-                std::snprintf(line, sizeof line, "%c%03d ", i == tone ? '>' : ' ', track.notes[slots[i]].pitch);
+                std::snprintf(line, sizeof line, "%c%03d ", i == tone ? '>' : ' ', notes[slots[i]].pitch);
                 list += line;
             }
             text(8, 85, list);
-            const auto& n = track.notes[slots[tone]];
+            const auto& n = notes[slots[tone]];
             std::snprintf(line, sizeof line, "%d/%d   Vel %d   Dur %u ticks",
                           tone+1, count, n.velocity, n.duration);
             text(8, 100, line);
         } else text(8, 85, "Step empty");
-        text(8, 115, std::string("Note field  ") + fields[v.field], COLOR_LABEL);
+        text(8, 115, std::string("Note field  ") + fields[v.field], colors.secondary);
     } else if (v.card == PolyCard::Live) {
         row(0, drums && v.instrument ? std::string(v.instrument->name) + " keyboard monitor" :
             "Keyboard monitor   Octave " + std::to_string(v.editor.octave));
         row(1, "ZXCVBNMQWERTYUIOP");
-        row(2, v.recording >= 0 ? "Recording replacement" :
-               v.armed >= 0 ? "Armed for replacement" : "5 Arm replacement");
-        row(3, drums ? "MIDI note-on triggers a one-shot" : "Muted synths still monitor live", COLOR_LABEL);
+        row(2, v.recording >= 0 ? "Take holds " + v.take + " through its end" :
+               v.armed >= 0 ? "Next boundary: record " + v.take :
+               !v.take.empty() ? "Cancelled. Playback resumes at seam" : "5 Arm replacement");
+        row(3, drums ? "MIDI note-on triggers a one-shot" : "Muted synths still monitor live", colors.secondary);
     } else if (v.card == PolyCard::Mix && v.instrument) {
         const auto& d = *v.instrument;
         const auto* patch = std::find_if(d.patches, d.patches+d.patch_count,
@@ -159,59 +175,93 @@ void draw_polyphonic(IGfx& gfx, const viewmodel::PolyView& v, const platform::Ex
             (drums ? d.name : patch == d.patches+d.patch_count ? "?" : patch->name));
         row(2, std::string(v.field == 1 ? "> Level  " : "  Level  ") + std::to_string(track.level) + "%");
     } else if (v.card == PolyCard::Timing) {
-        const std::string rows[]{"Tempo  " + std::to_string(v.project.bpm) + " BPM",
-            "Song swing  " + std::to_string(v.project.swing) + "%",
+        const std::string rows[]{"Tempo  " + std::to_string(v.bpm) + " BPM",
+            "Song swing  " + std::to_string(v.project_swing) + "%",
             track.swing ? "Track swing  " + std::to_string(track.swing) + "%" : "Track swing  Inherited"};
         for (int i = 0; i < 3; ++i) row(i, std::string(i == v.field ? "> " : "  ") + rows[i]);
         row(3, "Effective  " + std::to_string(v.swing) + "%");
     } else if (v.card == PolyCard::Midi) {
-        row(0, !v.project.midi ? "Input disabled" : status.input ? "Input  " + status.input_name : "Waiting for MIDI input");
+        row(0, !v.midi ? "Input disabled" : status.input ? "Input  " + status.input_name : "Waiting for MIDI input");
         row(1, "> Receive channel  " + std::to_string(track.channel));
-        row(2, "Input routes by channel on every card", COLOR_LABEL);
+        row(2, "Input routes by channel on every card", colors.secondary);
     } else if (v.card == PolyCard::Kit || v.card == PolyCard::Automation) {
-        if (!drums || !v.instrument) {
+        if (!drums && v.card == PolyCard::Kit) {
             row(0, "Select the drum track for kit controls");
         } else {
+            const int parameter = drums ? v.parameter : 0;
             const auto& d = *v.instrument;
-            const auto& kit = v.project.kits[track.engine - ENGINE_6W6];
-            const auto& control = d.parameters[v.parameter];
-            const int voice = instrument_voice(&d, control.voice);
+            const auto& kit = drums ? v.pattern.kits[track.engine - ENGINE_6W6] : v.pattern.levels[t];
+            const auto* control = drums ? &d.parameters[parameter] : nullptr;
+            const int voice = drums ? instrument_voice(&d, control->voice) : -1;
             auto value = [&](int n) {
-                return control.choices ? std::string(control.choices[n-control.minimum]) :
-                    std::to_string(n) + " " + control.unit;
+                if (!drums) return std::to_string(n) + "%";
+                return control->choices ? std::string(control->choices[n-control->minimum]) :
+                    std::to_string(n) + " " + control->unit;
             };
-            const int base = kit.base[v.parameter] ? kit.base[v.parameter] - 1 : control.initial;
+            const int base = !drums ? track.level : v.base[parameter] ? v.base[parameter] - 1 : control->initial;
             const int step = v.editor.bar * LAB_STEPS + v.editor.step;
-            const int point = lab_automation_find(&kit, v.parameter, step);
+            const int point = lab_automation_find(&kit, parameter, step);
             int index = 0, count = 0;
-            for (unsigned i = 0; i < d.parameter_count; ++i)
-                if (d.parameters[i].voice == control.voice) {
+            for (unsigned i = 0; drums && i < d.parameter_count; ++i)
+                if (d.parameters[i].voice == control->voice) {
                     ++count;
-                    if (i <= static_cast<unsigned>(v.parameter)) ++index;
+                    if (i <= static_cast<unsigned>(parameter)) ++index;
                 }
-            row(0, std::string(d.name) + " / " + (voice >= 0 ? d.voices[voice].name : "Kit processing"));
-            row(1, std::string("> ") + control.name + "  " + std::to_string(index) + "/" + std::to_string(count));
-            row(2, "Base  " + value(base) + (kit.base[v.parameter] ? "" : "  (factory)"));
+            row(0, drums ? std::string(d.name) + " / " + (voice >= 0 ? d.voices[voice].name : "Kit processing") : track.name);
+            row(1, drums ? std::string("> ") + control->name + "  " + std::to_string(index) + "/" + std::to_string(count) : "> Level");
+            row(2, "Base  " + value(base) + (drums && !v.base[parameter] ? "  (factory)" : ""));
             if (v.card == PolyCard::Automation) {
-                row(3, "Bar " + std::to_string(v.editor.bar+1) + " Step " + std::to_string(v.editor.step+1) +
+                row(3, "Bar " + std::to_string(v.editor.bar+1) + "/" + std::to_string(v.pattern.bars) +
+                    " Step " + std::to_string(v.editor.step+1) +
                     (point < 0 ? "   No point" : "   Point " + value(kit.events[point].value)));
                 const int cell = (gfx.width()-16) / LAB_STEPS;
                 for (int j = 0; j < LAB_STEPS; ++j) {
                     const int x = 8 + j * cell;
-                    bool has = lab_automation_find(&kit, v.parameter, v.editor.bar * LAB_STEPS + j) >= 0;
-                    gfx.fillRect(x, 112, cell-2, 12, has ? COLOR_LABEL : COLOR_PANEL);
-                    if (j == v.editor.step) gfx.drawRect(x, 111, cell-2, 14, COLOR_TEXT);
+                    bool has = lab_automation_find(&kit, parameter, v.editor.bar * LAB_STEPS + j) >= 0;
+                    gfx.fillRect(x, 112, cell-2, 12, has ? colors.secondary : colors.panel);
+                    if (j == v.editor.step) gfx.drawRect(x, 111, cell-2, 14, colors.foreground);
                     if (v.playing_step == v.editor.bar * LAB_STEPS + j)
-                        gfx.fillRect(x, 126, cell-2, 2, COLOR_TEXT);
+                        gfx.fillRect(x, 126, cell-2, 2, colors.foreground);
                 }
-            } else row(3, control.automatable ? "Step automation available" : "Base value only", COLOR_LABEL);
+            } else row(3, control->automatable ? "Step automation available" : "Base value only", colors.secondary);
         }
+    } else if (v.card == PolyCard::Patterns) {
+        if (v.naming) {
+            row(0, v.prompt);
+            row(1, v.name + "_");
+            row(2, "Enter accept   Esc cancel");
+        } else {
+            const int first = lab_clamp(v.slot - 2, 0, LAB_PATTERNS - 5);
+            for (int i = first; i < first + 5; ++i) {
+                row(i - first, std::string(i == v.slot ? "> " : "  ") + std::to_string(i + 1) + "  " +
+                    (v.patterns[i].empty() ? "(empty)" : v.patterns[i]), i == v.slot ? colors.foreground : colors.secondary);
+            }
+        }
+    } else if (v.card == PolyCard::Song) {
+        row(0, std::string(v.loop ? "Loop on" : "Play once") +
+            (v.repeats ? "   Repeat " + std::to_string(v.repeat) + "/" + std::to_string(v.repeats) : ""));
+        if (v.entries[0].empty()) row(1, "Empty arrangement");
+        const int first = lab_clamp(v.entry - 1, 0, std::max(0, v.entry_count - 5));
+        for (int i = first; i < first + 5 && i < v.entry_count; ++i)
+            row(i - first + 1, std::string(i == v.entry ? ">" : " ") +
+                (i == v.sounding_entry ? "*" : " ") + std::to_string(i + 1) + "  " + v.entries[i]);
     } else if (v.card == PolyCard::Files) {
         row(0, v.naming ? v.prompt : v.name.empty() ? "Untitled project" : v.name);
         row(1, v.naming ? v.name + "_" : "1 Save   2 Save As   3 Open");
-        row(2, v.naming ? "Enter accept   Esc cancel" : "4 Groove demo");
+        row(2, v.naming ? "Enter accept   Esc cancel" : "4 Groove demo   D Example song");
     }
-    if (!v.message.empty()) text(8, gfx.height()-30, v.message);
-    footer(shortcuts);
+    std::string playback = v.song ? "Song" : "Pattern";
+    if (v.sounding_entry >= 0) playback += " #" + std::to_string(v.sounding_entry + 1);
+    if (!v.playing.empty()) playback += "  P " + v.playing;
+    if (v.position >= 0) playback += " " + std::to_string(v.position / LAB_STEPS + 1) + "." +
+                                     std::to_string(v.position % LAB_STEPS + 1);
+    if (!v.queued.empty()) playback += "  Q " + v.queued;
+    if (v.position < 0 && v.card != PolyCard::Patterns && v.card != PolyCard::Song) {
+        text(8, gfx.height()-29, v.message.empty() ? playback : v.message);
+        footer(shortcuts);
+    } else {
+        if (!v.message.empty()) text(8, gfx.height()-29, v.message);
+        footer(playback);
+    }
 }
 }

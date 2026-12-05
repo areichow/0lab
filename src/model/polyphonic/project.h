@@ -8,7 +8,8 @@
 extern "C" {
 #endif
 
-enum { LAB_SYNTHS = 2, LAB_TRACKS = 3, LAB_DRUM = 2, LAB_AUTOMATION = 128, LAB_STEPS = 16, LAB_BARS = 2, LAB_NOTES = 128,
+enum { LAB_SYNTHS = 2, LAB_TRACKS = 3, LAB_DRUM = 2, LAB_AUTOMATION = 512, LAB_STEPS = 16, LAB_BARS = 8, LAB_NOTES = 2304,
+       LAB_MELODIC_NOTES = 768, LAB_PATTERNS = 16, LAB_ENTRIES = 64, LAB_REPEATS = 32,
        LAB_STEP = PHRASE_BEAT / 4, LAB_BAR = LAB_STEPS * LAB_STEP,
        LAB_VOICES = 4, LAB_OSCS = 128 };
 
@@ -25,7 +26,6 @@ typedef struct {
 } LabAutomation;
 
 typedef struct {
-    uint8_t base[DRUM_CONTROLS]; /* Zero uses the exact factory value, otherwise value + 1. */
     uint16_t count;
     LabAutomation events[LAB_AUTOMATION];
 } LabKit;
@@ -36,14 +36,34 @@ typedef struct {
     EngineId engine;
     uint32_t lane_mutes;
     int patch, level, mute, channel, swing;
-    LabNote notes[LAB_NOTES];
 } LabTrack;
 
 typedef struct {
-    int bpm, swing, bars, midi;
-    uint32_t next_id;
+    uint32_t id;
+    char name[13];
+    uint8_t bars;
+    uint16_t used[LAB_TRACKS]; /* One past the last occupied note slot. */
+    LabNote melody[LAB_SYNTHS][LAB_MELODIC_NOTES], drums[LAB_NOTES];
+    LabKit kits[DRUM_KITS], levels[LAB_SYNTHS];
+} LabPattern;
+
+typedef struct {
+    uint32_t pattern;
+    uint8_t repeats;
+} LabEntry;
+
+typedef struct {
+    unsigned notes, ends, points;
+} LabTrim;
+
+typedef struct {
+    int bpm, swing, midi, edit, entry_count;
+    bool song_loop, song_mode;
+    uint32_t next_id, next_pattern, playback_id;
     LabTrack tracks[LAB_TRACKS];
-    LabKit kits[DRUM_KITS]; /* The drum track retains one state per engine. */
+    uint8_t base[DRUM_KITS][DRUM_CONTROLS]; /* Zero means factory; otherwise value + 1. */
+    LabPattern patterns[LAB_PATTERNS];
+    LabEntry entries[LAB_ENTRIES];
 } LabProject;
 
 const InstrumentPatch *lab_patch(int id);
@@ -52,9 +72,21 @@ bool lab_patches_fit(const int patches[LAB_SYNTHS]);
 void lab_project_init(LabProject *);
 void lab_project_demo(LabProject *);
 void lab_project_groove(LabProject *);
+bool lab_bars_valid(int);
+int lab_pattern_find(const LabProject *, uint32_t id);
+int lab_pattern_create(LabProject *, int source, const char *name, int bars);
+unsigned lab_pattern_references(const LabProject *, uint32_t id);
+bool lab_pattern_delete(LabProject *, int slot);
+LabTrim lab_pattern_trim(LabPattern *, int bars, bool apply);
+void lab_pattern_rotate(LabPattern *, int track, int steps);
+int lab_note_capacity(int track);
+LabNote *lab_notes(LabPattern *, int track);
+const LabNote *lab_notes_const(const LabPattern *, int track);
+bool lab_pattern_name(const char *);
+int lab_add_to(LabProject *, LabPattern *, int track, LabNote);
 int lab_automation_find(const LabKit *, int parameter, int step);
 bool lab_automation_set(LabKit *, int parameter, int step, int value);
-void lab_automation_values(const LabKit *, unsigned parameter_count, int step, int values[DRUM_CONTROLS]);
+void lab_automation_values(const LabKit *, const uint8_t *base, unsigned parameter_count, int step, int values[DRUM_CONTROLS]);
 bool lab_project_valid(const LabProject *);
 int lab_add(LabProject *, int track, LabNote);
 int lab_clamp(int value, int min, int max);
