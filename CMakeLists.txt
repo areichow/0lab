@@ -489,6 +489,9 @@ add_library(zeroacid_amy STATIC ${AMY_SOURCES}
     src/instrument/amy_catalog.c src/instrument/amy_driver.c
     src/instrument/amy_instrument.cpp src/instrument/amy_platform.c)
 target_include_directories(zeroacid_amy PRIVATE third_party/amy/src)
+if(NOT USE_DESKTOP)
+    target_include_directories(zeroacid_amy SYSTEM BEFORE PRIVATE ${CM0_MULTIARCH_INCLUDE_DIRS})
+endif()
 target_compile_definitions(zeroacid_amy PRIVATE AMY_NO_MINIAUDIO AMY_WAVETABLE)
 target_link_libraries(zeroacid_amy PRIVATE Threads::Threads)
 if(NOT MSVC)

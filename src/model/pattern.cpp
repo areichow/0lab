@@ -2,6 +2,7 @@
 #include "pattern.h"
 
 #include <cmath>
+#include <cstdio>
 
 namespace model {
 
@@ -13,6 +14,35 @@ Pattern::Pattern(SceneStorage* storage) : engine_(SAMPLE_RATE, storage) {
         timeline.push({frame, {notes[0].note, notes[1].note}, {notes[0].accent, notes[1].accent},
                        {notes[0].slide, notes[1].slide}, hits, accent});
     }, &midi);
+}
+
+bool Pattern::activate_polyphonic(bool active) {
+    std::lock_guard lock(mutex_);
+    if (active == bool(poly_)) return true;
+    if (active) {
+        auto session = std::make_unique<PolyphonicSession>(instrument::make_amy());
+        if (!session->prepare()) return false;
+        engine_.stop();
+        engine_.setExternalMonitor(false);
+        midi.transport(false);
+        poly_ = std::move(session);
+    } else {
+        std::fprintf(stderr, "Polyphonic input overflows: %u\n", poly_->overflows());
+        poly_->panic();
+        poly_.reset();
+    }
+    poly_active_ = active;
+    return true;
+}
+
+bool Pattern::needs_audio() {
+    std::lock_guard lock(mutex_);
+    return poly_ || engine_.needsAudio();
+}
+
+bool Pattern::is_playing() {
+    std::lock_guard lock(mutex_);
+    return poly_ ? poly_->playing() : engine_.isPlaying();
 }
 
 void Pattern::start() {
@@ -35,12 +65,13 @@ bool Pattern::try_render(int16_t* samples, size_t frames) {
 #endif
         return false;
     }
-    if (!engine_.needsAudio()) return false;
-    midi.transport(engine_.isPlaying());
+    if (!poly_ && !engine_.needsAudio()) return false;
+    midi.transport(!poly_ && engine_.isPlaying());
 #ifdef ZEROACID_PERF_TRACE
     performance_trace::Scope render_time(performance_trace::Render);
 #endif
-    engine_.generateAudioBuffer(samples, frames);
+    if (poly_) poly_->render(samples, frames);
+    else engine_.generateAudioBuffer(samples, frames);
     midi.rendered.fetch_add(static_cast<uint32_t>(frames));
     return true;
 }

@@ -19,6 +19,7 @@ namespace viewmodel {
 
 class BaseViewModel {
 public:
+    BaseViewModel();
     lv_subject_t* title_subject();
     lv_subject_t* status_subject();
     lv_subject_t* dark_mode_subject();
@@ -31,6 +32,12 @@ public:
     decltype(auto) with_engine(Action action) {
         return pattern_.with_engine(action);
     }
+    bool polyphonic() const { return pattern_.polyphonic(); }
+    bool activate_polyphonic(bool);
+    void install_polyphonic(const LabProject&);
+    bool is_playing() { return pattern_.is_playing(); }
+    template <typename Action>
+    void with_polyphonic(Action action) { pattern_.with_polyphonic(action); }
     void toggle_playback();
     void set_playing(bool playing);
     platform::PlaybackState refresh_playback_status();
@@ -47,7 +54,8 @@ public:
     void stop_recording() { recording_.stop(); }
     std::optional<platform::MasterRecording::Result> recording_result() { return recording_.take_result(); }
     bool recovered_at_startup() const { return scenes_.recovered_at_startup(); }
-    model::SceneSession::Flush flush_scenes() { return scenes_.flush(); }
+    model::SceneSession::Flush flush_scenes();
+    bool groove_dirty();
 
 private:
     model::BaseModel model_;
@@ -60,6 +68,7 @@ private:
     model::Pattern pattern_{&scenes_};
     platform::MasterRecording recording_;
     std::optional<platform::ExternalIo> io_{std::in_place, pattern_};
+    std::string groove_baseline_;
     std::optional<platform::PatternPlayback> playback_{std::in_place, pattern_, recording_};
 };
 

@@ -383,6 +383,7 @@ bool DesktopVirtualKeypad::handle_pointer(int32_t x, int32_t y, bool pressed) {
 
     const bool activated = pressed_key_ >= 0 && pressed_key_ == hit;
     pressed_key_ = -1;
+    if (held_key_) platform::dispatch_keyboard({held_key_, held_shift_, held_ctrl_, held_alt_, false, false, true});
     held_key_ = 0;
     if (activated && !activated_on_hold_) handle_key(static_cast<uint8_t>(hit));
     return activated || hit >= 0;
@@ -525,6 +526,8 @@ void DesktopVirtualKeypad::emit_key(uint32_t key) {
     if (!platform::dispatch_keyboard({key, mode_ == Mode::Shift, ctrl_active_, alt_active_})) {
         emit_key_state(key, true);
         emit_key_state(key, false);
+    } else if (!activated_on_hold_) {
+        platform::dispatch_keyboard({key, mode_ == Mode::Shift, ctrl_active_, alt_active_, false, false, true});
     }
 }
 

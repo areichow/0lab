@@ -154,6 +154,7 @@ void ExternalIo::run() {
     auto scan = std::chrono::steady_clock::time_point{};
     auto encoder_wake = scan;
     bool seeded = false;
+    bool polyphonic = false;
     std::array<int32_t,8> counters{};
     std::array<std::array<uint8_t,3>,8> colors{};
     std::array<int,2> sounding{-1,-1};
@@ -181,7 +182,9 @@ void ExternalIo::run() {
     };
     const auto disconnect = [&] {
         input.close();
+        state.input_name.clear();
         parser = {};
+        pattern_.with_polyphonic([](model::PolyphonicSession& session) { session.disconnect_midi(); });
         pattern_.with_engine([&](MiniAcid& engine) {
             router.panic(engine);
             engine.setExternalMonitor(false);
@@ -200,6 +203,16 @@ void ExternalIo::run() {
                 next = settings_;
             }
         }
+        const bool active_polyphonic = pattern_.polyphonic();
+        if (active_polyphonic != polyphonic) {
+            polyphonic = active_polyphonic;
+            release();
+            disconnect();
+            output.close();
+            encoder.close();
+            seeded = false;
+            scan = {};
+        }
         if (changed) {
             controls = {};
             release();
@@ -216,14 +229,19 @@ void ExternalIo::run() {
             state.midi_ports.clear();
             state.audio_sinks = alsa_sinks();
             for (const auto& port : ports) state.midi_ports.push_back(port.id);
-            if (settings.midi_in && input.value < 0) {
+            if ((polyphonic || settings.midi_in) && input.value < 0) {
                 input.value = open_port(ports, settings.source, O_RDONLY);
-                if (input.value >= 0)
-                    pattern_.with_engine([](MiniAcid& e) { e.setExternalMonitor(true); });
+                if (input.value >= 0) {
+                    state.input_name = settings.source.empty() ?
+                        (ports.empty() ? "MIDI" : ports.front().id) : settings.source;
+                    if (polyphonic) std::fprintf(stderr, "Polyphonic MIDI input opened: %s\n", state.input_name.c_str());
+                    pattern_.with_active([](MiniAcid& e) { e.setExternalMonitor(true); },
+                                         [](model::PolyphonicSession&) {});
+                }
             }
-            if (settings.midi_out && output.value < 0)
+            if (!polyphonic && settings.midi_out && output.value < 0)
                 output.value = open_port(ports, settings.destination, O_WRONLY);
-            if (settings.encoder && encoder.value < 0 && settings.encoder_bus.rfind("/dev/i2c-",0) == 0 &&
+            if (!polyphonic && settings.encoder && encoder.value < 0 && settings.encoder_bus.rfind("/dev/i2c-",0) == 0 &&
                 settings.encoder_bus.size() > 9 && settings.encoder_bus.find_first_not_of("0123456789",9) == std::string::npos) {
                 encoder.value = ::open(settings.encoder_bus.c_str(), O_RDWR | O_CLOEXEC);
                 if (encoder.value >= 0) {
@@ -239,9 +257,12 @@ void ExternalIo::run() {
             uint8_t bytes[128];
             const auto received = ::read(input.value, bytes, sizeof(bytes));
             if (received == 0 || (received < 0 && errno != EAGAIN && errno != EINTR)) disconnect();
-            if (received > 0) pattern_.with_engine([&](MiniAcid& engine) {
+            if (received > 0) pattern_.with_active([&](MiniAcid& engine) {
+                if (polyphonic) return;
                 for (ssize_t i = 0; i < received; ++i)
                     parser.byte(bytes[i], [&](auto message) { router.receive(engine, settings, message); });
+            }, [&](model::PolyphonicSession& session) {
+                if (polyphonic) session.midi(bytes, received);
             });
         }
         if (!pattern_.midi.playing.load() || pattern_.midi.overflow.exchange(false)) release();

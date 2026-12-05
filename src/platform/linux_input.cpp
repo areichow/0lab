@@ -317,6 +317,9 @@ void evdev_read_cb(lv_indev_t* indev, lv_indev_data_t* data) {
         if (input.type == EV_SYN && input.code == SYN_DROPPED) {
             keypad->sync_lost = true;
             keypad->held.reset();
+            KeyboardEvent reset{};
+            reset.reset = true;
+            dispatch_keyboard(reset);
             keypad->repeating = 0;
             continue;
         }
@@ -330,10 +333,11 @@ void evdev_read_cb(lv_indev_t* indev, lv_indev_data_t* data) {
         if (input.code == KEY_CAPSLOCK && input.value == 1) keypad->caps_lock = !keypad->caps_lock;
         if (input.value == 0 && input.code == keypad->repeating) keypad->repeating = 0;
 
-        const auto event = evdev_keyboard_event(*keypad, input.code, input.value == 2);
+        auto event = evdev_keyboard_event(*keypad, input.code, input.value == 2);
         if (!event.key) continue;
         if (keyboard_listener) {
-            if (input.value > 0) dispatch_keyboard(event);
+            event.released = input.value == 0;
+            dispatch_keyboard(event);
             if (!keypad->kernel_repeat && input.value == 1) {
                 keypad->repeating = input.code;
                 keypad->last_repeat = lv_tick_get();
@@ -470,7 +474,7 @@ void clear_keyboard_listener(KeyboardListener listener, void* user_data) {
 }
 
 bool dispatch_keyboard(const KeyboardEvent& event) {
-    if (!event.key || !keyboard_listener) return false;
+    if ((!event.key && !event.reset) || !keyboard_listener) return false;
     keyboard_listener(event, keyboard_listener_data);
     return true;
 }

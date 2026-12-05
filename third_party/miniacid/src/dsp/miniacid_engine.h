@@ -179,6 +179,7 @@ public:
   bool is6W6() const { return drum_engine_type_ == DrumEngineType::SW606; }
   bool isCR78() const { return drum_engine_type_ == DrumEngineType::CR78; }
   std::string currentSceneName() const;
+  std::string sceneSnapshot();
   std::vector<std::string> availableSceneNames() const;
   bool loadSceneByName(const std::string& name);
   bool saveSceneAs(const std::string& name);

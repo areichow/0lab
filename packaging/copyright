@@ -9,6 +9,10 @@ License: MIT and component licenses
  alongside this file. The combined executable contains GPL-3.0-only code and
  is distributed under GPL-3.0-only, subject to the additional terms below.
 
+Files: third_party/amy/*
+License: MIT
+ See amy-license.txt and amy-upstream.md.
+
 Files: third_party/schwung-6w6/*
 Copyright: 2026 A Thousand Details; portions 2026 Matthew Fecher / AudioKit Pro
 License: GPL-3.0-only with section 7 terms; portions MIT

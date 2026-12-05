@@ -8,6 +8,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace app {
@@ -19,6 +20,24 @@ class Hotkeys {
         const char* factory;
     };
     static constexpr Binding bindings_[] = {
+        {"global", "polyphonic", "Ctrl+J"},
+        {"polyphonic", "next_card", "Alt+M"}, {"polyphonic", "previous_card", "Alt+L"},
+        {"polyphonic", "track_a", "1"}, {"polyphonic", "track_b", "2"},
+        {"polyphonic", "octave_down", "3"}, {"polyphonic", "octave_up", "4"},
+        {"polyphonic", "arm", "5"}, {"polyphonic", "panic", "9"},
+        {"polyphonic", "live", "Enter"}, {"polyphonic", "edit", "Ctrl+E"},
+        {"polyphonic", "field", "F"}, {"polyphonic", "decrease", "7"},
+        {"polyphonic", "increase", "8"},
+        {"poly_edit", "step_left", "A"}, {"poly_edit", "step_right", "D"},
+        {"poly_edit", "bar", "S"}, {"poly_edit", "tone", "G"},
+        {"poly_edit", "delete", "Backspace"},
+        {"poly_edit", "copy", "H"}, {"poly_edit", "paste", "J"},
+        {"poly_edit", "transpose_down", "K"}, {"poly_edit", "transpose_up", "L"},
+        {"poly_edit", "octave_bar_down", "Shift+K"}, {"poly_edit", "octave_bar_up", "Shift+L"},
+        {"poly_mix", "mute", "G"}, {"poly_timing", "inherit", "G"},
+        {"poly_midi", "enable_midi", "M"},
+        {"poly_files", "save", "1"}, {"poly_files", "save_as", "2"},
+        {"poly_files", "load", "3"}, {"poly_files", "demo", "4"},
         {"global", "setup", "Ctrl+U"}, {"global", "quit", "Ctrl+Q"},
         {"global", "record", "Ctrl+R"}, {"global", "save", "Ctrl+S"},
         {"global", "play", "Space"}, {"global", "song_mode", "Ctrl+P"},
@@ -114,6 +133,10 @@ public:
                     if (key == LV_KEY_RIGHT) conflict = action != "next_page";
                 }
                 for (const auto& item : bindings_) {
+                    const std::string_view item_scope(item.context), match_scope(match->context);
+                    const bool item_poly = item_scope == "polyphonic" || item_scope.substr(0, 5) == "poly_";
+                    const bool match_poly = match_scope == "polyphonic" || match_scope.substr(0, 5) == "poly_";
+                    if (item_poly != match_poly) continue;
                     const bool modal_pair = (std::string(item.context) == "dialog") !=
                                             (std::string(match->context) == "dialog");
                     if (&item == match || (modal_pair && std::string(item.action) != "quit" &&
@@ -157,6 +180,42 @@ public:
         return !original;
     }
 
+    bool matches(const std::string& name, const platform::KeyboardEvent& key) const {
+        for (const auto& item : bindings_) {
+            if (name == std::string(item.context) + "." + item.action)
+                return equal(key, *parse(label(name, item.factory)));
+        }
+        return false;
+    }
+
+    std::string_view poly_action(std::string_view context, const platform::KeyboardEvent& key) const {
+        for (auto scope : {context, std::string_view("polyphonic")})
+            for (const auto& item : bindings_)
+                if (scope == item.context &&
+                    equal(key, *parse(label(std::string(scope) + "." + item.action, item.factory))))
+                    return item.action;
+        return {};
+    }
+
+    std::vector<zero_keys::HelpBinding> poly_help(std::string_view context) const {
+        std::vector<zero_keys::HelpBinding> result;
+        for (const auto& item : bindings_) {
+            const std::string_view scope = item.context;
+            const std::string_view action = item.action;
+            if (scope != context && scope != "polyphonic" && !(scope == "global" &&
+                (action == "play" || action == "record" || action == "save" ||
+                 action == "help" || action == "quit" || action == "polyphonic"))) continue;
+            if (context == "poly_files" && scope == "polyphonic" &&
+                (action == "track_a" || action == "track_b" || action == "octave_up" || action == "octave_down")) continue;
+            const auto name = std::string(scope) + "." + item.action;
+            auto description = descriptionFor(item);
+            if (scope == "global" && action == "save") description = "Save project";
+            if (scope == "global" && action == "polyphonic") description = "Return to Groovebox";
+            result.push_back({name, std::move(description), label(name, item.factory)});
+        }
+        return result;
+    }
+
     std::string label(const std::string& name, const char* factory) const {
         const auto found = labels_.find(name);
         return found == labels_.end() ? factory : found->second;
@@ -187,6 +246,7 @@ private:
         if (action == "next_subpage") return "Next card";
         if (action == "save") return "Save scene";
         if (action == "record") return "Toggle recording";
+        if (action == "polyphonic") return "Open Polyphonic project";
         if (action == "play") return "Play / stop";
         if (action == "quit") return "Quit";
         if (action == "previous") return "Dialog previous";

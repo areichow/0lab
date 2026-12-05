@@ -1,5 +1,7 @@
 #include "external_setup.h"
 #include "hotkeys.h"
+#include "polyphonic_viewmodel.h"
+#include "polyphonic_card.h"
 #include "zero_keys.h"
 /*
  * SPDX-FileCopyrightText: 2026 M5Stack Technology CO LTD
@@ -73,7 +75,7 @@ public:
     ShortcutController(viewmodel::BaseViewModel& model, screen::EditorScreen& editor,
                        ApplicationConfig& config, std::string path)
         : model_(model), editor_(editor), toast_(lv_layer_top()), config_(config),
-          path_(std::move(path)), setup_(config), hotkeys_(config.hotkeys) {
+          path_(std::move(path)), setup_(config), hotkeys_(config.hotkeys), poly_(model) {
         toast_.build();
         zero_keys::shortcut_label = [this](const std::string& name, const char* fallback) {
             return hotkeys_.label(name, fallback);
@@ -105,13 +107,107 @@ public:
     }
 
 private:
+    void request_quit() {
+        if (model_.polyphonic() && !poly_.allow_discard("quit")) return;
+        if (!quit_groove_confirmed_ && model_.groove_dirty()) {
+            quit_groove_confirmed_ = true;
+            toast_.show("Unsaved Groovebox scene. Repeat Quit to discard", view::widgets::ToastTone::Warning, 3500);
+            return;
+        }
+        model_.request_quit();
+    }
+
+    void change_project() {
+        if (setup_visible_) return;
+        if (model_.polyphonic()) {
+            if (!poly_.allow_discard("leave")) return;
+            poly_.release_all();
+            model_.activate_polyphonic(false);
+            editor_.set_overlay({});
+            LOG_INFO("Project mode: Groovebox");
+            return;
+        }
+        const bool retained = model_.groove_dirty();
+        if (!model_.activate_polyphonic(true)) {
+            toast_.show("Cannot start AMY", view::widgets::ToastTone::Error, 2800);
+            return;
+        }
+        poly_.reset();
+        LOG_INFO("Project mode: Polyphonic");
+        if (retained) toast_.show("Groovebox edits kept for this session", view::widgets::ToastTone::Success, 1700);
+        poly_help_ = false;
+        editor_.set_overlay([this](IGfx& gfx) {
+            const auto view = poly_.snapshot();
+            const auto context = screen::polyphonic_context(view.card);
+            const auto help = poly_help_ ? hotkeys_.poly_help(context) : std::vector<zero_keys::HelpBinding>{};
+            std::string shortcuts = hotkeys_.label("polyphonic.next_card", "Alt+M") + " Cards   " +
+                hotkeys_.label("global.help", "Esc") + " Help   " + hotkeys_.label("global.play", "Space") + " Play";
+            screen::draw_polyphonic(gfx, view, model_.external_status(), help, poly_help_page_, shortcuts);
+        });
+    }
+
+    void poly_key(const platform::KeyboardEvent& key, int lower) {
+        if (key.reset) { poly_.release_all(); return; }
+        if (key.released) { if (lower) poly_.release(lower); return; }
+        if (key.repeat) return;
+        if (key.key == platform::kKeyClose || hotkeys_.matches("global.quit", key)) {
+            request_quit();
+            return;
+        }
+        quit_groove_confirmed_ = false;
+        if (hotkeys_.matches("global.polyphonic", key)) { change_project(); return; }
+        if (key.key == platform::kKeyPrintScreen) { platform::screenshot::capture_active_screen(); return; }
+        if (poly_.naming()) {
+            char value = key.key == LV_KEY_ESC ? '\x1b' : key.key == LV_KEY_ENTER ? '\n' :
+                         key.key == LV_KEY_BACKSPACE ? '\b' : lower;
+            if (!key.ctrl && !key.alt && !key.meta) poly_.name_key(value);
+            return;
+        }
+        if (hotkeys_.matches("global.help", key) || key.key == platform::kKeyHelp) {
+            poly_help_ = !poly_help_;
+            poly_help_page_ = 0;
+            return;
+        }
+        const auto context = screen::polyphonic_context(poly_.card());
+        const auto action = hotkeys_.poly_action(context, key);
+        if (poly_help_) {
+            if (action == "decrease" && poly_help_page_) --poly_help_page_;
+            if (action == "increase" && poly_help_page_ < 12) ++poly_help_page_;
+            return;
+        }
+        if (hotkeys_.matches("global.record", key)) {
+            if (model_.recording_active()) model_.stop_recording();
+            else if (!model_.is_playing())
+                toast_.show("Start transport to record a WAV", view::widgets::ToastTone::Warning, 2200);
+            else if (!model_.start_recording())
+                toast_.show("Recording unavailable", view::widgets::ToastTone::Warning, 2200);
+        } else if (hotkeys_.matches("global.play", key)) poly_.action("play");
+        else if (hotkeys_.matches("global.save", key)) poly_.action("save");
+        else if (!action.empty()) poly_.action(action);
+        else if (!key.ctrl && !key.meta && !key.alt && lower) {
+            constexpr std::string_view chromatic = "zxcvbnmqwertyuiop";
+            const auto offset = chromatic.find(lower);
+            if (offset != chromatic.npos) poly_.note(lower, offset);
+        }
+    }
+
     void handle_key(platform::KeyboardEvent key) {
+        const auto original = key.key < 128 ? std::tolower(static_cast<unsigned char>(key.key)) : 0;
+        if (model_.polyphonic()) { poly_key(key, original); return; }
+        if (key.released || key.reset) return;
+        if (key.key == platform::kKeyClose) { request_quit(); return; }
+        if (!setup_visible_ && editor_.hotkey_context() != "dialog" &&
+            hotkeys_.matches("global.polyphonic", key)) {
+            if (!key.repeat) change_project();
+            return;
+        }
         if (!hotkeys_.resolve(setup_visible_ ? "setup" : editor_.hotkey_context(), key)) return;
         const auto lower = key.key < 128 ? std::tolower(static_cast<unsigned char>(key.key)) : 0;
         if ((key.ctrl || key.meta) && lower == 'q') {
-            if (!key.repeat) model_.request_quit();
+            if (!key.repeat) request_quit();
             return;
         }
+        quit_groove_confirmed_ = false;
         if (key.ctrl && lower == 'u' && !key.repeat &&
             (setup_visible_ || editor_.hotkey_context() != "dialog")) {
             setup_visible_ = !setup_visible_;
@@ -212,6 +308,10 @@ private:
     std::string path_;
     ExternalSetup setup_;
     Hotkeys hotkeys_;
+    viewmodel::PolyphonicViewModel poly_;
+    bool poly_help_ = false;
+    bool quit_groove_confirmed_ = false;
+    unsigned poly_help_page_ = 0;
     bool setup_visible_ = false;
 };
 

@@ -329,15 +329,21 @@ bool DesktopSimulatorFrame::process_events() {
 void DesktopSimulatorFrame::handle_event(const SDL_Event& event, bool& running) {
     switch (event.type) {
         case SDL_QUIT:
-            running = false;
+            if (!platform::dispatch_keyboard({platform::kKeyClose})) running = false;
             return;
         case SDL_WINDOWEVENT:
-            if (event.window.event == SDL_WINDOWEVENT_CLOSE) running = false;
+            if (event.window.event == SDL_WINDOWEVENT_CLOSE &&
+                !platform::dispatch_keyboard({platform::kKeyClose})) running = false;
             if (event.window.event == SDL_WINDOWEVENT_EXPOSED) render();
             if (event.window.event == SDL_WINDOWEVENT_LEAVE ||
                 event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
                 update_pointer(0, 0, false);
                 keypad_->handle_pointer(-1, -1, false);
+                if (event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+                    platform::KeyboardEvent reset{};
+                    reset.reset = true;
+                    platform::dispatch_keyboard(reset);
+                }
             }
             return;
         case SDL_MOUSEMOTION:
@@ -379,6 +385,16 @@ void DesktopSimulatorFrame::handle_event(const SDL_Event& event, bool& running) 
             } else if ((mods & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)) && !(mods & KMOD_MODE) &&
                        sym >= 32 && sym < 127) {
                 platform::dispatch_keyboard(keyboard_event(sym, mods, text_repeat_));
+            }
+            return;
+        }
+        case SDL_KEYUP: {
+            const auto sym = event.key.keysym.sym;
+            const auto special = map_control_key(sym);
+            if (special || (sym >= 32 && sym < 127)) {
+                auto key = keyboard_event(special ? special : sym, event.key.keysym.mod, false);
+                key.released = true;
+                platform::dispatch_keyboard(key);
             }
             return;
         }

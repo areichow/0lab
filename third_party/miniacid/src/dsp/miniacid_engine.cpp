@@ -1757,6 +1757,11 @@ void MiniAcid::updateDrumReverbDecay(float value) {
   drumReverb.setDecay(value);
 }
 
+std::string MiniAcid::sceneSnapshot() {
+  syncSceneStateToManager();
+  return sceneManager_.dumpCurrentScene();
+}
+
 std::string MiniAcid::currentSceneName() const {
   if (!sceneStorage_) return {};
   return sceneStorage_->getCurrentSceneName();

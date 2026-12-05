@@ -23,6 +23,7 @@ public:
 
     void set_playing(bool playing);
     PlaybackState state() const;
+    void suspend();
     void set_external_sink(std::string sink);
     bool external_connected() const;
 

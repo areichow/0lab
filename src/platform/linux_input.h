@@ -14,6 +14,7 @@ constexpr uint32_t kKeyHelp = kSpecialKeyBase | 19U;
 
 constexpr uint32_t kKeyPageUp = kSpecialKeyBase | 20U;
 constexpr uint32_t kKeyPageDown = kSpecialKeyBase | 21U;
+constexpr uint32_t kKeyClose = kSpecialKeyBase | 22U;
 
 struct KeyboardEvent {
     uint32_t key = 0;
@@ -22,6 +23,8 @@ struct KeyboardEvent {
     bool alt = false;
     bool meta = false;
     bool repeat = false;
+    bool released = false;
+    bool reset = false;
 };
 
 using KeyboardListener = void (*)(const KeyboardEvent& event, void* user_data);

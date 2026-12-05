@@ -194,12 +194,12 @@ int main(void)
     lab_level(&s, 1, 75);
     char dir[] = "/tmp/amy-lab-tests.XXXXXX";
     assert(mkdtemp(dir));
-    assert(!lab_file_save(dir, "ROUNDTRIP", &s.project, false));
+    assert(!poly_file_save(dir, "ROUNDTRIP", &s.project, false));
     Trace first = {0}, second = {0};
     playback(&s.project, &first);
     LabProject expected = s.project;
     memset(&s, 0, sizeof s);
-    assert(!lab_file_load(dir, "ROUNDTRIP", &s.project));
+    assert(!poly_file_load(dir, "ROUNDTRIP", &s.project));
     for (int t = 0; t < LAB_TRACKS; ++t)
         for (int i = 0; i < LAB_NOTES; ++i) {
             const LabNote a = expected.tracks[t].notes[i], b = s.project.tracks[t].notes[i];
@@ -221,14 +221,14 @@ int main(void)
         struct rlimit limit = {1, 1}, core = {0, 0};
         if (setrlimit(RLIMIT_CORE, &core) || setrlimit(RLIMIT_FSIZE, &limit)) _exit(2);
         s.project.bpm = 130;
-        lab_file_save(dir, "ROUNDTRIP", &s.project, true);
+        poly_file_save(dir, "ROUNDTRIP", &s.project, true);
         _exit(3);
     }
     int status;
     assert(waitpid(child, &status, 0) == child && WIFSIGNALED(status) &&
            WTERMSIG(status) == SIGXFSZ);
-    assert(!lab_file_load(dir, "ROUNDTRIP", &s.project) && s.project.bpm == 125);
-    assert(lab_file_save(dir, "ROUNDTRIP", &s.project, false));
+    assert(!poly_file_load(dir, "ROUNDTRIP", &s.project) && s.project.bpm == 125);
+    assert(poly_file_save(dir, "ROUNDTRIP", &s.project, false));
     char path[128];
     DIR *temporary = opendir(dir);
     assert(temporary);
@@ -242,15 +242,15 @@ int main(void)
     }
     closedir(temporary);
     assert(leftovers == 1);
-    snprintf(path, sizeof path, "%s/BROKEN.amy", dir);
+    snprintf(path, sizeof path, "%s/BROKEN.zpoly", dir);
     FILE *bad = fopen(path, "w");
     assert(bad);
     fputs("AMYLAB 2\n", bad);
     fclose(bad);
-    assert(lab_file_load(dir, "BROKEN", &s.project));
+    assert(poly_file_load(dir, "BROKEN", &s.project));
     assert(s.project.bpm == 125);
     unlink(path);
-    snprintf(path, sizeof path, "%s/ROUNDTRIP.amy", dir);
+    snprintf(path, sizeof path, "%s/ROUNDTRIP.zpoly", dir);
     unlink(path);
     rmdir(dir);
     puts("AMY Lab editor, production MIDI input, swung recording and project round trip passed");

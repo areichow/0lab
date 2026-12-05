@@ -14,6 +14,7 @@ struct ExternalStatus {
     bool input = false;
     bool output = false;
     bool encoder = false;
+    std::string input_name;
     std::vector<std::string> midi_ports;
     std::vector<std::string> audio_sinks;
 };

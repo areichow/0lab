@@ -16,6 +16,7 @@
 #if USE_DESKTOP
 #include <SDL.h>
 #else
+#include <dlfcn.h>
 #define MA_ENABLE_ONLY_SPECIFIC_BACKENDS
 #define MA_ENABLE_PULSEAUDIO
 #define MA_ENABLE_ALSA
@@ -29,6 +30,8 @@
 
 namespace {
 
+using Clock = std::chrono::steady_clock;
+
 constexpr unsigned kPeriodFrames = 512;
 
 // One producer owns writes, and the device callback owns reads. Publish complete
@@ -36,8 +39,8 @@ constexpr unsigned kPeriodFrames = 512;
 class AudioQueue {
 public:
     static constexpr uint32_t kCapacity = 4096;
-    AudioQueue(platform::MasterRecording& recording, model::MidiTimeline& timeline)
-        : recording_(recording), timeline_(timeline), first_(timeline.rendered.load()) {}
+    AudioQueue(platform::MasterRecording& recording, model::MidiTimeline& timeline, bool measure)
+        : recording_(recording), timeline_(timeline), first_(timeline.rendered.load()), measure_(measure) {}
 
     uint32_t queued_for_producer() const {
         return write_.load(std::memory_order_relaxed) - read_.load(std::memory_order_acquire);
@@ -50,6 +53,7 @@ public:
     }
 
     void pop(int16_t* samples, uint32_t frames) {
+        const auto start = measure_ ? Clock::now() : Clock::time_point{};
 #ifdef ZEROACID_PERF_TRACE
         performance_trace::Scope callback_time(performance_trace::Callback);
         performance_trace::value(performance_trace::QueueDepth, write_.load(std::memory_order_acquire) - read_.load(std::memory_order_relaxed));
@@ -73,10 +77,18 @@ public:
         read_.store(read + count, std::memory_order_release);
         timeline_.presented.store(first_ + read + count, std::memory_order_release);
         recording_.capture(samples, frames);
+        if (measure_) {
+            callback_peak_ = std::max(callback_peak_, Clock::now() - start);
+            ++callbacks_;
+        }
     }
 
     // Read only after the device has closed and its callback has returned.
     uint32_t missing_frames() const { return missing_frames_; }
+    bool pulse_monitored = false;
+    unsigned pulse_underflows = 0;
+    unsigned callbacks() const { return callbacks_; }
+    double callback_peak_us() const { return std::chrono::duration<double, std::micro>(callback_peak_).count(); }
 
 private:
     static_assert(std::atomic<uint32_t>::is_always_lock_free);
@@ -87,6 +99,9 @@ private:
     std::atomic<uint32_t> read_{0};
     std::atomic<uint32_t> write_{0};
     uint32_t missing_frames_ = 0;
+    const bool measure_;
+    unsigned callbacks_ = 0;
+    Clock::duration callback_peak_{};
 };
 
 #if USE_DESKTOP
@@ -173,6 +188,17 @@ public:
         ma_result result = ma_device_init_ex(&backend, 1, &context, &config, &device_);
         if (result == MA_SUCCESS) {
             initialized_ = true;
+            if (!alsa && device_.pulse.pStreamPlayback) {
+                using Notify = void (*)(ma_pa_stream*, ma_pa_stream_notify_cb_t, void*);
+                const auto notify = reinterpret_cast<Notify>(
+                    dlsym(device_.pContext->pulse.pulseSO, "pa_stream_set_underflow_callback"));
+                if (notify) {
+                    notify(static_cast<ma_pa_stream*>(device_.pulse.pStreamPlayback), [](ma_pa_stream*, void* context) {
+                        ++static_cast<AudioQueue*>(context)->pulse_underflows;
+                    }, &queue);
+                    queue.pulse_monitored = true;
+                }
+            }
             result = ma_device_start(&device_);
             if (result == MA_SUCCESS) {
                 const auto& format = device_.playback;
@@ -226,6 +252,15 @@ void PatternPlayback::set_playing(bool playing) {
     changed_.notify_one();
 }
 
+void PatternPlayback::suspend() {
+    std::unique_lock lock(mutex_);
+    requested_ = false;
+    changed_.notify_one();
+    changed_.wait(lock, [this] {
+        return state_ == PlaybackState::Stopped || state_ == PlaybackState::Error;
+    });
+}
+
 PlaybackState PatternPlayback::state() const {
     std::lock_guard lock(mutex_);
     return state_;
@@ -257,16 +292,26 @@ void PatternPlayback::run() {
         const auto version = route_version_;
         const auto sink = sink_;
         lock.unlock();
-        AudioQueue queue(recording_, pattern_.midi);
+        const bool measure = pattern_.polyphonic();
+        AudioQueue queue(recording_, pattern_.midi, measure);
+        Clock::duration render_total{}, render_peak{};
+        unsigned rendered = 0;
         std::array<int16_t, block_frames> block{};
         const auto fill = [&] {
 #ifdef ZEROACID_PERF_TRACE
             performance_trace::Scope fill_time(performance_trace::QueueFill);
 #endif
             for (uint32_t i = 0; i < target_frames / block_frames; ++i) {
-                if (queue.queued_for_producer() > target_frames - block_frames ||
-                    !pattern_.try_render(block.data(), block.size())) break;
+                if (queue.queued_for_producer() > target_frames - block_frames) break;
+                const auto start = measure ? Clock::now() : Clock::time_point{};
+                if (!pattern_.try_render(block.data(), block.size())) break;
                 queue.push(block.data(), block.size());
+                if (measure) {
+                    const auto elapsed = Clock::now() - start;
+                    render_peak = std::max(render_peak, elapsed);
+                    render_total += elapsed;
+                    ++rendered;
+                }
             }
         };
         fill();
@@ -303,8 +348,16 @@ void PatternPlayback::run() {
             lock.unlock();
         }
         if (opened) std::fprintf(stderr, "Audio queue missed %u engine frames\n", queue.missing_frames());
+        if (measure && rendered) {
+            const auto us = [](auto value) { return std::chrono::duration<double, std::micro>(value).count(); };
+            std::fprintf(stderr, "Polyphonic audio: renders=%u render_mean_us=%.2f render_max_us=%.2f callbacks=%u callback_max_us=%.2f missing_frames=%u pulse_underflows=%s\n",
+                         rendered, us(render_total) / rendered, us(render_peak), queue.callbacks(), queue.callback_peak_us(),
+                         queue.missing_frames(),
+                         queue.pulse_monitored ? std::to_string(queue.pulse_underflows).c_str() : "unavailable");
+        }
         lock.lock();
         state_ = opened ? PlaybackState::Stopped : PlaybackState::Error;
+        changed_.notify_all();
     }
 }
 

@@ -3,6 +3,8 @@
 
 #include "miniacid_engine.h"
 #include "midi_timeline.h"
+#include "polyphonic/session.h"
+#include <atomic>
 #include "../platform/performance_trace.h"
 
 #include <mutex>
@@ -31,12 +33,29 @@ public:
 #endif
         return action(engine_);
     }
+    bool activate_polyphonic(bool active);
+    bool polyphonic() const { return poly_active_.load(); }
+    bool needs_audio();
+    bool is_playing();
+    template <typename Action>
+    void with_polyphonic(Action action) {
+        std::lock_guard lock(mutex_);
+        if (poly_) action(*poly_);
+    }
+    template <typename Legacy, typename Poly>
+    void with_active(Legacy legacy, Poly polyphonic) {
+        std::lock_guard lock(mutex_);
+        if (poly_) polyphonic(*poly_);
+        else legacy(engine_);
+    }
     MidiTimeline midi;
     bool try_render(int16_t* samples, size_t frames);
 
 private:
     std::mutex mutex_;
     MiniAcid engine_;
+    std::unique_ptr<PolyphonicSession> poly_;
+    std::atomic<bool> poly_active_{false};
 };
 
 } // namespace model
