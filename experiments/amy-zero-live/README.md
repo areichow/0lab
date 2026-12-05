@@ -1,55 +1,56 @@
 # AMY Lab on the Zero
 
-AMY Lab 0.2.0 runs as a separate user app under `~/.local/opt/amy-lab/`. Build and install from the workstation using the pinned AMY checkout, cached miniaudio, CardputerZero BSP and cross compiler:
-
-```sh
-experiments/amy-zero-live/build.sh .local/amy
-experiments/amy-zero-live/install.sh
-```
-
-Launch from Windows or the workstation with a terminal attached:
-
-```sh
-ssh -t rev@zero ~/.local/opt/amy-lab/start
-```
-
-Keep the SSH session open during the audition. The script uses the user’s PipeWire PulseAudio socket, stops APPLaunch if active, and restores it when AMY Lab exits. Press **0** on the Zero to quit. The SSH install provides the launch entry point and version and checksum files.
-
-| Key | Play card | Timing card |
-| --- | --- | --- |
-| 1 / 2 | Select track A / B | Select track A / B |
-| 3 / 4 | Octave down / up | Tempo down / up 5 BPM |
-| 5 / 6 | Arm selected track / transport toggle | Song swing down / up 5 points |
-| 7 / 8 | Clear selected track / stop selected track | Track swing down / up 5 points |
-| 9 | Panic | Set selected track to Inherit |
-| 0 | Quit | Quit |
-| Enter | Timing card | Play card |
-
-The pitched keys `Z X C V B N M Q W E R T Y U I O P` work on both cards. Press **1, 5**, then play and release **Z–B–Q** and add another chord before the first loop returns. Press **2, 5**, wait for B to show RECORD at the next downbeat, then play a B phrase. Press **Enter, 6, 6** to set song swing to 60% from its default. Select A with **1** and press **7** twice to set it explicitly to 50%. Switch to **2** and press **9** to keep B inheriting 60%, or adjust B independently with **7/8**. Press **4** during playback to raise tempo to 125 BPM. Press **Enter, 6** to stop, or **0** from either card to return to APPLaunch.
-
-Arming clears only the selected track. The first played note on an armed empty song starts the clock. With transport running, a take begins at the next two-bar downbeat and captures attacks for two bars. An outstanding key release can extend past the wrap, up to a full loop measured from its attack. Part Stop cancels that track’s current take or arm and releases its voices until its next scheduled attack. Transport Stop finishes the take and releases sequence owners while live notes can continue. Panic releases both live and sequenced ownership, stops transport and retains the phrases. Key-up retains the originating track and pitch. The phrase is held in memory during the session.
-
-Notes use 96,000 ticks per quarter note at 44.1 kHz with 256-frame audio blocks. Each eighth-note pair has fixed endpoints. Two linear segments place the midpoint at the effective swing percentage. Recording applies the inverse to presses and releases. At 120 BPM, swing 50% places the second sixteenth at 125 ms and swing 60% at 150 ms, with both reaching the pair endpoint at 250 ms before block rounding. The same map can be used for future track automation. A live tempo step anchors the current musical position at the current audio frame and changes the rate from there. Swing edits take effect at the next pair boundary, with the card showing the requested setting and current effective track percentage. A sounding note retains its musical end, whose dispatch follows the current tempo and the swing effective in its end pair. Separate sequence and live ownership prevent premature release when keys overlap. Deadlines use the absolute timeline and round up to a block. The steady-tempo 100-loop trace measured a worst delay of 254 frames.
-
-## Timing demo
-
-From the performance card with transport stopped, press **Enter** to open Timing, **Space** to arm replacement, then release and press **Space** again to load. **Enter** returns to the performance card and **6** starts playback. The loaded pattern stays in memory when stopping with performance **6**. Loading replaces both takes and selects the demo patches until the app restarts. Loading while transport plays leaves the take and patches alone.
-
-1. While playing, open Timing with **Enter**. Press Timing **6** twice for song swing 60%. A inherits 60%, while B remains explicitly straight at 50%.
-2. On Timing, press **2**, then **9** to make B inherit. Both parts now swing. Press Timing **5** twice to bring the song back to 50%.
-3. With B selected on Timing, press **8** twice for a 60% override. A remains straight. Press Timing **4** to raise tempo. Track B keeps its long–short division. Both tracks use the same eighth-note boundaries and loop downbeat.
-4. Press **0** on either card to quit to APPLaunch.
-
-Track A uses AMY preset 31, Juno A48 Synth Bass I. In bar 1 the hits are C3, C3, G3, B♭2, C3, G2 on steps 1, 4, 7, 10, 12, 15. In bar 2 they are C3, E♭3, G3, C4, B♭2, G2 on steps 1, 4, 6, 9, 12, 16. The downbeats gate for three quarters of a sixteenth and the other hits for three eighths. Downbeats, bar 1 step 12 and bar 2 step 9 receive accents. Track B uses preset 18, Juno A33 Xylophone, on C6 for all 32 steps. Its gate is one third of a sixteenth and each beat gets a first-step accent. Both tracks use velocities 0.70 and 0.82. At 120 BPM straight, B's 125 ms attack spacing leaves about 83.3 ms after the programmed 41.7 ms gate. Under swing, events use the existing beat-relative timing map.
-
-To reproduce the host render and save labeled WAVs under `build/amy-live/`:
+AMY Lab 0.3.0 is a two-track, two-bar polyphonic sequencer installed under `~/.local/opt/amy-lab/`. Build and install from the workstation with the pinned AMY checkout, cached miniaudio, CardputerZero BSP and cross compiler.
 
 ```sh
 experiments/amy-live/build.sh .local/amy
-python3 experiments/amy-live/check_demo_pcm.py
+experiments/amy-zero-live/build.sh .local/amy
+experiments/amy-zero-live/install.sh
+ssh -t rev@zero ~/.local/opt/amy-lab/start
 ```
 
-The fixture renders the selected bass, reference, mix and two comparison patches in fresh AMY runtimes using identical effects and levels. It measures reference attacks over 20 ms and the final 18 ms before the next attack, including the loop seam. The dispatch regression checks ideal 125/150 ms midpoints and the shared 250 ms pair endpoint before frame rounding. It then checks actual part, pitch, accent, attack and release through the loop seam and restart, including song swing, inheritance, explicit overrides and a live tempo change.
+Keep the SSH session open while playing. The launcher uses the user's PulseAudio-compatible PipeWire socket, stops APPLaunch if active, and restores it when AMY Lab exits. Press **0** on the Zero to quit. If there are unsaved edits or an armed take, press **0** again to discard them and quit.
+
+## Play the audition
+
+From a fresh launch, press **Space** three times to reach Files. Press **3**, type `AUDITION`, press **Enter**, then **Esc, 6**. The audition has a MIDI-recorded bass line on A and programmed DX7 Piano 1 chords on B. It runs at 125 BPM with 60% song swing and a 55% override on B. **6** stops playback. To hear the original timing demo, open Files and press **4**. If prompted, confirm replacing the current project with **Enter**. **Esc, 6** plays it.
+
+## Program your own pattern
+
+Start from a fresh launch in Edit. The chromatic keys in order are `Z X C V B N M Q W E R T Y U I O P`. Z is C, B is E and Q is G. The initial octave is 3. **Space** cycles Mix, Timing, Files, Help, and back to Edit. **Esc** returns to Edit. **Enter** switches between Edit and Live. Help has five pages selected with **1–5**.
+
+1. On A, press **3** once to use octave 2. Put a C on step 1 with **Z**, press **D** four times, and use **Q** for G on step 5. Press **H, S, J** to copy the bar, switch to bar 2, and paste. **S** returns to bar 1. **A/D** moves the 16-step cursor.
+2. Press **2** for B, **A** until step 1, then **4** twice for octave 4. Press **Z, B, Q** at the same step to enter C–E–G. **G** selects a chord tone. **F** cycles pitch, velocity and duration. **7/8** adjusts the current field, and **Backspace** deletes the selected tone. Copy the bar to B's second bar with **H, S, J**. Press **6** to play.
+3. Press **Space** for Mix. **1/2** selects the track. With Patch selected, **7/8** cycles patches. A starts at Synth Bass I and B at Xylophone. From B's default, press **7** twice for DX7 Piano 1. **F** cycles Patch, Level, and Receive Channel. **G** mutes or unmutes the sequence on the selected track. **M** toggles MIDI input.
+4. Press **Space** from Mix for Timing. **3/4** changes tempo by 5 BPM. **7/8** changes song swing by 5 points. **K/L** changes the selected track's override by 5 points. **G** restores inheritance.
+
+A plus sign in the first grid row marks a step with notes. The second row shows the cursor (^), playback (*) or both (+). The note list shows MIDI pitches, with **>** marking the selected tone. Shift with **7/8** adjusts pitch by octaves or velocity by ten. Duration changes in quarter-step increments of 6,000 ticks. **K/L** in Edit transposes the bar by semitone, or by octave with Shift. Paste adds the copied notes to the destination bar, including between tracks, and refuses if the complete bar will not fit.
+
+## Play and record MIDI
+
+Connect the controller's **MIDI OUT** to the USB adapter's **MIDI IN**. The Mix and Live cards show the opened input, such as `CH345:0`. Set the controller to **channel 1 for A** or **channel 2 for B**. The controller can play either track while any card or editor track is selected. The physical chromatic keys program notes in Edit and play live in Live. Muted tracks still monitor keyboard and MIDI at their track level. Four voices are allocated per track. AMY steals voices within that track when all four are in use.
+
+To replace A's bass phrase while keeping B's chords, choose **1** and press **5**. The card switches to Live and shows **Arm A**. While playing, wait for **Rec A** at the next loop downbeat, then play. While stopped, the first addressed keyboard or MIDI note starts the take. Press **6** while armed to start recording with the transport downbeat. The take replaces the old notes at the end of two bars, or when you stop with **6**. Press **5** again to cancel. An empty take or a take exceeding 128 notes preserves the original track. **9** stops and releases live and sequenced notes and cancels an unfinished take. The other track plays during recording.
+
+Sustain extends MIDI note ownership and recorded durations. MIDI note-on with velocity zero releases the note. A repeated MIDI note-on replaces that source's held press and splits the captured notes. When sources share a pitch, a single sounding voice is shared until all owners release it. CC 123 releases key ownership through sustain. CC 120 drops MIDI ownership immediately, leaving keyboard and sequence owners in place. Disconnection, changing channels, or switching MIDI off clears affected MIDI ownership. Input queue overflow resets live ownership and aborts an unfinished take.
+
+The engine takes edits at 256-frame audio block boundaries (about 5.8 ms at 44.1 kHz). Deleting or transposing a sounding note releases its sequence ownership at that boundary. Shortening it past the current playhead does the same. New or retuned notes whose onset has passed wait for the following loop. Patch changes release the selected track's notes and reload only its instrument. The approved ROM patches are Juno Synth Bass I (31), Xylophone (18), Moving Strings (4), Elect. Piano I (14), and DX7 Brass 2 (129) and Piano 1 (135). The pinned patch table uses 6 oscillators per Juno voice and 8 per DX7 voice. Two four-voice tracks use at most 64 of the configured 128 oscillators.
+
+Notes use 96,000 ticks per quarter note. Recording inverse-maps the swing at the audio block that receives each event, so captured onsets reproduce to within one block of scheduler rounding under the same timing settings. USB transport and OS scheduling add input latency before capture. At 120 BPM the second sixteenth moves from 125 ms at 50% swing to 150 ms at 60%, with the next eighth still at 250 ms. Swing changes at the next eighth-note boundary. Tempo changes anchor at the current musical position.
+
+## Save and reopen
+
+From Edit, press **Space** three times for Files. Press **2**, type a name of up to 20 letters, digits or hyphens, then press **Enter** to Save As. **1** saves under the current name, or prompts for a first name. Save As protects existing names. Press **0** to quit after saving. Relaunch, go to Files, press **3**, type the same name and press **Enter**. If the current project is dirty, confirm the replacement with a second **Enter**. Loading validated data stops playback. Press **Esc, 6** to start it from the beginning.
+
+Files live in `~/.amy-lab/NAME.amy`. The line-based `AMYLAB 1` format has a song row (BPM, swing, bars, MIDI enabled, next note ID), then two track sections. A track row stores patch ID, level, mute, receive channel, swing override (zero for inherit), and name. Each note row holds slot, stable ID, onset, duration, pitch and velocity. Each track ends with `end`. Saving snapshots committed notes outside the callback and installs a synced temporary file atomically. Invalid or unsupported files leave the current project intact.
+
+## Verification
+
+`experiments/amy-live/build.sh .local/amy` runs the original timing, swing, ownership and demo dispatch tests plus the sequencer project round trip and pinned-AMY patch allocation checks. The round trip uses the production nonblocking reader on a raw PTY. It checks fragmented/running-status MIDI, real-time bytes, sustain and source cleanup, and compares playback events after destroying and reopening the runtime.
+
+On Zero, `device-test.py` exercises the installed launcher with evdev-format keyboard events through a FIFO and MIDI through a raw PTY. It builds bass and chords, records a replacement bass phrase, edits during playback with MIDI traffic, saves, quits, launches again with the CH345 adapter, checks malformed-load handling, loads the saved project and plays it. Both runs use the actual framebuffer and PulseAudio-compatible backend. The controller-to-adapter DIN input and physical key presses can be checked by following the instructions above on the device.
+
+## Historical 0.2.0 timing verification
 
 The selected bass measured 724.6 RMS in the first 20 ms and 28.7 RMS late in the first programmed rest (340–370 ms). The previous preset 1 measured 97.5 and 34.8 RMS in the same windows. The xylophone's weakest attack measured 1,388.3 RMS. Its weakest, median and loop seam gaps were 40.8, 43.0 and 44.0 dB below their respective attacks. Preset 17 Steel Drums measured 13.9, 15.0 and 15.8 dB over those gaps. The mix peaked at 7,621 of 32,767.
 

@@ -6,7 +6,7 @@ trap 'rm -rf -- "$bundle"' EXIT
 install -m 755 build/amy-zero-live/amy-zero-live "$bundle/amy-lab"
 install -m 755 "$src/start" "$bundle/start"
 (cd "$bundle" && sha256sum amy-lab start > SHA256SUMS)
-printf '%s\n' 'AMY Lab 0.2.0' > "$bundle/VERSION"
+printf '%s\n' 'AMY Lab 0.3.0' > "$bundle/VERSION"
 remote=$(cat <<'REMOTE'
 set -eu
 test "$(id -un)" = rev

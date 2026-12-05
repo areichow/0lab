@@ -2,6 +2,10 @@
 
 ZeroAcid runs miniacid's instrument editor on CardputerZero and in the template's desktop simulator. The editor fills the 320×170 display with native Dina bitmap text, sequencer grids, help, and a mute row. On first launch it opens the built-in two-303 and 808 scene at 100 BPM. Subsequent launches restore the selected saved scene.
 
+## AMY Lab
+
+[AMY Lab on the Zero](experiments/amy-zero-live/README.md) is a separate two-track polyphonic sequencer with a step editor, AMY instruments, USB MIDI recording, and named projects.
+
 ## Keyboard
 
 | Key | Action |

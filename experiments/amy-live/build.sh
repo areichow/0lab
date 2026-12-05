@@ -24,3 +24,8 @@ cc -std=c11 -Wall -Wextra -Werror -Isrc/model -Iexperiments/amy-zero-live \
     experiments/amy-live/phrase.c experiments/amy-live/sequencer.c experiments/amy-live/editor.c \
     experiments/amy-live/midi_route.c experiments/amy-zero-live/midi_port.c -lm -lutil -o build/amy-live/test-lab
 build/amy-live/test-lab
+cc -O3 -DAMY_NO_MINIAUDIO -DAMY_WAVETABLE -I"$amy/src" -Iexperiments/amy-live \
+    experiments/amy-zero-live/test_synth.c experiments/amy-zero-live/synth.c \
+    experiments/amy-live/adapter.c experiments/amy-live/phrase.c experiments/amy-live/project.c \
+    experiments/amy-live/sequencer.c "$@" -lm -pthread -o build/amy-live/test-lab-synth
+build/amy-live/test-lab-synth

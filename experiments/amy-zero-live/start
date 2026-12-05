@@ -6,7 +6,7 @@ export PULSE_SERVER="unix:$XDG_RUNTIME_DIR/pulse/native"
 exec 9>"$XDG_RUNTIME_DIR/amy-lab.lock"
 flock -n 9 || { echo 'AMY Lab is already running' >&2; exit 1; }
 case "${1:-}" in
-    '') limit=900 ;;
+    '') limit= ;;
     --smoke|--demo-smoke|--startup-test) limit=25 ;;
     *) exit 2 ;;
 esac
@@ -32,7 +32,11 @@ if systemctl --user is-active --quiet APPLaunch.service; then
     restore=1
     systemctl --user stop APPLaunch.service
 fi
-timeout -k 2 "$limit" ./amy-lab "$@" &
+if [ -n "$limit" ]; then
+    timeout -k 2 "$limit" ./amy-lab "$@" &
+else
+    ./amy-lab &
+fi
 runner=$!
 wait "$runner"
 runner=

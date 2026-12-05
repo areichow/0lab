@@ -8,12 +8,16 @@ void amy_update_tasks(void) {}
 size_t amy_i2s_write(const uint8_t *p, size_t n) { (void)p; (void)n; return 0; }
 int16_t *amy_render_audio(void) { return NULL; }
 static void send(char *s) { amy_add_message(s); }
-void adapter_start(void) {
+void adapter_start_engine(void) {
     amy_config_t c=amy_default_config();
     c.features.reverb=c.features.chorus=c.features.echo=0;
     c.platform.multithread=c.platform.multicore=0;
     c.max_oscs=128; c.max_voices=16; c.max_synths=4; c.max_buses=1;
-    amy_start(c); send("i0iv4K1Z"); send("i1iv2K129Z");
+    amy_start(c);
+}
+void adapter_start(void) {
+    adapter_start_engine();
+    send("i0iv4K1Z"); send("i1iv2K129Z");
 }
 void adapter_event(Event e) {
     char s[64];

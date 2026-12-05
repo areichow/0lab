@@ -4,12 +4,16 @@
 #include "midi_port.h"
 #include "project_file.h"
 #include <assert.h>
+#include <dirent.h>
 #include <fcntl.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <termios.h>
+#include <signal.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <pty.h>
 
@@ -60,8 +64,37 @@ static void playback(const LabProject *p, Trace *trace)
     for (unsigned f = 0; f < 420000; f += PHRASE_BLOCK) tick(&s, trace, f);
 }
 
+static void capacity_and_mute(void)
+{
+    LabSequencer s;
+    Trace trace = {0};
+    lab_init(&s, output, &trace);
+    lab_insert(&s, 0, (LabNote){.pitch=55, .velocity=87, .duration=PHRASE_BEAT});
+    lab_transport(&s);
+    tick(&s, &trace, 0);
+    assert(s.playback[0].sequence[55]);
+    lab_mute(&s, 0);
+    assert(!s.playback[0].sequence[55]);
+    lab_live(&s, 0, LAB_KEYBOARD, 55, 88);
+    assert(trace.events[trace.count-1].type == LAB_ATTACK);
+    lab_live(&s, 0, LAB_KEYBOARD, 55, 0);
+    tick(&s, &trace, 176640);
+    assert(!s.playback[0].sequence[55]);
+    lab_stop(&s);
+
+    lab_arm(&s, 0);
+    for (int i = 0; i <= LAB_NOTES; ++i) {
+        lab_live(&s, 0, LAB_MIDI, 60, 77);
+        lab_live(&s, 0, LAB_MIDI, 60, 0);
+    }
+    assert(s.take_failed && s.dropped == 1);
+    lab_stop(&s);
+    assert(s.project.tracks[0].notes[0].pitch == 55);
+}
+
 int main(void)
 {
+    capacity_and_mute();
     LabSequencer s;
     Trace trace = {0};
     lab_init(&s, output, &trace);
@@ -181,14 +214,34 @@ int main(void)
                first.events[i].pitch == second.events[i].pitch &&
                first.events[i].velocity == second.events[i].velocity &&
                first.events[i].frame == second.events[i].frame);
+    /* Force a real interruption while flushing the temporary file. */
+    pid_t child = fork();
+    assert(child >= 0);
+    if (!child) {
+        struct rlimit limit = {1, 1}, core = {0, 0};
+        if (setrlimit(RLIMIT_CORE, &core) || setrlimit(RLIMIT_FSIZE, &limit)) _exit(2);
+        s.project.bpm = 130;
+        lab_file_save(dir, "ROUNDTRIP", &s.project, true);
+        _exit(3);
+    }
+    int status;
+    assert(waitpid(child, &status, 0) == child && WIFSIGNALED(status) &&
+           WTERMSIG(status) == SIGXFSZ);
+    assert(!lab_file_load(dir, "ROUNDTRIP", &s.project) && s.project.bpm == 125);
+    assert(lab_file_save(dir, "ROUNDTRIP", &s.project, false));
     char path[128];
-    snprintf(path, sizeof path, "%s/.save-interrupted", dir);
-    FILE *partial = fopen(path, "w");
-    assert(partial);
-    fputs("AMYLAB 1\nsong", partial);
-    fclose(partial);
-    assert(!lab_file_load(dir, "ROUNDTRIP", &s.project));
-    unlink(path);
+    DIR *temporary = opendir(dir);
+    assert(temporary);
+    struct dirent *entry;
+    int leftovers = 0;
+    while ((entry = readdir(temporary))) {
+        if (strncmp(entry->d_name, ".save-", 6)) continue;
+        snprintf(path, sizeof path, "%s/%.32s", dir, entry->d_name);
+        assert(!unlink(path));
+        ++leftovers;
+    }
+    closedir(temporary);
+    assert(leftovers == 1);
     snprintf(path, sizeof path, "%s/BROKEN.amy", dir);
     FILE *bad = fopen(path, "w");
     assert(bad);
