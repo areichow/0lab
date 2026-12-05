@@ -117,6 +117,19 @@ void phrase_advance(Phrase *p, uint64_t frame)
 
 static int clamp(int x, int low, int high) { return x < low ? low : x > high ? high : x; }
 
+void phrase_demo_notes(Phrase *p)
+{
+    static const unsigned steps[] = {0,3,6,9,11,14,16,19,21,24,27,31};
+    static const int pitches[] = {48,48,55,46,48,43,48,51,55,60,46,43};
+    p->count = p->dropped = 0; p->armed = p->recording = -1;
+    p->bpm = 120; p->song_swing = 50; p->swing[0] = 0; p->swing[1] = 50;
+    update_swing(p);
+    for (unsigned i=0; i<12; ++i)
+        p->notes[p->count++] = (PhraseNote){.part=0,.note=pitches[i],.start=steps[i]*24000u,.duration=(i==0 || i==6)?18000u:9000u,.accent=i==0 || i==4 || i==6 || i==9};
+    for (unsigned i=0; i<32; ++i)
+        p->notes[p->count++] = (PhraseNote){.part=1,.note=84,.start=i*24000u,.duration=8000u,.accent=i%4==0};
+}
+
 void phrase_event(Phrase *p, Event e)
 {
     int part = e.part;
@@ -124,17 +137,9 @@ void phrase_event(Phrase *p, Event e)
     switch (e.type) {
     case LOAD_DEMO: {
         if (p->playing) return;
-        static const unsigned steps[] = {0,3,6,9,11,14,16,19,21,24,27,31};
-        static const int pitches[] = {48,48,55,46,48,43,48,51,55,60,46,43};
         memset(p->live,0,sizeof(p->live));
         p->output(p->context,(Event){PANIC,0,0});
-        p->count = p->dropped = 0; p->armed = p->recording = -1;
-        p->bpm = 120; p->song_swing = 50; p->swing[0] = 0; p->swing[1] = 50;
-        update_swing(p);
-        for (unsigned i=0; i<12; ++i)
-            p->notes[p->count++] = (PhraseNote){.part=0,.note=pitches[i],.start=steps[i]*24000u,.duration=(i==0 || i==6)?18000u:9000u,.accent=i==0 || i==4 || i==6 || i==9};
-        for (unsigned i=0; i<32; ++i)
-            p->notes[p->count++] = (PhraseNote){.part=1,.note=84,.start=i*24000u,.duration=8000u,.accent=i%4==0};
+        phrase_demo_notes(p);
         p->output(p->context,e);
         return;
     }

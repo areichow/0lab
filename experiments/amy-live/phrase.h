@@ -31,6 +31,7 @@ typedef struct {
     void *context;
 } Phrase;
 
+void phrase_demo_notes(Phrase *);
 void phrase_init(Phrase *, Emit, void *);
 void phrase_advance(Phrase *, uint64_t frame);
 void phrase_event(Phrase *, Event);
