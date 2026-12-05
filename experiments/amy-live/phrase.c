@@ -25,14 +25,14 @@ void phrase_init(Phrase *p, Emit out, void *ctx)
     p->context = ctx;
 }
 
-static void voice(Phrase *p, int part, int note, bool live, bool on)
+static void voice(Phrase *p, int part, int note, bool live, bool on, bool accent)
 {
     unsigned char *owner = live ? &p->live[part][note] : &p->seq[part][note];
     int before = p->live[part][note] + p->seq[part][note];
     if (on) ++*owner;
     else if (*owner) --*owner;
     int after = p->live[part][note] + p->seq[part][note];
-    if (!before && after) p->output(p->context, (Event){NOTE_ON,part,note});
+    if (!before && after) p->output(p->context, (Event){accent ? NOTE_ACCENT : NOTE_ON,part,note});
     if (before && !after) p->output(p->context, (Event){NOTE_OFF,part,note});
 }
 
@@ -41,7 +41,7 @@ static void release_sequence(Phrase *p, int part)
     for (unsigned i = 0; i < p->count; ++i) {
         PhraseNote *n = &p->notes[i];
         if (n->active && (part < 0 || n->part == part)) {
-            voice(p,n->part,n->note,false,false);
+            voice(p,n->part,n->note,false,false,false);
             n->active = false;
         }
     }
@@ -132,9 +132,9 @@ void phrase_event(Phrase *p, Event e)
         p->bpm = 120; p->song_swing = 50; p->swing[0] = 0; p->swing[1] = 50;
         update_swing(p);
         for (unsigned i=0; i<12; ++i)
-            p->notes[p->count++] = (PhraseNote){.part=0,.note=pitches[i],.start=steps[i]*24000u,.duration=(i==0 || i==6)?18000u:9000u};
+            p->notes[p->count++] = (PhraseNote){.part=0,.note=pitches[i],.start=steps[i]*24000u,.duration=(i==0 || i==6)?18000u:9000u,.accent=i==0 || i==4 || i==6 || i==9};
         for (unsigned i=0; i<32; ++i)
-            p->notes[p->count++] = (PhraseNote){.part=1,.note=84,.start=i*24000u,.duration=8000u};
+            p->notes[p->count++] = (PhraseNote){.part=1,.note=84,.start=i*24000u,.duration=8000u,.accent=i%4==0};
         p->output(p->context,e);
         return;
     }
@@ -183,8 +183,9 @@ void phrase_event(Phrase *p, Event e)
         if (p->armed == part) p->armed = -1;
         release_sequence(p,part);
         for (int note = 0; note < 128; ++note)
-            while (p->live[part][note]) voice(p,part,note,true,false);
+            while (p->live[part][note]) voice(p,part,note,true,false,false);
         return;
+    case NOTE_ACCENT: return; /* Synth output only. */
     case NOTE_ON:
     case NOTE_OFF:
         if (e.note < 0 || e.note > 127) return;
@@ -204,7 +205,7 @@ void phrase_event(Phrase *p, Event e)
                 finish_note(p,&p->notes[i]);
                 break;
             }
-        voice(p,part,e.note,true,e.type == NOTE_ON);
+        voice(p,part,e.note,true,e.type == NOTE_ON,false);
         return;
     }
     if (!p->playing) update_swing(p);
@@ -218,7 +219,7 @@ void phrase_tick(Phrase *p, uint64_t frame)
     for (unsigned i = 0; i < p->count; ++i) {
         PhraseNote *n = &p->notes[i];
         if (n->active && p->position >= phrase_warp(n->end,p->effective[n->part])) {
-            voice(p,n->part,n->note,false,false);
+            voice(p,n->part,n->note,false,false,false);
             n->active = false;
         }
     }
@@ -227,7 +228,7 @@ void phrase_tick(Phrase *p, uint64_t frame)
         double start_tick = n->next_cycle * (double)PHRASE_LOOP + n->start;
         if (!n->active && p->position >= phrase_warp(start_tick,p->effective[n->part])) {
             if (n->pending) finish_note(p,n);
-            voice(p,n->part,n->note,false,true);
+            voice(p,n->part,n->note,false,true,n->accent);
             n->active = true;
             n->end = start_tick + n->duration;
             ++n->next_cycle;

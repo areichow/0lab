@@ -7,7 +7,7 @@ exec 9>"$XDG_RUNTIME_DIR/amy-lab.lock"
 flock -n 9 || { echo 'AMY Lab is already running' >&2; exit 1; }
 case "${1:-}" in
     '') limit=900 ;;
-    --smoke|--startup-test) limit=25 ;;
+    --smoke|--demo-smoke|--startup-test) limit=25 ;;
     *) exit 2 ;;
 esac
 

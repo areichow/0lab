@@ -1,6 +1,6 @@
 # AMY Lab on the Zero
 
-AMY Lab 0.1.0 runs as a separate user app under `~/.local/opt/amy-lab/`. Build and install from the workstation using the pinned AMY checkout, cached miniaudio, CardputerZero BSP and cross compiler:
+AMY Lab 0.2.0 runs as a separate user app under `~/.local/opt/amy-lab/`. Build and install from the workstation using the pinned AMY checkout, cached miniaudio, CardputerZero BSP and cross compiler:
 
 ```sh
 experiments/amy-zero-live/build.sh .local/amy
@@ -31,7 +31,31 @@ Arming clears only the selected track. The first played note on an armed empty s
 
 Notes use 96,000 ticks per quarter note at 44.1 kHz with 256-frame audio blocks. Each eighth-note pair has fixed endpoints. Two linear segments place the midpoint at the effective swing percentage. Recording applies the inverse to presses and releases. At 120 BPM, swing 50% places the second sixteenth at 125 ms and swing 60% at 150 ms, with both reaching the pair endpoint at 250 ms before block rounding. The same map can be used for future track automation. A live tempo step anchors the current musical position at the current audio frame and changes the rate from there. Swing edits take effect at the next pair boundary, with the card showing the requested setting and current effective track percentage. A sounding note retains its musical end, whose dispatch follows the current tempo and the swing effective in its end pair. Separate sequence and live ownership prevent premature release when keys overlap. Deadlines use the absolute timeline and round up to a block. The steady-tempo 100-loop trace measured a worst delay of 254 frames.
 
-## Installed verification
+## Timing demo
+
+From the performance card with transport stopped, press **Enter** to open Timing, **Space** to arm replacement, then release and press **Space** again to load. **Enter** returns to the performance card and **6** starts playback. The loaded pattern stays in memory when stopping with performance **6**. Loading replaces both takes and selects the demo patches until the app restarts. Loading while transport plays leaves the take and patches alone.
+
+1. While playing, open Timing with **Enter**. Press Timing **6** twice for song swing 60%. A inherits 60%, while B remains explicitly straight at 50%.
+2. On Timing, press **2**, then **9** to make B inherit. Both parts now swing. Press Timing **5** twice to bring the song back to 50%.
+3. With B selected on Timing, press **8** twice for a 60% override. A remains straight. Press Timing **4** to raise tempo. Track B keeps its long–short division. Both tracks use the same eighth-note boundaries and loop downbeat.
+4. Press **0** on either card to quit to APPLaunch.
+
+Track A uses AMY preset 31, Juno A48 Synth Bass I. In bar 1 the hits are C3, C3, G3, B♭2, C3, G2 on steps 1, 4, 7, 10, 12, 15. In bar 2 they are C3, E♭3, G3, C4, B♭2, G2 on steps 1, 4, 6, 9, 12, 16. The downbeats gate for three quarters of a sixteenth and the other hits for three eighths. Downbeats, bar 1 step 12 and bar 2 step 9 receive accents. Track B uses preset 18, Juno A33 Xylophone, on C6 for all 32 steps. Its gate is one third of a sixteenth and each beat gets a first-step accent. Both tracks use velocities 0.70 and 0.82. At 120 BPM straight, B's 125 ms attack spacing leaves about 83.3 ms after the programmed 41.7 ms gate. Under swing, events use the existing beat-relative timing map.
+
+To reproduce the host render and save labeled WAVs under `build/amy-live/`:
+
+```sh
+experiments/amy-live/build.sh .local/amy
+python3 experiments/amy-live/check_demo_pcm.py
+```
+
+The fixture renders the selected bass, reference, mix and two comparison patches in fresh AMY runtimes using identical effects and levels. It measures reference attacks over 20 ms and the final 18 ms before the next attack, including the loop seam. The dispatch regression checks ideal 125/150 ms midpoints and the shared 250 ms pair endpoint before frame rounding. It then checks actual part, pitch, accent, attack and release through the loop seam and restart, including song swing, inheritance, explicit overrides and a live tempo change.
+
+The selected bass measured 724.6 RMS in the first 20 ms and 28.7 RMS late in the first programmed rest (340–370 ms). The previous preset 1 measured 97.5 and 34.8 RMS in the same windows. The xylophone's weakest attack measured 1,388.3 RMS. Its weakest, median and loop seam gaps were 40.8, 43.0 and 44.0 dB below their respective attacks. Preset 17 Steel Drums measured 13.9, 15.0 and 15.8 dB over those gaps. The mix peaked at 7,621 of 32,767.
+
+The installed 0.2.0 arm64 build had SHA-256 `d40fc8888dc34feb44691260daf66445c0df1fb7c2708af680c629b8e51a9640`. The installed `start --demo-smoke` opened the real PulseAudio backend and drove the Timing card, confirmation, Play, song swing, inheritance and Quit through the key mapper. It delivered 221,440 frames in 865 callbacks, including 218,937 nonzero frames. There were zero queue overflows, the longest callback was 2.32 ms and APPLaunch was active after exit. Backend underrun counts were unavailable.
+
+## Historical 0.1.0 installed verification
 
 The installed ARM64 executable at `/home/rev/.local/opt/amy-lab/amy-lab` belongs to `rev` and has SHA-256 `04561a37f173596d9cf46286d9543d98cbe08b1aa3698b614be9ae4367c734a9`. Installation verified the binary and start script hashes. The installed smoke completed its second-track take and dual-track playback, changed tempo to 125 BPM and applied B swing at 55%, then followed the mapper’s **0** quit path. It delivered 602,112 frames in 2,352 callbacks, with zero input queue overflows and maximum render and callback times of 856.87 and 867.24 µs. Backend underruns were unavailable. Two subsequent interactive launches using the installed SSH entry point ended with Ctrl+C and restored APPLaunch. SSH remained connected during all three runs. The workstation uses `-F /dev/null` to bypass a local SSH configuration permissions error.
 

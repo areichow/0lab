@@ -15,6 +15,7 @@ typedef struct {
     bool pending, active;
     uint64_t next_cycle;
     double end, recorded_start;
+    bool accent;
 } PhraseNote;
 typedef struct {
     PhraseNote notes[PHRASE_MAX];
