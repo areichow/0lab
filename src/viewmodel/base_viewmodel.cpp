@@ -9,10 +9,6 @@
 
 namespace viewmodel {
 
-BaseViewModel::BaseViewModel() {
-    groove_baseline_ = with_engine([](MiniAcid& e) { return e.sceneSnapshot(); });
-}
-
 model::SceneSession::Flush BaseViewModel::flush_scenes() {
     const auto flush = scenes_.flush();
     if (flush == model::SceneSession::Flush::Saved || flush == model::SceneSession::Flush::Selected)
@@ -21,7 +17,10 @@ model::SceneSession::Flush BaseViewModel::flush_scenes() {
 }
 
 bool BaseViewModel::groove_dirty() {
-    return groove_baseline_ != with_engine([](MiniAcid& e) { return e.sceneSnapshot(); });
+    bool dirty = false;
+    pattern_.with_active([&](MiniAcid& e) { dirty = groove_baseline_ != e.sceneSnapshot(); },
+                         [](model::PolyphonicSession&) {});
+    return dirty;
 }
 
 lv_subject_t* BaseViewModel::title_subject() {
@@ -56,7 +55,12 @@ void BaseViewModel::toggle_dark_mode() {
 bool BaseViewModel::activate_polyphonic(bool active) {
     stop_recording();
     playback_->suspend();
+    io_.reset();
     const bool changed = pattern_.activate_polyphonic(active);
+    io_.emplace(pattern_);
+    io_->configure(external_settings_);
+    if (!active && groove_baseline_.empty())
+        groove_baseline_ = with_engine([](MiniAcid& e) { return e.sceneSnapshot(); });
     last_status_ = platform::PlaybackState::Stopped;
     playback_->set_playing(pattern_.needs_audio());
     return changed;
@@ -113,6 +117,7 @@ void BaseViewModel::set_playing(bool playing) {
 }
 
 void BaseViewModel::configure_external(const model::ExternalSettings& settings) {
+    external_settings_ = settings;
     io_->configure(settings);
     playback_->set_external_sink(settings.usb_audio ? settings.audio_sink : "");
 }
@@ -159,7 +164,6 @@ void BaseViewModel::shutdown_audio() {
     pattern_.midi.transport(false);
     playback_.reset();
     io_.reset();
-    pattern_.activate_polyphonic(false);
     recording_.finish();
     if (const auto result = recording_result()) {
         std::fprintf(stderr, "%s\n", result->message.c_str());

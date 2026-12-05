@@ -33,14 +33,17 @@ void EditorScreen::build_content(lv_obj_t* content) {
     const int width = reference_size_ ? 240 : view::kScreenWidth;
     const int height = reference_size_ ? 135 : view::kScreenHeight;
     gfx_ = std::make_unique<view::CanvasGfx>(content, width, height);
+    timer_ = lv_timer_create([](lv_timer_t* timer) {
+        static_cast<EditorScreen*>(lv_timer_get_user_data(timer))->draw();
+    }, 33, this);
+}
+
+void EditorScreen::open_legacy() {
+    if (editor_) return;
     editor_ = view_model().with_engine([&](MiniAcid& engine) {
         return std::make_unique<MiniAcidDisplay>(*gfx_, engine);
     });
     editor_->setRecordingIndicator([this] { return view_model().recording_active(); });
-    draw();
-    timer_ = lv_timer_create([](lv_timer_t* timer) {
-        static_cast<EditorScreen*>(lv_timer_get_user_data(timer))->draw();
-    }, 33, this);
 }
 
 void EditorScreen::draw() {
@@ -52,6 +55,7 @@ void EditorScreen::draw() {
         gfx_->endWrite();
         return;
     }
+    if (!editor_) return;
     // Upstream pages read the engine directly, including their waveform and
     // automation pointers. Keep the entire frame on one side of a render block.
     using Clock = std::chrono::steady_clock;

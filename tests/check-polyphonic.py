@@ -170,9 +170,8 @@ poly_edit.step_right=Right
         self.keys(*(["Alt+m"] * count))
 
     def enter(self):
-        self.keys("Ctrl+j")
-        self.wait(lambda: "Project mode: Polyphonic" in self.log.read_text(),
-                  "enter Polyphonic")
+        self.wait(lambda: "Project mode: Groovebox" in self.log.read_text(),
+                  "launch into Groovebox")
         self.wait(lambda: "SDL " in self.log.read_text() or "ZeroAcid engine:" in self.log.read_text(),
                   "audio open")
         time.sleep(.15)

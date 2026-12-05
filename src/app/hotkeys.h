@@ -22,6 +22,7 @@ class Hotkeys {
     static constexpr Binding bindings_[] = {
         {"global", "polyphonic", "Ctrl+J"},
         {"polyphonic", "next_card", "Alt+M"}, {"polyphonic", "previous_card", "Alt+L"},
+        {"polyphonic", "files", "Ctrl+O"}, {"poly_files", "legacy", "L"}, {"poly_files", "new_project", "N"},
         {"polyphonic", "patterns", "Ctrl+B"}, {"polyphonic", "arrangement", "Ctrl+T"},
         {"polyphonic", "transport_mode", "Ctrl+P"},
         {"polyphonic", "track_a", "1"}, {"polyphonic", "track_b", "2"},
@@ -238,7 +239,7 @@ public:
             const std::string_view action = item.action;
             if (scope != context && scope != "polyphonic" && !(scope == "global" &&
                 (action == "play" || action == "record" || action == "save" ||
-                 action == "help" || action == "quit" || action == "polyphonic"))) continue;
+                 action == "help" || action == "setup" || action == "quit" || action == "polyphonic"))) continue;
             if (context == "poly_files" && scope == "polyphonic" &&
                 (action == "track_a" || action == "track_b" || action == "octave_up" || action == "octave_down")) continue;
             if (drums && (action == "octave_up" || action == "octave_down" ||
@@ -248,7 +249,7 @@ public:
             const auto name = std::string(scope) + "." + item.action;
             auto description = descriptionFor(item);
             if (scope == "global" && action == "save") description = "Save project";
-            if (scope == "global" && action == "polyphonic") description = "Return to Groovebox";
+            if (scope == "global" && action == "polyphonic") description = "Open Legacy";
             if (drums && context == "poly_edit") {
                 if (action == "tone") description = "Next drum lane";
                 if (action == "hit") description = "Place hit in lane";
@@ -319,7 +320,11 @@ private:
         if (action == "next_subpage") return "Next card";
         if (action == "save") return "Save scene";
         if (action == "record") return "Toggle recording";
-        if (action == "polyphonic") return "Open Polyphonic project";
+        if (action == "polyphonic") return "Return to Groovebox";
+        if (action == "legacy") return "Open Legacy";
+        if (action == "new_project") return "New project";
+        if (action == "files") return "Project files";
+        if (action == "setup") return "Device setup";
         if (action == "play") return "Play / stop";
         if (action == "quit") return "Quit";
         if (action == "previous") return "Dialog previous";

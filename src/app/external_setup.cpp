@@ -42,7 +42,7 @@ ExternalSetup::Result ExternalSetup::handle(UIEvent event, const platform::Exter
             value += event.key;
     } else if (event.scancode == MINIACID_UP || event.scancode == MINIACID_DOWN) {
         cursor_ = std::clamp(cursor_ + (event.scancode == MINIACID_UP ? -1 : 1), 0,
-                             static_cast<int>(rows_.size()) - 1);
+                             groovebox_ ? 7 : static_cast<int>(rows_.size()) - 1);
     } else {
         const int delta = event.scancode == MINIACID_RIGHT ? 1 : event.scancode == MINIACID_LEFT ? -1 : 0;
         if (auto item = std::get_if<bool*>(&row.value); item && !event.repeat && (delta || event.key == '\n'))
@@ -64,7 +64,9 @@ ExternalSetup::Result ExternalSetup::handle(UIEvent event, const platform::Exter
     return Result::Handled;
 }
 
-void ExternalSetup::draw(IGfx& gfx, const platform::ExternalStatus& status, bool audio_connected, bool cr78, bool sixw6) {
+void ExternalSetup::draw(IGfx& gfx, const platform::ExternalStatus& status, bool audio_connected, bool cr78, bool sixw6, bool groovebox) {
+    groovebox_ = groovebox;
+    if (groovebox_) cursor_ = std::min(cursor_, 7);
     const bool native = gfx.width() >= 280;
     const auto compact = native ? GfxFont::kDinaCompact : GfxFont::kFont5x7;
     gfx.setFont(native ? GfxFont::kDinaBold : compact);
@@ -78,13 +80,14 @@ void ExternalSetup::draw(IGfx& gfx, const platform::ExternalStatus& status, bool
     const int visible = (gfx.height() - 55) / 14;
     const int start = std::max(0, cursor_ - visible + 1);
     const bool connected[] = {status.input,status.output,audio_connected,false,false,false,status.encoder};
-    for (int i = start; i < start + visible && i < static_cast<int>(rows_.size()); ++i) {
+    for (int i = start; i < start + visible && i < (groovebox_ ? 8 : static_cast<int>(rows_.size())); ++i) {
         const auto& row = rows_[i];
         const int y = 37 + (i - start) * 14;
         gfx.fillRect(8, y, gfx.width() - 16, 13, COLOR_PANEL);
         if (i == cursor_) gfx.drawRect(8, y, gfx.width() - 16, 13, COLOR_FOCUS);
         gfx.setTextColor(COLOR_LABEL);
         auto title = row.name;
+        if (groovebox_ && (i == 0 || i == 1 || i == 4)) title += " (Legacy)";
         if ((cr78 || sixw6) && i >= 14) {
             constexpr const char* fields[] = {" receive ch", " receive note", " send ch", " send note"};
             title = std::string((cr78 ? kCr78LaneNames : k6W6LaneNames)[(i - 14) / 4]) + fields[(i - 14) % 4];

@@ -122,7 +122,7 @@ bool poll_encoder(int fd, model::Pattern& pattern, bool& seeded,
         if (!encoder_register(fd, static_cast<uint8_t>(i * 4), counters + i * 4, 4)) return false;
     auto next = colors;
     constexpr unsigned tint[4][3] = {{242,188,159},{169,202,239},{197,181,244},{156,222,196}};
-    pattern.with_engine([&](MiniAcid& engine) {
+    pattern.with_active([&](MiniAcid& engine) {
         before = model::synth_controls(engine);
         for (int i = 0; i < 8; ++i) {
             const auto counter = signed_counter(counters + i * 4);
@@ -135,7 +135,7 @@ bool poll_encoder(int fd, model::Pattern& pattern, bool& seeded,
             for (int ch = 0; ch < 3; ++ch) next[i][ch] = std::lround(tint[i % 4][ch] * brightness);
         }
         after = model::synth_controls(engine);
-    });
+    }, [](model::PolyphonicSession&) {});
     for (int i = 0; i < 8; ++i)
         if ((!seeded || colors[i] != next[i]) && !encoder_led(fd, i, next[i])) return false;
     colors = next;
@@ -184,11 +184,10 @@ void ExternalIo::run() {
         input.close();
         state.input_name.clear();
         parser = {};
-        pattern_.with_polyphonic([](model::PolyphonicSession& session) { session.disconnect_midi(); });
-        pattern_.with_engine([&](MiniAcid& engine) {
+        pattern_.with_active([&](MiniAcid& engine) {
             router.panic(engine);
             engine.setExternalMonitor(false);
-        });
+        }, [](model::PolyphonicSession& session) { session.disconnect_midi(); });
     };
     while (!quitting_) {
         decltype(pending_cc_) controls;
@@ -269,11 +268,11 @@ void ExternalIo::run() {
         model::MidiStep step;
         std::array<bool,10> muted{};
         if (output.value >= 0) {
-            pattern_.with_engine([&](MiniAcid& e) {
+            pattern_.with_active([&](MiniAcid& e) {
                 muted = {e.is303Muted(0), e.is303Muted(1), e.isKickMuted(), e.isSnareMuted(),
                          e.isHatMuted(), e.isOpenHatMuted(), e.isMidTomMuted(), e.isHighTomMuted(),
                          e.isRimMuted(), e.isClapMuted()};
-            });
+            }, [](model::PolyphonicSession&) {});
             for (int i = 0; i < 2; ++i) if (muted[i]) bass_off(i);
             for (int i = 0; i < 8; ++i) if (muted[i+2]) drum_off(i);
             pollfd probe{output.value, POLLOUT, 0};

@@ -15,6 +15,7 @@ public:
     EditorScreen(viewmodel::BaseViewModel& model, app::AssetManager& assets, bool reference_size);
     ~EditorScreen() override;
 
+    void open_legacy();
     bool handle_event(UIEvent event);
     void set_overlay(std::function<void(IGfx&)> overlay) { overlay_ = std::move(overlay); }
     std::string hotkey_context() const;

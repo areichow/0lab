@@ -249,6 +249,7 @@ void draw_polyphonic(IGfx& gfx, const viewmodel::PolyView& v, const platform::Ex
         row(0, v.naming ? v.prompt : v.name.empty() ? "Untitled project" : v.name);
         row(1, v.naming ? v.name + "_" : "1 Save   2 Save As   3 Open");
         row(2, v.naming ? "Enter accept   Esc cancel" : "4 Groove demo   D Example song");
+        if (!v.naming) row(3, "N New project   L Legacy");
     }
     std::string playback = v.song ? "Song" : "Pattern";
     if (v.sounding_entry >= 0) playback += " #" + std::to_string(v.sounding_entry + 1);

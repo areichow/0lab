@@ -81,9 +81,7 @@ public:
             return hotkeys_.label(name, fallback);
         };
         zero_keys::help_bindings = [this](const std::string& context) { return hotkeys_.help(context); };
-        if (model_.recovered_at_startup()) {
-            toast_.show("Scene load failed. Recovery opened", view::widgets::ToastTone::Error, 4500);
-        }
+        change_project();
         if (!hotkeys_.errors.empty())
             toast_.show("Invalid hotkeys: " + hotkeys_.errors, view::widgets::ToastTone::Error, 4500);
         platform::set_keyboard_listener(keyboard_listener, this);
@@ -123,25 +121,35 @@ private:
             if (!poly_.allow_discard("leave")) return;
             poly_.release_all();
             model_.activate_polyphonic(false);
+            editor_.open_legacy();
             editor_.set_overlay({});
-            LOG_INFO("Project mode: Groovebox");
+            LOG_INFO("Project mode: Legacy");
+            if (model_.recovered_at_startup())
+                toast_.show("Legacy scene load failed. Recovery opened", view::widgets::ToastTone::Error, 4500);
             return;
         }
         const bool retained = model_.groove_dirty();
         if (!model_.activate_polyphonic(true)) {
-            toast_.show("Cannot prepare Polyphonic instruments", view::widgets::ToastTone::Error, 2800);
+            model_.activate_polyphonic(false);
+            editor_.open_legacy();
+            toast_.show("Cannot prepare Groovebox instruments", view::widgets::ToastTone::Error, 2800);
             return;
         }
         poly_.reset();
-        LOG_INFO("Project mode: Polyphonic");
-        if (retained) toast_.show("Groovebox edits kept for this session", view::widgets::ToastTone::Success, 1700);
+        LOG_INFO("Project mode: Groovebox");
+        if (retained) toast_.show("Legacy edits kept for this session", view::widgets::ToastTone::Success, 1700);
         poly_help_ = false;
+        restore_overlay();
+    }
+
+    void restore_overlay() {
+        if (!model_.polyphonic()) { editor_.set_overlay({}); return; }
         editor_.set_overlay([this](IGfx& gfx) {
             const auto view = poly_.snapshot();
             const auto context = screen::polyphonic_context(view.card);
             const auto help = poly_help_ ? hotkeys_.poly_help(context, view.tracks[view.editor.track].kind == TRACK_DRUM) : std::vector<zero_keys::HelpBinding>{};
             std::string shortcuts = hotkeys_.label("polyphonic.next_card", "Alt+M") + " Cards   " +
-                hotkeys_.label("global.help", "Esc") + " Help   " + hotkeys_.label("global.play", "Space") + " Play";
+                hotkeys_.label("polyphonic.files", "Ctrl+O") + " Files   " + hotkeys_.label("global.help", "Esc") + " Help";
             screen::draw_polyphonic(gfx, view, model_.external_status(), help, poly_help_page_, shortcuts, model_.is_dark_mode());
         });
     }
@@ -175,6 +183,7 @@ private:
             if (action == "increase" && poly_help_page_ < 12) ++poly_help_page_;
             return;
         }
+        if (action == "legacy") { change_project(); return; }
         if (hotkeys_.matches("global.record", key)) {
             if (model_.recording_active()) model_.stop_recording();
             else if (!model_.is_playing()) {
@@ -195,7 +204,27 @@ private:
 
     void handle_key(platform::KeyboardEvent key) {
         const auto original = key.key < 128 ? std::tolower(static_cast<unsigned char>(key.key)) : 0;
-        if (model_.polyphonic()) { poly_key(key, original); return; }
+        if (!key.repeat && !key.released && !key.reset && hotkeys_.matches("global.setup", key) &&
+            (setup_visible_ || (model_.polyphonic() ? !poly_.naming() : editor_.hotkey_context() != "dialog"))) {
+            setup_visible_ = !setup_visible_;
+            if (setup_visible_) {
+                if (model_.polyphonic()) poly_.release_all();
+                editor_.set_overlay([this](IGfx& gfx) {
+                    bool cr78 = false, sixw6 = false;
+                    if (!model_.polyphonic()) model_.with_engine([&](MiniAcid& engine) {
+                        cr78 = engine.isCR78();
+                        sixw6 = engine.is6W6();
+                    });
+                    setup_.draw(gfx, model_.external_status(), model_.external_audio_connected(), cr78, sixw6,
+                                model_.polyphonic());
+                });
+            } else {
+                setup_.cancel();
+                restore_overlay();
+            }
+            return;
+        }
+        if (!setup_visible_ && model_.polyphonic()) { poly_key(key, original); return; }
         if (key.released || key.reset) return;
         if (key.key == platform::kKeyClose) { request_quit(); return; }
         if (!setup_visible_ && editor_.hotkey_context() != "dialog" &&
@@ -210,18 +239,7 @@ private:
             return;
         }
         quit_groove_confirmed_ = false;
-        if (key.ctrl && lower == 'u' && !key.repeat &&
-            (setup_visible_ || editor_.hotkey_context() != "dialog")) {
-            setup_visible_ = !setup_visible_;
-            if (setup_visible_) editor_.set_overlay([this](IGfx& gfx) {
-                const bool cr78 = model_.with_engine([](MiniAcid& engine) { return engine.isCR78(); });
-                const bool sixw6 = model_.with_engine([](MiniAcid& engine) { return engine.is6W6(); });
-                setup_.draw(gfx, model_.external_status(), model_.external_audio_connected(), cr78, sixw6);
-            });
-            else { setup_.cancel(); editor_.set_overlay({}); }
-            return;
-        }
-        if ((key.ctrl || key.meta) && lower == 'r') {
+        if (!setup_visible_ && (key.ctrl || key.meta) && lower == 'r') {
             if (key.repeat) return;
             if (model_.recording_active()) {
                 model_.stop_recording();
@@ -274,7 +292,7 @@ private:
             if (result == ExternalSetup::Result::Close) {
                 setup_visible_ = false;
                 setup_.cancel();
-                editor_.set_overlay({});
+                restore_overlay();
             } else if (result == ExternalSetup::Result::Save) {
                 std::string error;
                 if (save_application_config(path_, config_, error)) {

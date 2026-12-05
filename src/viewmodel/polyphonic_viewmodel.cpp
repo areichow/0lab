@@ -347,6 +347,17 @@ void PolyphonicViewModel::action(std::string_view key) {
         card_ = static_cast<PolyCard>((static_cast<int>(card_) + (key == "next_card" ? 1 : count - 1)) % count);
         return;
     }
+    if (key == "new_project") {
+        if (!allow_discard(key)) return;
+        auto project = std::make_unique<LabProject>();
+        lab_project_init(project.get());
+        app_.install_polyphonic(*project);
+        reset();
+        app_.with_polyphonic([&](auto& s) { saved_revision_ = s.seq.revision; });
+        message_ = "New project";
+        return;
+    }
+    if (key == "files") { card_ = PolyCard::Files; return; }
     if (key == "edit") { card_ = PolyCard::Edit; return; }
     if (key == "patterns") { card_ = PolyCard::Patterns; return; }
     if (key == "arrangement") { card_ = PolyCard::Song; return; }

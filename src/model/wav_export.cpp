@@ -21,6 +21,7 @@ void write_le(std::ostream& stream, uint32_t value, unsigned bytes) {
 
 bool export_pattern_wav(const char* path) {
     Pattern pattern;
+    pattern.activate_polyphonic(false);
     constexpr unsigned bytes_per_sample = sizeof(int16_t);
     const uint32_t frames = pattern.frames_per_loop();
     const auto header = mono_pcm_header(frames);

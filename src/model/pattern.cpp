@@ -6,9 +6,13 @@
 
 namespace model {
 
-Pattern::Pattern(SceneStorage* storage) : engine_(SAMPLE_RATE, storage) {
-    engine_.init();
-    engine_.setStepObserver([](void* context, uint32_t frame, const SynthStep* notes, uint8_t hits, bool accent) {
+Pattern::Pattern(SceneStorage* storage) : storage_(storage) {}
+
+void Pattern::prepare_legacy() {
+    if (engine_) return;
+    engine_ = std::make_unique<MiniAcid>(SAMPLE_RATE, storage_);
+    engine_->init();
+    engine_->setStepObserver([](void* context, uint32_t frame, const SynthStep* notes, uint8_t hits, bool accent) {
         auto& timeline = *static_cast<MidiTimeline*>(context);
         if (!timeline.playing.load(std::memory_order_relaxed)) return;
         timeline.push({frame, {notes[0].note, notes[1].note}, {notes[0].accent, notes[1].accent},
@@ -18,18 +22,24 @@ Pattern::Pattern(SceneStorage* storage) : engine_(SAMPLE_RATE, storage) {
 
 bool Pattern::activate_polyphonic(bool active) {
     std::lock_guard lock(mutex_);
-    if (active == bool(poly_)) return true;
+    if (active == bool(poly_)) {
+        if (!active) prepare_legacy();
+        return true;
+    }
     if (active) {
         auto session = std::make_unique<PolyphonicSession>(instrument::make_amy());
         if (!session->prepare()) return false;
-        engine_.stop();
-        engine_.setExternalMonitor(false);
+        if (engine_) {
+            engine_->stop();
+            engine_->setExternalMonitor(false);
+        }
         midi.transport(false);
         poly_ = std::move(session);
     } else {
         std::fprintf(stderr, "Polyphonic input overflows: %u\n", poly_->overflows());
         poly_->panic();
         poly_.reset();
+        prepare_legacy();
     }
     poly_active_ = active;
     return true;
@@ -37,24 +47,25 @@ bool Pattern::activate_polyphonic(bool active) {
 
 bool Pattern::needs_audio() {
     std::lock_guard lock(mutex_);
-    return poly_ || engine_.needsAudio();
+    return poly_ || (engine_ && engine_->needsAudio());
 }
 
 bool Pattern::is_playing() {
     std::lock_guard lock(mutex_);
-    return poly_ ? poly_->playing() : engine_.isPlaying();
+    return poly_ ? poly_->playing() : engine_ && engine_->isPlaying();
 }
 
 void Pattern::start() {
-    engine_.start();
+    prepare_legacy();
+    engine_->start();
 }
 
 void Pattern::stop() {
-    engine_.stop();
+    engine_->stop();
 }
 
 void Pattern::render(int16_t* samples, size_t frames) {
-    engine_.generateAudioBuffer(samples, frames);
+    engine_->generateAudioBuffer(samples, frames);
 }
 
 bool Pattern::try_render(int16_t* samples, size_t frames, bool* capture_end) {
@@ -65,8 +76,8 @@ bool Pattern::try_render(int16_t* samples, size_t frames, bool* capture_end) {
 #endif
         return false;
     }
-    if (!poly_ && !engine_.needsAudio()) return false;
-    midi.transport(!poly_ && engine_.isPlaying());
+    if (!poly_ && (!engine_ || !engine_->needsAudio())) return false;
+    midi.transport(!poly_ && engine_->isPlaying());
 #ifdef ZEROACID_PERF_TRACE
     performance_trace::Scope render_time(performance_trace::Render);
 #endif
@@ -74,13 +85,13 @@ bool Pattern::try_render(int16_t* samples, size_t frames, bool* capture_end) {
     if (poly_) {
         const bool end = poly_->render(samples, frames);
         if (capture_end) *capture_end = end;
-    } else engine_.generateAudioBuffer(samples, frames);
+    } else engine_->generateAudioBuffer(samples, frames);
     midi.rendered.fetch_add(static_cast<uint32_t>(frames));
     return true;
 }
 
 unsigned Pattern::frames_per_loop() const {
-    return static_cast<unsigned>(std::ceil(SEQ_STEPS * SAMPLE_RATE * 60.0 / (engine_.bpm() * 4.0)));
+    return static_cast<unsigned>(std::ceil(SEQ_STEPS * SAMPLE_RATE * 60.0 / (engine_->bpm() * 4.0)));
 }
 
 } // namespace model

@@ -31,7 +31,7 @@ public:
         performance_trace::elapsed(performance_trace::LockWait, before);
         performance_trace::Scope hold(performance_trace::LockHold);
 #endif
-        return action(engine_);
+        return action(*engine_);
     }
     bool activate_polyphonic(bool active);
     bool polyphonic() const { return poly_active_.load(); }
@@ -46,14 +46,16 @@ public:
     void with_active(Legacy legacy, Poly polyphonic) {
         std::lock_guard lock(mutex_);
         if (poly_) polyphonic(*poly_);
-        else legacy(engine_);
+        else if (engine_) legacy(*engine_);
     }
     MidiTimeline midi;
     bool try_render(int16_t* samples, size_t frames, bool* capture_end = nullptr);
 
 private:
     std::mutex mutex_;
-    MiniAcid engine_;
+    void prepare_legacy();
+    SceneStorage* storage_;
+    std::unique_ptr<MiniAcid> engine_;
     std::unique_ptr<PolyphonicSession> poly_;
     std::atomic<bool> poly_active_{false};
 };

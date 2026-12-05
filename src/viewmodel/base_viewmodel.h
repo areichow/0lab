@@ -19,7 +19,6 @@ namespace viewmodel {
 
 class BaseViewModel {
 public:
-    BaseViewModel();
     lv_subject_t* title_subject();
     lv_subject_t* status_subject();
     lv_subject_t* dark_mode_subject();
@@ -70,6 +69,7 @@ private:
     model::Pattern pattern_{&scenes_};
     platform::MasterRecording recording_;
     bool song_capture_pending_ = false;
+    model::ExternalSettings external_settings_;
     std::optional<platform::ExternalIo> io_{std::in_place, pattern_};
     std::string groove_baseline_;
     std::optional<platform::PatternPlayback> playback_{std::in_place, pattern_, recording_};
