@@ -83,7 +83,8 @@ static void screen_draw(Screen *s, App *a)
     int setting = a->phrase.swing[part], swing = a->phrase.effective[part];
     unsigned beat = phrase_beat(&a->phrase);
     PhraseState status = phrase_state(&a->phrase,part);
-    bool timing = a->keys.timing;
+    bool timing = a->keys.timing, confirm = a->keys.demo_confirm;
+    bool playing = a->phrase.playing;
     pthread_mutex_unlock(&a->lock);
     memset(s->map,0,s->size);
     snprintf(text,sizeof text,"AMY LAB %c OCT %d BPM %d",'A'+part,octave,bpm);
@@ -96,8 +97,8 @@ static void screen_draw(Screen *s, App *a)
         line(s,63,"1/2 TRACK 3/4 BPM");
         line(s,84,"5/6 SONG SWING");
         line(s,105,"7/8 TRACK SWING");
-        line(s,126,"9 INHERIT 0 QUIT");
-        line(s,147,"ENTER PLAY CONTROLS");
+        line(s,126,playing ? "9 INHERIT STOP FOR DEMO" : confirm ? "SPACE REPLACE TAKE" : "9 INHERIT SPACE DEMO");
+        line(s,147,"0 QUIT ENTER PLAY");
     } else {
         line(s,63,"1/2 TRACK 3/4 OCT");
         line(s,84,"5 ARM 6 PLAY 7 CLEAR");

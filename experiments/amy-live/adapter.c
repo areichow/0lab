@@ -17,7 +17,8 @@ void adapter_start(void) {
 }
 void adapter_event(Event e) {
     char s[64];
-    if(e.type==PANIC) send("S131072Z");
+    if(e.type==LOAD_DEMO) { send("i0K31Z"); send("i1K18Z"); }
+    else if(e.type==PANIC) send("S131072Z");
     else if(e.type==STOP_PART) { snprintf(s,sizeof s,"i%dl0Z",e.part); send(s); }
     else { snprintf(s,sizeof s,"i%dn%dl%sZ",e.part,e.note,e.type==NOTE_ON?"0.7":"0"); send(s); }
 }

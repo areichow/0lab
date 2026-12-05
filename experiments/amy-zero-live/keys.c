@@ -13,9 +13,18 @@ static int pitch(unsigned code) {
 void zero_keys_init(ZeroKeys *z, Emit emit, void *ctx) { memset(z,0,sizeof(*z)); input_init(&z->input,emit,ctx); }
 void zero_keys_event(ZeroKeys *z, unsigned type, unsigned code, int value) {
     Input *in=&z->input;
-    if(type==EV_SYN && code==SYN_DROPPED) { input_panic(in); z->syncing=true; return; }
+    if(type==EV_SYN && code==SYN_DROPPED) { input_panic(in); z->demo_confirm=z->space_down=false; z->syncing=true; return; }
     if(z->syncing) { if(type==EV_SYN && code==SYN_REPORT) z->syncing=false; return; }
     if(type!=EV_KEY) return;
+    if (code == KEY_SPACE && value == 0) z->space_down=false;
+    if (z->timing && code == KEY_SPACE) {
+        if (value != 1 || z->space_down) return;
+        z->space_down=true;
+        if (z->demo_confirm) in->emit(in->context,(Event){LOAD_DEMO,0,0});
+        z->demo_confirm=!z->demo_confirm;
+        return;
+    }
+    if (value == 1) z->demo_confirm=false;
     int index=pitch(code);
     if(index>=0) { input_key(in,index,value!=0,value==2); return; }
     if(value!=1) return;

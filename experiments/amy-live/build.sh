@@ -11,6 +11,10 @@ cc -O3 -DNDEBUG -DAMY_NO_MINIAUDIO -DAMY_WAVETABLE -I"$amy/src" $(pkg-config --c
 cc -O3 -DNDEBUG -DAMY_NO_MINIAUDIO -DAMY_WAVETABLE -I"$amy/src" experiments/amy-live/probe.c experiments/amy-live/adapter.c "$@" -lm -pthread -o build/amy-live/probe
 cc -std=c11 -Wall -Wextra experiments/amy-live/input.c experiments/amy-live/test_input.c -o build/amy-live/test-input
 cc -std=c11 -Wall -Wextra -Werror experiments/amy-live/phrase.c experiments/amy-live/test_phrase.c -o build/amy-live/test-phrase
+cc -std=c11 -Wall -Wextra -Werror experiments/amy-live/phrase.c experiments/amy-live/test_demo.c -o build/amy-live/test-demo
+cc -std=c11 -Wall -Wextra -Werror -Iexperiments/amy-live experiments/amy-zero-live/keys.c experiments/amy-zero-live/test_keys.c experiments/amy-live/input.c -o build/amy-live/test-zero-keys
+build/amy-live/test-demo
+build/amy-live/test-zero-keys
 build/amy-live/test-input
 build/amy-live/test-phrase
 build/amy-live/probe

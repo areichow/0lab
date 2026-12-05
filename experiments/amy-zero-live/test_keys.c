@@ -15,5 +15,18 @@ int main(void) {
     zero_keys_event(&z,EV_KEY,KEY_B,0); zero_keys_event(&z,EV_SYN,SYN_REPORT,0); zero_keys_event(&z,EV_KEY,KEY_B,0); assert(count==5);
     zero_keys_event(&z,EV_KEY,KEY_5,1); assert(events[5].type==ARM_RECORD);
     zero_keys_event(&z,EV_KEY,KEY_0,1); assert(z.quit && events[6].type==PANIC);
+    zero_keys_init(&z,emit,0);
+    count=0;
+    zero_keys_event(&z,EV_KEY,KEY_ENTER,1);
+    zero_keys_event(&z,EV_KEY,KEY_SPACE,1);
+    zero_keys_event(&z,EV_KEY,KEY_SPACE,2);
+    zero_keys_event(&z,EV_KEY,KEY_SPACE,1);
+    assert(z.demo_confirm && count==0);
+    zero_keys_event(&z,EV_KEY,KEY_SPACE,0);
+    zero_keys_event(&z,EV_KEY,KEY_SPACE,1);
+    assert(!z.demo_confirm && count==1 && events[0].type==LOAD_DEMO);
+    zero_keys_event(&z,EV_KEY,KEY_ENTER,1);
+    zero_keys_event(&z,EV_KEY,KEY_6,1);
+    assert(count==2 && events[1].type==TRANSPORT);
     puts("Zero raw-key mapping passed; physical rollover remains unverified");
 }
