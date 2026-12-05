@@ -135,7 +135,10 @@ bool poll_encoder(int fd, model::Pattern& pattern, bool& seeded,
             for (int ch = 0; ch < 3; ++ch) next[i][ch] = std::lround(tint[i % 4][ch] * brightness);
         }
         after = model::synth_controls(engine);
-    }, [](model::PolyphonicSession&) {});
+    }, [&](model::PolyphonicSession& session) {
+        session.encoder_frame(counters, previous, seeded);
+        next.fill({80, 130, 170});
+    });
     for (int i = 0; i < 8; ++i)
         if ((!seeded || colors[i] != next[i]) && !encoder_led(fd, i, next[i])) return false;
     colors = next;
@@ -240,7 +243,7 @@ void ExternalIo::run() {
             }
             if (!polyphonic && settings.midi_out && output.value < 0)
                 output.value = open_port(ports, settings.destination, O_WRONLY);
-            if (!polyphonic && settings.encoder && encoder.value < 0 && settings.encoder_bus.rfind("/dev/i2c-",0) == 0 &&
+            if (settings.encoder && encoder.value < 0 && settings.encoder_bus.rfind("/dev/i2c-",0) == 0 &&
                 settings.encoder_bus.size() > 9 && settings.encoder_bus.find_first_not_of("0123456789",9) == std::string::npos) {
                 encoder.value = ::open(settings.encoder_bus.c_str(), O_RDWR | O_CLOEXEC);
                 if (encoder.value >= 0) {
@@ -248,6 +251,7 @@ void ExternalIo::run() {
                     if (!encoder_register(encoder.value, 0xfe, id, 1) ||
                         !encoder_register(encoder.value, 0xff, id + 1, 1) || !id[0] || id[0] == 255 || id[1] != 0x41)
                         encoder.close();
+                    else std::fprintf(stderr, "8Encoder connected: %s\n", settings.encoder_bus.c_str());
                 }
             }
             scan = now + 1s;

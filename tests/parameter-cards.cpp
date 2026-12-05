@@ -118,7 +118,7 @@ int main() {
     assert(gfx.labels.count("J/X"));
     auto help = remapped.help(drums.inputContext());
     assert(std::any_of(help.begin(), help.end(), [](const auto& item) {
-        return item.description == "Next card" && item.binding == "Ctrl+Down / Alt+N";
+        return item.description == "Next card" && item.binding == "Ctrl+Down / Ctrl+N / Alt+N";
     }));
     engine.setDrumEngine("8W8");
     drums.syncCards();

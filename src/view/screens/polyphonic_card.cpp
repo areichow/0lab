@@ -68,7 +68,7 @@ void draw_polyphonic(IGfx& gfx, const viewmodel::PolyView& v, const platform::Ex
                      const std::vector<zero_keys::HelpBinding>& help, unsigned help_page,
                      const std::string& shortcuts, bool dark) {
     const auto colors = card_colors(dark);
-    const std::array<const char*,10> cards{"Edit","Live","Mix","Time","MIDI","Kit","Auto","Bank","Song","Files"};
+    const std::array<const char*,10> cards{"Edit","Live","Mix","Time","MIDI","Inst","Auto","Bank","Song","Files"};
     auto text = [&](int x, int y, const std::string& value, std::optional<IGfxColor> color = {}) {
         gfx.setTextColor(color.value_or(colors.foreground));
         auto clipped = value;
@@ -94,7 +94,8 @@ void draw_polyphonic(IGfx& gfx, const viewmodel::PolyView& v, const platform::Ex
                               v.position >= 0 ? "PLAY" : "STOP";
     std::snprintf(header, sizeof header, "%c %s%s  %s", 'A'+t, track.name, v.dirty ? "*" : "", state.c_str());
     text(native ? 156 : 130, 6, header);
-    if (v.wav) text(gfx.width()-31, 6, "WAV");
+    if (v.writing) text(gfx.width()-31, 6, "WRITE");
+    else if (v.wav) text(gfx.width()-31, 6, "WAV");
 
     int tab_x = 7;
     for (unsigned i = 0; i < cards.size(); ++i) {
@@ -183,33 +184,41 @@ void draw_polyphonic(IGfx& gfx, const viewmodel::PolyView& v, const platform::Ex
     } else if (v.card == PolyCard::Midi) {
         row(0, !v.midi ? "Input disabled" : status.input ? "Input  " + status.input_name : "Waiting for MIDI input");
         row(1, "> Receive channel  " + std::to_string(track.channel));
-        row(2, "Input routes by channel on every card", colors.secondary);
+        if (v.instrument && v.parameter_count) {
+            row(2, std::string(v.instrument->parameters[v.parameter].name) +
+                (v.cc < 0 ? "  Unassigned" : "  CC " + std::to_string(v.cc)));
+            row(3, "G Parameter   H Learn   Backspace Clear", colors.secondary);
+        }
     } else if (v.card == PolyCard::Kit || v.card == PolyCard::Automation) {
-        if (!drums && v.card == PolyCard::Kit) {
-            row(0, "Select the drum track for kit controls");
-        } else {
-            const int parameter = drums ? v.parameter : 0;
+        if (v.card == PolyCard::Kit && v.encoder_view) {
+            row(0, "8Encoder bank " + std::to_string(v.bank) + "/" + std::to_string(v.banks) + "   J / K Change");
+            for (int i = 0; i < LAB_ENCODERS; ++i) {
+                const int left = 8 + (i / 4) * (gfx.width() / 2);
+                auto label = std::to_string(i + 1) + " " + (v.encoders[i].empty() ? "-" : v.encoders[i]);
+                while (gfx.textWidth(label.c_str()) > gfx.width() / 2 - 9) label.pop_back();
+                text(left, 59 + (i % 4) * 15, label);
+            }
+        } else if (v.instrument && v.parameter_count) {
+            const int parameter = v.parameter;
             const auto& d = *v.instrument;
             const auto& kit = drums ? v.pattern.kits[track.engine - ENGINE_6W6] : v.pattern.levels[t];
-            const auto* control = drums ? &d.parameters[parameter] : nullptr;
-            const int voice = drums ? instrument_voice(&d, control->voice) : -1;
+            const auto& control = d.parameters[parameter];
+            const int voice = drums ? instrument_voice(&d, control.voice) : -1;
             auto value = [&](int n) {
-                if (!drums) return std::to_string(n) + "%";
-                return control->choices ? std::string(control->choices[n-control->minimum]) :
-                    std::to_string(n) + " " + control->unit;
+                if (control.choices) return std::string(control.choices[n-control.minimum]);
+                if (!drums && parameter == AMY_PARAM_CUTOFF) n -= 48;
+                if (!drums && std::string_view(control.unit) == "% ROM") n *= 2;
+                return std::to_string(n) + " " + control.unit;
             };
-            const int base = !drums ? track.level : v.base[parameter] ? v.base[parameter] - 1 : control->initial;
             const int step = v.editor.bar * LAB_STEPS + v.editor.step;
             const int point = lab_automation_find(&kit, parameter, step);
-            int index = 0, count = 0;
-            for (unsigned i = 0; drums && i < d.parameter_count; ++i)
-                if (d.parameters[i].voice == control->voice) {
-                    ++count;
-                    if (i <= static_cast<unsigned>(parameter)) ++index;
-                }
-            row(0, drums ? std::string(d.name) + " / " + (voice >= 0 ? d.voices[voice].name : "Kit processing") : track.name);
-            row(1, drums ? std::string("> ") + control->name + "  " + std::to_string(index) + "/" + std::to_string(count) : "> Level");
-            row(2, "Base  " + value(base) + (drums && !v.base[parameter] ? "  (factory)" : ""));
+            const auto* patch = lab_patch(track.patch);
+            const std::string group = drums ? (voice >= 0 ? d.voices[voice].name : "Kit processing") :
+                amy_parameter_group(parameter);
+            row(0, std::string(drums ? d.name : patch ? patch->name : d.name) + " / " + group);
+            row(1, std::string("> ") + control.name + "  " + std::to_string(v.parameter_position) + "/" +
+                std::to_string(v.parameter_count));
+            row(2, "Base " + value(v.base_value) + (v.automatic ? "  Auto " + value(v.effective_value) : v.overridden ? "  Live " + value(v.effective_value) : ""));
             if (v.card == PolyCard::Automation) {
                 row(3, "Bar " + std::to_string(v.editor.bar+1) + "/" + std::to_string(v.pattern.bars) +
                     " Step " + std::to_string(v.editor.step+1) +
@@ -223,7 +232,8 @@ void draw_polyphonic(IGfx& gfx, const viewmodel::PolyView& v, const platform::Ex
                     if (v.playing_step == v.editor.bar * LAB_STEPS + j)
                         gfx.fillRect(x, 126, cell-2, 2, colors.foreground);
                 }
-            } else row(3, control->automatable ? "Step automation available" : "Base value only", colors.secondary);
+            } else row(3, v.cc >= 0 ? "MIDI Ch " + std::to_string(track.channel) + " CC " +
+                std::to_string(v.cc) + "  |  B Encoders" : "H Learn MIDI CC  |  B Encoders", colors.secondary);
         }
     } else if (v.card == PolyCard::Patterns) {
         if (v.naming) {
@@ -249,7 +259,9 @@ void draw_polyphonic(IGfx& gfx, const viewmodel::PolyView& v, const platform::Ex
         row(0, v.naming ? v.prompt : v.name.empty() ? "Untitled project" : v.name);
         row(1, v.naming ? v.name + "_" : "1 Save   2 Save As   3 Open");
         row(2, v.naming ? "Enter accept   Esc cancel" : "4 Groove demo   D Example song");
-        if (!v.naming) row(3, "N New project   L Legacy");
+        if (!v.naming) {
+            row(3, "F Filter Sweep   N New   L Legacy");
+        }
     }
     std::string playback = v.song ? "Song" : "Pattern";
     if (v.sounding_entry >= 0) playback += " #" + std::to_string(v.sounding_entry + 1);

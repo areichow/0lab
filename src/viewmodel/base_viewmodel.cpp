@@ -18,8 +18,7 @@ model::SceneSession::Flush BaseViewModel::flush_scenes() {
 
 bool BaseViewModel::groove_dirty() {
     bool dirty = false;
-    pattern_.with_active([&](MiniAcid& e) { dirty = groove_baseline_ != e.sceneSnapshot(); },
-                         [](model::PolyphonicSession&) {});
+    pattern_.with_prepared_legacy([&](MiniAcid& e) { dirty = groove_baseline_ != e.sceneSnapshot(); });
     return dirty;
 }
 
@@ -164,6 +163,10 @@ void BaseViewModel::shutdown_audio() {
     pattern_.midi.transport(false);
     playback_.reset();
     io_.reset();
+    pattern_.with_polyphonic([](auto& session) {
+        std::fprintf(stderr, "Polyphonic input overflows: %u\n", session.overflows());
+        session.panic();
+    });
     recording_.finish();
     if (const auto result = recording_result()) {
         std::fprintf(stderr, "%s\n", result->message.c_str());

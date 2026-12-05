@@ -33,6 +33,11 @@ public:
 #endif
         return action(*engine_);
     }
+    template <typename Action>
+    void with_prepared_legacy(Action action) {
+        std::lock_guard lock(mutex_);
+        if (engine_) action(*engine_);
+    }
     bool activate_polyphonic(bool active);
     bool polyphonic() const { return poly_active_.load(); }
     bool needs_audio();

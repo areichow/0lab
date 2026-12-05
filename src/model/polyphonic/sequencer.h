@@ -36,10 +36,11 @@ typedef struct {
     int armed, recording, effective[LAB_TRACKS];
     int sound, queued, entry, repeat, take_pattern;
     double position, anchor;
-    uint64_t origin;
+    uint64_t origin, cycle;
     bool song_finished, take_playback;
     uint64_t frame, anchor_frame, pair;
     LabOutput output, drum_control;
+    void (*midi_cc)(void*, int channel, int cc, int value);
     void *context;
 } LabSequencer;
 

@@ -2,7 +2,22 @@
 #include "amy_driver.h"
 #include "../model/polyphonic/project.h"
 #include "amy.h"
+#include "amy_catalog.h"
+#include <string.h>
 #include <stdio.h>
+
+/* The pinned ROM uses oscillator 0 for the Juno chain head or DX7 algorithm,
+   oscillators 2 and 3 for the Juno pulse and saw, and 2–7 for DX7 operators. */
+extern uint16_t *voice_to_base_osc;
+typedef struct {
+    uint16_t base;
+    float cutoff, resonance, sustain, pulse, saw, feedback;
+    uint32_t adsr[3];
+    uint32_t operators[6][5];
+} VoiceDefaults;
+static VoiceDefaults rom[LAB_SYNTHS][LAB_VOICES];
+static int patch[LAB_SYNTHS];
+static float smooth[LAB_SYNTHS][AMY_PARAMS], target[LAB_SYNTHS][AMY_PARAMS];
 
 void amy_driver_start(void)
 {
@@ -12,7 +27,8 @@ void amy_driver_start(void)
     config.max_oscs = LAB_OSCS;
     config.max_voices = 16;
     config.max_synths = 4;
-    config.max_buses = 1;
+    config.max_buses = LAB_SYNTHS;
+    memset(patch, 0, sizeof patch);
     amy_start(config);
 }
 
@@ -21,8 +37,40 @@ void amy_driver_stop(void) { amy_stop(); }
 void amy_driver_patch(int track, int id)
 {
     char message[48];
-    snprintf(message, sizeof message, "i%div%dK%dZ", track, LAB_VOICES, id);
+    /* DX7 ROM has no EQ phrase. Clear this track's old Juno EQ before load. */
+    snprintf(message, sizeof message, "y%dx0,0,0Z", track);
     amy_add_message(message);
+    snprintf(message, sizeof message, "i%div%dK%dy%dZ", track, LAB_VOICES, id, track);
+    amy_add_message(message);
+    amy_settle_deltas();
+    uint16_t voices[LAB_VOICES];
+    if (instrument_get_num_voices(track, voices) != LAB_VOICES) {
+        patch[track] = 0;
+        return;
+    }
+    patch[track] = id;
+    for (int i = 0; i < LAB_VOICES; ++i) {
+        VoiceDefaults *r = &rom[track][i];
+        r->base = voice_to_base_osc[voices[i]];
+        struct synthinfo *head = synth[r->base];
+        if (id < 128) {
+            r->pulse = synth[r->base + 2]->amp_coefs[COEF_CONST];
+            r->saw = synth[r->base + 3]->amp_coefs[COEF_CONST];
+            r->cutoff = head->filter_logfreq_coefs[COEF_CONST];
+            r->resonance = head->resonance;
+            r->sustain = head->breakpoint_values[0][1];
+            memcpy(r->adsr, head->breakpoint_times[0], sizeof r->adsr);
+        } else {
+            r->feedback = head->feedback;
+            for (int op = 0; op < 6; ++op)
+                memcpy(r->operators[op], synth[r->base + 2 + op]->breakpoint_times[0],
+                       sizeof r->operators[op]);
+        }
+    }
+    for (int p = 0; p < AMY_PARAMS; ++p) {
+        smooth[track][p] = amy_parameter_default(id, p);
+        target[track][p] = -1;
+    }
 }
 
 void amy_driver_note(int track, int pitch, int velocity)
@@ -41,9 +89,76 @@ void amy_driver_release(int track)
 
 void amy_driver_level(int track, int level)
 {
-    char message[48];
-    snprintf(message, sizeof message, "i%diV%.2fZ", track, level / 100.);
-    amy_add_message(message);
+    amy_driver_parameter(track, AMY_PARAM_LEVEL, level);
 }
 
-const int16_t *amy_driver_render(void) { return amy_simple_fill_buffer(); }
+void amy_driver_parameter(int track, int parameter, int value)
+{
+    if (patch[track] && amy_parameter_available(patch[track], parameter))
+        target[track][parameter] = value;
+}
+
+static void apply_parameter(int track, int parameter, float value)
+{
+    if (parameter == AMY_PARAM_LEVEL) {
+        instrument_set_level(track, value / 100);
+        return;
+    }
+    for (int i = 0; i < LAB_VOICES; ++i) {
+        const VoiceDefaults *r = &rom[track][i];
+        struct synthinfo *head = synth[r->base];
+        switch (parameter) {
+            case AMY_PARAM_CUTOFF:
+                head->filter_logfreq_coefs[COEF_CONST] = r->cutoff + (value - 48) / 12;
+                break;
+            case AMY_PARAM_RESONANCE:
+                head->resonance = r->resonance * (value / 50);
+                break;
+            case AMY_PARAM_ATTACK:
+            case AMY_PARAM_DECAY:
+            case AMY_PARAM_RELEASE: {
+                int stage = parameter == AMY_PARAM_RELEASE ? 2 : parameter - AMY_PARAM_ATTACK;
+                head->breakpoint_times[0][stage] = r->adsr[stage] * (value / 50);
+                break;
+            }
+            case AMY_PARAM_SUSTAIN:
+                head->breakpoint_values[0][1] = value <= 50 ? r->sustain * (value / 50) :
+                    r->sustain + (1 - r->sustain) * ((value - 50) / 50);
+                break;
+            case AMY_PARAM_WAVE:
+                synth[r->base + 2]->amp_coefs[COEF_CONST] = value == 0 ? r->pulse : value == 1;
+                synth[r->base + 3]->amp_coefs[COEF_CONST] = value == 0 ? r->saw : value == 2;
+                break;
+            case AMY_PARAM_FM_FEEDBACK:
+                head->feedback = value / 100;
+                break;
+            case AMY_PARAM_FM_ENVELOPE:
+                for (int op = 0; op < 6; ++op)
+                    for (int stage = 0; stage < 5; ++stage)
+                        synth[r->base + 2 + op]->breakpoint_times[0][stage] =
+                            r->operators[op][stage] * (value / 50);
+                break;
+        }
+    }
+}
+
+const int16_t *amy_driver_render(void)
+{
+    for (int t = 0; t < LAB_SYNTHS; ++t) {
+        if (!patch[t]) continue;
+        for (int p = 0; p < AMY_PARAMS; ++p) {
+            if (!amy_parameter_available(patch[t], p)) continue;
+            const bool fm = p == AMY_PARAM_FM_FEEDBACK;
+            const float factory = amy_parameter_default(patch[t], p);
+            const float goal = target[t][p] < 0 ? factory : target[t][p];
+            float *current = &smooth[t][p];
+            if (*current == goal) continue;
+            const bool ramp = p == AMY_PARAM_LEVEL || p == AMY_PARAM_CUTOFF ||
+                              p == AMY_PARAM_RESONANCE || fm;
+            const float diff = goal - *current;
+            *current = !ramp || *current < 0 || (diff > -.05f && diff < .05f) ? goal : *current + diff * .42f;
+            apply_parameter(t, p, *current);
+        }
+    }
+    return amy_simple_fill_buffer();
+}

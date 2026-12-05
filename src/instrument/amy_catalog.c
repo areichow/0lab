@@ -9,11 +9,48 @@ static const InstrumentPatch patches[] = {
 };
 static const unsigned patch_count = sizeof patches / sizeof *patches;
 
+static const char *const waves[] = {"ROM blend", "Pulse", "Saw"};
+
+static const InstrumentParameter parameters[] = {
+    {"level", "Level", "%", 0, 100, 100, NULL, 0, true, AMY_PARAM_LEVEL},
+    {"cutoff", "Cutoff offset", "st", 0, 96, 48, NULL, 0, true, AMY_PARAM_CUTOFF},
+    {"resonance", "Resonance", "% ROM", 15, 125, 50, NULL, 0, true, AMY_PARAM_RESONANCE},
+    {"attack", "Attack", "% ROM", 10, 125, 50, NULL, 0, true, AMY_PARAM_ATTACK},
+    {"decay", "Decay", "% ROM", 10, 125, 50, NULL, 0, true, AMY_PARAM_DECAY},
+    {"sustain", "Sustain trim", "%", 0, 100, 50, NULL, 0, true, AMY_PARAM_SUSTAIN},
+    {"release", "Release", "% ROM", 10, 125, 50, NULL, 0, true, AMY_PARAM_RELEASE},
+    {"wave", "Main waveform", "", 0, 2, 0, waves, 0, true, AMY_PARAM_WAVE},
+    {"fm_feedback", "FM feedback", "%", 0, 50, 16, NULL, 0, true, AMY_PARAM_FM_FEEDBACK},
+    {"fm_envelope", "Operator EG time", "% ROM", 10, 125, 50, NULL, 0, true, AMY_PARAM_FM_ENVELOPE},
+};
+
+int amy_parameter_default(int patch, int parameter)
+{
+    if (parameter == AMY_PARAM_FM_FEEDBACK && patch == 135) return 8;
+    return parameters[parameter].initial;
+}
+
+bool amy_parameter_available(int patch, int parameter)
+{
+    return parameter == AMY_PARAM_LEVEL || (patch < 128 ?
+        parameter >= AMY_PARAM_CUTOFF && parameter <= AMY_PARAM_WAVE :
+        parameter >= AMY_PARAM_FM_FEEDBACK && parameter < AMY_PARAMS);
+}
+
+const char *amy_parameter_group(int parameter)
+{
+    if (parameter == AMY_PARAM_LEVEL) return "Output";
+    if (parameter <= AMY_PARAM_RESONANCE) return "Filter";
+    if (parameter <= AMY_PARAM_RELEASE) return "Envelope";
+    if (parameter == AMY_PARAM_WAVE) return "Oscillator";
+    return "FM";
+}
+
 const InstrumentDescriptor *amy_descriptor(void)
 {
     static const InstrumentDescriptor d = {
         ENGINE_AMY, "amy", "AMY", TRACK_MELODIC, patches, sizeof patches / sizeof *patches,
-        NULL, 0, NULL, 0
+        parameters, AMY_PARAMS, NULL, 0
     };
     return &d;
 }

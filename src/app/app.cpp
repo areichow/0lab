@@ -106,7 +106,11 @@ public:
 
 private:
     void request_quit() {
-        if (model_.polyphonic() && !poly_.allow_discard("quit")) return;
+        if (!poly_.allow_discard("quit")) {
+            if (!model_.polyphonic())
+                toast_.show("Unsaved project. Repeat Quit to discard", view::widgets::ToastTone::Warning, 3500);
+            return;
+        }
         if (!quit_groove_confirmed_ && model_.groove_dirty()) {
             quit_groove_confirmed_ = true;
             toast_.show("Unsaved Groovebox scene. Repeat Quit to discard", view::widgets::ToastTone::Warning, 3500);
@@ -118,8 +122,7 @@ private:
     void change_project() {
         if (setup_visible_) return;
         if (model_.polyphonic()) {
-            if (!poly_.allow_discard("leave")) return;
-            poly_.release_all();
+            poly_.suspend();
             model_.activate_polyphonic(false);
             editor_.open_legacy();
             editor_.set_overlay({});
@@ -135,7 +138,7 @@ private:
             toast_.show("Cannot prepare Groovebox instruments", view::widgets::ToastTone::Error, 2800);
             return;
         }
-        poly_.reset();
+        poly_.resume();
         LOG_INFO("Project mode: Groovebox");
         if (retained) toast_.show("Legacy edits kept for this session", view::widgets::ToastTone::Success, 1700);
         poly_help_ = false;
@@ -166,6 +169,10 @@ private:
         if (hotkeys_.matches("global.polyphonic", key)) { change_project(); return; }
         if (key.key == platform::kKeyPrintScreen) { platform::screenshot::capture_active_screen(); return; }
         if (poly_.naming()) {
+            if (key.key == LV_KEY_UP || key.key == LV_KEY_DOWN) {
+                poly_.browse_projects(key.key == LV_KEY_DOWN ? 1 : -1);
+                return;
+            }
             char value = key.key == LV_KEY_ESC ? '\x1b' : key.key == LV_KEY_ENTER ? '\n' :
                          key.key == LV_KEY_BACKSPACE ? '\b' : lower;
             if (!key.ctrl && !key.alt && !key.meta) poly_.name_key(value);

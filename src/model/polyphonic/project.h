@@ -1,7 +1,7 @@
 #ifndef AMY_PROJECT_H
 #define AMY_PROJECT_H
 #include "musical_time.h"
-#include "../../instrument/catalog.h"
+#include "../../instrument/amy_catalog.h"
 #include <stdbool.h>
 
 #ifdef __cplusplus
@@ -11,7 +11,7 @@ extern "C" {
 enum { LAB_SYNTHS = 2, LAB_TRACKS = 3, LAB_DRUM = 2, LAB_AUTOMATION = 512, LAB_STEPS = 16, LAB_BARS = 8, LAB_NOTES = 2304,
        LAB_MELODIC_NOTES = 768, LAB_PATTERNS = 16, LAB_ENTRIES = 64, LAB_REPEATS = 32,
        LAB_STEP = PHRASE_BEAT / 4, LAB_BAR = LAB_STEPS * LAB_STEP,
-       LAB_VOICES = 4, LAB_OSCS = 128 };
+       LAB_ENCODERS = 8, LAB_VOICES = 4, LAB_OSCS = 128 };
 
 typedef struct {
     uint32_t id; /* Zero denotes a vacant slot. */
@@ -57,11 +57,18 @@ typedef struct {
 } LabTrim;
 
 typedef struct {
+    uint8_t bank;
+    uint8_t cc[DRUM_CONTROLS]; /* Zero unbound, otherwise MIDI CC + 1. */
+} LabControlBank;
+
+typedef struct {
     int bpm, swing, midi, edit, entry_count;
     bool song_loop, song_mode;
     uint32_t next_id, next_pattern, playback_id;
     LabTrack tracks[LAB_TRACKS];
+    uint8_t synth_base[LAB_SYNTHS][AMY_PARAMS];
     uint8_t base[DRUM_KITS][DRUM_CONTROLS]; /* Zero means factory; otherwise value + 1. */
+    LabControlBank synth_controls[LAB_SYNTHS], drum_controls[DRUM_KITS];
     LabPattern patterns[LAB_PATTERNS];
     LabEntry entries[LAB_ENTRIES];
 } LabProject;
@@ -87,6 +94,15 @@ int lab_add_to(LabProject *, LabPattern *, int track, LabNote);
 int lab_automation_find(const LabKit *, int parameter, int step);
 bool lab_automation_set(LabKit *, int parameter, int step, int value);
 void lab_automation_values(const LabKit *, const uint8_t *base, unsigned parameter_count, int step, int values[DRUM_CONTROLS]);
+const InstrumentDescriptor *lab_descriptor(const LabProject *, int track);
+bool lab_parameter_available(const LabProject *, int track, int parameter);
+int lab_parameter_base(const LabProject *, int track, int parameter);
+int lab_parameter_default(const LabProject *, int track, int parameter);
+LabKit *lab_parameter_lane(LabProject *, int track, int slot);
+int lab_control_bank_count(const LabProject *, int track);
+int lab_encoder_parameter(const LabProject *, int track, int index);
+bool lab_cc_allowed(int cc);
+bool lab_cc_valid(const LabProject *);
 bool lab_project_valid(const LabProject *);
 int lab_add(LabProject *, int track, LabNote);
 int lab_clamp(int value, int min, int max);

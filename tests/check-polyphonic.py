@@ -24,7 +24,7 @@ KEY = {
     **dict(zip("asdfghjkl", range(30, 39))),
     **dict(zip("zxcvbnm", range(44, 51))),
     "escape": 1, "backspace": 14, "return": 28, "ctrl": 29, "space": 57, "alt": 56,
-    "shift": 42, "right": 106,
+    "shift": 42, "right": 106, "up": 103, "down": 108,
 }
 EVENT = struct.Struct("@llHHi")
 
@@ -47,7 +47,7 @@ class DesktopKeyboard:
         os.close(self.fd)
 
     def keys(self, *keys):
-        special = {"right": 0x4000004f, "escape": 27, "backspace": 8, "return": 13, "space": 32}
+        special = {"right": 0x4000004f, "up": 0x40000052, "down": 0x40000051, "escape": 27, "backspace": 8, "return": 13, "space": 32}
         for combo in keys:
             *modifiers, key = combo.lower().split("+")
             mod = sum({"ctrl": 0x0040, "alt": 0x0100, "shift": 1}[item] for item in modifiers)
@@ -439,9 +439,17 @@ def dense_song(trial, master):
         trial.enter()
         trial.keys("Alt+l", "3", *"roundtrip", "Return", "Ctrl+e", "Ctrl+r")
         trial.wait(lambda: "Loaded ROUNDTRIP" in trial.log.read_text(), "dense song")
+        trial.keys("Ctrl+i", "g", "h")
+        os.write(master, bytes((0xb0, 74, 64)))
+        time.sleep(.07)
+        trial.keys("2", "g", "h")
+        os.write(master, bytes((0xb1, 75, 64)))
+        time.sleep(.07)
+        trial.keys("Ctrl+w", "Ctrl+e")
         started = time.monotonic()
         for i in range(160):
-            os.write(master, bytes((0x90, 48+i%4, 90, 0x91, 60+i%4, 91, 0x99, 36, 88)))
+            os.write(master, bytes((0xb0, 74, i % 128, 0xb1, 75, (i * 3) % 128,
+                                    0x90, 48+i%4, 90, 0x91, 60+i%4, 91, 0x99, 36, 88)))
             if i % 25 == 0:
                 trial.keys("6", "Right", "g", "8", "7")
             time.sleep(.045)
@@ -457,6 +465,42 @@ def dense_song(trial, master):
         assert 17.0 <= wav.getnframes() / 44100 <= 17.3, wav.getnframes()
 
 
+def parameters(trial, master):
+    with trial.launch("parameters"):
+        trial.enter()
+        trial.keys("Ctrl+u", "Ctrl+s", "Escape", "Ctrl+o", "f")
+        trial.wait(lambda: "Filter Sweep loaded" in trial.log.read_text(), "open Filter Sweep")
+        trial.keys("Ctrl+i", "g", "8", "h")
+        os.write(master, bytes((0xb0, 64, 127, 0xb0, 71, 63, 0xb0, 64, 0)))
+        time.sleep(.1)
+        trial.keys("Space", "Ctrl+r", "Ctrl+w")
+        for value in range(120):
+            os.write(master, bytes((0xb0, 71, value, 0x90, 48, 82, 0x91, 64, 80,
+                                    0x99, 36, 92, 0x80, 48, 0, 0x81, 64, 0)))
+            time.sleep(.012)
+        trial.keys("Ctrl+w", "Ctrl+x", "Ctrl+r", "Space", "Ctrl+s", *"roundtrip", "Return")
+        trial.wait(trial.project.exists, "save automation write")
+        text = trial.project.read_text()
+        assert text.startswith("ZEROACID POLYPHONIC 4\n")
+        assert "base cutoff 0 49" in text and "cc cutoff 0 71" in text, text[:1500]
+        def cutoff_points(data):
+            return [line for line in data.splitlines() if line.startswith("auto cutoff ")]
+        assert cutoff_points(text) != cutoff_points(trial.asset_project("filter-sweep").read_text())
+        trial.keys("Ctrl+o", "l")
+        trial.wait(lambda: "Project mode: Legacy" in trial.log.read_text(), "open Legacy")
+        trial.keys("Ctrl+j", "Ctrl+s")
+        trial.wait(lambda: trial.log.read_text().count("Project mode: Groovebox") == 2, "return to Groovebox")
+        trial.keys("Ctrl+q")
+    (recording,) = trial.wavs.glob("*.wav")
+    trial.capture(recording)
+    with trial.launch("reopen"):
+        trial.enter()
+        trial.keys("Ctrl+o", "3", "Down", "Return", "Ctrl+s")
+        trial.wait(lambda: "Saved ROUNDTRIP" in trial.log.read_text(), "browse and reopen the saved project")
+        assert trial.project.read_text() == text
+        trial.keys("Ctrl+q")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("binary", type=lambda value: str(Path(value).resolve()))
@@ -465,6 +509,7 @@ def main():
     mode.add_argument("--dense", action="store_true", help="Profile a bounded groove for each kit")
     mode.add_argument("--song", action="store_true", help="Arrange a variation and capture the reopened song")
     mode.add_argument("--dense-song", action="store_true", help="Profile two dense eight-bar patterns")
+    mode.add_argument("--parameters", action="store_true", help="Exercise sound controls, dense CC write and Legacy")
     mode.add_argument("--keys-only", action="store_true", help="Check the default and remapped card navigation")
     parser.add_argument("--physical-midi", action="store_true",
                         help="Require the CH345 adapter after reopening on the Zero")
@@ -482,7 +527,9 @@ def main():
             source = Path(__file__).resolve().with_name("polyphonic-sdl-input.c")
             with (DeviceKeyboard() if user else DesktopKeyboard(root, source)) as keyboard:
                 trial = Trial(root, options.binary, keyboard, user, os.ttyname(slave), options.physical_midi)
-                if options.keys_only:
+                if options.parameters:
+                    parameters(trial, master)
+                elif options.keys_only:
                     navigation(trial)
                 elif options.song:
                     song_variation(trial)

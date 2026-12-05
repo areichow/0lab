@@ -19,6 +19,7 @@ public:
     virtual void note_off(int track, int pitch) = 0;
     virtual void release(int track) = 0;
     virtual void level(int, int) {}
+    virtual void parameter(int, int, int) {}
     virtual bool set(unsigned, int) { return false; } // -1 restores the exact factory setting.
     virtual void tempo(int) {}
     virtual void mute_lanes(uint32_t) {}

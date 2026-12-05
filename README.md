@@ -1,16 +1,16 @@
 # ZeroAcid
 
-ZeroAcid runs miniacid's instrument editor on CardputerZero and in the template's desktop simulator. The editor fills the 320×170 display with native Dina bitmap text, sequencer grids, help, and a mute row. On first launch it opens the built-in two-303 and 808 scene at 100 BPM. Subsequent launches restore the selected saved scene.
+ZeroAcid is a keyboard groovebox for CardputerZero and desktop. It opens a blank project with two four-voice AMY tracks, a drum track, a pattern bank, and a song arrangement. Edit Juno and DX7 sounds while playing, record parameter automation from the keyboard, MIDI CC, or Grove 8Encoder, and capture the master mix to WAV.
 
-## Polyphonic projects
+Press **Ctrl+O, F, Space** to play the Filter Sweep example. **Ctrl+I** opens Instrument, **Ctrl+A** opens Auto, **Ctrl+M** opens MIDI, and **Ctrl+U** opens device setup. **Esc** shows the current shortcuts. [Groovebox walkthrough and parameter reference](docs/polyphonic.md)
 
-Press **Ctrl+J** in ZeroAcid to open the two-track AMY sequencer. It supports polyphonic step entry, USB MIDI recording, named projects, and the shared master WAV recorder. [Polyphonic controls, example, and instrument contract](docs/polyphonic.md)
+Open **Ctrl+O, L** to use Legacy MiniAcid scenes and press **Ctrl+J** to return. The Legacy keyboard, scene, and ajrAcid sections below describe that workflow.
 
 ## AMY Lab
 
 [AMY Lab on the Zero](experiments/amy-zero-live/README.md) is a separate two-track polyphonic sequencer with a step editor, AMY instruments, USB MIDI recording, and named projects.
 
-## Keyboard
+## Legacy keyboard
 
 | Key | Action |
 | --- | --- |
@@ -91,7 +91,7 @@ The command keeps scene files in temporary storage and writes the WAV and labels
 bash tests/check-ajr.sh dist/ajr-audition .local/ajrAcid
 ```
 
-## Scene saves
+## Legacy scene saves
 
 Use **Ctrl+S** to save the current scene or **Project → Save As** to name a copy. **Project → Load** lists scenes by basename. Names accept letters, digits, hyphens and underscores. On Linux the app data directory is `$XDG_DATA_HOME/zeroacid` or `~/.local/share/zeroacid`.
 
@@ -107,7 +107,7 @@ Each take is a 44,100 Hz, signed 16-bit mono PCM WAV of the master mix sent to p
 
 ## Audio and editor access
 
-The editor and sound producer share one MiniAcid instance. Keyboard edits, drawing and waveform reads run on the UI thread under the same engine lock. The producer tries the lock between 256-frame blocks and leaves queued audio available while the UI holds it. The device callback drains a preallocated single-producer queue with no engine access, allocation or file I/O. It fills any shortage with silence and reports missing engine frames after playback closes.
+In Legacy, the editor and sound producer share one MiniAcid instance. Keyboard edits, drawing and waveform reads run on the UI thread under the same engine lock. The producer tries the lock between 256-frame blocks and leaves queued audio available while the UI holds it. The device callback drains a preallocated single-producer queue with no engine access, allocation or file I/O. It fills any shortage with silence and reports missing engine frames after playback closes.
 
 The master format is 44,100 Hz signed 16-bit mono. SDL handles desktop output conversion. On the Zero, miniaudio streams to the default PulseAudio sink. The audio queue holds up to 2,048 rendered frames before output. The backend separately requests three 512-frame periods and logs the negotiated stream and buffer attributes.
 

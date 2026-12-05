@@ -6,6 +6,8 @@ void lab_midi_byte(LabSequencer *s, MidiBytesParser *parser, uint8_t byte)
     if (!s->project.midi || !midi_bytes_feed(parser, byte, &m)) return;
     int channel = (m.status & 15) + 1;
     int kind = m.status & 0xf0;
+    if (kind == 0xb0 && s->midi_cc)
+        s->midi_cc(s->context, channel, m.first, m.second);
     for (int t = 0; t < LAB_TRACKS; ++t) {
         if (s->project.tracks[t].channel != channel) continue;
         if (kind == 0x80 || kind == 0x90)

@@ -260,6 +260,39 @@ void lab_automation_values(const LabKit *kit, const uint8_t *base, unsigned coun
     }
 }
 
+const InstrumentDescriptor *lab_descriptor(const LabProject *p, int track)
+{
+    return instrument_descriptor(p->tracks[track].engine);
+}
+
+bool lab_parameter_available(const LabProject *p, int track, int parameter)
+{
+    const InstrumentDescriptor *d = lab_descriptor(p, track);
+    return parameter >= 0 && (unsigned)parameter < d->parameter_count &&
+        (track == LAB_DRUM || amy_parameter_available(p->tracks[track].patch, parameter));
+}
+
+int lab_parameter_default(const LabProject *p, int track, int parameter)
+{
+    if (track < LAB_SYNTHS) return amy_parameter_default(p->tracks[track].patch, parameter);
+    return lab_descriptor(p, track)->parameters[parameter].initial;
+}
+
+int lab_parameter_base(const LabProject *p, int track, int parameter)
+{
+    if (track < LAB_SYNTHS && parameter == AMY_PARAM_LEVEL) return p->tracks[track].level;
+    int raw = track == LAB_DRUM ? p->base[p->tracks[track].engine - ENGINE_6W6][parameter] :
+        p->synth_base[track][parameter];
+    return raw ? raw - 1 : lab_parameter_default(p, track, parameter);
+}
+
+LabKit *lab_parameter_lane(LabProject *p, int track, int slot)
+{
+    LabPattern *pattern = &p->patterns[slot];
+    return track == LAB_DRUM ? &pattern->kits[p->tracks[track].engine - ENGINE_6W6] :
+        &pattern->levels[track];
+}
+
 static bool track_name_valid(const char name[13])
 {
     const char *end = memchr(name, 0, 13);
@@ -273,6 +306,62 @@ static int compare_ids(const void *a, const void *b)
 {
     const uint32_t left = *(const uint32_t *)a, right = *(const uint32_t *)b;
     return (left > right) - (left < right);
+}
+
+int lab_control_bank_count(const LabProject *p, int track)
+{
+    int count = 0;
+    const InstrumentDescriptor *d = lab_descriptor(p, track);
+    for (unsigned i = 0; i < d->parameter_count; ++i)
+        count += lab_parameter_available(p, track, i);
+    return (count + LAB_ENCODERS - 1) / LAB_ENCODERS;
+}
+
+int lab_encoder_parameter(const LabProject *p, int track, int index)
+{
+    if (index < 0 || index >= LAB_ENCODERS) return -1;
+    const LabControlBank *bank = track == LAB_DRUM ? &p->drum_controls[p->tracks[track].engine - ENGINE_6W6] :
+        &p->synth_controls[track];
+    int remaining = bank->bank * LAB_ENCODERS + index;
+    const InstrumentDescriptor *d = lab_descriptor(p, track);
+    for (unsigned i = 0; i < d->parameter_count; ++i)
+        if (lab_parameter_available(p, track, i) && remaining-- == 0) return i;
+    return -1;
+}
+
+bool lab_cc_allowed(int cc)
+{
+    return cc >= 0 && cc < 120 && cc != 64;
+}
+
+bool lab_cc_valid(const LabProject *p)
+{
+    bool used[16][128] = {{0}};
+    for (int t = 0; t < LAB_SYNTHS; ++t) {
+        const LabControlBank *bank = &p->synth_controls[t];
+        bool *channel = used[p->tracks[t].channel - 1];
+        if (bank->bank >= lab_control_bank_count(p, t)) return false;
+        for (int i = 0; i < DRUM_CONTROLS; ++i) {
+            if (!bank->cc[i]) continue;
+            const int cc = bank->cc[i] - 1;
+            if (i >= AMY_PARAMS || !lab_cc_allowed(cc) || channel[cc]) return false;
+            channel[cc] = true;
+        }
+    }
+    for (int k = 0; k < DRUM_KITS; ++k) {
+        const LabControlBank *bank = &p->drum_controls[k];
+        const InstrumentDescriptor *d = instrument_descriptor(ENGINE_6W6 + k);
+        bool channel[128];
+        memcpy(channel, used[p->tracks[LAB_DRUM].channel - 1], sizeof channel);
+        if (bank->bank >= (d->parameter_count + LAB_ENCODERS - 1) / LAB_ENCODERS) return false;
+        for (int i = 0; i < DRUM_CONTROLS; ++i) {
+            if (!bank->cc[i]) continue;
+            const int cc = bank->cc[i] - 1;
+            if ((unsigned)i >= d->parameter_count || !lab_cc_allowed(cc) || channel[cc]) return false;
+            channel[cc] = true;
+        }
+    }
+    return true;
 }
 
 bool lab_project_valid(const LabProject *p)
@@ -295,7 +384,15 @@ bool lab_project_valid(const LabProject *p)
         for (unsigned i = 0; i < d->patch_count; ++i) patch_valid |= track->patch == d->patches[i].id;
         if (!patch_valid || track->lane_mutes >> DRUM_LANES ||
             (kind == TRACK_MELODIC && track->lane_mutes)) return false;
-        if (t < LAB_SYNTHS) patches[t] = track->patch;
+        if (t < LAB_SYNTHS) {
+            patches[t] = track->patch;
+            if (p->synth_base[t][AMY_PARAM_LEVEL]) return false;
+            for (int i = 1; i < AMY_PARAMS; ++i) {
+                const int value = p->synth_base[t][i] - 1;
+                if (value >= 0 && (!amy_parameter_available(track->patch, i) ||
+                    value < d->parameters[i].minimum || value > d->parameters[i].maximum)) return false;
+            }
+        }
     }
     for (int i = 0; i < p->entry_count; ++i)
         if (lab_pattern_find(p, p->entries[i].pattern) < 0 ||
@@ -335,19 +432,17 @@ bool lab_project_valid(const LabProject *p)
         for (int k = 0; k < DRUM_KITS + LAB_SYNTHS; ++k) {
             const bool drum = k < DRUM_KITS;
             const LabKit *kit = drum ? &pattern->kits[k] : &pattern->levels[k - DRUM_KITS];
-            const InstrumentDescriptor *d = drum ? instrument_descriptor(ENGINE_6W6 + k) : NULL;
+            const InstrumentDescriptor *d = drum ? instrument_descriptor(ENGINE_6W6 + k) : amy_descriptor();
             if (kit->count > LAB_AUTOMATION) return false;
             for (int i = 0; i < kit->count; ++i) {
                 const LabAutomation *e = &kit->events[i];
                 if (e->step >= pattern->bars * LAB_STEPS ||
                     lab_automation_find(kit, e->parameter, e->step) != i) return false;
-                if (drum) {
-                    if (e->parameter >= d->parameter_count || !d->parameters[e->parameter].automatable ||
-                        e->value < d->parameters[e->parameter].minimum ||
-                        e->value > d->parameters[e->parameter].maximum) return false;
-                } else if (e->parameter || e->value > 100) return false;
+                if (e->parameter >= d->parameter_count || !d->parameters[e->parameter].automatable ||
+                    e->value < d->parameters[e->parameter].minimum ||
+                    e->value > d->parameters[e->parameter].maximum) return false;
             }
         }
     }
-    return lab_patches_fit(patches);
+    return lab_patches_fit(patches) && lab_cc_valid(p);
 }

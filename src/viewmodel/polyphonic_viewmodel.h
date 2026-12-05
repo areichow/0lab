@@ -13,7 +13,10 @@ enum class PolyCard { Edit, Live, Mix, Timing, Midi, Kit, Automation, Patterns, 
 struct PolyView {
     LabPattern pattern{};
     std::array<LabTrack, LAB_TRACKS> tracks{};
-    std::array<uint8_t, DRUM_CONTROLS> base{};
+    int base_value = 0, effective_value = 0, parameter_position = 0, parameter_count = 0;
+    bool automatic = false, overridden = false, writing = false, encoder_view = false;
+    int cc = -1, bank = 0, banks = 0;
+    std::array<std::string, LAB_ENCODERS> encoders;
     std::array<std::string, LAB_PATTERNS> patterns;
     std::array<std::string, LAB_ENTRIES> entries;
     int bpm = 0, project_swing = 0, midi = 0, slot = 0, entry = 0, entry_count = 0, sounding_entry = -1;
@@ -32,6 +35,9 @@ class PolyphonicViewModel {
 public:
     PolyphonicViewModel(BaseViewModel&, std::filesystem::path examples);
     void reset();
+    void suspend();
+    void resume();
+    void browse_projects(int delta);
     PolyCard card() const { return card_; }
     bool naming() const { return file_ != File::None; }
     bool allow_discard(std::string_view action);
@@ -51,17 +57,23 @@ private:
     void patterns(model::PolyphonicSession&, std::string_view);
     void arrangement(model::PolyphonicSession&, std::string_view);
     void reset_cursor();
-    void change_parameter(const InstrumentDescriptor&, int delta);
-    void change_scope(const InstrumentDescriptor&);
+    void change_parameter(const LabProject&, int delta);
+    void change_scope(const LabProject&);
     void adjust(model::PolyphonicSession&, int delta);
     bool dirty();
 
     BaseViewModel& app_;
     std::filesystem::path directory_, examples_;
+    std::vector<std::string> open_names_;
+    int open_index_ = -1;
+    std::unique_ptr<LabProject> parked_;
+    bool parked_dirty_ = false;
     LabEditor editor_{};
     PolyCard card_ = PolyCard::Edit;
     int parameter_ = 0, scope_ = 0, entry_ = 0;
     int edit_field_ = 0, mix_field_ = 0, time_field_ = 0;
+    bool encoder_view_ = false;
+    int copied_point_ = -1;
     unsigned saved_revision_ = 0;
     std::string name_, typed_, message_, confirm_;
     File file_ = File::None;

@@ -52,6 +52,13 @@ public:
         if (valid_track(track)) amy_driver_level(track, value);
     }
 
+    void parameter(int track, int index, int value) override {
+        if (!valid_track(track) || !patches_[track] || !amy_parameter_available(patches_[track]->id, index)) return;
+        const auto& control = descriptor().parameters[index];
+        if (value == -1 || (value >= control.minimum && value <= control.maximum))
+            amy_driver_parameter(track, index, value);
+    }
+
     void render(float* mono, unsigned frames) override {
         const auto* samples = amy_driver_render();
         for (unsigned i = 0; i < frames; ++i)

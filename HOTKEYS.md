@@ -1,4 +1,8 @@
-# Current keyboard commands
+# Keyboard commands
+
+[Groovebox shortcuts and physical-key walkthrough](docs/polyphonic.md)
+
+## Legacy MiniAcid
 
 This is an inventory of the current source behavior, for editing during the Zero keyboard redesign. Keys are factory defaults, not a proposed layout. `+` means held modifiers; Up/Down/Left/Right are logical arrow events. Commands depend on focus, active card and modal state. Configuration can override the actions listed in `app::Hotkeys::bindings_` in `src/app/hotkeys.h`; many other commands below are hard-coded and are not covered by that registry. The desktop virtual keypad and Linux evdev paths translate physical events before dispatch; see `src/platform/linux_input.cpp`, `src/app/desktop_virtual_keypad.cpp`, and `ShortcutController::handle_key` in `src/app/app.cpp`.
 

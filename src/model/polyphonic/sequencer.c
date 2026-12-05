@@ -124,6 +124,7 @@ static void enter_pattern(LabSequencer *s, int slot, uint64_t origin)
 {
     s->sound = slot;
     s->origin = origin;
+    ++s->cycle;
     for (int t = 0; t < LAB_TRACKS; ++t)
         memset(s->playback[t].deadlines, 0,
                sounding_pattern(s)->used[t] * sizeof s->playback[t].deadlines[0]);
@@ -441,6 +442,7 @@ void lab_change_patch(LabSequencer *s, int t, int id)
     lab_release_source(s, t, LAB_KEYBOARD);
     lab_release_source(s, t, LAB_MIDI);
     s->project.tracks[t].patch = id;
+    memset(s->project.synth_base[t], 0, sizeof s->project.synth_base[t]);
     s->output(s->context, LAB_PATCH, t, id, 0);
     s->output(s->context, LAB_LEVEL, t, s->project.tracks[t].level, 0);
     ++s->revision;
