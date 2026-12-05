@@ -285,10 +285,10 @@ void lab_change_patch(LabSequencer *s, int t, int id)
 {
     const LabPatch *patch = lab_patch(id);
     if (!patch || id == s->project.tracks[t].patch) return;
-    unsigned oscs = patch->oscs * LAB_VOICES;
+    int patches[LAB_TRACKS];
     for (int u = 0; u < LAB_TRACKS; ++u)
-        if (u != t) oscs += lab_patch(s->project.tracks[u].patch)->oscs * LAB_VOICES;
-    if (oscs > LAB_OSCS) return;
+        patches[u] = u == t ? id : s->project.tracks[u].patch;
+    if (!lab_patches_fit(patches)) return;
     release_track(s, t);
     lab_release_source(s, t, LAB_KEYBOARD);
     lab_release_source(s, t, LAB_MIDI);

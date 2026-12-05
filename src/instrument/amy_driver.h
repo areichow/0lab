@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+void amy_driver_start(void);
+void amy_driver_stop(void);
+void amy_driver_patch(int track, int id);
+void amy_driver_note(int track, int pitch, int velocity);
+void amy_driver_release(int track);
+void amy_driver_level(int track, int level);
+const int16_t *amy_driver_render(void);
+#ifdef __cplusplus
+}
+#endif

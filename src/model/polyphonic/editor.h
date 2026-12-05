@@ -2,6 +2,10 @@
 #define AMY_EDITOR_H
 #include "sequencer.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct {
     int track, bar, step, tone, octave;
     unsigned clip_count;
@@ -15,4 +19,7 @@ typedef enum {
 
 int lab_tones(const LabEditor *, const LabProject *, int slots[LAB_NOTES]);
 const char *lab_edit(LabEditor *, LabSequencer *, LabEdit, int value);
+#ifdef __cplusplus
+}
+#endif
 #endif

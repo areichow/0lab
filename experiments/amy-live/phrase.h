@@ -3,9 +3,7 @@
 #include <stdint.h>
 #include "input.h"
 
-#define PHRASE_BLOCK 256u
-#define PHRASE_BEAT 96000u
-#define PHRASE_LOOP (8u * PHRASE_BEAT)
+#include "../../src/model/polyphonic/musical_time.h"
 #define PHRASE_MAX 128
 
 typedef enum { PH_STOPPED, PH_ARMED, PH_RECORDING, PH_PLAYING } PhraseState;
@@ -38,6 +36,4 @@ void phrase_event(Phrase *, Event);
 void phrase_tick(Phrase *, uint64_t frame);
 PhraseState phrase_state(const Phrase *, int part);
 unsigned phrase_beat(const Phrase *);
-double phrase_warp(double ticks, int swing);
-double phrase_unwarp(double ticks, int swing);
 #endif

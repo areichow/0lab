@@ -1,19 +1,9 @@
 #include "phrase.h"
 #include <string.h>
+#include "../../src/model/polyphonic/timing_demo.h"
 
 #define PAIR (PHRASE_BEAT / 2u)
 #define FRAMES_PER_MINUTE (44100.0 * 60)
-
-static double map_pair(double ticks, double from, double to)
-{
-    double base = (uint64_t)(ticks / PAIR) * (double)PAIR;
-    double x = (ticks - base) / PAIR;
-    double y = x <= from ? x * to / from : to + (x - from) * (1 - to) / (1 - from);
-    return base + y * PAIR;
-}
-
-double phrase_warp(double ticks, int swing) { return map_pair(ticks, 0.5, swing / 100.0); }
-double phrase_unwarp(double ticks, int swing) { return map_pair(ticks, swing / 100.0, 0.5); }
 
 void phrase_init(Phrase *p, Emit out, void *ctx)
 {
@@ -117,17 +107,20 @@ void phrase_advance(Phrase *p, uint64_t frame)
 
 static int clamp(int x, int low, int high) { return x < low ? low : x > high ? high : x; }
 
+static void append_demo_note(void *context, int track, int pitch, unsigned start,
+                             unsigned duration, bool accent)
+{
+    Phrase *p = context;
+    p->notes[p->count++] = (PhraseNote){.part=track, .note=pitch, .start=start,
+                                       .duration=duration, .accent=accent};
+}
+
 void phrase_demo_notes(Phrase *p)
 {
-    static const unsigned steps[] = {0,3,6,9,11,14,16,19,21,24,27,31};
-    static const int pitches[] = {48,48,55,46,48,43,48,51,55,60,46,43};
     p->count = p->dropped = 0; p->armed = p->recording = -1;
     p->bpm = 120; p->song_swing = 50; p->swing[0] = 0; p->swing[1] = 50;
     update_swing(p);
-    for (unsigned i=0; i<12; ++i)
-        p->notes[p->count++] = (PhraseNote){.part=0,.note=pitches[i],.start=steps[i]*24000u,.duration=(i==0 || i==6)?18000u:9000u,.accent=i==0 || i==4 || i==6 || i==9};
-    for (unsigned i=0; i<32; ++i)
-        p->notes[p->count++] = (PhraseNote){.part=1,.note=84,.start=i*24000u,.duration=8000u,.accent=i%4==0};
+    timing_demo_notes(append_demo_note, p);
 }
 
 void phrase_event(Phrase *p, Event e)

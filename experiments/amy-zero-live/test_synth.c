@@ -1,6 +1,7 @@
 #include "synth.h"
 #include "adapter.h"
 #include "amy.h"
+#include "../../src/instrument/amy_catalog.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -25,7 +26,7 @@ int main(void)
         assert(instrument_get_num_voices(1, b) == LAB_VOICES);
         assert(!memcmp(a, current, sizeof a));
         assert(instrument_get_patch_number(0) == 31 && instrument_get_patch_number(1) == id);
-        assert(instrument_get_oscs_per_voice(1) == lab_patches[i].oscs);
+        assert(instrument_get_oscs_per_voice(1) == amy_patch_oscs(id));
         for (int j = 0; j < LAB_VOICES; ++j)
             for (int k = 0; k < LAB_VOICES; ++k) assert(a[j] != b[k]);
         int nonzero = 0;

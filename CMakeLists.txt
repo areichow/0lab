@@ -484,6 +484,17 @@ target_link_libraries(${PROJECT_NAME}_platform
 # ====================================================
 # Model sources
 # ====================================================
+file(GLOB AMY_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/amy/src/*.c")
+add_library(zeroacid_amy STATIC ${AMY_SOURCES}
+    src/instrument/amy_catalog.c src/instrument/amy_driver.c
+    src/instrument/amy_instrument.cpp src/instrument/amy_platform.c)
+target_include_directories(zeroacid_amy PRIVATE third_party/amy/src)
+target_compile_definitions(zeroacid_amy PRIVATE AMY_NO_MINIAUDIO AMY_WAVETABLE)
+target_link_libraries(zeroacid_amy PRIVATE Threads::Threads)
+if(NOT MSVC)
+    target_link_libraries(zeroacid_amy PRIVATE m)
+endif()
+
 file(GLOB_RECURSE MODEL_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/model/*.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/model/*.cpp"
@@ -499,7 +510,7 @@ target_include_directories(${PROJECT_NAME}_model
         "${CMAKE_CURRENT_SOURCE_DIR}/src/model"
 )
 
-target_link_libraries(${PROJECT_NAME}_model PUBLIC miniacid_engine)
+target_link_libraries(${PROJECT_NAME}_model PUBLIC miniacid_engine zeroacid_amy)
 target_link_libraries(${PROJECT_NAME}_platform PRIVATE ${PROJECT_NAME}_model Threads::Threads)
 if(NOT USE_DESKTOP)
     target_include_directories(${PROJECT_NAME}_platform SYSTEM PRIVATE "${miniaudio_SOURCE_DIR}")

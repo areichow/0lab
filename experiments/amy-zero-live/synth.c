@@ -1,22 +1,13 @@
 #include "synth.h"
-#include "amy.h"
-#include <stdio.h>
+#include "../../src/instrument/amy_driver.h"
 
 void lab_synth(void *context, LabSound sound, int track, int item, int velocity)
 {
     (void)context;
-    char message[48];
     switch (sound) {
-    case LAB_PATCH:
-        snprintf(message, sizeof message, "i%div%dK%dZ", track, LAB_VOICES, item);
-        break;
-    case LAB_LEVEL:
-        snprintf(message, sizeof message, "i%diV%.2fZ", track, item / 100.);
-        break;
-    case LAB_ATTACK:
-    case LAB_RELEASE:
-        snprintf(message, sizeof message, "i%dn%dl%.5fZ", track, item, velocity / 127.);
-        break;
+    case LAB_PATCH: amy_driver_patch(track, item); break;
+    case LAB_LEVEL: amy_driver_level(track, item); break;
+    case LAB_ATTACK: amy_driver_note(track, item, velocity); break;
+    case LAB_RELEASE: amy_driver_note(track, item, 0); break;
     }
-    amy_add_message(message);
 }

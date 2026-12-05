@@ -2,6 +2,10 @@
 #define AMY_SEQUENCER_H
 #include "project.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef enum { LAB_KEYBOARD, LAB_MIDI, LAB_SOURCES } LabSource;
 typedef enum { LAB_ATTACK, LAB_RELEASE, LAB_PATCH, LAB_LEVEL } LabSound;
 typedef void (*LabOutput)(void *, LabSound, int track, int pitch_or_patch, int velocity);
@@ -56,4 +60,7 @@ void lab_swing(LabSequencer *);
 int lab_insert(LabSequencer *, int track, LabNote);
 void lab_remove(LabSequencer *, int track, int slot);
 void lab_pitch(LabSequencer *, int track, int slot, int pitch);
+#ifdef __cplusplus
+}
+#endif
 #endif
