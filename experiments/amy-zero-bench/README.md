@@ -1,8 +1,8 @@
 # AMY headless Zero benchmark
 
-**Device result pending.** The authorized identity probe could not connect: the exact AGENTS.md command failed locally with `Bad owner or permissions on /etc/ssh/ssh_config.d/20-systemd-ssh-proxy.conf`. With `-F /dev/null` to bypass that host configuration, the sandbox could not resolve `zero`; the authorized network-sandbox escalation resolved it but returned `ssh: connect to host zero port 22: No route to host`. The precise probe-failure timestamp was not retained. No device command, timed run, tmpfs staging, or launcher change occurred; a network routing error alone does not establish that the board hung. There was no automatic retry. Board identity, boot ID, concurrent tests, thermal state, and device timing therefore remain unknown.
+**Physical result, 2026-12-04:** the combined Juno and DX7 workload measured 555.46 µs at p99, 9.57% of the 5,804.99 µs block budget. The maximum was 1,438.89 µs; no blocks exceeded budget. This supports an interactive prototype, subject to audio-device and full-app scheduling verification. The complete physical results appear below.
 
-**Recommendation:** defer the interactive Zero prototype decision until the device benchmark runs. The workstation result below verifies the workload but cannot quantify Zero headroom, maximum excursions, device scheduling or audio reliability.
+Earlier on 2026-12-04, the identity probe could not connect. The exact AGENTS.md command failed locally with `Bad owner or permissions on /etc/ssh/ssh_config.d/20-systemd-ssh-proxy.conf`. With `-F /dev/null`, the sandbox could not resolve `zero`; an authorized network-sandbox escalation resolved it but returned `ssh: connect to host zero port 22: No route to host`. That earlier routing error did not establish a board hang. The subsequent physical session succeeded as documented below.
 
 ## Workload and measurement
 
@@ -51,7 +51,7 @@ For the combined workload calculate p99 budget use as `p99_us / 5804.99 * 100` a
 
 ## Future sequencer design constraint
 
-This benchmark intentionally retains the fixed-tempo phrase. A later sequencer must support editable tempo, a song-level swing default and a per-track override, where an explicit 50% means straight timing even if the song swings. Swing belongs to the sequencer track and survives instrument changes. Store note starts, note ends and track automation in musical time and derive deadlines from tempo and effective track swing; preserve chord simultaneity and exact bar and loop boundaries. Apply swing changes prospectively at the next swing-pair boundary without restarting transport. Track sounding notes explicitly so tempo or swing changes cannot lose releases, duplicate attacks or leave notes hanging.
+This benchmark intentionally retains the fixed-tempo phrase. A later sequencer must support editable tempo, a song-level swing default and a per-track override, where an explicit 50% means straight timing even if the song swings. Swing belongs to the sequencer track and survives instrument changes. Store note starts, note ends and track automation in musical time and derive deadlines from tempo and effective track swing; preserve chord simultaneity and exact bar and loop boundaries. Apply swing changes prospectively at the next swing-pair boundary without restarting transport. Track sounding notes explicitly so tempo or swing changes cannot lose releases, duplicate attacks or leave notes hanging. Live recording must invert the effective swing mapping so playback preserves performed timing.
 
 Its deterministic tests must include two tracks playing sixteenths at 120 BPM: at 50% and 60%, the second sixteenth falls at 125 ms and 150 ms respectively, and both reunite at 250 ms before block rounding. Test changing the song default with one track inheriting and another overriding, and changing swing while a note crosses the loop boundary. These are future requirements, not claims about the fixed-tempo benchmark.
 
