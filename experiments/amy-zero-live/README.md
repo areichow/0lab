@@ -50,6 +50,42 @@ Files live in `~/.amy-lab/NAME.amy`. The line-based `AMYLAB 1` format has a song
 
 On Zero, `device-test.py` exercises the installed launcher with evdev-format keyboard events through a FIFO and MIDI through a raw PTY. It builds bass and chords, records a replacement bass phrase, edits during playback with MIDI traffic, saves, quits, launches again with the CH345 adapter, checks malformed-load handling, loads the saved project and plays it. Both runs use the actual framebuffer and PulseAudio-compatible backend. The controller-to-adapter DIN input and physical key presses can be checked by following the instructions above on the device.
 
+### Installed 0.3.0 verification
+
+Verified on the aarch64 Zero with build SHA-256
+`f1acf005b4ed0eeb0df102d89979dc6e45eedb14782fbe7a913ea129bb2e4b06`.
+The CH345 USB MIDI adapter (USB ID `1a86:752d`, ALSA `CH345:0`) opened at
+`/dev/snd/midiC2D0`. The installed launcher verified its checksums and restored
+APPLaunch after scripted **0** quits and a terminal-backed startup check.
+A 320×170 framebuffer capture showed the editor grid, note fields and playhead.
+The PulseAudio-compatible PipeWire sink
+was `alsa_output.platform-sound.stereo-fallback` at 44.1 kHz stereo.
+
+| Device run | Mean / max callback | Peak RSS | CPU user + system | Input overflows | Pulse stream underflows |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Editor, playback and PTY MIDI, first run | 347 / 2,757 µs | 5,016 KiB | 2.270 s / 14.314 s wall | 0 | 0 |
+| Editor, playback and PTY MIDI, repeat | 354 / 4,513 µs | 4,908 KiB | 2.344 s / 14.317 s wall | 0 | 0 |
+| Reload and play, final launcher | 151 / 2,908 µs | 4,908 KiB | 0.540 s / 5.192 s wall | 0 | 0 |
+
+The combined runs each processed 1,103 MIDI bytes and stayed below the 5.8 ms
+AMY block budget. The reopened arrangement delivered 126,745 nonzero output
+frames with the physical adapter open. The captured kernel warning interval
+from the first full trial contained no new warnings.
+
+The original timing audition rebuilt from `5bdfb6c` matched the installed
+0.2.0 binary checksum. A back-to-back Zero comparison reached 2,190 µs maximum
+callback time on 0.2.0 and 686 µs on 0.3.0. The launchers use different smoke
+durations and 0.2.0 includes live swing commands. The 0.3.0 comparison run
+received one PulseAudio underflow notification despite its sub-millisecond
+maximum callback. Four subsequent timing runs peaked at 984 µs or less and
+received zero notifications. These counts come from the Pulse stream.
+ALSA hardware underruns were unavailable.
+
+The host checks include a process interrupted while writing a replacement
+save. The preceding project reopened with its original tempo and musical data.
+The physical DIN controller keys, pedal, and speaker audition still require a
+person at the Zero.
+
 ## Historical 0.2.0 timing verification
 
 The selected bass measured 724.6 RMS in the first 20 ms and 28.7 RMS late in the first programmed rest (340–370 ms). The previous preset 1 measured 97.5 and 34.8 RMS in the same windows. The xylophone's weakest attack measured 1,388.3 RMS. Its weakest, median and loop seam gaps were 40.8, 43.0 and 44.0 dB below their respective attacks. Preset 17 Steel Drums measured 13.9, 15.0 and 15.8 dB over those gaps. The mix peaked at 7,621 of 32,767.
