@@ -143,6 +143,12 @@ static void verify_automation() {
     lab_transport(&s);
     lab_dispatch(&s);
     assert(trace.hits.back() == Hit(38, 24));
+    lab_stop(&s);
+    assert(lab_automation_set(&saved, trace.parameter, 0, 51));
+    assert(trace.applied == 24);
+    lab_transport(&s);
+    lab_dispatch(&s);
+    assert(trace.hits.back() == Hit(38, 51));
 
     LabEditor edit{};
     edit.track = 0;
@@ -154,6 +160,28 @@ static void verify_automation() {
     auto invalid = s.project;
     invalid.kits[0].events[0].parameter = 255;
     assert(!lab_project_valid(&invalid));
+}
+
+static void verify_example_decay() {
+    const auto energy = [](int decay) {
+        auto drum = instrument::make_drum(ENGINE_6W6);
+        assert(drum->prepare(44100));
+        const int control = instrument_parameter(&drum->descriptor(), "oh_decay", 46);
+        assert(control >= 0 && drum->set(control, decay));
+        drum->note_on(LAB_DRUM, 46, 89);
+        double sum = 0;
+        for (int block = 0; block < 16; ++block) {
+            float output[PHRASE_BLOCK];
+            drum->render(output, PHRASE_BLOCK);
+            if (block >= 8)
+                for (const auto sample : output) sum += sample * sample;
+        }
+        return sum;
+    };
+    const double short_hat = energy(22);
+    const double long_hat = energy(127);
+    assert(long_hat > 2 * short_hat && short_hat > 0);
+    std::printf("Example long open hat has %.1fx short-hit tail energy (46–93 ms)\n", long_hat/short_hat);
 }
 
 static void verify_groove() {
@@ -236,6 +264,7 @@ int main() {
     verify_automation();
     for (auto id : {ENGINE_6W6, ENGINE_8W8, ENGINE_9W9})
         for (auto rate : {44100u, 48000u}) verify_adapter(id, rate);
+    verify_example_decay();
     verify_groove();
     std::puts("Polyphonic producer adapter, note deletion, patch and routing tests passed");
 }
