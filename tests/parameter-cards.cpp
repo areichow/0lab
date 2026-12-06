@@ -96,6 +96,18 @@ int main() {
     drums.enter();
     for (int i = 0; i < 5; ++i) card(drums, 1);
     assert(drums.getTitle() == "6W6 / Kick 1/2");
+    app::Hotkeys system_defaults({});
+    const char* system_names[] = {"global.system_mute", "global.system_volume_down", "global.system_volume_up",
+                                  "global.system_brightness_down", "global.system_brightness_up"};
+    const uint32_t system_codes[] = {platform::kKeyMute, platform::kKeyVolumeDown, platform::kKeyVolumeUp,
+                                     platform::kKeyBrightnessDown, platform::kKeyBrightnessUp};
+    for (int i = 0; i < 5; ++i) {
+        assert(system_defaults.matches(system_names[i], platform::KeyboardEvent{system_codes[i]}));
+        for (const auto& context : {"poly_edit", "poly_files", "poly_mix"}) {
+            const auto help = system_defaults.poly_help(context, false);
+            assert(std::any_of(help.begin(), help.end(), [&](const auto& item) { return item.action == system_names[i]; }));
+        }
+    }
     app::Hotkeys remapped({{"drum_settings.compression_up", "J"}, {"global.next_subpage", "Alt+N"}});
     assert(remapped.errors.empty());
     app::Hotkeys conflict(std::map<std::string, std::string>{{"drum_settings.compression_up", "Ctrl+Down"}});

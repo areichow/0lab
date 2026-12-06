@@ -1,5 +1,6 @@
 #include "external_setup.h"
 #include "hotkeys.h"
+#include "system_controls.h"
 #include "polyphonic_viewmodel.h"
 #include "polyphonic_card.h"
 #include "zero_keys.h"
@@ -77,6 +78,11 @@ public:
         : model_(model), editor_(editor), toast_(lv_layer_top()), config_(config),
           path_(std::move(path)), setup_(config), hotkeys_(config.hotkeys), poly_(model, assets.resolve("projects/arrangement-demo.zpoly").parent_path()) {
         toast_.build();
+        system_timer_ = lv_timer_create([](lv_timer_t* timer) {
+            auto* self = static_cast<ShortcutController*>(lv_timer_get_user_data(timer));
+            auto result = self->system_controls_.poll();
+            if (!result.empty()) self->toast_.show(result, view::widgets::ToastTone::Success, 1200);
+        }, 50, this);
         zero_keys::shortcut_label = [this](const std::string& name, const char* fallback) {
             return hotkeys_.label(name, fallback);
         };
@@ -88,6 +94,7 @@ public:
     }
 
     ~ShortcutController() {
+        lv_timer_delete(system_timer_);
         zero_keys::shortcut_label = {};
         zero_keys::help_bindings = {};
         platform::clear_keyboard_listener(keyboard_listener, this);
@@ -210,6 +217,17 @@ private:
     }
 
     void handle_key(platform::KeyboardEvent key) {
+        // Reserved physical keys and configurable alternatives precede every modal route.
+        const char* names[] = {"global.system_mute", "global.system_volume_down", "global.system_volume_up",
+                               "global.system_brightness_down", "global.system_brightness_up"};
+        const uint32_t codes[] = {platform::kKeyMute, platform::kKeyVolumeDown, platform::kKeyVolumeUp,
+                                  platform::kKeyBrightnessDown, platform::kKeyBrightnessUp};
+        for (unsigned i = 0; i < 5; ++i) {
+            if (key.key != codes[i] && !hotkeys_.matches(names[i], key)) continue;
+            if (!key.released && !key.reset && !(i == 0 && key.repeat))
+                system_controls_.request(static_cast<platform::SystemAction>(i));
+            return;
+        }
         const auto original = key.key < 128 ? std::tolower(static_cast<unsigned char>(key.key)) : 0;
         if (!key.repeat && !key.released && !key.reset && hotkeys_.matches("global.setup", key) &&
             (setup_visible_ || (model_.polyphonic() ? !poly_.naming() : editor_.hotkey_context() != "dialog"))) {
@@ -340,6 +358,8 @@ private:
     bool quit_groove_confirmed_ = false;
     unsigned poly_help_page_ = 0;
     bool setup_visible_ = false;
+    platform::SystemControls system_controls_;
+    lv_timer_t* system_timer_ = nullptr;
 };
 
 #if !USE_DESKTOP

@@ -20,6 +20,9 @@ class Hotkeys {
         const char* factory;
     };
     static constexpr Binding bindings_[] = {
+        {"global", "system_mute", "Fn+A"},
+        {"global", "system_volume_down", "Fn+S"}, {"global", "system_volume_up", "Fn+D"},
+        {"global", "system_brightness_down", "Fn+U"}, {"global", "system_brightness_up", "Fn+I"},
         {"global", "polyphonic", "Ctrl+J"},
         {"polyphonic", "next_card", "Alt+M"}, {"polyphonic", "previous_card", "Alt+L"},
         {"polyphonic", "files", "Ctrl+O"}, {"polyphonic", "instrument", "Ctrl+I"},
@@ -123,6 +126,11 @@ class Hotkeys {
     static std::optional<platform::KeyboardEvent> parse(std::string value) {
         platform::KeyboardEvent key{};
         value = lower(value);
+        if (value == "fn+a") { key.key = platform::kKeyMute; return key; }
+        if (value == "fn+s") { key.key = platform::kKeyVolumeDown; return key; }
+        if (value == "fn+d") { key.key = platform::kKeyVolumeUp; return key; }
+        if (value == "fn+u") { key.key = platform::kKeyBrightnessDown; return key; }
+        if (value == "fn+i") { key.key = platform::kKeyBrightnessUp; return key; }
         for (;;) {
             const auto split = value.find('+');
             if (split == std::string::npos) break;
@@ -251,7 +259,7 @@ public:
             const std::string_view scope = item.context;
             const std::string_view action = item.action;
             if (scope != context && scope != "polyphonic" && !(scope == "global" &&
-                (action == "play" || action == "record" || action == "save" ||
+                (action.substr(0, 7) == "system_" || action == "play" || action == "record" || action == "save" ||
                  action == "help" || action == "setup" || action == "quit" || action == "polyphonic"))) continue;
             if (context == "poly_files" && scope == "polyphonic" &&
                 (action == "track_a" || action == "track_b" || action == "octave_up" || action == "octave_down")) continue;

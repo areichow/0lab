@@ -245,6 +245,11 @@ uint32_t map_evdev_key(uint16_t code, bool shift, bool caps) {
         return (shift ? "!@#$%^&*()" : "1234567890")[code - KEY_1];
 
     switch (code) {
+        case KEY_MUTE: return kKeyMute;
+        case KEY_VOLUMEDOWN: return kKeyVolumeDown;
+        case KEY_VOLUMEUP: return kKeyVolumeUp;
+        case KEY_BRIGHTNESSDOWN: return kKeyBrightnessDown;
+        case KEY_BRIGHTNESSUP: return kKeyBrightnessUp;
         case KEY_SPACE: return ' ';
         case KEY_ESC: return LV_KEY_ESC;
         case KEY_LEFT: return LV_KEY_LEFT;

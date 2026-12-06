@@ -103,3 +103,13 @@ A / Z increases / decreases synth output volume. `SynthOutputPage::handleEvent`,
 ## Remapping notes
 
 The configurable registry rewrites matched input to factory events before page dispatch, and rejects conflicting overrides; see `Hotkeys::parse`, constructor, and `resolve`. Its collision check does not cover every hard-coded page key or alias. Global and dialog actions also restrict unmodified printable overrides. Some bindings are represented in multiple places: registry, `zero_keys.h`, page event handlers, help frames, and input translation. A redesign should audit all of those together, including Ctrl/Meta aliases, modifier-sensitive scancodes, repeat, modal precedence, and physical Zero key availability. This inventory is a source review; physical key availability and every focus path have not been independently tested.
+
+System controls work on every card, in Legacy, and while help or a dialog is open:
+
+| Physical keys | Action |
+| --- | --- |
+| Fn+A | Toggle system audio mute (once per press) |
+| Fn+S / Fn+D | Lower / raise active system output volume |
+| Fn+U / Fn+I | Lower / raise physical screen brightness |
+
+Hold an adjustment key to repeat. Steps are 5 percentage points; volume is bounded to 0–100% and brightness to 10–100%. Each change reads the system value again. A brief indicator confirms the result. The `global.system_*` actions in `zeroacid.conf` accept alternate bindings; physical system keys remain reserved.

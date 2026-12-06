@@ -16,6 +16,12 @@ constexpr uint32_t kKeyPageUp = kSpecialKeyBase | 20U;
 constexpr uint32_t kKeyPageDown = kSpecialKeyBase | 21U;
 constexpr uint32_t kKeyClose = kSpecialKeyBase | 22U;
 
+constexpr uint32_t kKeyMute = kSpecialKeyBase | 23U;
+constexpr uint32_t kKeyVolumeDown = kSpecialKeyBase | 24U;
+constexpr uint32_t kKeyVolumeUp = kSpecialKeyBase | 25U;
+constexpr uint32_t kKeyBrightnessDown = kSpecialKeyBase | 26U;
+constexpr uint32_t kKeyBrightnessUp = kSpecialKeyBase | 27U;
+
 struct KeyboardEvent {
     uint32_t key = 0;
     bool shift = false;
