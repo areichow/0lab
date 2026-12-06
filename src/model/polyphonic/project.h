@@ -3,6 +3,9 @@
 #include "musical_time.h"
 #include "../../instrument/amy_catalog.h"
 #include <stdbool.h>
+#ifdef __cplusplus
+#include <new>
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -26,10 +29,20 @@ typedef struct {
     uint8_t value;
 } LabAutomation;
 
-typedef struct {
+typedef struct LabKit LabKit;
+void lab_kit_clear(LabKit *);
+bool lab_kit_copy(LabKit *, const LabKit *);
+bool lab_kit_reserve(LabKit *);
+struct LabKit {
     uint16_t count;
-    LabAutomation events[LAB_AUTOMATION];
-} LabKit;
+    LabAutomation *events;
+#ifdef __cplusplus
+    LabKit() : count(0), events(nullptr) {}
+    ~LabKit() { lab_kit_clear(this); }
+    LabKit(const LabKit& other) : LabKit() { if (!lab_kit_copy(this, &other)) throw std::bad_alloc(); }
+    LabKit& operator=(const LabKit& other) { if (this != &other && !lab_kit_copy(this, &other)) throw std::bad_alloc(); return *this; }
+#endif
+};
 
 typedef struct {
     char name[13];
@@ -43,14 +56,24 @@ typedef struct {
     uint8_t send_cc[LAB_MIDI_CCS];
 } LabTrack;
 
-typedef struct {
+typedef struct LabPattern LabPattern;
+void lab_pattern_clear(LabPattern *);
+bool lab_pattern_copy(LabPattern *, const LabPattern *);
+bool lab_pattern_reserve(LabPattern *);
+struct LabPattern {
     uint32_t id;
     char name[13];
     uint8_t bars;
     uint16_t used[LAB_TRACKS]; /* One past the last occupied note slot. */
-    LabNote notes[LAB_PATTERN_NOTES]; /* Packed per-slot ranges. Internal holes retain their deadlines. */
+    LabNote *notes; /* Packed per-slot ranges. Internal holes retain their deadlines. */
     LabKit kits[LAB_KIT_BANKS], levels[LAB_TRACKS];
-} LabPattern;
+#ifdef __cplusplus
+    LabPattern() : id(0), name{}, bars(0), used{}, notes(nullptr) {}
+    ~LabPattern() { lab_pattern_clear(this); }
+    LabPattern(const LabPattern& other) : LabPattern() { if (!lab_pattern_copy(this, &other)) throw std::bad_alloc(); }
+    LabPattern& operator=(const LabPattern& other) { if (this != &other && !lab_pattern_copy(this, &other)) throw std::bad_alloc(); return *this; }
+#endif
+};
 
 typedef struct {
     uint32_t pattern;
@@ -96,6 +119,8 @@ bool lab_sequence_audible(const LabProject *, int track);
 const LabControlBank *lab_control_bank(const LabProject *, int track);
 const uint8_t *lab_base_const(const LabProject *, int track);
 const LabKit *lab_parameter_lane_const(const LabProject *, int track, int slot);
+void lab_project_clear(LabProject *);
+bool lab_project_copy(LabProject *, const LabProject *);
 void lab_project_init(LabProject *);
 void lab_project_demo(LabProject *);
 void lab_project_groove(LabProject *);

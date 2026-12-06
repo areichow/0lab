@@ -276,6 +276,11 @@ static void verify_bank() {
         assert(lab_pattern_create(&p, -1, "New", 1 << (i % 4)) >= 0);
     assert(lab_pattern_create(&p, -1, "Full", 1) == -1);
     assert(lab_pattern_find(&p, id) < 0 && lab_project_valid(&p));
+    for (int i = 2; i < LAB_PATTERNS; ++i) {
+        assert(p.patterns[i].notes == nullptr);
+        for (const auto& lane : p.patterns[i].levels) assert(lane.events == nullptr);
+        for (const auto& lane : p.patterns[i].kits) assert(lane.events == nullptr);
+    }
     std::printf("Project %zu bytes, pattern %zu bytes, sequencer %zu bytes\n",
                 sizeof p, sizeof source, sizeof(LabSequencer));
 }

@@ -278,6 +278,18 @@ void PolyphonicSession::resume_automation() {
 }
 
 void PolyphonicSession::set_write(bool enabled) {
+    // Called from UI, before publishing write mode to the renderer. Reserve only
+    // configured lanes of existing patterns, including subsequent song entries.
+    if (enabled) for (int i = 0; i < LAB_PATTERNS; ++i) {
+        if (!seq.project.patterns[i].id) continue;
+        for (int n = 0; n < seq.project.track_count; ++n) {
+            const int t = seq.project.order[n];
+            if (!lab_kit_reserve(lab_parameter_lane(&seq.project, t, i))) {
+                parameter_status_ = "Cannot reserve automation memory";
+                return;
+            }
+        }
+    }
     write_automation_ = enabled;
     clear_live();
     parameter_status_ = enabled ? "Automation write armed" : "Automation write off";

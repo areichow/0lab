@@ -1,5 +1,6 @@
 #include "sequencer.h"
 #include <string.h>
+#include <stdlib.h>
 
 #define PAIR (PHRASE_BEAT / 2)
 #define TICKS_PER_FRAME (PHRASE_BEAT / (44100.0 * 60))
@@ -60,6 +61,7 @@ void lab_swing(LabSequencer *s)
 
 void lab_init(LabSequencer *s, LabOutput output, void *context)
 {
+    lab_project_clear(&s->project);
     memset(s, 0, sizeof *s);
     lab_project_init(&s->project);
     s->armed = s->recording = s->queued = s->entry = s->take_pattern = -1;
@@ -352,6 +354,8 @@ void lab_arm(LabSequencer *s, int track)
     if (s->recording >= 0 || s->armed == track) {
         s->recording = s->armed = -1;
     } else {
+        if (track < 0 || track >= LAB_TRACKS || !s->project.tracks[track].id ||
+            !lab_pattern_reserve(&s->project.patterns[s->project.edit])) { ++s->dropped; return; }
         s->armed = track;
         s->take_pattern = s->project.edit;
         s->queued = -1;
@@ -547,6 +551,9 @@ bool lab_delete_track(LabSequencer *s, int t)
 
 void lab_install(LabSequencer *s, const LabProject *project)
 {
+    LabProject *prepared = calloc(1, sizeof *prepared);
+    if (!prepared) return;
+    if (!lab_project_copy(prepared, project)) { free(prepared); return; }
     s->recording = -1;
     lab_stop(s);
     for (int t = 0; t < LAB_TRACKS; ++t) {
@@ -554,7 +561,9 @@ void lab_install(LabSequencer *s, const LabProject *project)
         lab_panic_track(s, t);
         s->output(s->context, LAB_FREE, t, 0, 0);
     }
-    s->project = *project;
+    lab_project_clear(&s->project);
+    s->project = *prepared;
+    free(prepared);
     memset(s->playback, 0, sizeof s->playback);
     for (int t = 0; t < LAB_TRACKS; ++t) {
         const LabTrack *track = &project->tracks[t];

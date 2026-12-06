@@ -9,7 +9,7 @@
 int main(void)
 {
     adapter_start_engine();
-    LabSequencer s;
+    LabSequencer s = {0};
     lab_init(&s, lab_synth, NULL);
     adapter_block();
     uint16_t a[LAB_DEFAULT_BASS_VOICES], current[LAB_DEFAULT_BASS_VOICES], b[LAB_VOICES];

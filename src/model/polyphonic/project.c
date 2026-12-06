@@ -3,6 +3,79 @@
 #include <stdlib.h>
 #include <string.h>
 
+void lab_kit_clear(LabKit *kit) {
+    free(kit->events);
+    memset(kit, 0, sizeof *kit);
+}
+bool lab_kit_reserve(LabKit *kit) {
+    if (!kit->events) kit->events = calloc(LAB_AUTOMATION, sizeof *kit->events);
+    return kit->events != NULL;
+}
+bool lab_kit_copy(LabKit *to, const LabKit *from) {
+    if (to == from) return true;
+    LabKit copy = {0};
+    if (from->count) {
+        if (!lab_kit_reserve(&copy)) return false;
+        copy.count = from->count;
+        memcpy(copy.events, from->events, copy.count * sizeof *copy.events);
+    }
+    lab_kit_clear(to);
+    *to = copy;
+    return true;
+}
+void lab_pattern_clear(LabPattern *pattern) {
+    free(pattern->notes);
+    for (int k = 0; k < LAB_KIT_BANKS; ++k) lab_kit_clear(&pattern->kits[k]);
+    for (int t = 0; t < LAB_TRACKS; ++t) lab_kit_clear(&pattern->levels[t]);
+    memset(pattern, 0, sizeof *pattern);
+}
+bool lab_pattern_reserve(LabPattern *pattern) {
+    if (!pattern->notes) pattern->notes = calloc(LAB_PATTERN_NOTES, sizeof *pattern->notes);
+    return pattern->notes != NULL;
+}
+bool lab_pattern_copy(LabPattern *to, const LabPattern *from) {
+    if (to == from) return true;
+    LabPattern copy = {0};
+    copy.id = from->id; copy.bars = from->bars;
+    memcpy(copy.name, from->name, sizeof copy.name);
+    memcpy(copy.used, from->used, sizeof copy.used);
+    unsigned count = 0;
+    for (int t = 0; t < LAB_TRACKS; ++t) count += from->used[t];
+    if (count) {
+        if (!lab_pattern_reserve(&copy)) goto fail;
+        memcpy(copy.notes, from->notes, count * sizeof *copy.notes);
+    }
+    for (int k = 0; k < LAB_KIT_BANKS; ++k)
+        if (!lab_kit_copy(&copy.kits[k], &from->kits[k])) goto fail;
+    for (int t = 0; t < LAB_TRACKS; ++t)
+        if (!lab_kit_copy(&copy.levels[t], &from->levels[t])) goto fail;
+    lab_pattern_clear(to);
+    *to = copy;
+    return true;
+fail:
+    lab_pattern_clear(&copy);
+    return false;
+}
+void lab_project_clear(LabProject *p) {
+    for (int i = 0; i < LAB_PATTERNS; ++i) lab_pattern_clear(&p->patterns[i]);
+}
+bool lab_project_copy(LabProject *to, const LabProject *from) {
+    if (to == from) return true;
+    LabProject *copy = calloc(1, sizeof *copy);
+    if (!copy) return false;
+    *copy = *from;
+    memset(copy->patterns, 0, sizeof copy->patterns);
+    for (int i = 0; i < LAB_PATTERNS; ++i) {
+        if (!lab_pattern_copy(&copy->patterns[i], &from->patterns[i])) {
+            lab_project_clear(copy); free(copy); return false;
+        }
+    }
+    lab_project_clear(to);
+    *to = *copy;
+    free(copy);
+    return true;
+}
+
 int lab_clamp(int value, int min, int max)
 {
     return value < min ? min : value > max ? max : value;
@@ -10,6 +83,7 @@ int lab_clamp(int value, int min, int max)
 
 void lab_project_init(LabProject *p)
 {
+    lab_project_clear(p);
     memset(p, 0, sizeof *p);
     p->bpm = 120;
     p->swing = 50;
@@ -164,13 +238,15 @@ int lab_track_add(LabProject *p, EngineId engine, const char *name, int source)
         const unsigned count = pattern->used[source];
         lab_pattern_resize_notes(pattern, t, count);
         LabNote *to = lab_notes(pattern, t);
-        memcpy(to, lab_notes_const(pattern, source), count * sizeof *to);
+        if (count) memcpy(to, lab_notes_const(pattern, source), count * sizeof *to);
         for (unsigned n = 0; n < count; ++n)
             if (to[n].id) to[n].id = p->next_id++;
         if (track.kind == TRACK_DRUM)
-            memcpy(pattern->kits + track.kit_slot * DRUM_KITS,
-                   pattern->kits + p->tracks[source].kit_slot * DRUM_KITS, DRUM_KITS * sizeof(LabKit));
-        else pattern->levels[t] = pattern->levels[source];
+            for (int k = 0; k < DRUM_KITS; ++k) {
+                if (!lab_kit_copy(&pattern->kits[track.kit_slot * DRUM_KITS + k],
+                                  &pattern->kits[p->tracks[source].kit_slot * DRUM_KITS + k])) return -1;
+            }
+        else if (!lab_kit_copy(&pattern->levels[t], &pattern->levels[source])) return -1;
     }
     return t;
 }
@@ -184,8 +260,8 @@ bool lab_track_delete(LabProject *p, int t)
     for (int i = 0; i < LAB_PATTERNS; ++i) {
         LabPattern *pattern = &p->patterns[i];
         lab_pattern_resize_notes(pattern, t, 0);
-        memset(&pattern->levels[t], 0, sizeof(LabKit));
-        if (track->kind == TRACK_DRUM) memset(pattern->kits + bank, 0, DRUM_KITS * sizeof(LabKit));
+        lab_kit_clear(&pattern->levels[t]);
+        if (track->kind == TRACK_DRUM) for (int k = 0; k < DRUM_KITS; ++k) lab_kit_clear(&pattern->kits[bank + k]);
     }
     memset(p->synth_base[t], 0, sizeof p->synth_base[t]);
     p->synth_controls[t] = (LabControlBank){0};
@@ -226,7 +302,7 @@ int lab_pattern_create(LabProject *p, int source, const char *name, int bars)
     for (int i = 0; i < LAB_PATTERNS; ++i) {
         LabPattern *pattern = &p->patterns[i];
         if (pattern->id) continue;
-        if (source >= 0) *pattern = p->patterns[source];
+        if (source >= 0) { if (!lab_pattern_copy(pattern, &p->patterns[source])) return -1; }
         else pattern->bars = bars;
         pattern->id = p->next_pattern++;
         strcpy(pattern->name, name);
@@ -254,7 +330,7 @@ bool lab_pattern_delete(LabProject *p, int slot)
     for (int i = 0; i < p->entry_count; ++i)
         if (p->entries[i].pattern != id) p->entries[kept++] = p->entries[i];
     p->entry_count = kept;
-    memset(&p->patterns[slot], 0, sizeof p->patterns[slot]);
+    lab_pattern_clear(&p->patterns[slot]);
     if (p->edit == slot) p->edit = replacement;
     if (p->playback_id == id) p->playback_id = p->patterns[replacement].id;
     return true;
@@ -279,12 +355,12 @@ unsigned lab_pattern_note_room(const LabPattern *pattern)
 
 const LabNote *lab_notes_const(const LabPattern *pattern, int track)
 {
-    return pattern->notes + note_offset(pattern, track);
+    return pattern->notes ? pattern->notes + note_offset(pattern, track) : NULL;
 }
 
 LabNote *lab_notes(LabPattern *pattern, int track)
 {
-    return pattern->notes + note_offset(pattern, track);
+    return pattern->notes ? pattern->notes + note_offset(pattern, track) : NULL;
 }
 
 bool lab_pattern_resize_notes(LabPattern *pattern, int track, unsigned size)
@@ -293,6 +369,7 @@ bool lab_pattern_resize_notes(LabPattern *pattern, int track, unsigned size)
     if (size == old) return true;
     const unsigned total = note_offset(pattern, LAB_TRACKS);
     if (size > LAB_NOTES || total - old + size > LAB_PATTERN_NOTES) return false;
+    if (size && !lab_pattern_reserve(pattern)) return false;
     const unsigned begin = note_offset(pattern, track);
     memmove(pattern->notes + begin + size, pattern->notes + begin + old,
             (total - begin - old) * sizeof(LabNote));
@@ -374,7 +451,7 @@ int lab_add_to(LabProject *p, LabPattern *pattern, int track, LabNote note)
         (slot == (unsigned)lab_note_capacity(kind) || !lab_pattern_resize_notes(pattern, track, slot + 1)))
         return -1;
     note.id = p->next_id++;
-    notes[slot] = note;
+    lab_notes(pattern, track)[slot] = note;
     return slot;
 }
 
@@ -449,7 +526,7 @@ bool lab_automation_set(LabKit *kit, int parameter, int step, int value)
         return true;
     }
     if (slot < 0) {
-        if (kit->count >= LAB_AUTOMATION) return false;
+        if (kit->count >= LAB_AUTOMATION || !lab_kit_reserve(kit)) return false;
         slot = kit->count++;
     }
     kit->events[slot] = (LabAutomation){parameter, step, value};

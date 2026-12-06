@@ -196,7 +196,7 @@ typedef struct {
 static void snapshot(App *a, View *v)
 {
     pthread_mutex_lock(&a->lock);
-    v->project = a->seq.project;
+    lab_project_copy(&v->project, &a->seq.project);
     v->controls = a->controls;
     v->armed = a->seq.armed;
     v->recording = a->seq.recording;
@@ -363,7 +363,7 @@ static void screen_draw(Screen *s, const View *v, const char *port)
 
 static void service_files(App *a, const char *directory)
 {
-    LabProject project;
+    LabProject project = {0};
     char name[21];
     pthread_mutex_lock(&a->lock);
     LabFileAction action = a->controls.request;
@@ -372,7 +372,7 @@ static void service_files(App *a, const char *directory)
         return;
     }
     unsigned revision = a->seq.revision;
-    project = a->seq.project;
+    lab_project_copy(&project, &a->seq.project);
     strcpy(name, a->controls.name);
     pthread_mutex_unlock(&a->lock);
 
@@ -394,11 +394,12 @@ static void service_files(App *a, const char *directory)
         strcpy(a->controls.active_name, name);
         a->controls.notice = "Project saved";
     } else {
-        a->loaded = project;
+        lab_project_copy(&a->loaded, &project);
         strcpy(a->loaded_name, name);
         a->pending_load = true;
     }
     pthread_mutex_unlock(&a->lock);
+    lab_project_clear(&project);
 }
 
 static void collect_keys(App *a, int fd)
@@ -473,7 +474,7 @@ int main(int argc, char **argv)
     adapter_start_engine();
     lab_init(&a.seq, lab_synth, NULL);
     if (demo) {
-        LabProject project;
+        LabProject project = {0};
         lab_project_demo(&project);
         lab_install(&a.seq, &project);
         a.controls.saved_revision = a.seq.revision;
@@ -532,9 +533,10 @@ int main(int argc, char **argv)
         collect_midi(&a, &port);
         service_files(&a, directory);
         if (clock >= refresh) {
-            View v;
+            View v = {0};
             snapshot(&a, &v);
             screen_draw(&screen, &v, port.label);
+            lab_project_clear(&v.project);
             refresh = clock + 50000000ull;
         }
         struct pollfd fds[] = {{kb, POLLIN, 0}, {test_fd, POLLIN, 0}, {port.fd, POLLIN, 0}};

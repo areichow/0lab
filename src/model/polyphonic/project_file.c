@@ -310,7 +310,7 @@ static bool read_song(FILE *f, LabProject *p, bool synth, bool tracks)
     p->playback_id = playback;
     p->song_mode = mode;
     p->song_loop = loop;
-    memset(p->patterns, 0, sizeof p->patterns);
+    lab_project_clear(p);
     if (tracks) {
         p->explicit_tracks = true;
         if (!read_tracks(f, p)) return false;
@@ -361,7 +361,7 @@ static const char *load(const char *directory, const char *name, LabProject *p, 
         return "Project path too long";
     FILE *f = fopen(path, "r");
     if (!f) return errno == ENOENT ? "Project not found" : "Could not open project";
-    LabProject *loaded = malloc(sizeof *loaded);
+    LabProject *loaded = calloc(1, sizeof *loaded);
     if (!loaded) { fclose(f); return "Out of memory reading project"; }
     lab_project_init(loaded);
     char first[128];
@@ -378,9 +378,10 @@ static const char *load(const char *directory, const char *name, LabProject *p, 
                          fgetc(f) == EOF && !ferror(f);
     const bool exceeds_budget = decoded &&
         (lab_oscillators(loaded) > LAB_OSCS || lab_voices(loaded) > LAB_MAX_VOICES);
-    const bool ok = decoded && !exceeds_budget && lab_project_valid(loaded);
+    bool ok = decoded && !exceeds_budget && lab_project_valid(loaded);
     fclose(f);
-    if (ok) *p = *loaded;
+    if (ok) ok = lab_project_copy(p, loaded);
+    lab_project_clear(loaded);
     free(loaded);
     if (!modern && !legacy) return "Incompatible project version";
     if (exceeds_budget) return "Project exceeds the AMY voice or oscillator budget";

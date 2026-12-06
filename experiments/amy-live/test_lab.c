@@ -58,7 +58,7 @@ static void bytes(LabMidiPort *port, int fd, LabSequencer *s, MidiBytesParser *p
 
 static void playback(const LabProject *p, Trace *trace)
 {
-    LabSequencer s;
+    LabSequencer s = {0};
     lab_init(&s, output, trace);
     lab_install(&s, p);
     lab_transport(&s);
@@ -67,7 +67,7 @@ static void playback(const LabProject *p, Trace *trace)
 
 static void capacity_and_mute(void)
 {
-    LabSequencer s;
+    LabSequencer s = {0};
     Trace trace = {0};
     lab_init(&s, output, &trace);
     lab_insert(&s, 0, (LabNote){.pitch=55, .velocity=87, .duration=PHRASE_BEAT});
@@ -96,7 +96,7 @@ static void capacity_and_mute(void)
 int main(void)
 {
     capacity_and_mute();
-    LabSequencer s;
+    LabSequencer s = {0};
     Trace trace = {0};
     lab_init(&s, output, &trace);
     LabEditor e = {0};
@@ -198,7 +198,8 @@ int main(void)
     assert(!poly_file_save(dir, "ROUNDTRIP", &s.project, false));
     Trace first = {0}, second = {0};
     playback(&s.project, &first);
-    LabProject expected = s.project;
+    LabProject expected = {0};
+    assert(lab_project_copy(&expected, &s.project));
     memset(&s, 0, sizeof s);
     assert(!poly_file_load(dir, "ROUNDTRIP", &s.project));
     for (int t = 0; t < LAB_TRACKS; ++t)
