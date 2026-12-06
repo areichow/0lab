@@ -90,7 +90,7 @@ static void capacity_and_mute(void)
     }
     assert(s.take_failed && s.dropped == 1);
     lab_stop(&s);
-    assert(s.project.patterns[0].melody[0][0].pitch == 55);
+    assert(lab_notes_const(&s.project.patterns[0], 0)[0].pitch == 55);
 }
 
 int main(void)
@@ -107,8 +107,8 @@ int main(void)
     e.bar = 1;
     lab_edit(&e, &s, ED_PASTE, 0);
     lab_edit(&e, &s, ED_TRANSPOSE, 12);
-    assert(s.project.patterns[0].melody[0][2].pitch == 48);
-    assert(s.project.patterns[0].melody[0][2].start == LAB_BAR);
+    assert(lab_notes_const(&s.project.patterns[0], 0)[2].pitch == 48);
+    assert(lab_notes_const(&s.project.patterns[0], 0)[2].start == LAB_BAR);
     e.track = 1; e.bar = e.step = 0;
     lab_edit(&e, &s, ED_ADD, 60);
     lab_edit(&e, &s, ED_ADD, 64);
@@ -175,7 +175,7 @@ int main(void)
     tick(&s, &trace, attack + 21 * PHRASE_BLOCK);
     BYTES(65, 0, 69, 0);
     lab_stop(&s);
-    LabNote n = s.project.patterns[0].melody[1][0];
+    LabNote n = lab_notes_const(&s.project.patterns[0], 1)[0];
     assert(n.pitch == 65 && n.velocity == 37);
     double back = phrase_warp(n.start, 60) / (120. * PHRASE_BEAT / (60 * 44100));
     assert(fabs(back - (attack - 256 - 176400)) < 1);

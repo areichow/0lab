@@ -9,9 +9,10 @@ mkdir -p build/amy-live
 sources='algorithms amy envelope examples parse filters oscillators pcm interp_partials custom delay log2_exp2 patches transfer sequencer instrument amy_midi api midi_mappings cv_trigger note_output i2s'
 set --
 for source in $sources; do set -- "$@" "$amy/src/$source.c"; done
-cc -O3 -DNDEBUG -DAMY_NO_MINIAUDIO -DAMY_WAVETABLE -I"$amy/src" $(pkg-config --cflags sdl2 freetype2) experiments/amy-live/live.c experiments/amy-live/input.c experiments/amy-live/phrase.c experiments/amy-live/adapter.c src/instrument/amy_platform.c src/instrument/amy_driver.c "$@" $(pkg-config --libs sdl2 freetype2) -lm -pthread -o build/amy-live/amy-live
-cc -O3 -DNDEBUG -DAMY_NO_MINIAUDIO -DAMY_WAVETABLE -I"$amy/src" experiments/amy-live/probe.c experiments/amy-live/adapter.c src/instrument/amy_platform.c src/instrument/amy_driver.c "$@" -lm -pthread -o build/amy-live/probe
-cc -O3 -DAMY_NO_MINIAUDIO -DAMY_WAVETABLE -I"$amy/src" experiments/amy-live/render_demo.c experiments/amy-live/phrase.c experiments/amy-live/adapter.c src/instrument/amy_platform.c src/instrument/amy_driver.c "$@" -lm -pthread -o build/amy-live/render-demo
+catalog_sources='src/model/polyphonic/project.c src/instrument/catalog.c src/instrument/amy_catalog.c'
+cc -O3 -DNDEBUG -DAMY_NO_MINIAUDIO -DAMY_WAVETABLE -I"$amy/src" $(pkg-config --cflags sdl2 freetype2) experiments/amy-live/live.c experiments/amy-live/input.c experiments/amy-live/phrase.c experiments/amy-live/adapter.c src/instrument/amy_platform.c src/instrument/amy_driver.c $catalog_sources "$@" $(pkg-config --libs sdl2 freetype2) -lm -pthread -o build/amy-live/amy-live
+cc -O3 -DNDEBUG -DAMY_NO_MINIAUDIO -DAMY_WAVETABLE -I"$amy/src" experiments/amy-live/probe.c experiments/amy-live/adapter.c src/instrument/amy_platform.c src/instrument/amy_driver.c $catalog_sources "$@" -lm -pthread -o build/amy-live/probe
+cc -O3 -DAMY_NO_MINIAUDIO -DAMY_WAVETABLE -I"$amy/src" experiments/amy-live/render_demo.c experiments/amy-live/phrase.c experiments/amy-live/adapter.c src/instrument/amy_platform.c src/instrument/amy_driver.c $catalog_sources "$@" -lm -pthread -o build/amy-live/render-demo
 cc -std=c11 -Wall -Wextra experiments/amy-live/input.c experiments/amy-live/test_input.c -o build/amy-live/test-input
 cc -std=c11 -Wall -Wextra -Werror experiments/amy-live/phrase.c experiments/amy-live/test_phrase.c -o build/amy-live/test-phrase
 cc -std=c11 -Wall -Wextra -Werror experiments/amy-live/phrase.c experiments/amy-live/test_demo.c -o build/amy-live/test-demo
