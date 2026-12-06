@@ -18,7 +18,7 @@ public:
     bool playing() const { return seq.playing; }
     void install(const LabProject&);
     void panic();
-    bool render(int16_t*, size_t);
+    bool render(int16_t*, size_t, unsigned channels = 1);
     void midi(const uint8_t*, size_t);
     void disconnect_midi();
     void enable_midi();
@@ -73,7 +73,7 @@ private:
     int tempo_ = 0;
     uint64_t tail_end_ = 0;
     uint32_t drum_mutes_ = 0;
-    float synth_[PHRASE_BLOCK]{}, drum_[PHRASE_BLOCK]{};
+    float synth_left_[PHRASE_BLOCK]{}, synth_right_[PHRASE_BLOCK]{}, drum_[PHRASE_BLOCK]{};
 
     std::unique_ptr<instrument::Instrument> engine_;
     MidiBytesParser parser_{};
@@ -81,7 +81,7 @@ private:
     unsigned read_ = 0, write_ = 0, overflows_ = 0;
     bool recover_ = false;
     uint64_t frame_ = 0;
-    int16_t block_[PHRASE_BLOCK]{};
+    int16_t block_[2 * PHRASE_BLOCK]{};
     size_t position_ = PHRASE_BLOCK;
 };
 }

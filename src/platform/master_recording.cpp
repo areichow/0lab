@@ -17,8 +17,9 @@ using namespace std::chrono_literals;
 
 MasterRecording::~MasterRecording() { finish(); }
 
-bool MasterRecording::start() {
-    if (writer_.joinable()) return false;
+bool MasterRecording::start(unsigned channels) {
+    if (writer_.joinable() || (channels != 1 && channels != 2)) return false;
+    channels_ = channels;
     read_.store(0, std::memory_order_relaxed);
     write_.store(0, std::memory_order_relaxed);
     overflow_.store(false, std::memory_order_relaxed);
@@ -26,8 +27,8 @@ bool MasterRecording::start() {
     if (++generation_ == 0) ++generation_;
     state_.store(State::Opening);
     try {
-        writer_ = std::thread([this] {
-            write_file();
+        writer_ = std::thread([this, channels] {
+            write_file(channels);
             finished_.store(true, std::memory_order_release);
         });
     } catch (const std::system_error&) {
@@ -41,10 +42,10 @@ void MasterRecording::stop() { state_.store(State::Idle); }
 
 bool MasterRecording::active() const { return state_.load() != State::Idle; }
 
-void MasterRecording::capture(const int16_t* samples, uint32_t frames) {
+void MasterRecording::capture(const int16_t* samples, uint32_t frames, unsigned channels) {
     if (state_.load() != State::Active) return;
     in_callback_.store(true);
-    if (state_.load() == State::Active) {
+    if (state_.load() == State::Active && channels_ == channels) {
         const uint32_t write = write_.load(std::memory_order_relaxed);
         const uint32_t used = write - read_.load(std::memory_order_acquire);
 #ifdef ZEROACID_PERF_TRACE
@@ -59,8 +60,8 @@ void MasterRecording::capture(const int16_t* samples, uint32_t frames) {
         } else {
             const uint32_t index = write % kCapacity;
             const uint32_t first = std::min(frames, kCapacity - index);
-            std::copy_n(samples, first, queue_.data() + index);
-            std::copy_n(samples + first, frames - first, queue_.data());
+            std::copy_n(samples, first * channels, queue_.data() + index * channels);
+            std::copy_n(samples + first * channels, (frames - first) * channels, queue_.data());
             write_.store(write + frames, std::memory_order_release);
         }
     }
@@ -78,7 +79,8 @@ void MasterRecording::finish() {
     if (writer_.joinable()) writer_.join();
 }
 
-void MasterRecording::write_file() {
+void MasterRecording::write_file(unsigned channels) {
+    const auto frame_bytes = 2 * channels;
     const auto root = model::data_home();
     const auto folder = root / "recordings";
     std::error_code error;
@@ -102,7 +104,7 @@ void MasterRecording::write_file() {
     }
 
     const auto write_header = [&](uint32_t frames) {
-        const auto header = model::mono_pcm_header(frames);
+        const auto header = model::pcm_header(frames, channels);
         return std::fwrite(header.data(), 1, header.size(), file) == header.size();
     };
     bool ok = write_header(0);
@@ -117,22 +119,22 @@ void MasterRecording::write_file() {
         const bool closed = state_.load() == State::Idle && !in_callback_.load();
         const uint32_t read = read_.load(std::memory_order_relaxed);
         const uint32_t count = std::min(write_.load(std::memory_order_acquire) - read,
-                                       static_cast<uint32_t>(bytes.size() / 2));
+                                       static_cast<uint32_t>(bytes.size() / frame_bytes));
         if (!count) {
             if (closed) break;
             std::this_thread::sleep_for(5ms);
             continue;
         }
-        if (count > model::max_wav_frames - frames) {
+        if (count > model::max_wav_frames(channels) - frames) {
             ok = false;
             break;
         }
-        for (uint32_t i = 0; i < count; ++i) {
-            const auto sample = static_cast<uint16_t>(queue_[(read + i) % kCapacity]);
+        for (uint32_t i = 0; i < count * channels; ++i) {
+            const auto sample = static_cast<uint16_t>(queue_[(read * channels + i) % (kCapacity * channels)]);
             bytes[2 * i] = static_cast<unsigned char>(sample);
             bytes[2 * i + 1] = static_cast<unsigned char>(sample >> 8);
         }
-        ok = std::fwrite(bytes.data(), 2, count, file) == count;
+        ok = std::fwrite(bytes.data(), frame_bytes, count, file) == count;
         frames += count;
         read_.store(read + count, std::memory_order_release);
     }

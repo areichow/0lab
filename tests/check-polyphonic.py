@@ -192,12 +192,12 @@ poly_edit.step_right=Right
 
     def capture(self, path):
         with wave.open(str(path), "rb") as wav:
-            assert wav.getframerate() == 44100 and wav.getnchannels() == 1 and wav.getsampwidth() == 2
+            assert wav.getframerate() == 44100 and wav.getnchannels() == 2 and wav.getsampwidth() == 2
             pcm = array.array("h", wav.readframes(wav.getnframes()))
             assert sum(sample != 0 for sample in pcm) > 10000, "WAV has insufficient audio"
             peak = max(map(abs, pcm))
             assert peak < 32767, "WAV contains clipped samples"
-            print(f"WAV {len(pcm)} frames, peak {peak}", flush=True)
+            print(f"Stereo WAV {len(pcm) // 2} frames, peak {peak}", flush=True)
 
 
 def inspect(project):

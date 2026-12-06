@@ -39,8 +39,11 @@ constexpr unsigned kPeriodFrames = 512;
 class AudioQueue {
 public:
     static constexpr uint32_t kCapacity = 4096;
-    AudioQueue(platform::MasterRecording& recording, model::MidiTimeline& timeline, bool measure)
-        : recording_(recording), timeline_(timeline), first_(timeline.rendered.load()), measure_(measure) {}
+    AudioQueue(platform::MasterRecording& recording, model::MidiTimeline& timeline, bool polyphonic)
+        : channels(polyphonic ? 2 : 1), recording_(recording), timeline_(timeline),
+          first_(timeline.rendered.load()), measure_(polyphonic) {}
+
+    const unsigned channels;
 
     uint32_t queued_for_producer() const {
         return write_.load(std::memory_order_relaxed) - read_.load(std::memory_order_acquire);
@@ -48,7 +51,10 @@ public:
 
     void push(const int16_t* samples, uint32_t count, bool capture_end) {
         const auto write = write_.load(std::memory_order_relaxed);
-        for (uint32_t i = 0; i < count; ++i) data_[(write + i) % kCapacity] = samples[i];
+        const auto index = write % kCapacity;
+        const auto first = std::min(count, kCapacity - index);
+        std::copy_n(samples, first * channels, data_.data() + index * channels);
+        std::copy_n(samples + first * channels, (count - first) * channels, data_.data());
         if (capture_end && recording_.active()) {
             capture_frame_.store(write + count, std::memory_order_relaxed);
             capture_generation_.store(recording_.generation(), std::memory_order_release);
@@ -75,8 +81,11 @@ public:
         }
         performance_trace::value(performance_trace::MissingFrames, missing);
 #endif
-        for (uint32_t i = 0; i < count; ++i) samples[i] = data_[(read + i) % kCapacity];
-        std::fill(samples + count, samples + frames, 0);
+        const auto index = read % kCapacity;
+        const auto first = std::min(count, kCapacity - index);
+        std::copy_n(data_.data() + index * channels, first * channels, samples);
+        std::copy_n(data_.data(), (count - first) * channels, samples + first * channels);
+        std::fill(samples + count * channels, samples + frames * channels, 0);
         missing_frames_ += frames - count;
         read_.store(read + count, std::memory_order_release);
         timeline_.presented.store(first_ + read + count, std::memory_order_release);
@@ -85,10 +94,10 @@ public:
         if (generation && until_end <= count) {
             capture_generation_.store(0, std::memory_order_relaxed);
             if (generation == recording_.generation()) {
-                recording_.capture(samples, until_end);
+                recording_.capture(samples, until_end, channels);
                 recording_.stop();
-            } else recording_.capture(samples, frames);
-        } else recording_.capture(samples, frames);
+            } else recording_.capture(samples, frames, channels);
+        } else recording_.capture(samples, frames, channels);
         if (measure_) {
             callback_peak_ = std::max(callback_peak_, Clock::now() - start);
             ++callbacks_;
@@ -107,7 +116,7 @@ private:
     platform::MasterRecording& recording_;
     model::MidiTimeline& timeline_;
     const uint32_t first_;
-    std::array<int16_t, kCapacity> data_{};
+    std::array<int16_t, 2 * kCapacity> data_{};
     std::atomic<uint32_t> read_{0};
     std::atomic<uint32_t> capture_frame_{0}, capture_generation_{0};
     std::atomic<uint32_t> write_{0};
@@ -119,8 +128,8 @@ private:
 
 #if USE_DESKTOP
 void render(void* source, Uint8* output, int bytes) {
-    static_cast<AudioQueue*>(source)->pop(reinterpret_cast<int16_t*>(output),
-                                          bytes / sizeof(int16_t));
+    auto& queue = *static_cast<AudioQueue*>(source);
+    queue.pop(reinterpret_cast<int16_t*>(output), bytes / (queue.channels * sizeof(int16_t)));
 }
 
 class Output {
@@ -131,7 +140,7 @@ public:
             SDL_AudioSpec requested{}, callback{};
             requested.freq = SAMPLE_RATE;
             requested.format = AUDIO_S16SYS;
-            requested.channels = 1;
+            requested.channels = queue.channels;
             requested.samples = kPeriodFrames;
             requested.callback = render;
             requested.userdata = &queue;
@@ -187,7 +196,7 @@ public:
         auto config = ma_device_config_init(ma_device_type_playback);
         config.sampleRate = SAMPLE_RATE;
         config.playback.format = ma_format_s16;
-        config.playback.channels = 1;
+        config.playback.channels = queue.channels;
         ma_device_id device_id{};
         if (!name.empty()) {
             std::memcpy(alsa ? device_id.alsa : device_id.pulse, name.c_str(), name.size() + 1);
@@ -215,8 +224,8 @@ public:
             result = ma_device_start(&device_);
             if (result == MA_SUCCESS) {
                 const auto& format = device_.playback;
-                std::fprintf(stderr, "ZeroAcid engine: %d Hz, S16 mono. %s stream: %u Hz, %s, %u channels.\n",
-                             SAMPLE_RATE, alsa ? "ALSA" : "PulseAudio", format.internalSampleRate, ma_get_format_name(format.internalFormat),
+                std::fprintf(stderr, "ZeroAcid engine: %d Hz, S16, %u channels. %s stream: %u Hz, %s, %u channels.\n",
+                             SAMPLE_RATE, queue.channels, alsa ? "ALSA" : "PulseAudio", format.internalSampleRate, ma_get_format_name(format.internalFormat),
                              format.internalChannels);
                 return true;
             }
@@ -309,7 +318,7 @@ void PatternPlayback::run() {
         AudioQueue queue(recording_, pattern_.midi, measure);
         Clock::duration render_total{}, render_peak{};
         unsigned rendered = 0;
-        std::array<int16_t, block_frames> block{};
+        std::array<int16_t, 2 * block_frames> block{};
         const auto fill = [&] {
 #ifdef ZEROACID_PERF_TRACE
             performance_trace::Scope fill_time(performance_trace::QueueFill);
@@ -318,8 +327,8 @@ void PatternPlayback::run() {
                 if (queue.queued_for_producer() > target_frames - block_frames) break;
                 const auto start = measure ? Clock::now() : Clock::time_point{};
                 bool capture_end = false;
-                if (!pattern_.try_render(block.data(), block.size(), &capture_end)) break;
-                queue.push(block.data(), block.size(), capture_end);
+                if (!pattern_.try_render(block.data(), block_frames, &capture_end, queue.channels)) break;
+                queue.push(block.data(), block_frames, capture_end);
                 if (measure) {
                     const auto elapsed = Clock::now() - start;
                     render_peak = std::max(render_peak, elapsed);

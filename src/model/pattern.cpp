@@ -68,7 +68,7 @@ void Pattern::render(int16_t* samples, size_t frames) {
     engine_->generateAudioBuffer(samples, frames);
 }
 
-bool Pattern::try_render(int16_t* samples, size_t frames, bool* capture_end) {
+bool Pattern::try_render(int16_t* samples, size_t frames, bool* capture_end, unsigned channels) {
     std::unique_lock lock(mutex_, std::try_to_lock);
     if (!lock.owns_lock()) {
 #ifdef ZEROACID_PERF_TRACE
@@ -83,7 +83,7 @@ bool Pattern::try_render(int16_t* samples, size_t frames, bool* capture_end) {
 #endif
     if (capture_end) *capture_end = false;
     if (poly_) {
-        const bool end = poly_->render(samples, frames);
+        const bool end = poly_->render(samples, frames, channels);
         if (capture_end) *capture_end = end;
     } else engine_->generateAudioBuffer(samples, frames);
     midi.rendered.fetch_add(static_cast<uint32_t>(frames));

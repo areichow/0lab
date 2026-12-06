@@ -24,6 +24,10 @@ public:
     virtual void tempo(int) {}
     virtual void mute_lanes(uint32_t) {}
     virtual void render(float* mono, unsigned frames) = 0;
+    virtual void render_stereo(float* left, float* right, unsigned frames) {
+        render(left, frames);
+        for (unsigned i = 0; i < frames; ++i) right[i] = left[i];
+    }
 };
 
 std::unique_ptr<Instrument> make_amy();

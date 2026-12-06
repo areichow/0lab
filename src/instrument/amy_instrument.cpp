@@ -65,6 +65,14 @@ public:
             mono[i] = (static_cast<int>(samples[2*i]) + samples[2*i+1]) / 65536.0f;
     }
 
+    void render_stereo(float* left, float* right, unsigned frames) override {
+        const auto* samples = amy_driver_render();
+        for (unsigned i = 0; i < frames; ++i) {
+            left[i] = samples[2*i] / 32768.0f;
+            right[i] = samples[2*i+1] / 32768.0f;
+        }
+    }
+
 private:
     static bool valid_track(int track) { return track >= 0 && track < LAB_SYNTHS; }
     bool prepared_ = false;

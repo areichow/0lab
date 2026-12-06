@@ -30,7 +30,7 @@ int main() {
     lane->nodeCount = 16;
     for (int i = 0; i < 16; ++i) lane->nodes()[i] = {static_cast<uint8_t>(i), static_cast<uint8_t>(i % 8)};
     platform::MasterRecording recording;
-    assert(recording.start());
+    assert(recording.start(1));
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     engine.start();
     std::array<int16_t, 256> pcm{};
@@ -43,7 +43,7 @@ int main() {
     for (int block = 0; block < blocks; ++block) {
         const auto begin = clock::now();
         engine.generateAudioBuffer(pcm.data(), pcm.size());
-        recording.capture(pcm.data(), pcm.size());
+        recording.capture(pcm.data(), pcm.size(), 1);
         const auto elapsed = clock::now() - begin;
         const double ms = std::chrono::duration<double, std::milli>(elapsed).count();
         totalMs += ms;
@@ -66,4 +66,14 @@ int main() {
     std::printf("desktop: %d frames, %d kit changes, mean callback %.3f ms, max %.3f ms, %d over %.3f ms, peak RSS %ld KiB, recording saved\n",
         blocks * 256, changes, totalMs / blocks, maxMs, longBlocks,
         std::chrono::duration<double, std::milli>(period).count(), usage.ru_maxrss);
+
+    assert(recording.start(2));
+    while (!recording.ready()) {
+        assert(recording.active());
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    const int16_t stereo[]{12, -34, 2048, -4096};
+    recording.capture(stereo, 2, 2);
+    recording.finish();
+    assert(recording.take_result()->success);
 }

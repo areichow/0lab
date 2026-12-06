@@ -18,12 +18,12 @@ public:
     };
 
     ~MasterRecording();
-    bool start(); // UI thread only
+    bool start(unsigned channels); // UI thread only
     void stop();
     bool active() const;
     bool ready() const { return state_.load() == State::Active; }
     uint32_t generation() const { return generation_.load(); }
-    void capture(const int16_t* samples, uint32_t frames); // playback callback only
+    void capture(const int16_t* samples, uint32_t frames, unsigned channels); // playback callback only
     std::optional<Result> take_result();
     void finish(); // after playback has closed
 
@@ -34,8 +34,9 @@ private:
                   std::atomic<State>::is_always_lock_free &&
                   std::atomic<bool>::is_always_lock_free);
 
-    void write_file();
-    std::array<int16_t, kCapacity> queue_{};
+    void write_file(unsigned channels);
+    unsigned channels_ = 1;
+    std::array<int16_t, 2 * kCapacity> queue_{};
     std::atomic<uint32_t> write_{0};
     std::atomic<uint32_t> read_{0};
     std::atomic<uint32_t> generation_{0};

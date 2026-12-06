@@ -26,6 +26,12 @@ public:
     void render(float* mono, unsigned frames) override {
         std::fill_n(mono, frames, ++block / (.68f * 32768));
     }
+    void render_stereo(float* left, float* right, unsigned frames) override {
+        render(left, frames);
+        std::transform(left, left + frames, right,
+                       [this](float value) { return stereo ? -value : value; });
+    }
+    bool stereo = false;
     unsigned block = 0;
     std::vector<Event> events;
 };
@@ -403,7 +409,22 @@ static void verify_song_clock() {
     assert(take.used[1] == 1 && take.melody[1][0].pitch == 60);
 }
 
+static void verify_stereo() {
+    auto engine = std::make_unique<Probe>();
+    engine->stereo = true;
+    auto session = std::make_unique<model::PolyphonicSession>(std::move(engine));
+    assert(session->prepare());
+    int16_t pcm[2 * (PHRASE_BLOCK + 1)]{};
+    session->render(pcm, 1, 2);
+    session->render(pcm + 2, PHRASE_BLOCK, 2);
+    for (unsigned i = 0; i < PHRASE_BLOCK + 1; ++i) {
+        const int expected = i < PHRASE_BLOCK ? 1 : 2;
+        assert(pcm[2*i] == expected && pcm[2*i+1] == -expected);
+    }
+}
+
 int main() {
+    verify_stereo();
     verify_bank();
     verify_song_clock();
     auto engine = std::make_unique<Probe>();

@@ -370,7 +370,7 @@ void PolyphonicSession::consume() {
     }
 }
 
-bool PolyphonicSession::render(int16_t* output, size_t frames) {
+bool PolyphonicSession::render(int16_t* output, size_t frames, unsigned channels) {
     constexpr uint64_t tail_frames = ((44100 + PHRASE_BLOCK - 1) / PHRASE_BLOCK) * PHRASE_BLOCK;
     bool capture_end = false;
     while (frames) {
@@ -388,22 +388,33 @@ bool PolyphonicSession::render(int16_t* output, size_t frames) {
             }
             if (!seq.playing && !tail_end_)
                 for (int t = 0; t < LAB_TRACKS; ++t) parameters(t, -1);
-            engine_->render(synth_, PHRASE_BLOCK);
+            engine_->render_stereo(synth_left_, synth_right_, PHRASE_BLOCK);
             active_drum().render(drum_, PHRASE_BLOCK);
             const auto& track = seq.project.tracks[LAB_DRUM];
             const float drum_gain = track.mute ? 0.0f : .24f * track.level / 100;
             for (unsigned i = 0; i < PHRASE_BLOCK; ++i) {
-                const float sample = .68f * synth_[i] + drum_gain * drum_[i];
-                block_[i] = static_cast<int16_t>(std::lround(std::clamp(sample, -1.0f, 32767.0f/32768) * 32768));
+                const auto pcm = [](float sample) {
+                    return static_cast<int16_t>(std::lround(std::clamp(sample, -1.0f, 32767.0f/32768) * 32768));
+                };
+                const float drums = drum_gain * drum_[i];
+                block_[2*i] = pcm(.68f * synth_left_[i] + drums);
+                block_[2*i+1] = pcm(.68f * synth_right_[i] + drums);
             }
             position_ = 0;
             frame_ += PHRASE_BLOCK;
         }
         const auto count = std::min(frames, PHRASE_BLOCK - position_);
-        std::copy_n(block_ + position_, count, output);
+        if (channels == 2) {
+            std::copy_n(block_ + 2 * position_, 2 * count, output);
+        } else {
+            for (size_t i = 0; i < count; ++i) {
+                const auto offset = 2 * (position_ + i);
+                output[i] = (int(block_[offset]) + block_[offset + 1]) / 2;
+            }
+        }
         position_ += count;
         if (tail_end_ && frame_ == tail_end_ && position_ == PHRASE_BLOCK) capture_end = true;
-        output += count;
+        output += count * channels;
         frames -= count;
     }
     return capture_end;
