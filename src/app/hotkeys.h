@@ -266,7 +266,7 @@ public:
                 if (action == "field") continue;
             }
             if (context == "poly_kit" || context == "poly_auto") {
-                if (action == "field" && drums) description = "Next scope (kit or voice)";
+                if (action == "field") description = drums ? "Next scope (kit or voice)" : "Next parameter group";
                 if (action == "decrease") description = "Lower value";
                 if (action == "increase") description = "Raise value";
             }

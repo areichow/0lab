@@ -11,7 +11,7 @@ ExternalSetup::ExternalSetup(ApplicationConfig& config) : config_(config), saved
     auto& e = config.external;
     rows_ = {{"MIDI In", &e.midi_in}, {"MIDI Out", &e.midi_out}, {"USB Audio Out", &e.usb_audio},
              {"MIDI source", &e.source}, {"MIDI destination", &e.destination}, {"Audio sink name", &e.audio_sink},
-             {"Encoder (Grove ready)", &e.encoder}, {"Encoder bus", &e.encoder_bus}};
+             {"Grove encoder", &e.encoder}, {"Encoder bus", &e.encoder_bus}};
     constexpr const char* channels[] = {"303A", "303B", "Drums"};
     for (int i = 0; i < 3; ++i) {
         rows_.push_back({std::string(channels[i]) + " receive", &e.receive[i], 1,16});
@@ -27,7 +27,8 @@ ExternalSetup::ExternalSetup(ApplicationConfig& config) : config_(config), saved
 }
 
 ExternalSetup::Result ExternalSetup::handle(UIEvent event, const platform::ExternalStatus& status) {
-    auto& row = rows_[cursor_];
+    const int selected = row_index(cursor_);
+    auto& row = rows_[selected];
     if (event.ctrl && (event.key == 's' || event.key == 'S') && !event.repeat) return Result::Save;
     if (event.scancode == MINIACID_ESCAPE) {
         if (editing_) {
@@ -42,7 +43,7 @@ ExternalSetup::Result ExternalSetup::handle(UIEvent event, const platform::Exter
             value += event.key;
     } else if (event.scancode == MINIACID_UP || event.scancode == MINIACID_DOWN) {
         cursor_ = std::clamp(cursor_ + (event.scancode == MINIACID_UP ? -1 : 1), 0,
-                             groovebox_ ? 7 : static_cast<int>(rows_.size()) - 1);
+                             row_count() - 1);
     } else {
         const int delta = event.scancode == MINIACID_RIGHT ? 1 : event.scancode == MINIACID_LEFT ? -1 : 0;
         if (auto item = std::get_if<bool*>(&row.value); item && !event.repeat && (delta || event.key == '\n'))
@@ -51,8 +52,8 @@ ExternalSetup::Result ExternalSetup::handle(UIEvent event, const platform::Exter
             **number = std::clamp(**number + delta, row.min, row.max);
         else if (auto text = std::get_if<std::string*>(&row.value); text) {
             if (event.key == '\n' && !event.repeat) { original_text_ = **text; editing_ = true; }
-            else if (cursor_ >= 3 && cursor_ <= 5 && delta) {
-                const auto& ports = cursor_ == 5 ? status.audio_sinks : status.midi_ports;
+            else if (selected >= 3 && selected <= 5 && delta) {
+                const auto& ports = selected == 5 ? status.audio_sinks : status.midi_ports;
                 if (ports.empty()) return Result::Handled;
                 const auto it = std::find(ports.begin(), ports.end(), **text);
                 const auto offset = it == ports.end() ? -1 : static_cast<int>(it - ports.begin());
@@ -64,9 +65,7 @@ ExternalSetup::Result ExternalSetup::handle(UIEvent event, const platform::Exter
     return Result::Handled;
 }
 
-void ExternalSetup::draw(IGfx& gfx, const platform::ExternalStatus& status, bool audio_connected, bool cr78, bool sixw6, bool groovebox) {
-    groovebox_ = groovebox;
-    if (groovebox_) cursor_ = std::min(cursor_, 7);
+void ExternalSetup::draw(IGfx& gfx, const platform::ExternalStatus& status, bool audio_connected, bool cr78, bool sixw6) {
     const bool native = gfx.width() >= 280;
     const auto compact = native ? GfxFont::kDinaCompact : GfxFont::kFont5x7;
     gfx.setFont(native ? GfxFont::kDinaBold : compact);
@@ -80,18 +79,19 @@ void ExternalSetup::draw(IGfx& gfx, const platform::ExternalStatus& status, bool
     const int visible = (gfx.height() - 55) / 14;
     const int start = std::max(0, cursor_ - visible + 1);
     const bool connected[] = {status.input,status.output,audio_connected,false,false,false,status.encoder};
-    for (int i = start; i < start + visible && i < (groovebox_ ? 8 : static_cast<int>(rows_.size())); ++i) {
+    for (int position = start; position < start + visible && position < row_count(); ++position) {
+        const int i = row_index(position);
         const auto& row = rows_[i];
-        const int y = 37 + (i - start) * 14;
+        const int y = 37 + (position - start) * 14;
         gfx.fillRect(8, y, gfx.width() - 16, 13, COLOR_PANEL);
-        if (i == cursor_) gfx.drawRect(8, y, gfx.width() - 16, 13, COLOR_FOCUS);
+        if (position == cursor_) gfx.drawRect(8, y, gfx.width() - 16, 13, COLOR_FOCUS);
         gfx.setTextColor(COLOR_LABEL);
         auto title = row.name;
-        if (groovebox_ && (i == 0 || i == 1 || i == 4)) title += " (Legacy)";
         if ((cr78 || sixw6) && i >= 14) {
             constexpr const char* fields[] = {" receive ch", " receive note", " send ch", " send note"};
             title = std::string((cr78 ? kCr78LaneNames : k6W6LaneNames)[(i - 14) / 4]) + fields[(i - 14) % 4];
         }
+        while (!title.empty() && gfx.textWidth(title.c_str()) > 128) title.pop_back();
         gfx.drawText(12, y + 1, title.c_str());
         std::string value;
         if (auto item = std::get_if<bool*>(&row.value); item) {
@@ -104,7 +104,7 @@ void ExternalSetup::draw(IGfx& gfx, const platform::ExternalStatus& status, bool
         } else {
             value = **std::get_if<std::string*>(&row.value);
             if (value.empty()) value = i == 3 || i == 4 ? "Auto" : "Unset";
-            if (editing_ && i == cursor_) value += '_';
+            if (editing_ && position == cursor_) value += '_';
         }
         const auto limit = static_cast<size_t>(std::max(1, (gfx.width() - 152) / gfx.textWidth("M")));
         if (value.size() > limit) value = value.substr(value.size() - limit);

@@ -10,10 +10,9 @@
       "Media"
     ],
     "screenshots": [
-      "screenshot/zeroacid-bass-editor.png",
-      "screenshot/zeroacid-song-editor.png",
-      "screenshot/zeroacid-kit-master.png",
-      "screenshot/zeroacid-kit-automation.png"
+      "screenshot/zeroacid-amy-instrument.png",
+      "screenshot/zeroacid-synth-automation.png",
+      "screenshot/zeroacid-encoder-bank.png"
     ],
     "icon": "assets/images/zeroacid.png",
     "license": "GPL-3.0-only",

@@ -215,6 +215,7 @@ private:
             (setup_visible_ || (model_.polyphonic() ? !poly_.naming() : editor_.hotkey_context() != "dialog"))) {
             setup_visible_ = !setup_visible_;
             if (setup_visible_) {
+                setup_.open(model_.polyphonic());
                 if (model_.polyphonic()) poly_.release_all();
                 editor_.set_overlay([this](IGfx& gfx) {
                     bool cr78 = false, sixw6 = false;
@@ -222,8 +223,7 @@ private:
                         cr78 = engine.isCR78();
                         sixw6 = engine.is6W6();
                     });
-                    setup_.draw(gfx, model_.external_status(), model_.external_audio_connected(), cr78, sixw6,
-                                model_.polyphonic());
+                    setup_.draw(gfx, model_.external_status(), model_.external_audio_connected(), cr78, sixw6);
                 });
             } else {
                 setup_.cancel();

@@ -99,7 +99,7 @@ void draw_polyphonic(IGfx& gfx, const viewmodel::PolyView& v, const platform::Ex
 
     int tab_x = 7;
     for (unsigned i = 0; i < cards.size(); ++i) {
-        const int width = gfx.textWidth(cards[i]) + 8;
+        const int width = gfx.textWidth(cards[i]) + (native ? 7 : 3);
         if (i == static_cast<unsigned>(v.card)) gfx.fillRect(tab_x-2, 25, width, 14, colors.panel);
         text(tab_x, 26, cards[i], i == static_cast<unsigned>(v.card) ? colors.foreground : colors.secondary);
         tab_x += width;
@@ -113,7 +113,9 @@ void draw_polyphonic(IGfx& gfx, const viewmodel::PolyView& v, const platform::Ex
             const auto& binding = help[i];
             text(8, 44+(i-first)*13, binding.binding + "  " + binding.description);
         }
-        footer("7/8 page   Esc close");
+        footer(zero_keys::label("polyphonic.decrease", "7") + "/" +
+            zero_keys::label("polyphonic.increase", "8") + " Page  " +
+            zero_keys::label("global.help", "Esc") + " Close");
         return;
     }
 
@@ -187,11 +189,15 @@ void draw_polyphonic(IGfx& gfx, const viewmodel::PolyView& v, const platform::Ex
         if (v.instrument && v.parameter_count) {
             row(2, std::string(v.instrument->parameters[v.parameter].name) +
                 (v.cc < 0 ? "  Unassigned" : "  CC " + std::to_string(v.cc)));
-            row(3, "G Parameter   H Learn   Backspace Clear", colors.secondary);
+            row(3, zero_keys::label("poly_midi.parameter_next", "G") + " Parameter  " +
+                zero_keys::label("poly_midi.cc_learn", "H") + " Learn  " +
+                zero_keys::label("poly_midi.cc_clear", "Backspace") + " Clear", colors.secondary);
         }
     } else if (v.card == PolyCard::Kit || v.card == PolyCard::Automation) {
         if (v.card == PolyCard::Kit && v.encoder_view) {
-            row(0, "8Encoder bank " + std::to_string(v.bank) + "/" + std::to_string(v.banks) + "   J / K Change");
+            row(0, "8Encoder bank " + std::to_string(v.bank) + "/" + std::to_string(v.banks) + "  " +
+                zero_keys::label("poly_kit.bank_previous", "J") + "/" +
+                zero_keys::label("poly_kit.bank_next", "K") + " Change");
             for (int i = 0; i < LAB_ENCODERS; ++i) {
                 const int left = 8 + (i / 4) * (gfx.width() / 2);
                 auto label = std::to_string(i + 1) + " " + (v.encoders[i].empty() ? "-" : v.encoders[i]);
@@ -232,8 +238,11 @@ void draw_polyphonic(IGfx& gfx, const viewmodel::PolyView& v, const platform::Ex
                     if (v.playing_step == v.editor.bar * LAB_STEPS + j)
                         gfx.fillRect(x, 126, cell-2, 2, colors.foreground);
                 }
-            } else row(3, v.cc >= 0 ? "MIDI Ch " + std::to_string(track.channel) + " CC " +
-                std::to_string(v.cc) + "  |  B Encoders" : "H Learn MIDI CC  |  B Encoders", colors.secondary);
+            } else {
+                const auto midi = v.cc >= 0 ? "MIDI Ch " + std::to_string(track.channel) + " CC " +
+                    std::to_string(v.cc) : zero_keys::label("poly_kit.cc_learn", "H") + " Learn MIDI CC";
+                row(3, midi + "  |  " + zero_keys::label("poly_kit.encoder_view", "B") + " Encoders", colors.secondary);
+            }
         }
     } else if (v.card == PolyCard::Patterns) {
         if (v.naming) {
@@ -259,9 +268,10 @@ void draw_polyphonic(IGfx& gfx, const viewmodel::PolyView& v, const platform::Ex
         row(0, v.naming ? v.prompt : v.name.empty() ? "Untitled project" : v.name);
         row(1, v.naming ? v.name + "_" : "1 Save   2 Save As   3 Open");
         row(2, v.naming ? "Enter accept   Esc cancel" : "4 Groove demo   D Example song");
-        if (!v.naming) {
-            row(3, "F Filter Sweep   N New   L Legacy");
-        }
+        if (!v.naming)
+            row(3, zero_keys::label("poly_files.filter_sweep", "F") + " Filter Sweep   " +
+                zero_keys::label("poly_files.new_project", "N") + " New   " +
+                zero_keys::label("poly_files.legacy", "L") + " Legacy");
     }
     std::string playback = v.song ? "Song" : "Pattern";
     if (v.sounding_entry >= 0) playback += " #" + std::to_string(v.sounding_entry + 1);
