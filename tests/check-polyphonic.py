@@ -202,8 +202,8 @@ poly_edit.step_right=Right
 
 def inspect(project):
     text = project.read_text()
-    assert text.startswith("ZEROACID POLYPHONIC 3\nsong 125 60 1 ")
-    a, b, drums = (text.split(f"notes {t}\n")[1].split("end\n")[0] for t in "abc")
+    assert text.startswith("ZEROACID POLYPHONIC 5\nsong 125 60 1 ")
+    a, b, drums = (text.split(f"notes {t}\n")[1].split("end\n")[0] for t in "123")
     assert "track a melody amy 31 100 0 1 0 0 Bass" in text
     assert "track b melody amy 135 75 0 2 55 0 Chords" in text
     assert "track c drum 6w6 0 80 0 10 65 0 Drums" in text
@@ -229,7 +229,7 @@ def run(trial, master):
         trial.keys("3", "z", "Right", "Right", "Right", "Right", "q", "h", "s", "j", "s")
         trial.keys("a", "a", "a", "a", "2", "4", "4", "z", "b", "q", "h", "s", "j")
         trial.card(2)  # Edit -> Live -> Mix.
-        trial.keys("7", "7", "f", *("7" for _ in range(5)))
+        trial.keys("f", "7", "7", "f", *("7" for _ in range(5)))
         trial.card(1)
         trial.keys("8", "f", "8", "8", "f", "7")
         trial.keys("Ctrl+e", "1", "5", "space")
@@ -272,8 +272,6 @@ def run(trial, master):
                 time.sleep(.025)
             trial.keys("Ctrl+e")
             trial.card(2)
-            if engine == 0:
-                trial.keys("f")
             trial.keys("8")
             trial.keys("Ctrl+e")
         trial.keys("Ctrl+r", "space", "Ctrl+s", *"roundtrip", "Return")
@@ -315,7 +313,7 @@ def run_dense(trial, master):
             trial.enter()
             trial.keys("Alt+l", "4", "Ctrl+e", "6")
             trial.card(2)
-            trial.keys(*(["8"] * index))
+            trial.keys("f", *(["8"] * index))
             trial.card(4)  # Mix -> Auto.
             trial.keys("f", "g", "h", "8", "8", "8", "d", "h", "7", "7", "7")
             trial.keys("Ctrl+e", "space", "Ctrl+r")
@@ -357,9 +355,8 @@ def navigation(trial):
             def pitch_velocity(notes):
                 return [tuple(map(int, line.split()[-2:])) for line in notes.splitlines()
                         if line.startswith("note ")]
-            old = shipped.read_text().split("track a ", 1)[1].split("end\n", 1)[0]
-            after = (data.split("notes a\n", 1)[1] if "notes a\n" in data else
-                     data.split("track a ", 1)[1]).split("end\n", 1)[0]
+            old = shipped.read_text().split("notes 1\n", 1)[1].split("end\n", 1)[0]
+            after = data.split("notes 1\n", 1)[1].split("end\n", 1)[0]
             assert pitch_velocity(after) == pitch_velocity(old) + [(49, 96)], label
             trial.keys("Ctrl+q")
 
@@ -390,7 +387,7 @@ def song_variation(trial):
     ]
     main = text.split("pattern 0 1 2 Main\n")[1].split("endpattern\n")[0]
     custom = text.split("pattern 4 5 2 CUSTOM\n")[1].split("endpattern\n")[0]
-    for track in ("a", "c"):
+    for track in ("1", "3"):
         assert main.split(f"notes {track}\n")[1].split("end\n")[0] != custom.split(f"notes {track}\n")[1].split("end\n")[0]
     with trial.launch("reopen"):
         trial.enter()
@@ -415,7 +412,9 @@ def song_variation(trial):
 
 def dense_song(trial, master):
     example = trial.asset_project("arrangement-demo").read_text()
-    tracks = example.split("pattern ", 1)[0].splitlines()[2:]
+    tracks = [line for line in example.splitlines() if line.startswith("track ")]
+    for kit in ("6w6", "8w8", "9w9"):
+        tracks.extend([f"kit c {kit}", "endkit"])
     dense = ["ZEROACID POLYPHONIC 3", "song 240 55 1 3841 3 0 1 1 0 2 2", *tracks]
     for slot in range(2):
         dense.append(f"pattern {slot} {slot+1} 8 DENSE{slot+1}")
@@ -481,7 +480,7 @@ def parameters(trial, master):
         trial.keys("Ctrl+w", "Ctrl+x", "Ctrl+r", "Space", "Ctrl+s", *"roundtrip", "Return")
         trial.wait(trial.project.exists, "save automation write")
         text = trial.project.read_text()
-        assert text.startswith("ZEROACID POLYPHONIC 4\n")
+        assert text.startswith("ZEROACID POLYPHONIC 5\n")
         assert "base cutoff 0 49" in text and "cc cutoff 0 71" in text, text[:1500]
         def cutoff_points(data):
             return [line for line in data.splitlines() if line.startswith("auto cutoff ")]
@@ -501,6 +500,158 @@ def parameters(trial, master):
         trial.keys("Ctrl+q")
 
 
+def drain_output(fd):
+    result = bytearray()
+    while True:
+        try:
+            chunk = os.read(fd, 4096)
+            if not chunk:
+                return bytes(result)
+            result.extend(chunk)
+        except BlockingIOError:
+            return bytes(result)
+
+
+def multitrack(trial, master, output_fd):
+    with trial.launch("multitrack-edit"):
+        trial.enter()
+        trial.keys("Ctrl+y", "n", *"lead", "Return", "k", "f", "f", "f", "7", "7", "f", "8")
+        trial.keys("Alt+1", "Alt+2", "Ctrl+e", "z", "Right", "x")
+        trial.keys("Ctrl+a", "h", "8")
+        trial.keys("1", "Ctrl+e", "z", "Right", "b", "2", "v", "Right", "c")
+        trial.keys("6", "Ctrl+g", "Ctrl+y", "m", *"external", "Return")
+        trial.keys("Ctrl+m", "f", "8", "u", "u")
+        trial.wait(lambda: "Groovebox MIDI output opened" in trial.log.read_text(), "MIDI output")
+        trial.keys("5", "Alt+1")
+        os.write(master, bytes((0x93, 65, 104, 0xb3, 64, 127, 0x83, 65, 0)))
+        time.sleep(.36)
+        os.write(master, bytes((0xb3, 64, 0)))
+        time.sleep(.12)
+        trial.keys("Space", "Ctrl+t", "h", "Ctrl+p")
+        trial.keys("Ctrl+s", *"roundtrip", "Return")
+        trial.wait(trial.project.exists, "saved multitrack arrangement")
+        trial.keys("Ctrl+q")
+    text = trial.project.read_text()
+    assert "slot 3 4 4 0 0 -10" in text, text[:1200]
+    assert "track e melody midi" in text and "notes 5\nnote" in text, text
+    assert " 65 104\n" in text and "auto level " in text and "sync 2 " in text, text
+    assert text.index("slot 3 4 ") < text.index("slot 2 3 ")
+    drain_output(output_fd)
+    with trial.launch("reopen"):
+        trial.enter()
+        trial.keys("Ctrl+o", "3", "Down", "Return", "Ctrl+s")
+        trial.wait(lambda: "Saved ROUNDTRIP" in trial.log.read_text(), "reopened multitrack project")
+        trial.wait(lambda: "Groovebox MIDI output opened" in trial.log.read_text(), "reopened output")
+        trial.keys("Ctrl+r")
+        trial.wait(trial.recording_ready, "complete multitrack WAV", timeout=10)
+        profile_rss(trial)
+        trial.keys("Ctrl+q")
+    assert text == trial.project.read_text()
+    data = drain_output(output_fd)
+    assert b"\xfa" in data and b"\xfc" in data and 0xf8 in data, data
+    assert bytes((0x93, 65, 104)) in data and bytes((0x83, 65, 0)) in data, data
+    assert data.index(bytes((0x93, 65, 104))) < data.index(bytes((0x83, 65, 0))), data
+    (recording,) = trial.wavs.glob("*.wav")
+    trial.capture(recording)
+    with wave.open(str(recording), "rb") as wav:
+        raw = wav.readframes(wav.getnframes())
+        stereo = array.array("h", raw)
+        assert any(left != right for left, right in zip(stereo[::2], stereo[1::2]))
+        if not trial.user:
+            assert raw in (trial.root / "reopen.pcm").read_bytes()
+    print(f"Multitrack loopback: {data.count(bytes((0xf8,)))} clock bytes, note received and released")
+
+
+def profile_multitrack(trial, master, output_fd, destination, heavy):
+    # Hold the next chord while releasing the last one, and interleave drum
+    # events and automation. All four or six local tracks run for eight bars.
+    parts = [
+        ("a", "amy", 31, 1, 8 if heavy else 2, -20, "Bass"),
+        ("b", "amy", 135, 2, 4, 20, "Chords"),
+        ("c", "6w6", 0, 10, 0, 0, "Drums"),
+        ("d", "amy", 4, 3, 2, -12, "Lead"),
+        ("e", "midi", 0, 4, 0, 0, "External"),
+    ]
+    if heavy:
+        parts.extend([("f", "amy", 14, 6, 2, 25, "Keys"),
+                      ("g", "9w9", 0, 7, 0, 12, "Drums Two")])
+    tracks = [f"tracks {len(parts)} {len(parts)+1}"]
+    pattern = ["pattern 0 1 8 PROFILE"]
+    note_id = 1
+    for i, (symbol, engine, patch, channel, voices, pan, name) in enumerate(parts):
+        drum = engine in ("6w6", "9w9")
+        second = int(engine == "9w9")
+        tracks.extend([f"slot {i} {i+1} {voices} {second} 0 {pan}",
+                       f"track {symbol} {'drum' if drum else 'melody'} {engine} {patch} 68 0 {channel} 60 0 {name}"])
+        if engine == "midi":
+            tracks.append(f"output {destination} 4 0 0 1 7 10 74")
+        kit_ids = ("6w6", "8w8", "9w9") if drum else (engine,)
+        for kit in kit_ids:
+            tracks.extend([f"part {symbol} {kit}", "endkit",
+                           f"controls {symbol} {kit} 0", "endcontrols"])
+        pattern.append(f"notes {i+1}")
+        counter = 0
+        for step in range(128):
+            if drum:
+                notes = (36, 38, 42, 46, 50) if not second else (36, 38, 42, 46, 47, 50, 51, 49)
+            elif engine == "midi":
+                notes = (60 + step % 7, 64 + step % 7)
+            elif step % 2 == 0:
+                notes = tuple(40 + i * 4 + n * 3 + step % 12 for n in range(voices))
+            else:
+                notes = ()
+            for pitch in notes:
+                pattern.append(f"note {counter} {note_id} {step*24000} {1 if drum else 43600 if voices else 18000} {pitch} 74")
+                note_id += 1
+                counter += 1
+        pattern.append("end")
+        for kit in kit_ids:
+            pattern.append(f"part {symbol} {kit}")
+            if kit == engine:
+                automation = "mix_level" if drum else "cc1" if kit == "midi" else "pan"
+                pattern.extend(f"auto {automation} 0 {step} {35 + step % 51}" for step in range(0, 128, 3))
+            pattern.append("endkit")
+    tracks.append(f"sync 2 {destination}")
+    pattern.extend(["endpattern", "entry 1 1"])
+    trial.project.parent.mkdir(parents=True)
+    trial.project.write_text("\n".join(["ZEROACID POLYPHONIC 5",
+        f"song 200 55 1 {note_id} 2 0 1 1 0 1 1", *tracks, *pattern]) + "\n")
+    if trial.user:
+        for path in (trial.root / "data", trial.root / "data/zeroacid", trial.project.parent, trial.project):
+            os.chown(path, trial.user.pw_uid, trial.user.pw_gid)
+
+    with trial.launch("heavy-multitrack" if heavy else "four-local-tracks"):
+        trial.enter()
+        trial.keys("Ctrl+o", "3", *"roundtrip", "Return")
+        trial.wait(lambda: "Loaded ROUNDTRIP" in trial.log.read_text(), "profile project")
+        trial.wait(lambda: "Groovebox MIDI output opened" in trial.log.read_text(), "profile MIDI output")
+        trial.keys("Ctrl+i", "g", "h")
+        os.write(master, bytes((0xb0, 71, 55)))
+        time.sleep(.12)
+        trial.keys("Ctrl+r", "Ctrl+w")
+        started = time.monotonic()
+        output = bytearray()
+        for i in range(133):
+            note = 48 + i % 5
+            os.write(master, bytes((0xb0, 71, i % 127, 0x90, note, 90, 0x99, 36, 85)))
+            if i % 28 == 0:
+                trial.keys("Ctrl+y", "Alt+2", "Alt+1", "Ctrl+i")
+            time.sleep(.034)
+            os.write(master, bytes((0x80, note, 0, 0x89, 36, 0)))
+            time.sleep(.028)
+            output.extend(drain_output(output_fd))
+        trial.wait(trial.recording_ready, "profile capture", timeout=12)
+        output.extend(drain_output(output_fd))
+        print(f"Profile activity {time.monotonic()-started:.3f}s, MIDI output {len(output)} bytes", flush=True)
+        assert output.count(0xf8) >= 700 and 0xfa in output and 0xfc in output, len(output)
+        profile_rss(trial)
+        trial.keys("Ctrl+w", "Ctrl+q", "Ctrl+q")
+    (recording,) = trial.wavs.glob("*.wav")
+    trial.capture(recording)
+    assert "MIDI output overflows: 0" in trial.log.read_text()
+    assert "MIDI worker overflows: 0" in trial.log.read_text()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("binary", type=lambda value: str(Path(value).resolve()))
@@ -510,6 +661,8 @@ def main():
     mode.add_argument("--song", action="store_true", help="Arrange a variation and capture the reopened song")
     mode.add_argument("--dense-song", action="store_true", help="Profile two dense eight-bar patterns")
     mode.add_argument("--parameters", action="store_true", help="Exercise sound controls, dense CC write and Legacy")
+    mode.add_argument("--profile-multitrack", choices=("four", "heavy"))
+    mode.add_argument("--multitrack", action="store_true")
     mode.add_argument("--keys-only", action="store_true", help="Check the default and remapped card navigation")
     parser.add_argument("--physical-midi", action="store_true",
                         help="Require the CH345 adapter after reopening on the Zero")
@@ -521,13 +674,25 @@ def main():
     tty.setraw(slave)
     if user:
         os.chown(os.ttyname(slave), user.pw_uid, user.pw_gid)
+    output_master, output_slave = pty.openpty()
+    tty.setraw(output_slave)
+    os.set_blocking(output_master, False)
+    if user:
+        os.chown(os.ttyname(output_slave), user.pw_uid, user.pw_gid)
     try:
         with tempfile.TemporaryDirectory(prefix="zeroacid-poly-") as temp:
             root = Path(temp)
             source = Path(__file__).resolve().with_name("polyphonic-sdl-input.c")
             with (DeviceKeyboard() if user else DesktopKeyboard(root, source)) as keyboard:
                 trial = Trial(root, options.binary, keyboard, user, os.ttyname(slave), options.physical_midi)
-                if options.parameters:
+                if options.profile_multitrack:
+                    profile_multitrack(trial, master, output_master, os.ttyname(output_slave),
+                                       options.profile_multitrack == "heavy")
+                elif options.multitrack:
+                    config = trial.config.read_text().replace("[external]\n", f"[external]\ndestination={os.ttyname(output_slave)}\n")
+                    trial.config.write_text(config)
+                    multitrack(trial, master, output_master)
+                elif options.parameters:
                     parameters(trial, master)
                 elif options.keys_only:
                     navigation(trial)
@@ -539,6 +704,8 @@ def main():
     finally:
         os.close(master)
         os.close(slave)
+        os.close(output_master)
+        os.close(output_slave)
 
 
 if __name__ == "__main__":

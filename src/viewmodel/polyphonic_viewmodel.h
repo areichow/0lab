@@ -17,6 +17,11 @@ struct PolyView {
     std::array<uint8_t, LAB_TRACKS> order{};
     unsigned track_count = 0, oscillators = 0, voices = 0;
     int track_position = 0;
+    float peak = 0;
+    unsigned clipped_frames = 0;
+    int sync_mode = 0;
+    bool shared_input = false;
+    std::string sync_output;
     bool track_overview = true;
     int base_value = 0, effective_value = 0, parameter_position = 0, parameter_count = 0;
     bool automatic = false, overridden = false, writing = false, encoder_view = false;
@@ -55,7 +60,7 @@ public:
     PolyView snapshot();
 
 private:
-    enum class File { None, SaveAs, Load, Create, Duplicate, Rename, NewSynth, NewDrum, DuplicateTrack, RenameTrack };
+    enum class File { None, SaveAs, Load, Create, Duplicate, Rename, NewSynth, NewDrum, NewMidi, DuplicateTrack, RenameTrack };
     void save(bool replace);
     void load(std::string_view demo);
     void name_pattern();
@@ -78,7 +83,7 @@ private:
     LabEditor editor_{};
     PolyCard card_ = PolyCard::Edit;
     int parameter_ = 0, scope_ = 0, entry_ = 0;
-    int edit_field_ = 0, mix_field_ = 0, time_field_ = 0;
+    int edit_field_ = 0, mix_field_ = 0, time_field_ = 0, midi_field_ = 0;
     bool encoder_view_ = false, track_overview_ = true;
     uint32_t selected_id_ = 1;
     int copied_point_ = -1;

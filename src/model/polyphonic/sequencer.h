@@ -18,6 +18,7 @@ typedef struct {
 typedef struct {
     LabDeadline deadlines[LAB_NOTES];
     uint16_t sequence[128];
+    bool monitor_blocked;
     bool held[LAB_SOURCES][128], sustained[128], pedal;
 } LabPlayback;
 
@@ -42,6 +43,7 @@ typedef struct {
     LabOutput output, drum_control;
     bool (*prepare_kit)(void*, int, EngineId);
     bool (*can_allocate)(void*, int, int, int);
+    void (*transport_output)(void*, bool playing, int entry);
     void (*midi_cc)(void*, int channel, int cc, int value);
     void *context;
 } LabSequencer;

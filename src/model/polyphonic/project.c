@@ -14,6 +14,7 @@ void lab_project_init(LabProject *p)
     p->bpm = 120;
     p->swing = 50;
     p->midi = 1;
+    p->explicit_tracks = true;
     p->next_id = p->next_pattern = 1;
     lab_pattern_create(p, -1, "Pattern 1", 2);
     p->playback_id = p->patterns[0].id;
@@ -26,7 +27,7 @@ void lab_project_init(LabProject *p)
     for (int t = 0; t < LAB_INITIAL_TRACKS; ++t) {
         p->order[t] = t;
         p->tracks[t].id = t + 1;
-        p->tracks[t].voices = t == LAB_DRUM ? 0 : LAB_VOICES;
+        p->tracks[t].voices = t == LAB_DRUM ? 0 : t == 0 ? LAB_DEFAULT_BASS_VOICES : LAB_VOICES;
     }
 }
 
@@ -133,6 +134,15 @@ int lab_track_add(LabProject *p, EngineId engine, const char *name, int source)
         if (p->tracks[p->order[i]].channel) channels |= 1u << p->tracks[p->order[i]].channel;
     track.channel = 1;
     while (channels & (1u << track.channel)) ++track.channel;
+    if (engine == ENGINE_MIDI) {
+        if (source < 0) {
+            const uint8_t defaults[] = {1, 7, 10, 74};
+            memcpy(track.send_cc, defaults, sizeof defaults);
+        }
+        track.output[0] = 0;
+        track.send_channel = track.channel;
+        track.monitor = 0;
+    }
     track.solo = 0;
     track.id = p->next_track++;
     strcpy(track.name, name);
@@ -480,9 +490,21 @@ int lab_parameter_default(const LabProject *p, int track, int parameter)
     return lab_descriptor(p, track)->parameters[parameter].initial;
 }
 
+int lab_mix_level_index(const InstrumentDescriptor *d)
+{
+    return d->engine == ENGINE_MIDI ? -1 : d->kind == TRACK_DRUM ? (int)d->parameter_count - 2 : AMY_PARAM_LEVEL;
+}
+
+int lab_mix_pan_index(const InstrumentDescriptor *d)
+{
+    return d->engine == ENGINE_MIDI ? -1 : (int)d->parameter_count - 1;
+}
+
 int lab_parameter_base(const LabProject *p, int track, int parameter)
 {
-    if (p->tracks[track].engine == ENGINE_AMY && parameter == AMY_PARAM_LEVEL) return p->tracks[track].level;
+    const InstrumentDescriptor *d = lab_descriptor(p, track);
+    if (parameter == lab_mix_level_index(d)) return p->tracks[track].level;
+    if (parameter == lab_mix_pan_index(d)) return p->tracks[track].pan + 50;
     int raw = lab_base_const(p, track)[parameter];
     return raw ? raw - 1 : lab_parameter_default(p, track, parameter);
 }
@@ -546,6 +568,36 @@ int lab_encoder_parameter(const LabProject *p, int track, int index)
     return -1;
 }
 
+bool lab_port_valid(const char port[LAB_MIDI_PORT])
+{
+    const char *end = memchr(port, 0, LAB_MIDI_PORT);
+    return end && strcmp(port, "-") &&
+           strspn(port, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_:/.-") ==
+           (size_t)(end - port);
+}
+
+bool lab_output_valid(const LabProject *p, int t)
+{
+    const LabTrack *track = &p->tracks[t];
+    if (track->engine != ENGINE_MIDI)
+        return !track->output[0] && !track->send_channel && !track->monitor && !track->program;
+    if (!lab_port_valid(track->output) || track->send_channel < 1 || track->send_channel > 16 ||
+        track->monitor > 1 || track->program > 128 || track->voices || track->kit_slot) return false;
+    for (int i = 0; i < LAB_MIDI_CCS; ++i) {
+        if (!lab_cc_allowed(track->send_cc[i])) return false;
+        for (int j = 0; j < i; ++j)
+            if (track->send_cc[i] == track->send_cc[j]) return false;
+    }
+    if (!track->output[0]) return true;
+    for (int other = 0; other < LAB_TRACKS; ++other) {
+        const LabTrack *candidate = &p->tracks[other];
+        if (other != t && candidate->id && candidate->engine == ENGINE_MIDI &&
+            candidate->send_channel == track->send_channel &&
+            !strncmp(candidate->output, track->output, LAB_MIDI_PORT)) return false;
+    }
+    return true;
+}
+
 bool lab_cc_allowed(int cc)
 {
     return cc >= 0 && cc < 120 && cc != 64;
@@ -593,7 +645,9 @@ bool lab_project_valid(const LabProject *p)
         p->entry_count < 0 || p->entry_count > LAB_ENTRIES || p->bpm < 40 || p->bpm > 240 ||
         p->swing < 50 || p->swing > 75 || !p->next_id ||
         (p->midi != 0 && p->midi != 1)) return false;
-    if (!p->track_count || p->track_count > LAB_TRACKS || !p->next_track) return false;
+    if (!p->track_count || p->track_count > LAB_TRACKS || !p->next_track ||
+        p->sync_mode > 2 || !lab_port_valid(p->sync_output) ||
+        (p->sync_mode && !p->sync_output[0])) return false;
     unsigned slots = 0, drum_slots = 0;
     for (int i = 0; i < p->track_count; ++i) {
         const unsigned slot = p->order[i];
@@ -607,21 +661,25 @@ bool lab_project_valid(const LabProject *p)
         const TrackKind kind = track->kind;
         if (!(slots & (1u << t)) || track->id >= p->next_track || lab_track_find(p, track->id) != t ||
             !d || d->kind != kind || !track_name_valid(track->name) ||
-            track->level < 0 || track->level > 100 || track->mute < 0 || track->mute > 1 || track->solo < 0 || track->solo > 1 ||
+            track->level < 0 || track->level > 100 || track->pan < -50 || track->pan > 50 || track->mute < 0 || track->mute > 1 || track->solo < 0 || track->solo > 1 ||
             track->channel < 1 || track->channel > 16 ||
             (track->swing && (track->swing < 50 || track->swing > 75))) return false;
         bool patch_valid = false;
         for (unsigned i = 0; i < d->patch_count; ++i) patch_valid |= track->patch == d->patches[i].id;
-        if (!patch_valid || track->lane_mutes >> DRUM_LANES ||
+        if (!patch_valid || !lab_output_valid(p, t) || track->lane_mutes >> DRUM_LANES ||
             (kind == TRACK_MELODIC && track->lane_mutes)) return false;
         if (kind == TRACK_DRUM) {
             if (track->voices || track->kit_slot < 0 || track->kit_slot >= LAB_DRUM_INSTANCES ||
                 drum_slots & (1u << track->kit_slot)) return false;
             drum_slots |= 1u << track->kit_slot;
         }
+        if (track->engine == ENGINE_MIDI) {
+            for (int i = 0; i < AMY_PARAMS; ++i)
+                if (p->synth_base[t][i] && (i >= LAB_MIDI_CCS || p->synth_base[t][i] > 128)) return false;
+        }
         if (track->engine == ENGINE_AMY) {
             if (track->kit_slot || !lab_resources_fit(p, t, track->patch, track->voices)) return false;
-            if (p->synth_base[t][AMY_PARAM_LEVEL]) return false;
+            if (p->synth_base[t][AMY_PARAM_LEVEL] || p->synth_base[t][AMY_PARAM_PAN]) return false;
             for (int i = 1; i < AMY_PARAMS; ++i) {
                 const int value = p->synth_base[t][i] - 1;
                 if (value >= 0 && (!amy_parameter_available(track->patch, i) ||

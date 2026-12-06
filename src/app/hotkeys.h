@@ -46,7 +46,7 @@ class Hotkeys {
         {"poly_edit", "octave_bar_down", "Shift+K"}, {"poly_edit", "octave_bar_up", "Shift+L"},
         {"poly_mix", "mute", "G"}, {"poly_mix", "solo", "S"},
         {"poly_mix", "track_overview", "H"}, {"poly_mix", "track_new_synth", "N"},
-        {"poly_mix", "track_new_drum", "D"}, {"poly_mix", "track_duplicate", "J"},
+        {"poly_mix", "track_new_drum", "D"}, {"poly_mix", "track_new_midi", "M"}, {"poly_mix", "track_duplicate", "J"},
         {"poly_mix", "track_rename", "R"}, {"poly_mix", "track_delete", "Backspace"},
         {"poly_mix", "track_up", "K"}, {"poly_mix", "track_down", "L"}, {"poly_timing", "inherit", "G"},
         {"poly_kit", "parameter_next", "G"}, {"poly_kit", "parameter_previous", "Shift+G"},
@@ -54,14 +54,14 @@ class Hotkeys {
         {"poly_auto", "parameter_next", "G"}, {"poly_auto", "parameter_previous", "Shift+G"},
         {"poly_auto", "step_left", "A"}, {"poly_auto", "step_right", "D"}, {"poly_auto", "bar", "S"},
         {"poly_auto", "point_add", "H"}, {"poly_auto", "point_copy", "C"}, {"poly_auto", "point_paste", "V"}, {"poly_auto", "point_remove", "Backspace"},
-        {"poly_midi", "enable_midi", "M"}, {"poly_midi", "parameter_next", "G"},
+        {"poly_midi", "enable_midi", "M"}, {"poly_midi", "midi_sync", "U"}, {"poly_midi", "parameter_next", "G"},
         {"poly_midi", "parameter_previous", "Shift+G"}, {"poly_midi", "cc_learn", "H"},
         {"poly_midi", "cc_clear", "Backspace"},
         {"poly_kit", "cc_learn", "H"}, {"poly_kit", "cc_clear", "Shift+Backspace"},
         {"poly_kit", "encoder_view", "B"}, {"poly_kit", "bank_next", "K"},
         {"poly_kit", "bank_previous", "J"},
         {"poly_files", "save", "1"}, {"poly_files", "save_as", "2"},
-        {"poly_files", "load", "3"}, {"poly_files", "demo", "4"}, {"poly_files", "example_song", "D"}, {"poly_files", "filter_sweep", "F"},
+        {"poly_files", "load", "3"}, {"poly_files", "demo", "4"}, {"poly_files", "example_song", "D"}, {"poly_files", "filter_sweep", "F"}, {"poly_files", "multitrack_demo", "M"},
         {"poly_edit", "rotate_right", "Alt+F"}, {"poly_edit", "rotate_left", "Alt+V"},
         {"poly_edit", "bar_previous", "Shift+S"}, {"poly_auto", "bar_previous", "Shift+S"},
         {"poly_patterns", "pattern_previous", "A"}, {"poly_patterns", "pattern_next", "D"},
@@ -347,6 +347,7 @@ private:
         if (action == "instrument") return "Instrument";
         if (action == "automation") return "Automation";
         if (action == "midi") return "MIDI routing";
+        if (action == "midi_sync") return "Cycle clock and transport on this port";
         if (action == "write_automation") return "Toggle automation write";
         if (action == "resume_automation") return "Resume stored automation";
         if (action == "cc_learn") return "Learn MIDI CC";
@@ -354,6 +355,7 @@ private:
         if (action == "encoder_view") return "Show encoder assignments";
         if (action == "bank_next") return "Next encoder bank";
         if (action == "bank_previous") return "Previous encoder bank";
+        if (action == "multitrack_demo") return "Open multitrack example";
         if (action == "filter_sweep") return "Open Filter Sweep example";
         if (action == "new_project") return "New project";
         if (action == "files") return "Project files";

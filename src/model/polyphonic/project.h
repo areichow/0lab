@@ -12,7 +12,7 @@ enum { LAB_SYNTHS = 2, LAB_TRACKS = 8, LAB_DRUM = 2, LAB_INITIAL_TRACKS = 3,
        LAB_DRUM_INSTANCES = 2, LAB_KIT_BANKS = DRUM_KITS * LAB_DRUM_INSTANCES, LAB_AUTOMATION = 512, LAB_STEPS = 16, LAB_BARS = 8, LAB_NOTES = 2304,
        LAB_PATTERN_NOTES = 6144, LAB_MELODIC_NOTES = 768, LAB_PATTERNS = 16, LAB_ENTRIES = 64, LAB_REPEATS = 32,
        LAB_STEP = PHRASE_BEAT / 4, LAB_BAR = LAB_STEPS * LAB_STEP,
-       LAB_ENCODERS = 8, LAB_VOICES = 4, LAB_MAX_TRACK_VOICES = 8, LAB_MAX_VOICES = 20, LAB_OSCS = 128 };
+       LAB_MIDI_PORT = 48, LAB_MIDI_CCS = 4, LAB_ENCODERS = 8, LAB_VOICES = 4, LAB_DEFAULT_BASS_VOICES = 2, LAB_MAX_TRACK_VOICES = 8, LAB_MAX_VOICES = 16, LAB_OSCS = 104 };
 
 typedef struct {
     uint32_t id; /* Zero denotes a vacant slot. */
@@ -37,7 +37,10 @@ typedef struct {
     EngineId engine;
     uint32_t id, lane_mutes;
     int voices, kit_slot, solo;
-    int patch, level, mute, channel, swing;
+    int patch, level, pan, mute, channel, swing;
+    char output[LAB_MIDI_PORT];
+    uint8_t send_channel, monitor, program; /* Program zero disables Program Change. */
+    uint8_t send_cc[LAB_MIDI_CCS];
 } LabTrack;
 
 typedef struct {
@@ -65,9 +68,10 @@ typedef struct {
 
 typedef struct {
     int bpm, swing, midi, edit, entry_count;
-    bool song_loop, song_mode;
+    bool song_loop, song_mode, explicit_tracks;
     uint32_t next_id, next_pattern, playback_id, next_track;
-    uint8_t track_count, order[LAB_TRACKS];
+    uint8_t track_count, order[LAB_TRACKS], sync_mode;
+    char sync_output[LAB_MIDI_PORT];
     LabTrack tracks[LAB_TRACKS];
     uint8_t synth_base[LAB_TRACKS][AMY_PARAMS];
     uint8_t base[LAB_KIT_BANKS][DRUM_CONTROLS]; /* Zero means factory; otherwise value + 1. */
@@ -115,10 +119,14 @@ void lab_automation_values(const LabKit *, const uint8_t *base, unsigned paramet
 const InstrumentDescriptor *lab_descriptor(const LabProject *, int track);
 bool lab_parameter_available(const LabProject *, int track, int parameter);
 int lab_parameter_base(const LabProject *, int track, int parameter);
+int lab_mix_level_index(const InstrumentDescriptor *);
+int lab_mix_pan_index(const InstrumentDescriptor *);
 int lab_parameter_default(const LabProject *, int track, int parameter);
 LabKit *lab_parameter_lane(LabProject *, int track, int slot);
 int lab_control_bank_count(const LabProject *, int track);
 int lab_encoder_parameter(const LabProject *, int track, int index);
+bool lab_port_valid(const char port[LAB_MIDI_PORT]);
+bool lab_output_valid(const LabProject *, int track);
 bool lab_cc_allowed(int cc);
 bool lab_cc_valid(const LabProject *);
 bool lab_project_valid(const LabProject *);

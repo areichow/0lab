@@ -166,7 +166,7 @@ void BaseViewModel::shutdown_audio() {
     playback_.reset();
     io_.reset();
     pattern_.with_polyphonic([](auto& session) {
-        std::fprintf(stderr, "Polyphonic input overflows: %u\n", session.overflows());
+        std::fprintf(stderr, "Polyphonic input overflows: %u\nGroovebox MIDI output overflows: %u\n", session.overflows(), session.midi_output_overflows());
         session.panic();
     });
     recording_.finish();

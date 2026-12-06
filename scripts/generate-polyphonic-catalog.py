@@ -104,6 +104,8 @@ def generate():
             unit = '' if options else 'pot'
             print(f'    {{"{key}", "{label}", "{unit}", 0, {maximum}, {initial[key]}, '
                   f'{values}, {note}, true, {handles[key]}}},')
+        print('    {"mix_level", "Track level", "%", 0, 100, 80, 0, 0, true, MIX_NATIVE_LEVEL},')
+        print('    {"pan", "Pan", "", 0, 100, 50, 0, 0, true, MIX_NATIVE_PAN},')
         print('};')
 
 if __name__ == '__main__':

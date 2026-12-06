@@ -1,8 +1,8 @@
 # ZeroAcid
 
-ZeroAcid is a keyboard groovebox for CardputerZero and desktop. It opens a blank project with two four-voice AMY tracks, a drum track, a pattern bank, and a song arrangement. Edit Juno and DX7 sounds while playing, record parameter automation from the keyboard, MIDI CC, or Grove 8Encoder, and capture the master mix to WAV.
+ZeroAcid is a keyboard groovebox for CardputerZero and desktop. It opens a blank project with bass, chords, and drums. Add AMY, Schwung, and external MIDI tracks in an eight-slot project, arrange patterns into songs, automate the stereo mixer and instrument controls, and record the master to WAV.
 
-Press **Ctrl+O, F, Space** to play the Filter Sweep example. **Ctrl+I** opens Instrument, **Ctrl+A** opens Auto, **Ctrl+M** opens MIDI, and **Ctrl+U** opens device setup. **Esc** shows the current shortcuts. [Groovebox walkthrough and parameter reference](docs/polyphonic.md)
+Press **Ctrl+O, M, Space** to play the multitrack example. **Ctrl+Y** opens Mix, and **Alt+1/Alt+2** select tracks. **Ctrl+I** opens Instrument, **Ctrl+A** opens Auto, **Ctrl+M** opens MIDI, and **Ctrl+U** opens device setup. **Esc** shows the current shortcuts. [Groovebox walkthrough and parameter reference](docs/polyphonic.md)
 
 Open **Ctrl+O, L** to use Legacy MiniAcid scenes and press **Ctrl+J** to return. The Legacy keyboard, scene, and ajrAcid sections below describe that workflow.
 
@@ -103,13 +103,13 @@ Save notifications report success or failure. After resolving a write problem, p
 
 Start playback with **Space** and press **Ctrl+R**. The red square in the title indicates capture. Press **Ctrl+R** again, stop transport with **Space**, or exit with **Ctrl+Q** to finalize. Recordings go in the `recordings/` subdirectory of the app data directory as `zeroacid-<timestamp>[-<suffix>].wav`.
 
-Each take is a 44,100 Hz, signed 16-bit mono PCM WAV of the master mix sent to playback, including edits, mutes and effects. A disk or recording-queue error rejects the take and shows an error. CLI export remains available below.
+Each Legacy take is a 44,100 Hz, signed 16-bit mono PCM WAV of the master mix sent to playback, including edits, mutes and effects. A disk or recording-queue error rejects the take and shows an error. CLI export remains available below.
 
 ## Audio and editor access
 
 In Legacy, the editor and sound producer share one MiniAcid instance. Keyboard edits, drawing and waveform reads run on the UI thread under the same engine lock. The producer tries the lock between 256-frame blocks and leaves queued audio available while the UI holds it. The device callback drains a preallocated single-producer queue with no engine access, allocation or file I/O. It fills any shortage with silence and reports missing engine frames after playback closes.
 
-The master format is 44,100 Hz signed 16-bit mono. SDL handles desktop output conversion. On the Zero, miniaudio streams to the default PulseAudio sink. The audio queue holds up to 2,048 rendered frames before output. The backend separately requests three 512-frame periods and logs the negotiated stream and buffer attributes.
+The Legacy master format is 44,100 Hz signed 16-bit mono. Groovebox uses stereo at the same rate. SDL handles desktop output conversion. On the Zero, miniaudio streams to the default PulseAudio sink. The audio queue holds up to 2,048 rendered frames before output. The backend separately requests three 512-frame periods and logs the negotiated stream and buffer attributes.
 
 ## Build and package
 

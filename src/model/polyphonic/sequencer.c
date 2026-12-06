@@ -17,7 +17,7 @@ int lab_playing_step(const LabSequencer *s, int track)
 static bool sounding(const LabPlayback *p, int pitch)
 {
     return p->sequence[pitch] || p->held[LAB_KEYBOARD][pitch] ||
-           p->held[LAB_MIDI][pitch] || p->sustained[pitch];
+           (!p->monitor_blocked && (p->held[LAB_MIDI][pitch] || p->sustained[pitch]));
 }
 
 static void send(LabSequencer *s, int t, int pitch, int velocity)
@@ -215,6 +215,7 @@ void lab_advance(LabSequencer *s, uint64_t frame)
                 if (++s->entry == s->project.entry_count) {
                     if (!s->project.song_loop) {
                         s->playing = false;
+                        if (s->transport_output) s->transport_output(s->context, false, -1);
                         s->song_finished = true;
                         s->entry = -1;
                         break;
@@ -232,6 +233,7 @@ void lab_advance(LabSequencer *s, uint64_t frame)
             if (s->project.song_mode) {
                 /* A take started from stop has no arrangement entry to resume. */
                 s->playing = false;
+                if (s->transport_output) s->transport_output(s->context, false, -1);
                 break;
             }
             next = lab_pattern_find(&s->project, s->project.playback_id);
@@ -307,6 +309,7 @@ void lab_stop(LabSequencer *s)
 {
     if (s->recording >= 0)
         finish_take(s, phrase_unwarp(s->position, s->effective[s->recording]));
+    if (s->playing && s->transport_output) s->transport_output(s->context, false, -1);
     s->armed = s->queued = s->entry = -1;
     s->playing = s->song_finished = s->take_playback = false;
     release_sequence(s);
@@ -334,6 +337,7 @@ bool lab_start_entry(LabSequencer *s, int entry)
                      song ? entry_pattern(s, entry) : lab_pattern_find(&s->project, s->project.playback_id);
     enter_pattern(s, slot, 0);
     if (s->armed >= 0) begin_take(s);
+    if (s->transport_output) s->transport_output(s->context, true, s->entry);
     return true;
 }
 
@@ -475,9 +479,13 @@ bool lab_change_engine(LabSequencer *s, int t, EngineId id)
 {
     const InstrumentDescriptor *d = instrument_descriptor(id);
     LabTrack *track = &s->project.tracks[t];
-    if (!d || d->kind != track->kind || id == track->engine ||
-        s->armed == t || s->recording == t ||
-        (s->prepare_kit && !s->prepare_kit(s->context, track->kit_slot, id))) return false;
+    if (!d || d->kind != TRACK_DRUM || d->kind != track->kind || id == track->engine ||
+        s->armed == t || s->recording == t) return false;
+    const EngineId previous = track->engine;
+    track->engine = id;
+    const bool controls_fit = lab_cc_valid(&s->project);
+    track->engine = previous;
+    if (!controls_fit || (s->prepare_kit && !s->prepare_kit(s->context, track->kit_slot, id))) return false;
     if (s->drum_control) s->drum_control(s->context, LAB_DRUM_RESET, t, 0, 0);
     track->engine = id;
     track->patch = d->patches[0].id;

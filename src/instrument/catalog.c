@@ -7,6 +7,13 @@
 #include "drum_catalog.inc"
 
 #define COUNT(table) (sizeof(table) / sizeof(*(table)))
+static const InstrumentPatch external_patches[] = {{0, "External MIDI"}};
+static const InstrumentParameter external_controls[] = {
+    {"cc1", "MIDI CC 1", "", 0, 127, 0, NULL, 0, true, 0},
+    {"cc2", "MIDI CC 2", "", 0, 127, 0, NULL, 0, true, 1},
+    {"cc3", "MIDI CC 3", "", 0, 127, 0, NULL, 0, true, 2},
+    {"cc4", "MIDI CC 4", "", 0, 127, 0, NULL, 0, true, 3},
+};
 static const InstrumentPatch factory[] = {{0, "Factory kit"}};
 #define KIT(engine, key, name, controls, voices) \
     {engine, key, name, TRACK_DRUM, factory, COUNT(factory), controls, COUNT(controls), voices, COUNT(voices)}
@@ -18,13 +25,18 @@ const InstrumentDescriptor *instrument_descriptor(EngineId id)
         KIT(ENGINE_8W8, "8w8", "8W8", controls_8w8, voices_8w8),
         KIT(ENGINE_9W9, "9w9", "9W9", controls_9w9, voices_9w9),
     };
+    static const InstrumentDescriptor external = {
+        ENGINE_MIDI, "midi", "MIDI", TRACK_MELODIC, external_patches, COUNT(external_patches),
+        external_controls, COUNT(external_controls), NULL, 0
+    };
+    if (id == ENGINE_MIDI) return &external;
     if (id == ENGINE_AMY) return amy_descriptor();
     return id >= ENGINE_6W6 && id <= ENGINE_9W9 ? &drums[id - ENGINE_6W6] : NULL;
 }
 
 const InstrumentDescriptor *instrument_by_id(const char *id)
 {
-    for (int i = ENGINE_AMY; i <= ENGINE_9W9; ++i) {
+    for (int i = ENGINE_AMY; i <= ENGINE_MIDI; ++i) {
         const InstrumentDescriptor *d = instrument_descriptor(i);
         if (!strcmp(d->id, id)) return d;
     }

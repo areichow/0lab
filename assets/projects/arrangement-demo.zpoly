@@ -1,16 +1,35 @@
-ZEROACID POLYPHONIC 3
+ZEROACID POLYPHONIC 5
 song 120 55 1 161 5 0 1 1 0 4 4
+tracks 3 4
+slot 0 1 4 0 0 0
 track a melody amy 31 100 0 1 60 0 Bass
+part a amy
+endkit
+controls a amy 0
+endcontrols
+slot 1 2 4 0 0 0
 track b melody amy 135 100 0 2 50 0 Chords
+part b amy
+endkit
+controls b amy 0
+endcontrols
+slot 2 3 0 0 0 0
 track c drum 6w6 0 80 0 10 65 0 Drums
-kit c 6w6
+part c 6w6
 endkit
-kit c 8w8
+controls c 6w6 0
+endcontrols
+part c 8w8
 endkit
-kit c 9w9
+controls c 8w8 0
+endcontrols
+part c 9w9
 endkit
+controls c 9w9 0
+endcontrols
+sync 0 -
 pattern 0 1 2 Main
-notes a
+notes 1
 note 0 1 0 18000 48 104
 note 1 2 72000 9000 48 89
 note 2 3 144000 9000 55 89
@@ -24,7 +43,9 @@ note 9 10 576000 9000 60 104
 note 10 11 648000 9000 46 89
 note 11 12 744000 9000 43 89
 end
-notes b
+part a amy
+endkit
+notes 2
 note 0 13 0 8000 84 104
 note 1 14 24000 8000 84 89
 note 2 15 48000 8000 84 89
@@ -58,7 +79,9 @@ note 29 42 696000 8000 84 89
 note 30 43 720000 8000 84 89
 note 31 44 744000 8000 84 89
 end
-notes c
+part b amy
+endkit
+notes 3
 note 0 45 0 1 36 114
 note 1 46 0 1 42 67
 note 2 47 48000 1 42 91
@@ -96,23 +119,19 @@ note 33 78 720000 1 36 114
 note 34 79 720000 1 42 91
 note 35 80 744000 1 46 89
 end
-kit c 6w6
+part c 6w6
 auto oh_decay 46 7 22
 auto oh_decay 46 15 127
 auto oh_decay 46 23 30
 auto oh_decay 46 31 120
 endkit
-kit c 8w8
+part c 8w8
 endkit
-kit c 9w9
+part c 9w9
 endkit
-level a
-end
-level b
-end
 endpattern
 pattern 1 2 1 Intro
-notes a
+notes 1
 note 0 1 0 18000 48 104
 note 1 2 72000 9000 48 89
 note 2 3 144000 9000 55 89
@@ -120,7 +139,9 @@ note 3 4 216000 9000 46 89
 note 4 5 264000 9000 48 104
 note 5 6 336000 9000 43 89
 end
-notes b
+part a amy
+endkit
+notes 2
 note 0 13 0 8000 84 104
 note 1 14 24000 8000 84 89
 note 2 15 48000 8000 84 89
@@ -138,23 +159,21 @@ note 13 26 312000 8000 84 89
 note 14 27 336000 8000 84 89
 note 15 28 360000 8000 84 89
 end
-notes c
+part b amy
+endkit
+notes 3
 end
-kit c 6w6
+part c 6w6
 auto oh_decay 46 7 22
 auto oh_decay 46 15 127
 endkit
-kit c 8w8
+part c 8w8
 endkit
-kit c 9w9
+part c 9w9
 endkit
-level a
-end
-level b
-end
 endpattern
 pattern 2 3 4 Variation
-notes a
+notes 1
 note 0 1 0 18000 48 104
 note 1 2 72000 9000 48 89
 note 2 3 144000 9000 55 89
@@ -180,7 +199,9 @@ note 21 90 1344000 9000 72 104
 note 22 91 1416000 9000 58 89
 note 23 92 1512000 9000 55 89
 end
-notes b
+part a amy
+endkit
+notes 2
 note 0 13 0 8000 84 104
 note 1 14 24000 8000 84 89
 note 2 15 48000 8000 84 89
@@ -246,7 +267,11 @@ note 61 122 1464000 8000 84 89
 note 62 123 1488000 8000 84 89
 note 63 124 1512000 8000 84 89
 end
-notes c
+part b amy
+auto level 0 32 55
+auto level 0 48 92
+endkit
+notes 3
 note 0 45 24000 1 36 114
 note 1 46 24000 1 42 67
 note 2 47 72000 1 42 91
@@ -320,25 +345,19 @@ note 69 158 1512000 1 36 114
 note 70 159 1512000 1 42 91
 note 71 160 0 1 46 89
 end
-kit c 6w6
+part c 6w6
 auto oh_decay 46 8 22
 auto oh_decay 46 16 127
 auto oh_decay 46 24 30
 auto oh_decay 46 32 120
 endkit
-kit c 8w8
+part c 8w8
 endkit
-kit c 9w9
+part c 9w9
 endkit
-level a
-end
-level b
-point 32 55
-point 48 92
-end
 endpattern
 pattern 3 4 1 Ending
-notes a
+notes 1
 note 0 1 0 18000 48 104
 note 1 2 72000 9000 48 89
 note 2 3 144000 9000 55 89
@@ -346,7 +365,9 @@ note 3 4 216000 9000 46 89
 note 4 5 264000 9000 48 104
 note 5 6 336000 9000 43 89
 end
-notes b
+part a amy
+endkit
+notes 2
 note 0 13 0 8000 84 104
 note 1 14 24000 8000 84 89
 note 2 15 48000 8000 84 89
@@ -364,7 +385,9 @@ note 13 26 312000 8000 84 89
 note 14 27 336000 8000 84 89
 note 15 28 360000 8000 84 89
 end
-notes c
+part b amy
+endkit
+notes 3
 note 0 45 336000 1 36 114
 note 1 46 336000 1 42 67
 note 2 47 0 1 42 91
@@ -384,18 +407,14 @@ note 15 60 288000 1 36 114
 note 16 61 288000 1 42 91
 note 17 62 312000 1 46 89
 end
-kit c 6w6
+part c 6w6
 auto oh_decay 46 5 22
 auto oh_decay 46 13 127
 endkit
-kit c 8w8
+part c 8w8
 endkit
-kit c 9w9
+part c 9w9
 endkit
-level a
-end
-level b
-end
 endpattern
 entry 2 1
 entry 1 2

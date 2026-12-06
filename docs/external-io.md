@@ -26,7 +26,11 @@ their defaults and are reported at startup. Scene-name typing keeps its own
 context. The app still has fixed compatibility aliases and some fixed
 page controls. The new map is incremental.
 
-## MIDI implementation chart
+## Groovebox MIDI
+
+External tracks use a per-track output port and channel, configurable CCs, and optional program output. The MIDI card configures input thru and shared transport sync. [Groovebox routing and sync](polyphonic.md#route-an-external-track)
+
+## Legacy MIDI implementation chart
 
 | Feature | Receive | Send |
 |---|---|---|

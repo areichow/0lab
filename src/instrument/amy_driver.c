@@ -21,6 +21,21 @@ typedef struct {
 } VoiceDefaults;
 static VoiceDefaults rom[LAB_TRACKS][LAB_MAX_TRACK_VOICES];
 static int patch[LAB_TRACKS], voice_count[LAB_TRACKS];
+static float pan[LAB_TRACKS], pan_target[LAB_TRACKS];
+
+static void balance_bus(uint16_t bus, SAMPLE *channel, uint16_t frames)
+{
+    if (!patch[bus]) return;
+    float current = pan[bus], goal = pan_target[bus];
+    if (current == 50 && goal == 50) return;
+    const float step = (goal - current) / frames;
+    for (int i = 0; i < frames; ++i) {
+        current += step;
+        if (current > 50) channel[i] = MUL8_SS(channel[i], F2S((100 - current) * .02f));
+        else if (current < 50) channel[i + frames] = MUL8_SS(channel[i + frames], F2S(current * .02f));
+    }
+    pan[bus] = goal;
+}
 static float smooth[LAB_TRACKS][AMY_PARAMS], target[LAB_TRACKS][AMY_PARAMS];
 
 void amy_driver_start(void)
@@ -32,6 +47,7 @@ void amy_driver_start(void)
     config.max_voices = LAB_MAX_VOICES;
     config.max_synths = LAB_TRACKS;
     config.max_buses = LAB_TRACKS;
+    config.amy_external_bus_postprocess_hook = balance_bus;
     memset(patch, 0, sizeof patch);
     memset(voice_count, 0, sizeof voice_count);
     amy_start(config);
@@ -90,6 +106,7 @@ bool amy_driver_patch(int track, int id, int count)
     if (instrument_get_num_voices(track, voices) != count) return false;
     patch[track] = id;
     voice_count[track] = count;
+    pan[track] = pan_target[track] = 50;
     for (int i = 0; i < count; ++i) {
         VoiceDefaults *r = &rom[track][i];
         r->base = voice_to_base_osc[voices[i]];
@@ -154,6 +171,10 @@ static void apply_parameter(int track, int parameter, float value)
 {
     if (parameter == AMY_PARAM_LEVEL) {
         instrument_set_level(track, value / 100);
+        return;
+    }
+    if (parameter == AMY_PARAM_PAN) {
+        pan_target[track] = value;
         return;
     }
     for (int i = 0; i < voice_count[track]; ++i) {

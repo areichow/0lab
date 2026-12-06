@@ -74,6 +74,7 @@ static void verify_adapter(EngineId id, unsigned rate) {
         assert(p.initial >= p.minimum && p.initial <= p.maximum);
         for (int value = p.minimum; p.choices && value <= p.maximum; ++value)
             assert(p.choices[value-p.minimum][0]);
+        if (p.native_control == MIX_NATIVE_LEVEL || p.native_control == MIX_NATIVE_PAN) continue;
         assert(drum->set(i, p.minimum) && drum->set(i, p.maximum) && drum->set(i, -1));
         assert(!drum->set(i, p.maximum + 1));
     }
@@ -428,6 +429,119 @@ static void verify_stereo() {
     }
 }
 
+static void verify_pan_and_voice_ownership() {
+    auto session = std::make_unique<model::PolyphonicSession>(instrument::make_amy());
+    assert(session->prepare());
+    auto& seq = session->seq;
+    assert(lab_change_voices(&seq, 0, 1));
+    assert(lab_change_patch(&seq, 1, 4));
+    assert(session->set_parameter(0, AMY_PARAM_PAN, 0));
+    assert(session->set_parameter(1, AMY_PARAM_PAN, 100));
+    int16_t pcm[2 * PHRASE_BLOCK];
+    const auto measure = [&](int blocks) {
+        std::pair<double,double> channel{};
+        for (int block = 0; block < blocks; ++block) {
+            session->render(pcm, PHRASE_BLOCK, 2);
+            for (unsigned i = 0; i < PHRASE_BLOCK; ++i) {
+                channel.first += double(pcm[2*i]) * pcm[2*i];
+                channel.second += double(pcm[2*i+1]) * pcm[2*i+1];
+            }
+        }
+        return channel;
+    };
+    measure(2);
+    session->keys(0, 48, 100);
+    auto left = measure(16);
+    assert(left.first > 1e6 && left.first > 1000 * left.second);
+    session->keys(1, 64, 110);
+    session->keys(0, 50, 110);
+    measure(10);
+    // This release belongs to the stolen voice. Both the new left pitch and
+    // the independently held right pitch must still play.
+    session->keys(0, 48, 0);
+    auto both = measure(24);
+    assert(both.first > 1e6 && both.second > 1e6);
+    session->keys(0, 50, 0);
+    measure(340);
+    auto right = measure(24);
+    assert(right.second > 1e6 && right.second > 1000 * right.first);
+    std::puts("AMY channel isolation and per-track voice stealing passed");
+}
+
+static void verify_external_scheduler(const char* directory) {
+    auto session = std::make_unique<model::PolyphonicSession>(std::make_unique<Probe>());
+    assert(session->prepare());
+    auto& seq = session->seq;
+    auto& p = seq.project;
+    const int midi = session->add_track(ENGINE_MIDI, "External");
+    constexpr char port[] = "/dev/pts/12";
+    assert(midi >= 0 && session->change_output(midi, port, 11, true));
+    assert(lab_insert(&seq, midi, LabNote{0, 0, LAB_STEP, 65, 104}) >= 0);
+    assert(lab_automation_set(lab_parameter_lane(&p, midi, 0), 1, 0, 92));
+    session->change_program(midi, 12);
+    p.song_mode = true;
+    p.entries[0] = {p.patterns[0].id, 5};
+    p.entries[1] = {p.patterns[0].id, 1};
+    p.entry_count = 2;
+    p.sync_mode = 2;
+    std::snprintf(p.sync_output, sizeof p.sync_output, "%s", port);
+    assert(lab_project_valid(&p));
+    assert(!poly_file_save(directory, "EXTERNAL", &p, false));
+    auto copy = std::make_unique<LabProject>();
+    assert(!poly_file_load(directory, "EXTERNAL", copy.get()));
+    assert(copy->tracks[midi].send_channel == 11 && copy->tracks[midi].program == 12);
+
+    assert(lab_start_entry(&seq, 1));
+    int16_t pcm[PHRASE_BLOCK];
+    for (int block = 0; block < 25; ++block) session->render(pcm, PHRASE_BLOCK);
+    std::vector<model::GrooveMidiPacket> packets;
+    model::GrooveMidiPacket packet;
+    while (session->pop_midi_output(100000, packet)) packets.push_back(packet);
+    assert(packets.size() >= 9);
+    const std::array<uint8_t,3> position{0xf2, 32, 1};
+    assert(packets[0].bytes == position && packets[0].size == 3);
+    assert(packets[1].bytes[0] == 0xfb && packets[1].size == 1);
+    uint32_t clock = 0;
+    bool on = false, off = false, program = false, cc = false;
+    unsigned clocks = 0;
+    for (const auto& sent : packets) {
+        assert(sent.port.data() == std::string_view(port));
+        if (sent.bytes[0] == 0xf8) {
+            if (clocks++) assert(sent.frame - clock == 918 || sent.frame - clock == 919);
+            clock = sent.frame;
+        }
+        if (sent.bytes[0] == 0xca) program = sent.bytes[1] == 11 && sent.size == 2;
+        if (sent.bytes[0] == 0xba) cc |= sent.bytes[1] == 7 && sent.bytes[2] == 92;
+        if (sent.bytes[0] == 0x9a) on = program && cc && sent.bytes[1] == 65 && sent.bytes[2] == 104;
+        if (sent.bytes[0] == 0x8a) off = on && sent.bytes[1] == 65;
+    }
+    assert(on && off && clocks >= 6);
+    lab_stop(&seq);
+    assert(session->pop_midi_output(100000, packet) && packet.bytes[0] == 0xfc);
+    assert(!session->pop_midi_output(100000, packet));
+
+    session->keys(midi, 70, 90);
+    session->render(pcm, PHRASE_BLOCK);
+    bool attacked = false;
+    while (session->pop_midi_output(100000, packet))
+        attacked |= packet.bytes[0] == 0x9a && packet.bytes[1] == 70;
+    assert(attacked);
+    const uint8_t same_pitch[]{uint8_t(0x90 | (p.tracks[midi].channel - 1)), 70, 88};
+    session->midi(same_pitch, sizeof same_pitch, port);
+    session->render(pcm, PHRASE_BLOCK);
+    session->keys(midi, 70, 0);
+    session->render(pcm, PHRASE_BLOCK);
+    bool released = false;
+    while (session->pop_midi_output(100000, packet)) {
+        assert(packet.bytes[0] != 0x9a);
+        released |= packet.bytes[0] == 0x8a && packet.bytes[1] == 70;
+    }
+    assert(released);
+    assert(lab_delete_track(&seq, midi));
+    assert(session->pop_midi_output(100000, packet) && packet.bytes[0] == 0xba && packet.bytes[1] == 123);
+    std::puts("External MIDI notes, CC, Program Change, SPP byte order, unswung clock and track panic passed");
+}
+
 static void verify_track_collection(const char* directory) {
     auto session = std::make_unique<model::PolyphonicSession>(instrument::make_amy());
     assert(session->prepare());
@@ -457,17 +571,19 @@ static void verify_track_collection(const char* directory) {
     assert(lab_track_move(&p, lead, -2));
 
     assert(lab_change_patch(&seq, 0, 135));
-    assert(lab_change_voices(&seq, 0, 8));
+    assert(lab_change_voices(&seq, 0, 4));
     assert(lab_change_patch(&seq, lead, 135));
-    assert(lab_change_voices(&seq, lead, 2) == false);
-    assert(!lab_change_voices(&seq, lead, 4));
-    assert(p.tracks[lead].voices == 2 && p.tracks[lead].patch == 135);
+    assert(lab_change_voices(&seq, lead, 4));
+    assert(lab_oscillators(&p) == 100 && lab_voices(&p) == 14);
+    assert(!lab_change_patch(&seq, 1, 135));
+    assert(!lab_change_voices(&seq, lead, 8));
+    assert(p.tracks[1].patch == 18 && p.tracks[lead].voices == 4);
     assert(lab_project_valid(&p));
     assert(!poly_file_save(directory, "MULTITRACK", &p, false));
     auto reopened = std::make_unique<LabProject>();
     assert(!poly_file_load(directory, "MULTITRACK", reopened.get()));
     assert(reopened->order[2] == lead && reopened->tracks[lead].id == lead_id);
-    assert(reopened->tracks[0].voices == 8);
+    assert(reopened->tracks[0].voices == 4);
 
     lab_transport(&seq);
     lab_dispatch(&seq);
@@ -489,6 +605,8 @@ static void verify_track_collection(const char* directory) {
 int main(int argc, char** argv) {
     assert(argc == 2);
     verify_track_collection(argv[1]);
+    verify_external_scheduler(argv[1]);
+    verify_pan_and_voice_ownership();
     verify_stereo();
     verify_bank();
     verify_song_clock();

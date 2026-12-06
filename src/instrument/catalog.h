@@ -6,7 +6,8 @@ extern "C" {
 #endif
 
 typedef enum { TRACK_MELODIC = 1, TRACK_DRUM } TrackKind;
-typedef enum { ENGINE_AMY = 1, ENGINE_6W6, ENGINE_8W8, ENGINE_9W9 } EngineId;
+typedef enum { ENGINE_AMY = 1, ENGINE_6W6, ENGINE_8W8, ENGINE_9W9, ENGINE_MIDI } EngineId;
+enum { MIX_NATIVE_LEVEL = -1000, MIX_NATIVE_PAN = -1001 };
 enum { DRUM_KITS = 3, DRUM_CONTROLS = 160, DRUM_LANES = 17 };
 
 typedef struct { int id; const char *name; } InstrumentPatch;

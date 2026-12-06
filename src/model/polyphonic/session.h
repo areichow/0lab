@@ -8,6 +8,13 @@
 
 namespace model {
 
+struct GrooveMidiPacket {
+    std::array<char, LAB_MIDI_PORT> port{};
+    std::array<uint8_t, 3> bytes{};
+    uint32_t frame = 0, track = 0;
+    uint8_t size = 0;
+};
+
 class PolyphonicSession {
 public:
     explicit PolyphonicSession(std::unique_ptr<instrument::Instrument>);
@@ -18,10 +25,19 @@ public:
     bool playing() const { return seq.playing; }
     bool install(const LabProject&);
     int add_track(EngineId, const char*, int source = -1);
+    bool delete_track(int slot);
+    bool change_kit(int slot, EngineId);
     void keys_for_track(uint32_t id, int note, int velocity);
     void panic();
     bool render(int16_t*, size_t, unsigned channels = 1);
-    void midi(const uint8_t*, size_t);
+    void midi(const uint8_t*, size_t, const char* source = "");
+    void align_midi_output(uint32_t rendered);
+    bool pop_midi_output(uint32_t presented, GrooveMidiPacket&);
+    void reset_midi_output(const char* port);
+    unsigned midi_output_overflows() const { return midi_output_overflows_; }
+    bool change_output(int track, const char* port, int channel, bool monitor);
+    bool change_output_cc(int track, int index, int delta);
+    void change_program(int track, int program);
     void disconnect_midi();
     void enable_midi();
     int parameter_value(int track, int index) const;
@@ -44,10 +60,19 @@ public:
     void keys(int track, int note, int velocity);
     void release_keyboard();
     bool recent_attack(int track) const { return frame_ < activity_until_[track]; }
+    float peak() const { return peak_; }
+    unsigned clipped_frames() const { return clipped_frames_; }
     unsigned overflows() const { return overflows_; }
     LabSequencer seq{};
 
 private:
+    static void transport_output(void*, bool, int);
+    void midi_clock();
+    void midi_output(const char* port, uint32_t track, uint64_t frame,
+                     uint8_t status, uint8_t a = 0, uint8_t b = 0);
+    void external_event(LabSound, int track, int item, int velocity);
+    void reset_external_parameters(int track);
+    void refresh_midi_monitor(int track);
     static void midi_cc(void*, int channel, int cc, int value);
     LabControlBank& editable_bank(int track);
     void clear_live();
@@ -61,11 +86,13 @@ private:
     void consume();
     void parameters(int track, int step);
     bool prepare_kit(int instance, EngineId);
+    void discard_inactive_kits();
     instrument::Instrument& active_drum(int track);
     std::array<std::unique_ptr<instrument::Instrument>, LAB_KIT_BANKS> drums_;
     std::array<std::array<int, DRUM_CONTROLS>, LAB_KIT_BANKS> applied_{};
     struct ParameterState {
-        int step = -2, engine = 0, pattern = -1, level = -1;
+        int step = -2, engine = 0, pattern = -1, level = -1, pan = 50;
+        float left = 0, right = 0;
         unsigned revision = 0;
     };
     std::array<ParameterState, LAB_TRACKS> parameters_{};
@@ -79,6 +106,8 @@ private:
     std::array<int, LAB_KIT_BANKS> tempo_{};
     std::array<uint64_t, LAB_TRACKS> activity_until_{};
     uint64_t tail_end_ = 0;
+    float peak_ = 0;
+    unsigned clipped_frames_ = 0;
     std::array<uint32_t, LAB_KIT_BANKS> drum_mutes_{};
     float synth_left_[PHRASE_BLOCK]{}, synth_right_[PHRASE_BLOCK]{}, drum_[PHRASE_BLOCK]{};
 
@@ -87,7 +116,13 @@ private:
     std::array<Event, 512> events_{};
     unsigned read_ = 0, write_ = 0, overflows_ = 0;
     bool recover_ = false;
-    uint64_t frame_ = 0;
+    uint64_t frame_ = 0, next_clock_ = 0;
+    uint32_t midi_frame_base_ = 0;
+    std::array<char, LAB_MIDI_PORT> midi_input_port_{};
+    std::array<GrooveMidiPacket, 2048> midi_output_queue_{};
+    unsigned midi_output_read_ = 0, midi_output_write_ = 0, midi_output_overflows_ = 0;
+    std::array<int, LAB_TRACKS> sent_program_{};
+    std::array<std::array<int, LAB_MIDI_CCS>, LAB_TRACKS> sent_cc_{};
     int16_t block_[2 * PHRASE_BLOCK]{};
     size_t position_ = PHRASE_BLOCK;
 };

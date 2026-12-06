@@ -2,6 +2,8 @@
 #include "session.h"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <cstdio>
 #include <utility>
 
 namespace model {
@@ -15,6 +17,7 @@ bool PolyphonicSession::prepare() {
     lab_init(&seq, output, this);
     seq.drum_control = output;
     seq.midi_cc = midi_cc;
+    seq.transport_output = transport_output;
     seq.can_allocate = [](void* context, int track, int patch, int voices) {
         return static_cast<PolyphonicSession*>(context)->engine_->can_allocate(track, patch, voices);
     };
@@ -35,6 +38,30 @@ bool PolyphonicSession::prepare_kit(int instance, EngineId engine) {
     return true;
 }
 
+void PolyphonicSession::discard_inactive_kits() {
+    std::array<bool, LAB_KIT_BANKS> active{};
+    for (const auto& track : seq.project.tracks)
+        if (track.kind == TRACK_DRUM) active[lab_kit_bank(&track)] = true;
+    for (int k = 0; k < LAB_KIT_BANKS; ++k) {
+        if (active[k]) continue;
+        drums_[k].reset();
+        tempo_[k] = 0;
+        drum_mutes_[k] = UINT32_MAX;
+    }
+}
+
+bool PolyphonicSession::delete_track(int slot) {
+    if (!lab_delete_track(&seq, slot)) return false;
+    discard_inactive_kits();
+    return true;
+}
+
+bool PolyphonicSession::change_kit(int slot, EngineId kit) {
+    if (!lab_change_engine(&seq, slot, kit)) return false;
+    discard_inactive_kits();
+    return true;
+}
+
 instrument::Instrument& PolyphonicSession::active_drum(int track) {
     return *drums_[lab_kit_bank(&seq.project.tracks[track])];
 }
@@ -42,6 +69,10 @@ instrument::Instrument& PolyphonicSession::active_drum(int track) {
 void PolyphonicSession::output(void* context, LabSound event, int track, int item, int velocity) {
     auto& session = *static_cast<PolyphonicSession*>(context);
     const auto& target = session.seq.project.tracks[track];
+    if (target.engine == ENGINE_MIDI) {
+        session.external_event(event, track, item, velocity);
+        return;
+    }
     const bool drum = target.kind == TRACK_DRUM;
     auto& engine = drum ? session.active_drum(track) : *session.engine_;
     switch (event) {
@@ -95,6 +126,24 @@ void PolyphonicSession::parameters(int t, int step) {
     state.pattern = seq.sound;
     state.revision = seq.revision;
     int values[DRUM_CONTROLS];
+    if (track.engine == ENGINE_MIDI) {
+        const auto channel = track.send_channel - 1;
+        if (track.program && sent_program_[t] != track.program) {
+            midi_output(track.output, track.id, frame_, 0xc0 | channel, track.program - 1);
+            sent_program_[t] = track.program;
+        }
+        const int external_step = lab_sequence_audible(&seq.project, t) ? step : -1;
+        lab_automation_values(&pattern.levels[t], seq.project.synth_base[t], LAB_MIDI_CCS, external_step, values);
+        for (int i = 0; i < LAB_MIDI_CCS; ++i) {
+            if (overridden(t, i)) values[i] = live_[t][i];
+            if (values[i] < 0 && sent_cc_[t][i] < 0) continue;
+            const int value = std::max(0, values[i]);
+            if (value == sent_cc_[t][i]) continue;
+            midi_output(track.output, track.id, frame_, 0xb0 | channel, track.send_cc[i], value);
+            sent_cc_[t][i] = value;
+        }
+        return;
+    }
     if (track.kind != TRACK_DRUM) {
         lab_automation_values(&pattern.levels[t], seq.project.synth_base[t], AMY_PARAMS, step, values);
         if (live_pattern_ == seq.sound && live_cycle_ == seq.cycle && seq.playing)
@@ -104,9 +153,10 @@ void PolyphonicSession::parameters(int t, int step) {
         if (state.level != level) engine_->level(t, level);
         state.level = level;
         for (int i = 1; i < AMY_PARAMS; ++i) {
-            if (!amy_parameter_available(track.patch, i) || values[i] == synth_applied_[t][i]) continue;
-            engine_->parameter(t, i, values[i]);
-            synth_applied_[t][i] = values[i];
+            const int value = i == AMY_PARAM_PAN && values[i] < 0 ? track.pan + 50 : values[i];
+            if (!amy_parameter_available(track.patch, i) || value == synth_applied_[t][i]) continue;
+            engine_->parameter(t, i, value);
+            synth_applied_[t][i] = value;
         }
         return;
     }
@@ -125,6 +175,9 @@ void PolyphonicSession::parameters(int t, int step) {
     lab_automation_values(&pattern.kits[index], seq.project.base[index], count, step, values);
     for (unsigned i = 0; i < count; ++i) {
         if (overridden(t, i)) values[i] = live_[t][i];
+        const auto native = drum.descriptor().parameters[i].native_control;
+        if (native == MIX_NATIVE_LEVEL) { state.level = values[i] < 0 ? track.level : values[i]; continue; }
+        if (native == MIX_NATIVE_PAN) { state.pan = values[i] < 0 ? track.pan + 50 : values[i]; continue; }
         if (values[i] == applied[i]) continue;
         drum.set(i, values[i]);
         applied[i] = values[i];
@@ -181,7 +234,11 @@ bool PolyphonicSession::set_parameter(int t, int index, int value) {
         live_[t][index] = value;
         parameters_[t].step = -2;
     }
-    if (p.tracks[t].engine == ENGINE_AMY && index == AMY_PARAM_LEVEL) {
+    if (control.native_control == MIX_NATIVE_PAN) {
+        if (p.tracks[t].pan != value - 50) { p.tracks[t].pan = value - 50; ++seq.revision; }
+        return true;
+    }
+    if (control.native_control == MIX_NATIVE_LEVEL) {
         if (p.tracks[t].level != value) lab_level(&seq, t, value);
         return true;
     }
@@ -296,7 +353,8 @@ void PolyphonicSession::midi_cc(void* context, int channel, int cc, int value) {
     }
     if (!lab_cc_allowed(cc)) return;
     for (int t = 0; t < LAB_TRACKS; ++t) {
-        if (!p.tracks[t].id || channel != p.tracks[t].channel) continue;
+        if (!p.tracks[t].id || channel != p.tracks[t].channel ||
+            (p.tracks[t].engine == ENGINE_MIDI && s.seq.playback[t].monitor_blocked)) continue;
         const auto& bank = s.control_bank(t);
         const auto& d = s.descriptor(t);
         for (unsigned index = 0; index < d.parameter_count; ++index) {
@@ -311,10 +369,20 @@ void PolyphonicSession::midi_cc(void* context, int channel, int cc, int value) {
 
 bool PolyphonicSession::install(const LabProject& project) {
     if (!lab_project_valid(&project)) return false;
-    for (const auto& track : project.tracks)
-        if (track.kind == TRACK_DRUM && !prepare_kit(track.kit_slot, track.engine)) return false;
+    for (const auto& track : project.tracks) {
+        if (track.kind == TRACK_DRUM && !prepare_kit(track.kit_slot, track.engine)) {
+            discard_inactive_kits();
+            return false;
+        }
+    }
     panic();
     lab_install(&seq, &project);
+    discard_inactive_kits();
+    for (int t = 0; t < LAB_TRACKS; ++t)
+        if (project.tracks[t].engine == ENGINE_MIDI) {
+            refresh_midi_monitor(t);
+            reset_external_parameters(t);
+        }
     select_encoder_track(project.order[0]);
     return true;
 }
@@ -323,13 +391,17 @@ int PolyphonicSession::add_track(EngineId engine, const char* name, int source) 
     const int track = lab_track_add(&seq.project, engine, name, source);
     if (track < 0) return -1;
     const auto& candidate = seq.project.tracks[track];
-    const bool ready = candidate.kind == TRACK_DRUM ? prepare_kit(candidate.kit_slot, candidate.engine) :
+    const bool ready = candidate.engine == ENGINE_MIDI ? true : candidate.kind == TRACK_DRUM ? prepare_kit(candidate.kit_slot, candidate.engine) :
                        engine_->allocate(track, candidate.patch, candidate.voices);
     if (!ready) {
         lab_track_delete(&seq.project, track);
         return -1;
     }
     seq.playback[track] = {};
+    if (candidate.engine == ENGINE_MIDI) {
+        refresh_midi_monitor(track);
+        reset_external_parameters(track);
+    }
     seq.effective[track] = candidate.swing ? candidate.swing : seq.project.swing;
     lab_refresh_track(&seq, track);
     ++seq.revision;
@@ -362,8 +434,14 @@ void PolyphonicSession::queue(Event event) {
     events_[write_++ % events_.size()] = event;
 }
 
-void PolyphonicSession::midi(const uint8_t* bytes, size_t count) {
+void PolyphonicSession::midi(const uint8_t* bytes, size_t count, const char* source) {
     if (!seq.project.midi) return;
+    if (std::strncmp(source, midi_input_port_.data(), midi_input_port_.size())) {
+        lab_midi_disconnect(&seq, &parser_);
+        std::snprintf(midi_input_port_.data(), midi_input_port_.size(), "%s", source);
+        for (int t = 0; t < LAB_TRACKS; ++t)
+            if (seq.project.tracks[t].engine == ENGINE_MIDI) refresh_midi_monitor(t);
+    }
     for (size_t i = 0; i < count; ++i) queue({Event::Byte, 0, 0, bytes[i]});
 }
 
@@ -376,15 +454,21 @@ void PolyphonicSession::enable_midi() {
 }
 
 void PolyphonicSession::change_channel(int track, int channel) {
-    lab_release_source(&seq, track, LAB_MIDI);
     auto& current = seq.project.tracks[track].channel;
     const auto old = current;
+    if (channel == old) return;
+    for (int t = 0; t < LAB_TRACKS; ++t)
+        if (t != track && seq.project.tracks[t].id && seq.project.tracks[t].channel == channel) {
+            parameter_status_ = "Receive channel already assigned";
+            return;
+        }
     current = channel;
     if (!lab_cc_valid(&seq.project)) {
         current = old;
         parameter_status_ = "Channel conflicts with a CC assignment";
         return;
     }
+    lab_release_source(&seq, track, LAB_MIDI);
     ++seq.revision;
 }
 
@@ -422,6 +506,159 @@ void PolyphonicSession::consume() {
     }
 }
 
+void PolyphonicSession::align_midi_output(uint32_t rendered) {
+    midi_frame_base_ = rendered - static_cast<uint32_t>(frame_ - (position_ == PHRASE_BLOCK ? 0 : PHRASE_BLOCK - position_));
+}
+
+void PolyphonicSession::midi_output(const char* port, uint32_t track, uint64_t frame,
+                                   uint8_t status, uint8_t a, uint8_t b) {
+    if (!port[0]) return;
+    if (midi_output_write_ - midi_output_read_ == midi_output_queue_.size()) {
+        midi_output_read_ = midi_output_write_;
+        ++midi_output_overflows_;
+        return;
+    }
+    auto& packet = midi_output_queue_[midi_output_write_++ % midi_output_queue_.size()];
+    std::strcpy(packet.port.data(), port);
+    packet.track = track;
+    packet.frame = midi_frame_base_ + static_cast<uint32_t>(frame);
+    packet.bytes = {status, a, b};
+    packet.size = status >= 0xf8 ? 1 : (status & 0xf0) == 0xc0 ? 2 : 3;
+}
+
+bool PolyphonicSession::pop_midi_output(uint32_t presented, GrooveMidiPacket& packet) {
+    while (midi_output_read_ != midi_output_write_) {
+        const auto& next = midi_output_queue_[midi_output_read_ % midi_output_queue_.size()];
+        if (next.size && static_cast<int32_t>(presented - next.frame) < 0) return false;
+        ++midi_output_read_;
+        if (!next.size) continue;
+        packet = next;
+        return true;
+    }
+    return false;
+}
+
+void PolyphonicSession::reset_midi_output(const char* port) {
+    for (unsigned i = midi_output_read_; i != midi_output_write_; ++i) {
+        auto& event = midi_output_queue_[i % midi_output_queue_.size()];
+        if (!std::strcmp(port, event.port.data())) event.size = 0;
+    }
+    for (int t = 0; t < LAB_TRACKS; ++t)
+        if (seq.project.tracks[t].engine == ENGINE_MIDI && !std::strcmp(port, seq.project.tracks[t].output))
+            reset_external_parameters(t);
+}
+
+void PolyphonicSession::reset_external_parameters(int t) {
+    parameters_[t].step = -2;
+    sent_cc_[t].fill(-1);
+    sent_program_[t] = -1;
+}
+
+void PolyphonicSession::refresh_midi_monitor(int t) {
+    const auto& track = seq.project.tracks[t];
+    seq.playback[t].monitor_blocked = !track.monitor || !track.output[0] ||
+        !std::strcmp(track.output, midi_input_port_.data());
+}
+
+bool PolyphonicSession::change_output(int t, const char* port, int channel, bool monitor) {
+    auto& track = seq.project.tracks[t];
+    if (track.engine != ENGINE_MIDI || std::strlen(port) >= sizeof track.output) return false;
+    const auto old = track;
+    LabTrack proposed = track;
+    std::strcpy(proposed.output, port);
+    proposed.send_channel = channel;
+    proposed.monitor = monitor;
+    track = proposed;
+    const bool valid = lab_output_valid(&seq.project, t);
+    track = old;
+    if (!valid) return false;
+    if (std::strcmp(old.output, proposed.output) || old.send_channel != channel) lab_panic_track(&seq, t);
+    else if (old.monitor != monitor) lab_release_source(&seq, t, LAB_MIDI);
+    track = proposed;
+    refresh_midi_monitor(t);
+    reset_external_parameters(t);
+    ++seq.revision;
+    return true;
+}
+
+bool PolyphonicSession::change_output_cc(int t, int index, int delta) {
+    auto& track = seq.project.tracks[t];
+    if (index < 0 || index >= LAB_MIDI_CCS || track.engine != ENGINE_MIDI || !delta) return false;
+    auto& cc = track.send_cc[index];
+    const int before = cc;
+    do cc = (cc + delta + 120) % 120; while (!lab_output_valid(&seq.project, t));
+    if (before == cc) return false;
+    reset_external_parameters(t);
+    ++seq.revision;
+    return true;
+}
+
+void PolyphonicSession::change_program(int track, int program) {
+    seq.project.tracks[track].program = lab_clamp(program, 0, 128);
+    reset_external_parameters(track);
+    ++seq.revision;
+}
+
+void PolyphonicSession::external_event(LabSound event, int t, int item, int velocity) {
+    const auto& track = seq.project.tracks[t];
+    const auto channel = track.send_channel - 1;
+    switch (event) {
+    case LAB_ATTACK:
+        parameters(t, lab_playing_step(&seq, t));
+        activity_until_[t] = frame_ + 6615;
+        midi_output(track.output, track.id, frame_, 0x90 | channel, item, velocity);
+        break;
+    case LAB_RELEASE:
+        midi_output(track.output, track.id, frame_, 0x80 | channel, item, 0);
+        break;
+    case LAB_PANIC:
+        for (unsigned i = midi_output_read_; i != midi_output_write_; ++i) {
+            auto& packet = midi_output_queue_[i % midi_output_queue_.size()];
+            if (packet.track == track.id && (packet.bytes[0] & 0xf0) == 0x90) packet.size = 0;
+        }
+        midi_output(track.output, track.id, frame_, 0xb0 | channel, 123, 0);
+        break;
+    case LAB_PARAMETERS: parameters(t, item); break;
+    case LAB_FREE: reset_external_parameters(t); activity_until_[t] = 0; break;
+    default: break;
+    }
+}
+
+void PolyphonicSession::transport_output(void* context, bool playing, int entry) {
+    auto& session = *static_cast<PolyphonicSession*>(context);
+    const auto& p = session.seq.project;
+    if (playing) session.next_clock_ = 0;
+    if (p.sync_mode != 2) return;
+    if (!playing || entry <= 0) {
+        session.midi_output(p.sync_output, 0, session.frame_, playing ? 0xfa : 0xfc);
+        return;
+    }
+    unsigned sixteenths = 0;
+    for (int i = 0; i < entry; ++i) {
+        const auto& part = p.entries[i];
+        sixteenths += part.repeats * p.patterns[lab_pattern_find(&p, part.pattern)].bars * LAB_STEPS;
+    }
+    // MIDI song position contains 14 bits, in units of six clocks (a sixteenth).
+    if (sixteenths >= 16384) {
+        session.parameter_status_ = "Song position exceeds MIDI seek range";
+        return;
+    }
+    session.midi_output(p.sync_output, 0, session.frame_, 0xf2, sixteenths & 127, sixteenths >> 7);
+    session.midi_output(p.sync_output, 0, session.frame_, 0xfb);
+}
+
+void PolyphonicSession::midi_clock() {
+    if (!seq.playing || !seq.project.sync_mode) return;
+    constexpr unsigned ticks_per_clock = PHRASE_BEAT / 24;
+    const double frames_per_tick = 44100.0 * 60 / (PHRASE_BEAT * seq.project.bpm);
+    while (next_clock_ * ticks_per_clock <= seq.position) {
+        const double delta = (next_clock_ * ticks_per_clock - seq.anchor) * frames_per_tick;
+        const int64_t due = static_cast<int64_t>(seq.anchor_frame) + std::llround(delta);
+        midi_output(seq.project.sync_output, 0, std::max<int64_t>(0, due), 0xf8);
+        ++next_clock_;
+    }
+}
+
 bool PolyphonicSession::render(int16_t* output, size_t frames, unsigned channels) {
     constexpr uint64_t tail_frames = ((44100 + PHRASE_BLOCK - 1) / PHRASE_BLOCK) * PHRASE_BLOCK;
     bool capture_end = false;
@@ -431,6 +668,7 @@ bool PolyphonicSession::render(int16_t* output, size_t frames, unsigned channels
             if (live_pattern_ >= 0 && (!seq.playing || live_pattern_ != seq.sound || live_cycle_ != seq.cycle))
                 clear_live();
             consume();
+            midi_clock();
             lab_dispatch(&seq);
             if (!seq.song_finished) tail_end_ = 0;
             else if (!tail_end_) tail_end_ = frame_ + tail_frames;
@@ -449,14 +687,27 @@ bool PolyphonicSession::render(int16_t* output, size_t frames, unsigned channels
                 const auto& track = seq.project.tracks[t];
                 if (track.kind != TRACK_DRUM) continue;
                 active_drum(t).render(drum_, PHRASE_BLOCK);
-                const float gain = .24f * track.level / 100;
+                auto& mix = parameters_[t];
+                // Leave headroom for the AMY bus and ramp changes for one block.
+                const float gain = .16f * std::max(0, mix.level) / 100;
+                const float left = gain * std::min(1.0f, (100 - mix.pan) * .02f);
+                const float right = gain * std::min(1.0f, mix.pan * .02f);
+                const float left_step = (left - mix.left) / PHRASE_BLOCK;
+                const float right_step = (right - mix.right) / PHRASE_BLOCK;
                 for (unsigned i = 0; i < PHRASE_BLOCK; ++i) {
-                    const float sample = gain * drum_[i];
-                    synth_left_[i] += sample;
-                    synth_right_[i] += sample;
+                    mix.left += left_step;
+                    mix.right += right_step;
+                    synth_left_[i] += mix.left * drum_[i];
+                    synth_right_[i] += mix.right * drum_[i];
                 }
+                mix.left = left;
+                mix.right = right;
             }
+            peak_ *= .94f;
             for (unsigned i = 0; i < PHRASE_BLOCK; ++i) {
+                const float peak = std::max(std::abs(synth_left_[i]), std::abs(synth_right_[i]));
+                peak_ = std::max(peak_, peak);
+                if (peak >= 1) ++clipped_frames_;
                 const auto pcm = [](float sample) {
                     return static_cast<int16_t>(std::lround(std::clamp(sample, -1.0f, 32767.0f/32768) * 32768));
                 };

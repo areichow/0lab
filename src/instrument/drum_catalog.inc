@@ -87,6 +87,8 @@ static const InstrumentParameter controls_6w6[] = {
     {"cy_level", "Level", "pot", 0, 127, 64, 0, 49, true, 29},
     {"cy_rev", "Reverb send", "pot", 0, 127, 0, 0, 49, true, 51},
     {"cy_dly", "Delay send", "pot", 0, 127, 0, 0, 49, true, 52},
+    {"mix_level", "Track level", "%", 0, 100, 80, 0, 0, true, MIX_NATIVE_LEVEL},
+    {"pan", "Pan", "", 0, 100, 50, 0, 0, true, MIX_NATIVE_PAN},
 };
 static const InstrumentVoice voices_8w8[] = {
     {36, "Kick", 0},
@@ -236,6 +238,8 @@ static const InstrumentParameter controls_8w8[] = {
     {"cb_level", "Level", "pot", 0, 127, 64, 0, 56, true, 55},
     {"cb_rev", "Reverb send", "pot", 0, 127, 0, 0, 56, true, 94},
     {"cb_dly", "Delay send", "pot", 0, 127, 0, 0, 56, true, 95},
+    {"mix_level", "Track level", "%", 0, 100, 80, 0, 0, true, MIX_NATIVE_LEVEL},
+    {"pan", "Pan", "", 0, 100, 50, 0, 0, true, MIX_NATIVE_PAN},
 };
 static const InstrumentVoice voices_9w9[] = {
     {36, "Kick", 0},
@@ -378,4 +382,6 @@ static const InstrumentParameter controls_9w9[] = {
     {"rc_volume", "Volume", "pot", 0, 127, 42, 0, 51, true, 0},
     {"rc_rev", "Reverb send", "pot", 0, 127, 0, 0, 51, true, 0},
     {"rc_dly", "Delay send", "pot", 0, 127, 0, 0, 51, true, 0},
+    {"mix_level", "Track level", "%", 0, 100, 80, 0, 0, true, MIX_NATIVE_LEVEL},
+    {"pan", "Pan", "", 0, 100, 50, 0, 0, true, MIX_NATIVE_PAN},
 };

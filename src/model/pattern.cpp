@@ -83,6 +83,7 @@ bool Pattern::try_render(int16_t* samples, size_t frames, bool* capture_end, uns
 #endif
     if (capture_end) *capture_end = false;
     if (poly_) {
+        poly_->align_midi_output(midi.rendered.load(std::memory_order_relaxed));
         const bool end = poly_->render(samples, frames, channels);
         if (capture_end) *capture_end = end;
     } else engine_->generateAudioBuffer(samples, frames);

@@ -38,7 +38,9 @@ public:
             const char* assets = std::getenv("ZEROACID_9W9_ASSETS");
             w9_engine_init(nine_.get(), rate, assets && *assets ? assets : ZEROACID_W9_ASSETS);
             for (unsigned i = 0; i < descriptor_.parameter_count; ++i) {
-                const auto* key = descriptor_.parameters[i].id;
+                const auto& control = descriptor_.parameters[i];
+                if (control.native_control == MIX_NATIVE_LEVEL || control.native_control == MIX_NATIVE_PAN) continue;
+                const auto* key = control.id;
                 handles_[i] = w9_engine_control_handle(key);
                 if (handles_[i] < 0 || !w9_engine_get_raw(nine_.get(), key, &factory_[i])) return false;
             }
@@ -81,6 +83,7 @@ public:
         if (slot >= descriptor_.parameter_count) return false;
         const auto& p = descriptor_.parameters[slot];
         if (value != -1 && (value < p.minimum || value > p.maximum)) return false;
+        if (p.native_control == MIX_NATIVE_LEVEL || p.native_control == MIX_NATIVE_PAN) return false;
         if (six_) return sd606_set_control(six_, p.native_control, value == -1 ? p.initial : value);
         if (eight_) return w8_set_control(eight_, p.native_control, value == -1 ? p.initial : value);
         return nine_ && w9_engine_set_control(nine_.get(), handles_[slot],

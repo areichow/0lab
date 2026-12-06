@@ -12,7 +12,7 @@ static const unsigned patch_count = sizeof patches / sizeof *patches;
 static const char *const waves[] = {"ROM blend", "Pulse", "Saw"};
 
 static const InstrumentParameter parameters[] = {
-    {"level", "Level", "%", 0, 100, 100, NULL, 0, true, AMY_PARAM_LEVEL},
+    {"level", "Level", "%", 0, 100, 100, NULL, 0, true, MIX_NATIVE_LEVEL},
     {"cutoff", "Cutoff offset", "st", 0, 96, 48, NULL, 0, true, AMY_PARAM_CUTOFF},
     {"resonance", "Resonance", "% ROM", 15, 125, 50, NULL, 0, true, AMY_PARAM_RESONANCE},
     {"attack", "Attack", "% ROM", 10, 125, 50, NULL, 0, true, AMY_PARAM_ATTACK},
@@ -22,6 +22,7 @@ static const InstrumentParameter parameters[] = {
     {"wave", "Main waveform", "", 0, 2, 0, waves, 0, true, AMY_PARAM_WAVE},
     {"fm_feedback", "FM feedback", "%", 0, 50, 16, NULL, 0, true, AMY_PARAM_FM_FEEDBACK},
     {"fm_envelope", "Operator EG time", "% ROM", 10, 125, 50, NULL, 0, true, AMY_PARAM_FM_ENVELOPE},
+    {"pan", "Pan", "", 0, 100, 50, NULL, 0, true, MIX_NATIVE_PAN},
 };
 
 int amy_parameter_default(int patch, int parameter)
@@ -32,14 +33,14 @@ int amy_parameter_default(int patch, int parameter)
 
 bool amy_parameter_available(int patch, int parameter)
 {
-    return parameter == AMY_PARAM_LEVEL || (patch < 128 ?
+    return parameter == AMY_PARAM_LEVEL || parameter == AMY_PARAM_PAN || (patch < 128 ?
         parameter >= AMY_PARAM_CUTOFF && parameter <= AMY_PARAM_WAVE :
-        parameter >= AMY_PARAM_FM_FEEDBACK && parameter < AMY_PARAMS);
+        parameter >= AMY_PARAM_FM_FEEDBACK && parameter <= AMY_PARAM_FM_ENVELOPE);
 }
 
 const char *amy_parameter_group(int parameter)
 {
-    if (parameter == AMY_PARAM_LEVEL) return "Output";
+    if (parameter == AMY_PARAM_LEVEL || parameter == AMY_PARAM_PAN) return "Output";
     if (parameter <= AMY_PARAM_RESONANCE) return "Filter";
     if (parameter <= AMY_PARAM_RELEASE) return "Envelope";
     if (parameter == AMY_PARAM_WAVE) return "Oscillator";

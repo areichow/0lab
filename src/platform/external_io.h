@@ -16,6 +16,8 @@ struct ExternalStatus {
     bool encoder = false;
     std::string input_name;
     std::vector<std::string> midi_ports;
+    std::vector<std::string> groove_outputs;
+    unsigned groove_output_overflows = 0;
     std::vector<std::string> audio_sinks;
 };
 

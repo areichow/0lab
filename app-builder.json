@@ -5,7 +5,7 @@
   "description": "Groovebox and polyphonic song sequencer for CardputerZero",
   "store": {
     "summary": "Write grooves and arrange songs on CardputerZero.",
-    "description": "A keyboard-controlled groovebox and polyphonic sequencer with editable AMY bass and chords, three drum engines, a pattern bank, MIDI and Grove encoder control, parameter automation, song arrangement, and master WAV capture.",
+    "description": "A keyboard-controlled groovebox with eight track slots for AMY synths, Schwung drums and external MIDI. Arrange songs from patterns, automate instruments and the stereo mixer, sync external gear and record stereo WAV.",
     "categories": [
       "Media"
     ],

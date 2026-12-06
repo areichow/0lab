@@ -7,6 +7,8 @@
 #if defined(__linux__)
 #include <cerrno>
 #include <cmath>
+#include <deque>
+#include <map>
 #include <filesystem>
 #include <fstream>
 #include <fcntl.h>
@@ -95,6 +97,159 @@ int open_port(const std::vector<Port>& ports, const std::string& id, int mode) {
     return port == ports.end() ? -1 : ::open(port->path.c_str(), mode | O_NONBLOCK | O_CLOEXEC);
 }
 
+class GrooveOutputs {
+public:
+    explicit GrooveOutputs(model::Pattern& pattern) : pattern_(pattern) {}
+
+    void tick(const std::vector<Port>& ports, ExternalStatus& status) {
+        std::array<std::array<char, LAB_MIDI_PORT>, LAB_TRACKS + 1> active{};
+        std::array<model::GrooveMidiPacket, 128> packets;
+        unsigned count = 0, overflows = overflows_;
+        const auto frame = pattern_.midi.audible_frame();
+        pattern_.with_polyphonic([&](auto& session) {
+            const auto& p = session.seq.project;
+            for (int t = 0; t < LAB_TRACKS; ++t)
+                if (p.tracks[t].engine == ENGINE_MIDI)
+                    std::copy_n(p.tracks[t].output, LAB_MIDI_PORT, active[t].begin());
+            if (p.sync_mode) std::copy_n(p.sync_output, LAB_MIDI_PORT, active.back().begin());
+            overflows = session.midi_output_overflows();
+            while (count < packets.size() && session.pop_midi_output(frame, packets[count])) ++count;
+        });
+        const auto now = Clock::now();
+        for (auto& [name, route] : routes_) route.wanted = false;
+        for (const auto& name : active) {
+            if (!name[0]) continue;
+            used_ = true;
+            auto& route = routes_[name.data()];
+            route.wanted = true;
+            route.expires = now + 150ms;
+        }
+        if (overflows != overflows_) {
+            overflows_ = overflows;
+            count = 0;
+            for (auto& [name, route] : routes_) {
+                reset_queue(route);
+                reset_session(name);
+            }
+        }
+        for (unsigned i = 0; i < count; ++i) {
+            const auto& packet = packets[i];
+            const auto it = routes_.find(packet.port.data());
+            if (it == routes_.end() || it->second.fd.value < 0) continue;
+            auto& route = it->second;
+            if (route.queue.size() == 512) {
+                ++worker_overflows_;
+                reset_queue(route);
+                reset_session(it->first);
+                continue;
+            }
+            route.queue.push_back({packet.bytes, packet.size});
+        }
+        status.groove_outputs.clear();
+        for (auto it = routes_.begin(); it != routes_.end();) {
+            const auto& name = it->first;
+            auto& route = it->second;
+            if (route.fd.value < 0 && route.wanted && now >= route.retry) {
+                route.retry = now + 500ms;
+                route.fd.value = open_port(ports, name, O_WRONLY);
+                if (route.fd.value >= 0) {
+                    reset_session(name);
+                    reset_queue(route);
+                    std::fprintf(stderr, "Groovebox MIDI output opened: %s\n", name.c_str());
+                }
+            }
+            if (route.fd.value >= 0 && !flush(route)) {
+                route.fd.close();
+                route.queue.clear();
+                reset_session(name);
+            }
+            if (route.fd.value >= 0 && route.wanted) status.groove_outputs.push_back(name);
+            if (!route.wanted && now >= route.expires) {
+                reset_queue(route);
+                flush(route);
+                it = routes_.erase(it);
+            } else ++it;
+        }
+        status.groove_output_overflows = worker_overflows_ + overflows_;
+    }
+
+    void shutdown() {
+        if (used_) {
+            std::fprintf(stderr, "Groovebox MIDI worker overflows: %u\n", worker_overflows_);
+            used_ = false;
+        }
+        if (routes_.empty()) return;
+        for (auto& [name, route] : routes_) reset_queue(route);
+        const auto deadline = Clock::now() + 100ms;
+        bool pending;
+        do {
+            pending = false;
+            for (auto& [name, route] : routes_)
+                if (route.fd.value >= 0 && flush(route) && !route.queue.empty()) pending = true;
+            if (pending) std::this_thread::sleep_for(2ms);
+        } while (pending && Clock::now() < deadline);
+        routes_.clear();
+    }
+
+private:
+    using Clock = std::chrono::steady_clock;
+    struct Pending {
+        std::array<uint8_t, 3> bytes;
+        uint8_t size, offset = 0;
+    };
+    struct Route {
+        Fd fd;
+        std::deque<Pending> queue;
+        uint16_t channels = 0;
+        bool transport = false, wanted = false;
+        Clock::time_point expires{}, retry{};
+    };
+
+    void reset_session(const std::string& port) {
+        pattern_.with_polyphonic([&](auto& session) { session.reset_midi_output(port.c_str()); });
+    }
+
+    static void reset_queue(Route& route) {
+        // Finish an already-started short message before emitting cleanup.
+        if (!route.queue.empty() && route.queue.front().offset)
+            route.queue.erase(route.queue.begin() + 1, route.queue.end());
+        else route.queue.clear();
+        if (route.transport) route.queue.push_back({{0xfc}, 1});
+        for (int ch = 0; ch < 16; ++ch) {
+            if (!(route.channels & (1u << ch))) continue;
+            const auto status = static_cast<uint8_t>(0xb0 | ch);
+            route.queue.push_back({{status, 123, 0}, 3});
+            route.queue.push_back({{status, 120, 0}, 3});
+        }
+    }
+
+    static bool flush(Route& route) {
+        if (route.fd.value < 0) return false;
+        pollfd probe{route.fd.value, POLLOUT, 0};
+        if (poll(&probe, 1, 0) > 0 && (probe.revents & (POLLERR | POLLHUP | POLLNVAL))) return false;
+        while (!route.queue.empty()) {
+            auto& packet = route.queue.front();
+            const auto status = packet.bytes[0];
+            if (status < 0xf0) route.channels |= 1u << (status & 15);
+            else if (status == 0xfa || status == 0xfb) route.transport = true;
+            const auto sent = ::write(route.fd.value, packet.bytes.data() + packet.offset, packet.size - packet.offset);
+            if (sent < 0) return errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK;
+            if (!sent) return true;
+            packet.offset += sent;
+            if (packet.offset == packet.size) {
+                if (status == 0xfc) route.transport = false;
+                route.queue.pop_front();
+            }
+        }
+        return true;
+    }
+
+    model::Pattern& pattern_;
+    std::map<std::string, Route> routes_;
+    unsigned overflows_ = 0, worker_overflows_ = 0;
+    bool used_ = false;
+};
+
 bool encoder_register(int fd, uint8_t reg, uint8_t* data, uint16_t count) {
     i2c_msg messages[] = {{0x41, 0, 1, &reg}, {0x41, I2C_M_RD, count, data}};
     i2c_rdwr_ioctl_data transfer{messages, 2};
@@ -149,6 +304,8 @@ bool poll_encoder(int fd, model::Pattern& pattern, bool& seeded,
 
 void ExternalIo::run() {
     Fd input, output, encoder;
+    GrooveOutputs groove(pattern_);
+    std::vector<Port> ports;
     model::MidiInput router;
     model::MidiParser parser;
     model::ExternalSettings settings;
@@ -211,6 +368,7 @@ void ExternalIo::run() {
             release();
             disconnect();
             output.close();
+            groove.shutdown();
             encoder.close();
             seeded = false;
             scan = {};
@@ -227,10 +385,12 @@ void ExternalIo::run() {
         }
         const auto now = std::chrono::steady_clock::now();
         if (now >= scan) {
-            const auto ports = midi_ports();
+            ports = midi_ports();
             state.midi_ports.clear();
             state.audio_sinks = alsa_sinks();
             for (const auto& port : ports) state.midi_ports.push_back(port.id);
+            if (settings.destination.rfind("/dev/pts/", 0) == 0)
+                state.midi_ports.insert(state.midi_ports.begin(), settings.destination);
             if ((polyphonic || settings.midi_in) && input.value < 0) {
                 input.value = open_port(ports, settings.source, O_RDONLY);
                 if (input.value >= 0) {
@@ -265,7 +425,7 @@ void ExternalIo::run() {
                 for (ssize_t i = 0; i < received; ++i)
                     parser.byte(bytes[i], [&](auto message) { router.receive(engine, settings, message); });
             }, [&](model::PolyphonicSession& session) {
-                if (polyphonic) session.midi(bytes, received);
+                if (polyphonic) session.midi(bytes, received, state.input_name.c_str());
             });
         }
         if (!pattern_.midi.playing.load() || pattern_.midi.overflow.exchange(false)) release();
@@ -323,16 +483,19 @@ void ExternalIo::run() {
             publish_controls(before, after);
             encoder_wake = now + 35ms;
         }
+        if (polyphonic) groove.tick(ports, state);
+        else state.groove_outputs.clear();
         state.input = input.value >= 0;
-        state.output = output.value >= 0;
+        state.output = output.value >= 0 || !state.groove_outputs.empty();
         state.encoder = encoder.value >= 0;
         {
             std::lock_guard lock(mutex_);
             status_ = state;
         }
-        std::this_thread::sleep_for(5ms);
+        std::this_thread::sleep_for(state.groove_outputs.empty() ? 5ms : 2ms);
     }
     release();
+    groove.shutdown();
     disconnect();
 }
 #else

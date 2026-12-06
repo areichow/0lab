@@ -88,6 +88,7 @@ public:
         std::fill(samples + count * channels, samples + frames * channels, 0);
         missing_frames_ += frames - count;
         read_.store(read + count, std::memory_order_release);
+        if (measure_) timeline_.present_clock(first_ + read, count);
         timeline_.presented.store(first_ + read + count, std::memory_order_release);
         const auto generation = capture_generation_.load(std::memory_order_acquire);
         const auto until_end = capture_frame_.load(std::memory_order_relaxed) - read;

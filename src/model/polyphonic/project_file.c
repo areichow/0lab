@@ -199,6 +199,26 @@ static bool read_part_kit(FILE *f, int t, const InstrumentDescriptor *d, uint8_t
     return row(f, text) && !strcmp(text, heading) && read_kit(f, base, lane, d);
 }
 
+static bool read_output(FILE *f, LabTrack *track)
+{
+    char text[128], port[LAB_MIDI_PORT];
+    unsigned channel, monitor, program, cc[LAB_MIDI_CCS];
+    int used = 0;
+    if (!row(f, text) || sscanf(text, "output %47s %2u %1u %3u %3u %3u %3u %3u%n",
+        port, &channel, &monitor, &program, &cc[0], &cc[1], &cc[2], &cc[3], &used) != 8 ||
+        !end_row(text, used) || channel < 1 || channel > 16 || monitor > 1 || program > 128)
+        return false;
+    if (strcmp(port, "-")) strcpy(track->output, port);
+    track->send_channel = channel;
+    track->monitor = monitor;
+    track->program = program;
+    for (int i = 0; i < LAB_MIDI_CCS; ++i) {
+        if (cc[i] > 127) return false;
+        track->send_cc[i] = cc[i];
+    }
+    return true;
+}
+
 static bool read_tracks(FILE *f, LabProject *p)
 {
     char text[128];
@@ -213,20 +233,22 @@ static bool read_tracks(FILE *f, LabProject *p)
     p->next_track = next;
     unsigned drum_slots = 0;
     for (int i = 0; i < count; ++i) {
-        int t, voices, kit_slot, solo;
+        int t, voices, kit_slot, solo, pan;
         long long id;
         used = 0;
-        if (!row(f, text) || sscanf(text, "slot %2d %11lld %2d %2d %1d%n",
-                &t, &id, &voices, &kit_slot, &solo, &used) != 5 || !end_row(text, used) ||
+        if (!row(f, text) || sscanf(text, "slot %2d %11lld %2d %2d %1d %3d%n",
+                &t, &id, &voices, &kit_slot, &solo, &pan, &used) != 6 || !end_row(text, used) ||
             t < 0 || t >= LAB_TRACKS || p->tracks[t].id || id < 1 || id >= next ||
             kit_slot < 0 || kit_slot >= LAB_DRUM_INSTANCES || solo < 0 || solo > 1)
             return false;
         LabTrack *track = &p->tracks[t];
         if (!read_track(f, track, t, true)) return false;
+        if (track->engine == ENGINE_MIDI && !read_output(f, track)) return false;
         track->id = id;
         track->voices = voices;
         track->kit_slot = kit_slot;
         track->solo = solo;
+        track->pan = pan;
         p->order[i] = t;
         if (track->kind == TRACK_DRUM) {
             if (drum_slots & (1u << kit_slot)) return false;
@@ -243,6 +265,13 @@ static bool read_tracks(FILE *f, LabProject *p)
                 !read_bank(f, t, d, &p->synth_controls[t])) return false;
         }
     }
+    char port[LAB_MIDI_PORT];
+    unsigned mode;
+    used = 0;
+    if (!row(f, text) || sscanf(text, "sync %1u %47s%n", &mode, port, &used) != 2 ||
+        !end_row(text, used) || mode > 2) return false;
+    p->sync_mode = mode;
+    if (strcmp(port, "-")) strcpy(p->sync_output, port);
     return true;
 }
 
@@ -283,6 +312,7 @@ static bool read_song(FILE *f, LabProject *p, bool synth, bool tracks)
     p->song_loop = loop;
     memset(p->patterns, 0, sizeof p->patterns);
     if (tracks) {
+        p->explicit_tracks = true;
         if (!read_tracks(f, p)) return false;
     } else {
         for (int t = 0; t < LAB_INITIAL_TRACKS; ++t)
@@ -340,12 +370,20 @@ static const char *load(const char *directory, const char *name, LabProject *p, 
     const bool tracks = header && poly && !strcmp(first, tracks_header);
     const bool modern = tracks || synth || (header && poly && !strcmp(first, poly_header));
     const bool legacy = header && !strcmp(first, poly ? "ZEROACID POLYPHONIC 2\n" : "AMYLAB 1\n");
-    bool ok = (modern ? read_song(f, loaded, synth, tracks) : legacy && read_legacy(f, loaded, poly)) &&
-              fgetc(f) == EOF && !ferror(f) && lab_project_valid(loaded);
+    if (!tracks) {
+        loaded->explicit_tracks = false;
+        for (int t = 0; t < LAB_SYNTHS; ++t) loaded->tracks[t].voices = LAB_VOICES;
+    }
+    const bool decoded = (modern ? read_song(f, loaded, synth, tracks) : legacy && read_legacy(f, loaded, poly)) &&
+                         fgetc(f) == EOF && !ferror(f);
+    const bool exceeds_budget = decoded &&
+        (lab_oscillators(loaded) > LAB_OSCS || lab_voices(loaded) > LAB_MAX_VOICES);
+    const bool ok = decoded && !exceeds_budget && lab_project_valid(loaded);
     fclose(f);
     if (ok) *p = *loaded;
     free(loaded);
     if (!modern && !legacy) return "Incompatible project version";
+    if (exceeds_budget) return "Project exceeds the AMY voice or oscillator budget";
     return ok ? NULL : "Invalid project format";
 }
 
@@ -430,9 +468,9 @@ static void write_track(FILE *f, int t, const LabTrack *track, bool poly)
 
 static bool needs_track_format(const LabProject *p)
 {
-    if (p->next_track != LAB_INITIAL_TRACKS + 1 || p->track_count != LAB_INITIAL_TRACKS) return true;
+    if (p->explicit_tracks || p->sync_mode || p->sync_output[0] || p->next_track != LAB_INITIAL_TRACKS + 1 || p->track_count != LAB_INITIAL_TRACKS) return true;
     for (int t = 0; t < LAB_INITIAL_TRACKS; ++t)
-        if (p->order[t] != t || p->tracks[t].solo ||
+        if (p->order[t] != t || p->tracks[t].solo || p->tracks[t].pan ||
             p->tracks[t].voices != (t == LAB_DRUM ? 0 : LAB_VOICES)) return true;
     return false;
 }
@@ -443,8 +481,12 @@ static void write_tracks(FILE *f, const LabProject *p)
     for (int i = 0; i < p->track_count; ++i) {
         const int t = p->order[i];
         const LabTrack *track = &p->tracks[t];
-        fprintf(f, "slot %d %u %d %d %d\n", t, track->id, track->voices, track->kit_slot, track->solo);
+        fprintf(f, "slot %d %u %d %d %d %d\n", t, track->id, track->voices, track->kit_slot, track->solo, track->pan);
         write_track(f, t, track, true);
+        if (track->engine == ENGINE_MIDI)
+            fprintf(f, "output %s %u %u %u %u %u %u %u\n", track->output[0] ? track->output : "-",
+                    track->send_channel, track->monitor, track->program, track->send_cc[0],
+                    track->send_cc[1], track->send_cc[2], track->send_cc[3]);
         if (track->kind == TRACK_DRUM) {
             for (int k = 0; k < DRUM_KITS; ++k) {
                 const int bank = track->kit_slot * DRUM_KITS + k;
@@ -458,6 +500,7 @@ static void write_tracks(FILE *f, const LabProject *p)
             write_control_bank(f, t, d, &p->synth_controls[t]);
         }
     }
+    fprintf(f, "sync %u %s\n", p->sync_mode, p->sync_output[0] ? p->sync_output : "-");
 }
 
 static void write_track_pattern(FILE *f, const LabProject *p, const LabPattern *pattern)

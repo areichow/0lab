@@ -120,6 +120,7 @@ void draw_polyphonic(IGfx& gfx, const viewmodel::PolyView& v, const platform::Ex
     }
 
     const bool drums = track.kind == TRACK_DRUM;
+    const bool external = track.engine == ENGINE_MIDI;
     if (v.card == PolyCard::Edit && drums && v.instrument) {
         drum_grid(gfx, v, colors);
     } else if (v.card == PolyCard::Edit) {
@@ -183,9 +184,22 @@ void draw_polyphonic(IGfx& gfx, const viewmodel::PolyView& v, const platform::Ex
                 std::snprintf(line, sizeof line, "%c%d %-12s %-4s %3d%% %c%c %c",
                               slot == t ? '>' : ' ', i + 1, member.name, engine->name, member.level,
                               member.mute ? 'M' : ' ', member.solo ? 'S' : ' ', v.activity[slot] ? '*' : ' ');
+                if (member.engine == ENGINE_MIDI)
+                    std::snprintf(line, sizeof line, "%c%d %-12s %-11.11s %2u %c%c%c",
+                                  slot == t ? '>' : ' ', i + 1, member.name,
+                                  member.output[0] ? member.output : "No MIDI out", member.send_channel,
+                                  member.mute ? 'M' : ' ', member.solo ? 'S' : ' ', v.activity[slot] ? '*' : ' ');
                 row(i - first, line, slot == t ? colors.foreground : colors.secondary);
             }
-            row(5, zero_keys::label("polyphonic.field", "F") + " Track setup", colors.secondary);
+            char meter[48];
+            std::snprintf(meter, sizeof meter, "Peak %d%%  Clip %u  %s Setup", int(v.peak * 100), v.clipped_frames,
+                          zero_keys::label("polyphonic.field", "F").c_str());
+            row(5, meter, colors.secondary);
+        } else if (external) {
+            row(0, "External MIDI");
+            row(1, track.output[0] ? std::string(track.output) + "  Channel " +
+                std::to_string(track.send_channel) : "Output disabled");
+            row(2, zero_keys::label("polyphonic.midi", "Ctrl+M") + " Routing and CC numbers");
         } else {
         const auto& d = *v.instrument;
         const auto* patch = std::find_if(d.patches, d.patches+d.patch_count,
@@ -196,7 +210,9 @@ void draw_polyphonic(IGfx& gfx, const viewmodel::PolyView& v, const platform::Ex
         row(1, std::string(v.field == 0 ? "> " : "  ") + field +
             (drums ? d.name : patch == d.patches+d.patch_count ? "?" : patch->name));
         row(2, std::string(v.field == 1 ? "> Level  " : "  Level  ") + std::to_string(track.level) + "%");
-        if (!drums) row(3, std::string(v.field == 2 ? "> Polyphony  " : "  Polyphony  ") + std::to_string(track.voices));
+        row(3, std::string(v.field == 2 ? "> Pan  " : "  Pan  ") +
+            (track.pan == 0 ? "Center" : std::to_string(std::abs(track.pan) * 2) + (track.pan < 0 ? "% left" : "% right")));
+        if (!drums) row(4, std::string(v.field == 3 ? "> Polyphony  " : "  Polyphony  ") + std::to_string(track.voices));
         }
     } else if (v.card == PolyCard::Timing) {
         const std::string rows[]{"Tempo  " + std::to_string(v.bpm) + " BPM",
@@ -206,13 +222,36 @@ void draw_polyphonic(IGfx& gfx, const viewmodel::PolyView& v, const platform::Ex
         row(3, "Effective  " + std::to_string(v.swing) + "%");
     } else if (v.card == PolyCard::Midi) {
         row(0, !v.midi ? "Input disabled" : status.input ? "Input  " + status.input_name : "Waiting for MIDI input");
-        row(1, "> Receive channel  " + std::to_string(track.channel));
+        if (external) {
+            const bool connected = std::find(status.groove_outputs.begin(), status.groove_outputs.end(),
+                                             track.output) != status.groove_outputs.end();
+            const std::string rows[] = {
+                "Receive channel  " + std::to_string(track.channel) + (v.shared_input ? " shared" : ""),
+                std::string("Output  ") + (track.output[0] ? track.output : "Off") + (track.output[0] && !connected ? " (waiting)" : ""),
+                "Send channel  " + std::to_string(track.send_channel),
+                std::string("Input thru  ") + (track.monitor ? "On" : "Off"),
+                std::string("Program  ") + (track.program ? std::to_string(track.program) : "Off"),
+                "CC 1 sends  " + std::to_string(track.send_cc[0]),
+                "CC 2 sends  " + std::to_string(track.send_cc[1]),
+                "CC 3 sends  " + std::to_string(track.send_cc[2]),
+                "CC 4 sends  " + std::to_string(track.send_cc[3])
+            };
+            const int first = lab_clamp(v.field - 1, 0, 6);
+            for (int i = first; i < first + 3; ++i)
+                row(i - first + 1, std::string(i == v.field ? "> " : "  ") + rows[i]);
+            static const char* sync[] = {"Off", "Clock", "Clock + transport"};
+            row(4, std::string("Sync  ") + sync[v.sync_mode] + (v.sync_mode ? "  " + v.sync_output : ""));
+            if (status.groove_output_overflows)
+                row(5, "MIDI output overflows " + std::to_string(status.groove_output_overflows), colors.secondary);
+        } else {
+        row(1, "> Receive channel  " + std::to_string(track.channel) + (v.shared_input ? " shared" : ""));
         if (v.instrument && v.parameter_count) {
             row(2, std::string(v.instrument->parameters[v.parameter].name) +
                 (v.cc < 0 ? "  Unassigned" : "  CC " + std::to_string(v.cc)));
             row(3, zero_keys::label("poly_midi.parameter_next", "G") + " Parameter  " +
                 zero_keys::label("poly_midi.cc_learn", "H") + " Learn  " +
                 zero_keys::label("poly_midi.cc_clear", "Backspace") + " Clear", colors.secondary);
+        }
         }
     } else if (v.card == PolyCard::Kit || v.card == PolyCard::Automation) {
         if (v.card == PolyCard::Kit && v.encoder_view) {
@@ -233,7 +272,7 @@ void draw_polyphonic(IGfx& gfx, const viewmodel::PolyView& v, const platform::Ex
             const int voice = drums ? instrument_voice(&d, control.voice) : -1;
             auto value = [&](int n) {
                 if (control.choices) return std::string(control.choices[n-control.minimum]);
-                if (!drums && parameter == AMY_PARAM_CUTOFF) n -= 48;
+                if (d.engine == ENGINE_AMY && parameter == AMY_PARAM_CUTOFF) n -= 48;
                 if (!drums && std::string_view(control.unit) == "% ROM") n *= 2;
                 return std::to_string(n) + " " + control.unit;
             };
@@ -241,7 +280,7 @@ void draw_polyphonic(IGfx& gfx, const viewmodel::PolyView& v, const platform::Ex
             const int point = lab_automation_find(&kit, parameter, step);
             const auto* patch = lab_patch(track.patch);
             const std::string group = drums ? (voice >= 0 ? d.voices[voice].name : "Kit processing") :
-                amy_parameter_group(parameter);
+                external ? "CC " + std::to_string(track.send_cc[parameter]) : amy_parameter_group(parameter);
             row(0, std::string(drums ? d.name : patch ? patch->name : d.name) + " / " + group);
             row(1, std::string("> ") + control.name + "  " + std::to_string(v.parameter_position) + "/" +
                 std::to_string(v.parameter_count));
@@ -289,10 +328,12 @@ void draw_polyphonic(IGfx& gfx, const viewmodel::PolyView& v, const platform::Ex
         row(0, v.naming ? v.prompt : v.name.empty() ? "Untitled project" : v.name);
         row(1, v.naming ? v.name + "_" : "1 Save   2 Save As   3 Open");
         row(2, v.naming ? "Enter accept   Esc cancel" : "4 Groove demo   D Example song");
-        if (!v.naming)
+        if (!v.naming) {
+            row(4, zero_keys::label("poly_files.multitrack_demo", "M") + " Multitrack demo");
             row(3, zero_keys::label("poly_files.filter_sweep", "F") + " Filter Sweep   " +
                 zero_keys::label("poly_files.new_project", "N") + " New   " +
                 zero_keys::label("poly_files.legacy", "L") + " Legacy");
+        }
     }
     std::string playback = v.song ? "Song" : "Pattern";
     if (v.sounding_entry >= 0) playback += " #" + std::to_string(v.sounding_entry + 1);
