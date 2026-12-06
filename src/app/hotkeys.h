@@ -29,6 +29,8 @@ class Hotkeys {
         {"polyphonic", "transport_mode", "Ctrl+P"},
         {"polyphonic", "track_a", "1"}, {"polyphonic", "track_b", "2"},
         {"polyphonic", "track_drums", "6"},
+        {"polyphonic", "track_previous", "Alt+1"}, {"polyphonic", "track_next", "Alt+2"},
+        {"polyphonic", "mixer", "Ctrl+Y"}, {"polyphonic", "track_panic", "Ctrl+9"},
         {"polyphonic", "octave_down", "3"}, {"polyphonic", "octave_up", "4"},
         {"polyphonic", "arm", "5"}, {"polyphonic", "panic", "9"},
         {"polyphonic", "live", "Enter"}, {"polyphonic", "edit", "Ctrl+E"},
@@ -42,7 +44,11 @@ class Hotkeys {
         {"poly_edit", "copy", "H"}, {"poly_edit", "paste", "J"},
         {"poly_edit", "transpose_down", "K"}, {"poly_edit", "transpose_up", "L"},
         {"poly_edit", "octave_bar_down", "Shift+K"}, {"poly_edit", "octave_bar_up", "Shift+L"},
-        {"poly_mix", "mute", "G"}, {"poly_timing", "inherit", "G"},
+        {"poly_mix", "mute", "G"}, {"poly_mix", "solo", "S"},
+        {"poly_mix", "track_overview", "H"}, {"poly_mix", "track_new_synth", "N"},
+        {"poly_mix", "track_new_drum", "D"}, {"poly_mix", "track_duplicate", "J"},
+        {"poly_mix", "track_rename", "R"}, {"poly_mix", "track_delete", "Backspace"},
+        {"poly_mix", "track_up", "K"}, {"poly_mix", "track_down", "L"}, {"poly_timing", "inherit", "G"},
         {"poly_kit", "parameter_next", "G"}, {"poly_kit", "parameter_previous", "Shift+G"},
         {"poly_kit", "factory", "Backspace"},
         {"poly_auto", "parameter_next", "G"}, {"poly_auto", "parameter_previous", "Shift+G"},
@@ -329,6 +335,12 @@ private:
         if (action == "record") return "Toggle recording";
         if (action == "polyphonic") return "Return to Groovebox";
         if (action == "legacy") return "Open Legacy";
+        if (action == "track_a") return "Select track 1";
+        if (action == "track_b") return "Select track 2";
+        if (action == "track_drums") return "Select track 3";
+        if (action == "track_delete") return "Delete track (press twice)";
+        if (action == "track_panic") return "Panic selected track";
+        if (action == "panic") return "Panic all tracks";
         if (action == "point_copy") return "Copy point";
         if (action == "point_paste") return "Paste point";
         if (action == "factory") return "Reset to factory / ROM";

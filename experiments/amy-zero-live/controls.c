@@ -61,7 +61,7 @@ static void edit_key(LabControls *c, LabSequencer *s, unsigned code)
     case KEY_S: e->bar = (e->bar + 1) % s->project.patterns[0].bars; e->tone = 0; break;
     case KEY_G: {
         int slots[LAB_NOTES];
-        int count = lab_tones(e, &s->project.patterns[0], slots);
+        int count = lab_tones(e, &s->project.patterns[0], s->project.tracks[e->track].kind, slots);
         e->tone = count ? (e->tone + 1) % count : 0;
         break;
     }

@@ -33,7 +33,7 @@ public:
     }
     bool polyphonic() const { return pattern_.polyphonic(); }
     bool activate_polyphonic(bool);
-    void install_polyphonic(const LabProject&);
+    bool install_polyphonic(const LabProject&);
     bool is_playing() { return pattern_.is_playing(); }
     template <typename Action>
     void with_polyphonic(Action action) { pattern_.with_polyphonic(action); }

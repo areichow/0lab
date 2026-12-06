@@ -66,8 +66,9 @@ void lab_init(LabSequencer *s, LabOutput output, void *context)
     s->output = output;
     s->context = context;
     lab_swing(s);
-    for (int t = 0; t < LAB_SYNTHS; ++t)
-        output(context, LAB_PATCH, t, s->project.tracks[t].patch, 0);
+    for (int t = 0; t < LAB_TRACKS; ++t)
+        if (s->project.tracks[t].engine == ENGINE_AMY)
+            output(context, LAB_PATCH, t, s->project.tracks[t].patch, s->project.tracks[t].voices);
 }
 
 static void assign_deadline(LabSequencer *s, int t, int i)
@@ -94,7 +95,9 @@ void lab_remove(LabSequencer *s, int t, int i)
     LabNote *notes = lab_notes(pattern, t);
     if (s->project.edit == s->sound) release_slot(s, t, i);
     notes[i] = (LabNote){0};
-    while (pattern->used[t] && !notes[pattern->used[t]-1].id) --pattern->used[t];
+    unsigned used = pattern->used[t];
+    while (used && !notes[used-1].id) --used;
+    lab_pattern_resize_notes(pattern, t, used);
     ++s->revision;
 }
 
@@ -108,11 +111,15 @@ void lab_pitch(LabSequencer *s, int t, int i, int pitch)
     ++s->revision;
 }
 
-void lab_pattern_changed(LabSequencer *s, int track)
+void lab_refresh_track(LabSequencer *s, int track)
 {
-    if (s->project.edit != s->sound) return;
     release_track(s, track);
     for (int i = 0; i < sounding_pattern(s)->used[track]; ++i) assign_deadline(s, track, i);
+}
+
+void lab_pattern_changed(LabSequencer *s, int track)
+{
+    if (s->project.edit == s->sound) lab_refresh_track(s, track);
 }
 
 static void release_sequence(LabSequencer *s)
@@ -155,14 +162,14 @@ static void finish_take(LabSequencer *s, double end)
     const int t = s->recording;
     s->recording = -1;
     if (t < 0 || !s->captured || s->take_failed) return;
-    if (UINT32_MAX - s->project.next_id < s->captured) {
+    LabPattern *pattern = sounding_pattern(s);
+    if (UINT32_MAX - s->project.next_id < s->captured ||
+        s->captured > pattern->used[t] + lab_pattern_note_room(pattern)) {
         ++s->dropped;
         return;
     }
-    LabPattern *pattern = sounding_pattern(s);
     release_track(s, t);
-    memset(lab_notes(pattern, t), 0, pattern->used[t] * sizeof(LabNote));
-    pattern->used[t] = 0;
+    lab_pattern_resize_notes(pattern, t, 0);
     for (unsigned i = 0; i < s->captured; ++i) {
         LabCapture *n = &s->take[i];
         if (!n->note.duration) finish_note(n, end, length(s));
@@ -255,7 +262,7 @@ static void drum_dispatch(LabSequencer *s, const LabPattern *pattern, int t)
             if (!n->id || d->sent || s->origin + n->start > straight ||
                 (hit_step == step) != (phase == 1)) continue;
             d->sent = true;
-            if (track->mute || s->recording == t || !drum_enabled(track, n->pitch)) continue;
+            if (!lab_sequence_audible(&s->project, t) || s->recording == t || !drum_enabled(track, n->pitch)) continue;
             if (s->drum_control) s->drum_control(s->context, LAB_PARAMETERS, t, hit_step, 0);
             send(s, t, n->pitch, n->velocity);
         }
@@ -269,6 +276,7 @@ void lab_dispatch(LabSequencer *s)
     const LabPattern *pattern = sounding_pattern(s);
     for (int t = 0; t < LAB_TRACKS; ++t) {
         const LabTrack *track = &s->project.tracks[t];
+        if (!track->id) continue;
         if (track->kind == TRACK_DRUM) {
             drum_dispatch(s, pattern, t);
             continue;
@@ -286,7 +294,7 @@ void lab_dispatch(LabSequencer *s)
             const double onset = s->origin + n->start;
             if (!n->id || d->sent || straight < onset) continue;
             d->sent = true;
-            if (track->mute || s->recording == t) continue;
+            if (!lab_sequence_audible(&s->project, t) || s->recording == t) continue;
             s->output(s->context, LAB_PARAMETERS, t, n->start / LAB_STEP, 0);
             seq_voice(s, t, n->pitch, n->velocity);
             d->active = true;
@@ -303,10 +311,12 @@ void lab_stop(LabSequencer *s)
     s->playing = s->song_finished = s->take_playback = false;
     release_sequence(s);
     lab_swing(s);
-    if (s->drum_control) {
-        s->drum_control(s->context, LAB_PARAMETERS, LAB_DRUM, -1, 0);
-        s->drum_control(s->context, LAB_DRUM_RESET, LAB_DRUM, 0, 0);
-    }
+    if (s->drum_control)
+        for (int t = 0; t < LAB_TRACKS; ++t) {
+            if (s->project.tracks[t].kind != TRACK_DRUM) continue;
+            s->drum_control(s->context, LAB_PARAMETERS, t, -1, 0);
+            s->drum_control(s->context, LAB_DRUM_RESET, t, 0, 0);
+        }
 }
 
 bool lab_start_entry(LabSequencer *s, int entry)
@@ -362,7 +372,7 @@ static void record(LabSequencer *s, int t, LabSource source, int pitch, int velo
             finish_note(n, straight, length(s));
     }
     if (!velocity) return;
-    if (s->captured == (unsigned)lab_note_capacity(t)) {
+    if (s->captured == (unsigned)lab_note_capacity(s->project.tracks[t].kind)) {
         ++s->dropped;
         s->take_failed = true;
         return;
@@ -376,6 +386,7 @@ void lab_live(LabSequencer *s, int t, LabSource source, int pitch, int velocity)
 {
     if (t < 0 || t >= LAB_TRACKS || pitch < 0 || pitch > 127) return;
     LabTrack *track = &s->project.tracks[t];
+    if (!track->id) return;
     if (track->kind == TRACK_DRUM) {
         if (!velocity || instrument_voice(instrument_descriptor(track->engine), pitch) < 0) return;
         if (!s->playing && s->armed == t) lab_transport(s);
@@ -385,7 +396,7 @@ void lab_live(LabSequencer *s, int t, LabSource source, int pitch, int velocity)
             s->take[s->captured - 1].note.duration = 1;
         int step = lab_playing_step(s, t);
         if (s->drum_control) s->drum_control(s->context, LAB_PARAMETERS, t, step, 0);
-        if (!track->mute && drum_enabled(track, pitch)) send(s, t, pitch, velocity);
+        if (drum_enabled(track, pitch)) send(s, t, pitch, velocity);
         return;
     }
     LabPlayback *p = &s->playback[t];
@@ -429,23 +440,35 @@ void lab_release_source(LabSequencer *s, int t, LabSource source)
             lab_live(s, t, source, pitch, 0);
 }
 
-void lab_change_patch(LabSequencer *s, int t, int id)
+static bool change_allocation(LabSequencer *s, int t, int id, int voices)
 {
-    if (t < 0 || t >= LAB_SYNTHS) return;
-    const InstrumentPatch *patch = lab_patch(id);
-    if (!patch || id == s->project.tracks[t].patch) return;
-    int patches[LAB_SYNTHS];
-    for (int u = 0; u < LAB_SYNTHS; ++u)
-        patches[u] = u == t ? id : s->project.tracks[u].patch;
-    if (!lab_patches_fit(patches)) return;
+    LabTrack *track = &s->project.tracks[t];
+    if (track->engine != ENGINE_AMY || (track->patch == id && track->voices == voices) ||
+        !lab_resources_fit(&s->project, t, id, voices) ||
+        (s->can_allocate && !s->can_allocate(s->context, t, id, voices))) return false;
     release_track(s, t);
     lab_release_source(s, t, LAB_KEYBOARD);
     lab_release_source(s, t, LAB_MIDI);
-    s->project.tracks[t].patch = id;
-    memset(s->project.synth_base[t], 0, sizeof s->project.synth_base[t]);
-    s->output(s->context, LAB_PATCH, t, id, 0);
-    s->output(s->context, LAB_LEVEL, t, s->project.tracks[t].level, 0);
+    if (track->patch != id) {
+        memset(s->project.synth_base[t], 0, sizeof s->project.synth_base[t]);
+        s->project.synth_controls[t].bank = 0;
+    }
+    track->patch = id;
+    track->voices = voices;
+    s->output(s->context, LAB_PATCH, t, id, voices);
+    s->output(s->context, LAB_LEVEL, t, track->level, 0);
     ++s->revision;
+    return true;
+}
+
+bool lab_change_patch(LabSequencer *s, int t, int id)
+{
+    return t >= 0 && t < LAB_TRACKS && change_allocation(s, t, id, s->project.tracks[t].voices);
+}
+
+bool lab_change_voices(LabSequencer *s, int t, int voices)
+{
+    return t >= 0 && t < LAB_TRACKS && change_allocation(s, t, s->project.tracks[t].patch, voices);
 }
 
 bool lab_change_engine(LabSequencer *s, int t, EngineId id)
@@ -453,7 +476,8 @@ bool lab_change_engine(LabSequencer *s, int t, EngineId id)
     const InstrumentDescriptor *d = instrument_descriptor(id);
     LabTrack *track = &s->project.tracks[t];
     if (!d || d->kind != track->kind || id == track->engine ||
-        s->armed == t || s->recording == t) return false;
+        s->armed == t || s->recording == t ||
+        (s->prepare_kit && !s->prepare_kit(s->context, track->kit_slot, id))) return false;
     if (s->drum_control) s->drum_control(s->context, LAB_DRUM_RESET, t, 0, 0);
     track->engine = id;
     track->patch = d->patches[0].id;
@@ -465,18 +489,52 @@ bool lab_change_engine(LabSequencer *s, int t, EngineId id)
 void lab_level(LabSequencer *s, int t, int level)
 {
     s->project.tracks[t].level = level;
-    if (t < LAB_SYNTHS) s->output(s->context, LAB_LEVEL, t, level, 0);
+    if (s->project.tracks[t].engine == ENGINE_AMY) s->output(s->context, LAB_LEVEL, t, level, 0);
     ++s->revision;
+}
+
+static void release_inaudible(LabSequencer *s)
+{
+    for (int t = 0; t < LAB_TRACKS; ++t)
+        if (!lab_sequence_audible(&s->project, t)) release_track(s, t);
 }
 
 void lab_mute(LabSequencer *s, int t)
 {
     s->project.tracks[t].mute ^= 1;
-    if (s->project.tracks[t].mute) {
-        release_track(s, t);
-        if (t == LAB_DRUM && s->drum_control) s->drum_control(s->context, LAB_DRUM_RESET, t, 0, 0);
-    }
+    release_inaudible(s);
     ++s->revision;
+}
+
+void lab_solo(LabSequencer *s, int t)
+{
+    s->project.tracks[t].solo ^= 1;
+    release_inaudible(s);
+    ++s->revision;
+}
+
+void lab_panic_track(LabSequencer *s, int t)
+{
+    if (!s->project.tracks[t].id) return;
+    release_track(s, t);
+    lab_release_source(s, t, LAB_KEYBOARD);
+    lab_release_source(s, t, LAB_MIDI);
+    if (s->project.tracks[t].kind == TRACK_DRUM && s->drum_control)
+        s->drum_control(s->context, LAB_DRUM_RESET, t, 0, 0);
+    else s->output(s->context, LAB_PANIC, t, 0, 0);
+}
+
+bool lab_delete_track(LabSequencer *s, int t)
+{
+    if (s->project.track_count <= 1 || !s->project.tracks[t].id) return false;
+    if (s->armed == t) s->armed = -1;
+    if (s->recording == t) s->recording = -1;
+    lab_panic_track(s, t);
+    s->output(s->context, LAB_FREE, t, 0, 0);
+    memset(&s->playback[t], 0, sizeof s->playback[t]);
+    lab_track_delete(&s->project, t);
+    ++s->revision;
+    return true;
 }
 
 void lab_install(LabSequencer *s, const LabProject *project)
@@ -484,16 +542,19 @@ void lab_install(LabSequencer *s, const LabProject *project)
     s->recording = -1;
     lab_stop(s);
     for (int t = 0; t < LAB_TRACKS; ++t) {
-        lab_release_source(s, t, LAB_KEYBOARD);
-        lab_release_source(s, t, LAB_MIDI);
-        if (t >= LAB_SYNTHS) continue;
-        if (s->project.tracks[t].patch != project->tracks[t].patch)
-            s->output(s->context, LAB_PATCH, t, project->tracks[t].patch, 0);
-        s->output(s->context, LAB_LEVEL, t, project->tracks[t].level, 0);
+        if (!s->project.tracks[t].id) continue;
+        lab_panic_track(s, t);
+        s->output(s->context, LAB_FREE, t, 0, 0);
     }
     s->project = *project;
+    memset(s->playback, 0, sizeof s->playback);
+    for (int t = 0; t < LAB_TRACKS; ++t) {
+        const LabTrack *track = &project->tracks[t];
+        if (track->engine != ENGINE_AMY) continue;
+        s->output(s->context, LAB_PATCH, t, track->patch, track->voices);
+        s->output(s->context, LAB_LEVEL, t, track->level, 0);
+    }
     enter_pattern(s, lab_pattern_find(project, project->playback_id), 0);
-    if (s->drum_control) s->drum_control(s->context, LAB_DRUM_RESET, LAB_DRUM, 0, 0);
     s->position = 0;
     lab_swing(s);
     ++s->revision;

@@ -100,7 +100,8 @@ struct DrumTrace {
 };
 
 static void verify_automation() {
-    LabSequencer s;
+    auto storage = std::make_unique<LabSequencer>();
+    auto& s = *storage;
     DrumTrace trace{};
     trace.seq = &s;
     trace.parameter = instrument_parameter(instrument_descriptor(ENGINE_6W6), "bd_decay", 36);
@@ -164,9 +165,9 @@ static void verify_automation() {
     edit.track = LAB_DRUM;
     assert(std::string_view(lab_edit(&edit, &s, ED_PASTE, 0)) == "Cannot paste across track kinds");
     assert(lab_project_valid(&s.project));
-    auto invalid = s.project;
-    invalid.patterns[0].kits[0].events[0].parameter = 255;
-    assert(!lab_project_valid(&invalid));
+    auto invalid = std::make_unique<LabProject>(s.project);
+    invalid->patterns[0].kits[0].events[0].parameter = 255;
+    assert(!lab_project_valid(invalid.get()));
 }
 
 static void verify_example_decay() {
@@ -192,7 +193,8 @@ static void verify_example_decay() {
 }
 
 static void verify_groove() {
-    LabProject groove{};
+    auto storage = std::make_unique<LabProject>();
+    auto& groove = *storage;
     assert(!poly_file_load("assets/projects", "groove-demo", &groove));
     assert(groove.tracks[LAB_DRUM].channel == 10 && groove.patterns[0].kits[0].count == 4);
     // Fill the first step with a four-note chord on each synth and every possible drum lane.
@@ -205,7 +207,8 @@ static void verify_groove() {
     for (int lane = 0; lane < DRUM_LANES; ++lane)
         assert(lab_add(&groove, LAB_DRUM, LabNote{0, 0, 1, static_cast<uint8_t>(drum_note(lane)), 127}) >= 0);
 
-    model::PolyphonicSession session(instrument::make_amy());
+    auto instance = std::make_unique<model::PolyphonicSession>(instrument::make_amy());
+    auto& session = *instance;
     assert(session.prepare());
     for (auto id : {ENGINE_6W6, ENGINE_8W8, ENGINE_9W9}) {
         groove.tracks[LAB_DRUM].engine = id;
@@ -224,9 +227,10 @@ static void verify_groove() {
 }
 
 static void verify_bank() {
-    LabProject p;
+    auto storage = std::make_unique<LabProject>();
+    auto& p = *storage;
     lab_project_init(&p);
-    assert(lab_pattern_trim(&p.patterns[0], 8, true).notes == 0);
+    assert(lab_pattern_trim(&p, &p.patterns[0], 8, true).notes == 0);
     for (unsigned step = 0; step < 128; ++step) {
         for (int t = 0; t < LAB_SYNTHS; ++t)
             for (uint8_t pitch = 48; pitch < 54; ++pitch)
@@ -244,17 +248,17 @@ static void verify_bank() {
     const int copy = lab_pattern_create(&p, 0, "Duplicate", 8);
     assert(copy == 1);
     auto& duplicate = p.patterns[copy];
-    lab_pattern_rotate(&duplicate, 0, 1);
-    assert(source.melody[0][0].start == 0 && duplicate.melody[0][0].start == LAB_STEP);
-    assert(duplicate.melody[0][LAB_MELODIC_NOTES - 1].start == 0);
+    lab_pattern_rotate(&p, &duplicate, 0, 1);
+    assert(lab_notes_const(&source, 0)[0].start == 0 && lab_notes_const(&duplicate, 0)[0].start == LAB_STEP);
+    assert(lab_notes_const(&duplicate, 0)[LAB_MELODIC_NOTES - 1].start == 0);
     assert(source.levels[0].events[0].step == 127 && duplicate.levels[0].events[0].step == 0);
-    assert(duplicate.melody[1][0].start == 0 && duplicate.drums[0].start == 0);
-    duplicate.melody[0][0].duration = LAB_BAR;
+    assert(lab_notes_const(&duplicate, 1)[0].start == 0 && lab_notes_const(&duplicate, LAB_DRUM)[0].start == 0);
+    lab_notes(&duplicate, 0)[0].duration = LAB_BAR;
     assert(lab_automation_set(&duplicate.levels[0], 0, 127, 70));
-    const auto trim = lab_pattern_trim(&duplicate, 1, false);
+    const auto trim = lab_pattern_trim(&p, &duplicate, 1, false);
     assert(trim.notes > 0 && trim.ends == 1 && trim.points == 1 && duplicate.bars == 8);
-    lab_pattern_trim(&duplicate, 1, true);
-    assert(duplicate.bars == 1 && duplicate.melody[0][0].duration == LAB_BAR - LAB_STEP);
+    lab_pattern_trim(&p, &duplicate, 1, true);
+    assert(duplicate.bars == 1 && lab_notes(&duplicate, 0)[0].duration == LAB_BAR - LAB_STEP);
     assert(duplicate.levels[0].count == 1 && source.used[0] == LAB_MELODIC_NOTES);
     const auto id = duplicate.id;
     p.entries[0] = {source.id, 1};
@@ -303,13 +307,14 @@ struct SongTrace {
 };
 
 static void verify_song_clock() {
-    LabSequencer s;
+    auto storage = std::make_unique<LabSequencer>();
+    auto& s = *storage;
     SongTrace tap{&s, -1, -1, instrument_parameter(instrument_descriptor(ENGINE_6W6), "bd_decay", 36), {}};
     lab_init(&s, SongTrace::output, &tap);
     s.drum_control = SongTrace::output;
     auto& p = s.project;
     auto& first = p.patterns[0];
-    lab_pattern_trim(&first, 1, true);
+    lab_pattern_trim(&p, &first, 1, true);
     p.tracks[0].swing = 65;
     p.tracks[LAB_DRUM].swing = 60;
     p.base[0][tap.control] = 25;
@@ -399,14 +404,14 @@ static void verify_song_clock() {
     lab_advance(&s, frame + 176400 + 8 * 58800);
     const auto& take = p.patterns[third];
     assert(s.recording == -1 && s.sound == second_slot);
-    assert(take.used[1] == 1 && take.melody[1][0].velocity == 83);
-    assert(take.melody[1][0].start == 7 * LAB_BAR + LAB_STEP);
+    assert(take.used[1] == 1 && lab_notes_const(&take, 1)[0].velocity == 83);
+    assert(lab_notes_const(&take, 1)[0].start == 7 * LAB_BAR + LAB_STEP);
     lab_arm(&s, 1);
     lab_advance(&s, s.frame + 117600);
     lab_live(&s, 1, LAB_MIDI, 64, 88);
     lab_arm(&s, 1);
     lab_advance(&s, s.frame + 470400);
-    assert(take.used[1] == 1 && take.melody[1][0].pitch == 60);
+    assert(take.used[1] == 1 && lab_notes_const(&take, 1)[0].pitch == 60);
 }
 
 static void verify_stereo() {
@@ -423,16 +428,78 @@ static void verify_stereo() {
     }
 }
 
-int main() {
+static void verify_track_collection(const char* directory) {
+    auto session = std::make_unique<model::PolyphonicSession>(instrument::make_amy());
+    assert(session->prepare());
+    auto& seq = session->seq;
+    auto& p = seq.project;
+    const int lead = session->add_track(ENGINE_AMY, "Lead");
+    assert(lead >= 0 && p.tracks[lead].voices == 2);
+    const auto lead_id = p.tracks[lead].id;
+    assert(lab_insert(&seq, lead, LabNote{0, 0, LAB_STEP, 72, 100}) >= 0);
+    assert(session->set_parameter(lead, AMY_PARAM_CUTOFF, 62));
+    const int duplicate = session->add_track(ENGINE_AMY, "Lead Two", lead);
+    assert(duplicate >= 0 && p.tracks[duplicate].id != lead_id);
+    const auto& pattern = p.patterns[0];
+    assert(lab_notes_const(&pattern, lead)[0].id != lab_notes_const(&pattern, duplicate)[0].id);
+    lab_pitch(&seq, duplicate, 0, 78);
+    assert(lab_notes_const(&pattern, lead)[0].pitch == 72);
+    assert(session->set_parameter(duplicate, AMY_PARAM_CUTOFF, 25));
+    assert(session->parameter_value(lead, AMY_PARAM_CUTOFF) == 62);
+
+    const int drums = session->add_track(ENGINE_6W6, "Other Drums", LAB_DRUM);
+    assert(drums >= 0 && p.tracks[drums].kit_slot != p.tracks[LAB_DRUM].kit_slot);
+    assert(session->set_parameter(drums, 1, 53));
+    assert(session->parameter_value(LAB_DRUM, 1) != 53);
+    assert(lab_insert(&seq, LAB_DRUM, LabNote{0, 0, 1, 36, 106}) >= 0);
+    assert(lab_insert(&seq, drums, LabNote{0, 0, 1, 38, 106}) >= 0);
+    assert(lab_track_move(&p, drums, -3));
+    assert(lab_track_move(&p, lead, -2));
+
+    assert(lab_change_patch(&seq, 0, 135));
+    assert(lab_change_voices(&seq, 0, 8));
+    assert(lab_change_patch(&seq, lead, 135));
+    assert(lab_change_voices(&seq, lead, 2) == false);
+    assert(!lab_change_voices(&seq, lead, 4));
+    assert(p.tracks[lead].voices == 2 && p.tracks[lead].patch == 135);
+    assert(lab_project_valid(&p));
+    assert(!poly_file_save(directory, "MULTITRACK", &p, false));
+    auto reopened = std::make_unique<LabProject>();
+    assert(!poly_file_load(directory, "MULTITRACK", reopened.get()));
+    assert(reopened->order[2] == lead && reopened->tracks[lead].id == lead_id);
+    assert(reopened->tracks[0].voices == 8);
+
+    lab_transport(&seq);
+    lab_dispatch(&seq);
+    assert(session->recent_attack(LAB_DRUM) && session->recent_attack(drums));
+    lab_live(&seq, lead, LAB_KEYBOARD, 81, 100);
+    lab_solo(&seq, drums);
+    assert(!seq.playback[lead].sequence[72] && seq.playback[lead].held[LAB_KEYBOARD][81]);
+    session->keys_for_track(lead_id, 90, 100);
+    assert(lab_delete_track(&seq, lead));
+    const int reused = session->add_track(ENGINE_AMY, "New Track");
+    assert(reused == lead && p.tracks[reused].id != lead_id);
+    int16_t pcm[PHRASE_BLOCK];
+    session->render(pcm, PHRASE_BLOCK);
+    assert(!seq.playback[reused].held[LAB_KEYBOARD][90]);
+    assert(lab_notes_const(&pattern, duplicate)[0].pitch == 78);
+    std::puts("Track IDs, order, duplicated settings, two drum instances and allocation rejection passed");
+}
+
+int main(int argc, char** argv) {
+    assert(argc == 2);
+    verify_track_collection(argv[1]);
     verify_stereo();
     verify_bank();
     verify_song_clock();
     auto engine = std::make_unique<Probe>();
     auto* probe = engine.get();
-    model::PolyphonicSession session(std::move(engine));
+    auto instance = std::make_unique<model::PolyphonicSession>(std::move(engine));
+    auto& session = *instance;
     assert(session.prepare());
 
-    LabProject project{};
+    auto storage = std::make_unique<LabProject>();
+    auto& project = *storage;
     assert(!poly_file_load("assets/projects", "timing-demo", &project));
     assert(project.bpm == 120 && project.tracks[1].swing == 50);
     session.install(project);

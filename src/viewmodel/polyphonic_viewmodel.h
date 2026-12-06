@@ -13,6 +13,11 @@ enum class PolyCard { Edit, Live, Mix, Timing, Midi, Kit, Automation, Patterns, 
 struct PolyView {
     LabPattern pattern{};
     std::array<LabTrack, LAB_TRACKS> tracks{};
+    std::array<bool, LAB_TRACKS> activity{};
+    std::array<uint8_t, LAB_TRACKS> order{};
+    unsigned track_count = 0, oscillators = 0, voices = 0;
+    int track_position = 0;
+    bool track_overview = true;
     int base_value = 0, effective_value = 0, parameter_position = 0, parameter_count = 0;
     bool automatic = false, overridden = false, writing = false, encoder_view = false;
     int cc = -1, bank = 0, banks = 0;
@@ -50,10 +55,12 @@ public:
     PolyView snapshot();
 
 private:
-    enum class File { None, SaveAs, Load, Create, Duplicate, Rename };
+    enum class File { None, SaveAs, Load, Create, Duplicate, Rename, NewSynth, NewDrum, DuplicateTrack, RenameTrack };
     void save(bool replace);
     void load(std::string_view demo);
     void name_pattern();
+    void name_track();
+    void select_track(model::PolyphonicSession&, int slot);
     void patterns(model::PolyphonicSession&, std::string_view);
     void arrangement(model::PolyphonicSession&, std::string_view);
     void reset_cursor();
@@ -72,12 +79,13 @@ private:
     PolyCard card_ = PolyCard::Edit;
     int parameter_ = 0, scope_ = 0, entry_ = 0;
     int edit_field_ = 0, mix_field_ = 0, time_field_ = 0;
-    bool encoder_view_ = false;
+    bool encoder_view_ = false, track_overview_ = true;
+    uint32_t selected_id_ = 1;
     int copied_point_ = -1;
     unsigned saved_revision_ = 0;
     std::string name_, typed_, message_, confirm_;
     File file_ = File::None;
-    struct Held { int key = 0, track = 0, pitch = 0; };
+    struct Held { int key = 0; uint32_t track = 0; int pitch = 0; };
     std::array<Held, 17> held_{};
 };
 }

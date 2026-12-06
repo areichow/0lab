@@ -24,16 +24,30 @@ public:
         return true;
     }
 
-    bool patch(int track, int id) override {
-        const auto* candidate = lab_patch(id);
-        if (!candidate || !valid_track(track)) return false;
-        unsigned oscs = amy_patch_oscs(id) * LAB_VOICES;
-        for (int t = 0; t < LAB_SYNTHS; ++t)
-            if (t != track && patches_[t]) oscs += amy_patch_oscs(patches_[t]->id) * LAB_VOICES;
-        if (oscs > LAB_OSCS) return false;
-        amy_driver_patch(track, id);
-        patches_[track] = candidate;
+    bool patch(int track, int id) override { return allocate(track, id, LAB_VOICES); }
+
+    bool can_allocate(int track, int id, int voices) const override {
+        if (!valid_track(track) || !lab_voice_count_valid(voices) || !lab_patch(id)) return false;
+        unsigned oscs = amy_patch_oscs(id) * voices, total = voices;
+        for (int t = 0; t < LAB_TRACKS; ++t) {
+            if (t == track || !patches_[t]) continue;
+            oscs += amy_patch_oscs(patches_[t]) * voices_[t];
+            total += voices_[t];
+        }
+        return oscs <= LAB_OSCS && total <= LAB_MAX_VOICES && amy_driver_can_allocate(track, id, voices);
+    }
+
+    bool allocate(int track, int id, int voices) override {
+        if (!can_allocate(track, id, voices) || !amy_driver_patch(track, id, voices)) return false;
+        patches_[track] = id;
+        voices_[track] = voices;
         return true;
+    }
+
+    void unallocate(int track) override {
+        if (!valid_track(track) || !patches_[track]) return;
+        amy_driver_unallocate(track);
+        patches_[track] = voices_[track] = 0;
     }
 
     void note_on(int track, int pitch, int velocity) override {
@@ -53,7 +67,7 @@ public:
     }
 
     void parameter(int track, int index, int value) override {
-        if (!valid_track(track) || !patches_[track] || !amy_parameter_available(patches_[track]->id, index)) return;
+        if (!valid_track(track) || !patches_[track] || !amy_parameter_available(patches_[track], index)) return;
         const auto& control = descriptor().parameters[index];
         if (value == -1 || (value >= control.minimum && value <= control.maximum))
             amy_driver_parameter(track, index, value);
@@ -74,9 +88,9 @@ public:
     }
 
 private:
-    static bool valid_track(int track) { return track >= 0 && track < LAB_SYNTHS; }
+    static bool valid_track(int track) { return track >= 0 && track < LAB_TRACKS; }
     bool prepared_ = false;
-    std::array<const InstrumentPatch*, LAB_SYNTHS> patches_{};
+    std::array<int, LAB_TRACKS> patches_{}, voices_{};
 };
 }
 std::unique_ptr<Instrument> make_amy() { return std::make_unique<Amy>(); }

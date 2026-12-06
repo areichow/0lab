@@ -1,13 +1,13 @@
 #include "editor.h"
 
-int lab_tones(const LabEditor *e, const LabPattern *pattern, int slots[LAB_NOTES])
+int lab_tones(const LabEditor *e, const LabPattern *pattern, TrackKind kind, int slots[LAB_NOTES])
 {
     int count = 0;
     const LabNote *notes = lab_notes_const(pattern, e->track);
     unsigned step = e->bar * LAB_STEPS + e->step;
     for (int i = 0; i < pattern->used[e->track]; ++i)
         if (notes[i].id && notes[i].start / LAB_STEP == step &&
-            (e->track != LAB_DRUM || notes[i].pitch == e->lane))
+            (kind != TRACK_DRUM || notes[i].pitch == e->lane))
             slots[count++] = i;
     return count;
 }
@@ -37,10 +37,16 @@ const char *lab_edit(LabEditor *e, LabSequencer *s, LabEdit action, int value)
     if (action == ED_PASTE) {
         if (e->clip_count && e->clip_kind != t->kind) return "Cannot paste across track kinds";
         if (!e->clip_count) return "Clipboard empty";
-        unsigned free = lab_note_capacity(e->track) - pattern->used[e->track];
+        unsigned free = lab_note_capacity(t->kind) - pattern->used[e->track];
+        unsigned room = lab_pattern_note_room(pattern);
+        if (room < free) free = room;
         for (int i = 0; i < pattern->used[e->track]; ++i) free += !notes[i].id;
         if (free < e->clip_count || UINT32_MAX - s->project.next_id < e->clip_count)
             return "Bar does not fit";
+        if (t->kind == TRACK_DRUM)
+            for (unsigned i = 0; i < e->clip_count; ++i)
+                if (instrument_voice(instrument_descriptor(t->engine), e->clipboard[i].pitch) < 0)
+                    return "Destination kit lacks a copied lane";
         for (unsigned i = 0; i < e->clip_count; ++i) {
             LabNote n = e->clipboard[i];
             n.start += offset;
@@ -62,13 +68,13 @@ const char *lab_edit(LabEditor *e, LabSequencer *s, LabEdit action, int value)
         return "Bar transposed";
     }
     int slots[LAB_NOTES];
-    int count = lab_tones(e, pattern, slots);
+    int count = lab_tones(e, pattern, t->kind, slots);
     if (action == ED_ADD) {
         if (value < 0 || value > 127) return "Note out of range";
         if (t->kind == TRACK_DRUM) {
             if (instrument_voice(instrument_descriptor(t->engine), value) < 0) return "Lane unavailable";
             e->lane = value;
-            count = lab_tones(e, pattern, slots);
+            count = lab_tones(e, pattern, t->kind, slots);
         }
         for (int j = 0; j < count; ++j) {
             if (notes[slots[j]].pitch != value) continue;
@@ -78,7 +84,7 @@ const char *lab_edit(LabEditor *e, LabSequencer *s, LabEdit action, int value)
         int added = lab_insert(s, e->track, (LabNote){
             .start=offset + e->step * LAB_STEP, .duration=t->kind == TRACK_DRUM ? 1 : LAB_STEP,
             .pitch=value, .velocity=96});
-        if (added < 0) return "Track full";
+        if (added < 0) return "Track or pattern full";
         for (int j = 0; j < count && slots[j] < added; ++j) e->tone = j + 1;
         if (!count || slots[0] > added) e->tone = 0;
         return "Note added";

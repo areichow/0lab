@@ -65,12 +65,14 @@ bool BaseViewModel::activate_polyphonic(bool active) {
     return changed;
 }
 
-void BaseViewModel::install_polyphonic(const LabProject& project) {
+bool BaseViewModel::install_polyphonic(const LabProject& project) {
     stop_recording();
     playback_->suspend();
-    pattern_.with_polyphonic([&](model::PolyphonicSession& session) { session.install(project); });
+    bool installed = false;
+    pattern_.with_polyphonic([&](model::PolyphonicSession& session) { installed = session.install(project); });
     last_status_ = platform::PlaybackState::Stopped;
     playback_->set_playing(true);
+    return installed;
 }
 
 void BaseViewModel::toggle_playback() {

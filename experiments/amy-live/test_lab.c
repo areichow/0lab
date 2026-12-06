@@ -114,7 +114,7 @@ int main(void)
     lab_edit(&e, &s, ED_ADD, 64);
     lab_edit(&e, &s, ED_ADD, 67);
     int slots[LAB_NOTES];
-    assert(lab_tones(&e, &s.project.patterns[0], slots) == 3);
+    assert(lab_tones(&e, &s.project.patterns[0], s.project.tracks[e.track].kind, slots) == 3);
     assert(e.tone == 2);
     lab_transport(&s);
     tick(&s, &trace, 0);
@@ -202,7 +202,7 @@ int main(void)
     memset(&s, 0, sizeof s);
     assert(!poly_file_load(dir, "ROUNDTRIP", &s.project));
     for (int t = 0; t < LAB_TRACKS; ++t)
-        for (int i = 0; i < lab_note_capacity(t); ++i) {
+        for (int i = 0; i < s.project.patterns[0].used[t]; ++i) {
             const LabNote a = lab_notes_const(&expected.patterns[0], t)[i], b = lab_notes_const(&s.project.patterns[0], t)[i];
             assert(a.id == b.id && a.pitch == b.pitch && a.velocity == b.velocity &&
                    a.start == b.start && a.duration == b.duration);

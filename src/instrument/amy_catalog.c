@@ -71,14 +71,3 @@ int amy_patch_oscs(int id)
 }
 
 int lab_default_patch(int track) { return patches[track].id; }
-
-bool lab_patches_fit(const int ids[LAB_SYNTHS])
-{
-    unsigned used = 0;
-    for (int t = 0; t < LAB_SYNTHS; ++t) {
-        int cost = amy_patch_oscs(ids[t]);
-        if (!cost) return false;
-        used += cost * LAB_VOICES;
-    }
-    return used <= LAB_OSCS;
-}

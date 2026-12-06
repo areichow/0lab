@@ -8,48 +8,89 @@
 
 /* The pinned ROM uses oscillator 0 for the Juno chain head or DX7 algorithm,
    oscillators 2 and 3 for the Juno pulse and saw, and 2–7 for DX7 operators. */
-extern uint16_t *voice_to_base_osc;
+extern uint16_t *voice_to_base_osc, *osc_to_voice;
+
+/* Physical allocation includes room for gaps between the six- and eight-oscillator
+   ROM patches. The project admits at most LAB_OSCS occupied oscillators. */
+enum { AMY_OSC_STORAGE = 160 };
 typedef struct {
     uint16_t base;
     float cutoff, resonance, sustain, pulse, saw, feedback;
     uint32_t adsr[3];
     uint32_t operators[6][5];
 } VoiceDefaults;
-static VoiceDefaults rom[LAB_SYNTHS][LAB_VOICES];
-static int patch[LAB_SYNTHS];
-static float smooth[LAB_SYNTHS][AMY_PARAMS], target[LAB_SYNTHS][AMY_PARAMS];
+static VoiceDefaults rom[LAB_TRACKS][LAB_MAX_TRACK_VOICES];
+static int patch[LAB_TRACKS], voice_count[LAB_TRACKS];
+static float smooth[LAB_TRACKS][AMY_PARAMS], target[LAB_TRACKS][AMY_PARAMS];
 
 void amy_driver_start(void)
 {
     amy_config_t config = amy_default_config();
     config.features.reverb = config.features.chorus = config.features.echo = 0;
     config.platform.multithread = config.platform.multicore = 0;
-    config.max_oscs = LAB_OSCS;
-    config.max_voices = 16;
-    config.max_synths = 4;
-    config.max_buses = LAB_SYNTHS;
+    config.max_oscs = AMY_OSC_STORAGE;
+    config.max_voices = LAB_MAX_VOICES;
+    config.max_synths = LAB_TRACKS;
+    config.max_buses = LAB_TRACKS;
     memset(patch, 0, sizeof patch);
+    memset(voice_count, 0, sizeof voice_count);
     amy_start(config);
 }
 
 void amy_driver_stop(void) { amy_stop(); }
 
-void amy_driver_patch(int track, int id)
+/* Mirror the pinned allocator's alternating first-fit search, leaving the
+   current instrument untouched until every replacement voice fits. */
+bool amy_driver_can_allocate(int track, int id, int count)
 {
+    const int cost = amy_patch_oscs(id);
+    if (!cost || !lab_voice_count_valid(count) || track < 0 || track >= LAB_TRACKS) return false;
+    uint16_t old[LAB_MAX_TRACK_VOICES], voices[LAB_MAX_TRACK_VOICES];
+    const int old_count = instrument_get_num_voices(track, old);
+    bool freed[LAB_MAX_VOICES] = {0}, occupied[AMY_OSC_STORAGE];
+    for (int i = 0; i < old_count; ++i) freed[old[i]] = true;
+    for (int i = 0; i < AMY_OSC_STORAGE; ++i)
+        occupied[i] = AMY_IS_SET(osc_to_voice[i]) && !freed[osc_to_voice[i]];
+    if (count == old_count) {
+        memcpy(voices, old, count * sizeof *voices);
+    } else {
+        int assigned = 0;
+        for (int i = 0; i < LAB_MAX_VOICES && assigned < count; ++i)
+            if (freed[i] || AMY_IS_UNSET(voice_to_base_osc[i])) voices[assigned++] = i;
+        if (assigned < count) return false;
+    }
+    for (int v = 0; v < count; ++v) {
+        bool found = false;
+        const int start = voices[v] % 2 ? 0 : AMY_OSC_STORAGE / 2;
+        for (int i = 0; i < AMY_OSC_STORAGE && !found; ++i) {
+            const int base = (start + i) % AMY_OSC_STORAGE;
+            if (base + cost > AMY_OSC_STORAGE) continue;
+            int free = 0;
+            while (free < cost && !occupied[base + free]) ++free;
+            if (free != cost) continue;
+            for (int n = 0; n < cost; ++n) occupied[base + n] = true;
+            found = true;
+        }
+        if (!found) return false;
+    }
+    return true;
+}
+
+bool amy_driver_patch(int track, int id, int count)
+{
+    if (!amy_driver_can_allocate(track, id, count)) return false;
     char message[48];
     /* DX7 ROM has no EQ phrase. Clear this track's old Juno EQ before load. */
     snprintf(message, sizeof message, "y%dx0,0,0Z", track);
     amy_add_message(message);
-    snprintf(message, sizeof message, "i%div%dK%dy%dZ", track, LAB_VOICES, id, track);
+    snprintf(message, sizeof message, "i%div%dK%dy%dZ", track, count, id, track);
     amy_add_message(message);
     amy_settle_deltas();
-    uint16_t voices[LAB_VOICES];
-    if (instrument_get_num_voices(track, voices) != LAB_VOICES) {
-        patch[track] = 0;
-        return;
-    }
+    uint16_t voices[LAB_MAX_TRACK_VOICES];
+    if (instrument_get_num_voices(track, voices) != count) return false;
     patch[track] = id;
-    for (int i = 0; i < LAB_VOICES; ++i) {
+    voice_count[track] = count;
+    for (int i = 0; i < count; ++i) {
         VoiceDefaults *r = &rom[track][i];
         r->base = voice_to_base_osc[voices[i]];
         struct synthinfo *head = synth[r->base];
@@ -71,6 +112,17 @@ void amy_driver_patch(int track, int id)
         smooth[track][p] = amy_parameter_default(id, p);
         target[track][p] = -1;
     }
+    return true;
+}
+
+void amy_driver_unallocate(int track)
+{
+    if (!patch[track]) return;
+    char message[24];
+    snprintf(message, sizeof message, "i%dv0Z", track);
+    amy_add_message(message);
+    amy_settle_deltas();
+    patch[track] = voice_count[track] = 0;
 }
 
 void amy_driver_note(int track, int pitch, int velocity)
@@ -104,7 +156,7 @@ static void apply_parameter(int track, int parameter, float value)
         instrument_set_level(track, value / 100);
         return;
     }
-    for (int i = 0; i < LAB_VOICES; ++i) {
+    for (int i = 0; i < voice_count[track]; ++i) {
         const VoiceDefaults *r = &rom[track][i];
         struct synthinfo *head = synth[r->base];
         switch (parameter) {
@@ -144,7 +196,7 @@ static void apply_parameter(int track, int parameter, float value)
 
 const int16_t *amy_driver_render(void)
 {
-    for (int t = 0; t < LAB_SYNTHS; ++t) {
+    for (int t = 0; t < LAB_TRACKS; ++t) {
         if (!patch[t]) continue;
         for (int p = 0; p < AMY_PARAMS; ++p) {
             if (!amy_parameter_available(patch[t], p)) continue;

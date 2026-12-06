@@ -15,6 +15,9 @@ public:
     virtual const Descriptor& descriptor() const = 0;
     virtual bool prepare(unsigned sample_rate) = 0;
     virtual bool patch(int track, int id) = 0;
+    virtual bool can_allocate(int, int, int) const { return true; }
+    virtual bool allocate(int track, int id, int) { return patch(track, id); }
+    virtual void unallocate(int track) { release(track); }
     virtual void note_on(int track, int pitch, int velocity) = 0;
     virtual void note_off(int track, int pitch) = 0;
     virtual void release(int track) = 0;

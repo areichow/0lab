@@ -21,6 +21,173 @@ void lab_project_init(LabProject *p)
     p->tracks[1] = (LabTrack){.name="Chords", .kind=TRACK_MELODIC, .engine=ENGINE_AMY, .patch=lab_default_patch(1), .level=100, .channel=2};
     p->tracks[LAB_DRUM] = (LabTrack){.name="Drums", .kind=TRACK_DRUM, .engine=ENGINE_6W6,
                                     .level=80, .channel=10};
+    p->track_count = LAB_INITIAL_TRACKS;
+    p->next_track = LAB_INITIAL_TRACKS + 1;
+    for (int t = 0; t < LAB_INITIAL_TRACKS; ++t) {
+        p->order[t] = t;
+        p->tracks[t].id = t + 1;
+        p->tracks[t].voices = t == LAB_DRUM ? 0 : LAB_VOICES;
+    }
+}
+
+int lab_track_find(const LabProject *p, uint32_t id)
+{
+    for (int t = 0; id && t < LAB_TRACKS; ++t)
+        if (p->tracks[t].id == id) return t;
+    return -1;
+}
+
+int lab_track_position(const LabProject *p, int track)
+{
+    for (int i = 0; i < p->track_count; ++i)
+        if (p->order[i] == track) return i;
+    return -1;
+}
+
+bool lab_track_move(LabProject *p, int track, int delta)
+{
+    const int old = lab_track_position(p, track);
+    const int next = old + delta;
+    if (old < 0 || next < 0 || next >= p->track_count || next == old) return false;
+    if (next < old) memmove(p->order + next + 1, p->order + next, old - next);
+    else memmove(p->order + old, p->order + old + 1, next - old);
+    p->order[next] = track;
+    return true;
+}
+
+int lab_kit_bank(const LabTrack *track)
+{
+    return track->kit_slot * DRUM_KITS + track->engine - ENGINE_6W6;
+}
+
+bool lab_voice_count_valid(int voices)
+{
+    return voices == 1 || voices == 2 || voices == 4 || voices == 8;
+}
+
+static unsigned resource_use(const LabProject *p, int replace, bool oscs)
+{
+    unsigned used = 0;
+    for (int t = 0; t < LAB_TRACKS; ++t) {
+        const LabTrack *track = &p->tracks[t];
+        if (t != replace && track->id && track->engine == ENGINE_AMY)
+            used += track->voices * (oscs ? amy_patch_oscs(track->patch) : 1);
+    }
+    return used;
+}
+
+unsigned lab_oscillators(const LabProject *p) { return resource_use(p, -1, true); }
+unsigned lab_voices(const LabProject *p) { return resource_use(p, -1, false); }
+
+bool lab_resources_fit(const LabProject *p, int replace, int patch, int voices)
+{
+    const int cost = amy_patch_oscs(patch);
+    return cost && lab_voice_count_valid(voices) &&
+           resource_use(p, replace, false) + voices <= LAB_MAX_VOICES &&
+           resource_use(p, replace, true) + voices * cost <= LAB_OSCS;
+}
+
+bool lab_sequence_audible(const LabProject *p, int t)
+{
+    if (!p->tracks[t].id || p->tracks[t].mute) return false;
+    if (p->tracks[t].solo) return true;
+    for (int i = 0; i < p->track_count; ++i)
+        if (p->tracks[p->order[i]].solo) return false;
+    return true;
+}
+
+int lab_track_add(LabProject *p, EngineId engine, const char *name, int source)
+{
+    if (!lab_pattern_name(name) || p->track_count == LAB_TRACKS || p->next_track == UINT32_MAX ||
+        source < -1 || source >= LAB_TRACKS || (source >= 0 && !p->tracks[source].id)) return -1;
+    if (source >= 0) engine = p->tracks[source].engine;
+    const InstrumentDescriptor *d = instrument_descriptor(engine);
+    if (!d) return -1;
+    int t = 0;
+    while (p->tracks[t].id) ++t;
+    LabTrack track = {.engine=engine, .kind=d->kind, .patch=d->patches[0].id,
+                      .level=d->kind == TRACK_DRUM ? 80 : 100, .voices=engine == ENGINE_AMY ? 2 : 0};
+    if (source >= 0) track = p->tracks[source];
+    if (engine == ENGINE_AMY && !lab_resources_fit(p, t, track.patch, track.voices)) return -1;
+    if (d->kind == TRACK_DRUM) {
+        unsigned used = 0;
+        for (int i = 0; i < p->track_count; ++i) {
+            const LabTrack *other = &p->tracks[p->order[i]];
+            if (other->kind == TRACK_DRUM) used |= 1u << other->kit_slot;
+        }
+        track.kit_slot = 0;
+        while (used & (1u << track.kit_slot)) ++track.kit_slot;
+        if (track.kit_slot == LAB_DRUM_INSTANCES) return -1;
+    }
+    unsigned notes = 0;
+    if (source >= 0) {
+        for (int i = 0; i < LAB_PATTERNS; ++i) {
+            const LabPattern *pattern = &p->patterns[i];
+            if (pattern->used[source] > lab_pattern_note_room(pattern)) return -1;
+            notes += pattern->used[source];
+        }
+        if (UINT32_MAX - p->next_id < notes) return -1;
+    }
+    unsigned channels = 0;
+    for (int i = 0; i < p->track_count; ++i)
+        if (p->tracks[p->order[i]].channel) channels |= 1u << p->tracks[p->order[i]].channel;
+    track.channel = 1;
+    while (channels & (1u << track.channel)) ++track.channel;
+    track.solo = 0;
+    track.id = p->next_track++;
+    strcpy(track.name, name);
+    p->tracks[t] = track;
+    p->order[p->track_count++] = t;
+    if (source < 0) return t;
+
+    if (track.kind == TRACK_DRUM) {
+        const int from = p->tracks[source].kit_slot * DRUM_KITS;
+        const int to = track.kit_slot * DRUM_KITS;
+        memcpy(p->base + to, p->base + from, DRUM_KITS * sizeof p->base[0]);
+        memcpy(p->drum_controls + to, p->drum_controls + from, DRUM_KITS * sizeof p->drum_controls[0]);
+    } else {
+        memcpy(p->synth_base[t], p->synth_base[source], sizeof p->synth_base[t]);
+        p->synth_controls[t] = p->synth_controls[source];
+    }
+    for (int i = 0; i < LAB_PATTERNS; ++i) {
+        LabPattern *pattern = &p->patterns[i];
+        const unsigned count = pattern->used[source];
+        lab_pattern_resize_notes(pattern, t, count);
+        LabNote *to = lab_notes(pattern, t);
+        memcpy(to, lab_notes_const(pattern, source), count * sizeof *to);
+        for (unsigned n = 0; n < count; ++n)
+            if (to[n].id) to[n].id = p->next_id++;
+        if (track.kind == TRACK_DRUM)
+            memcpy(pattern->kits + track.kit_slot * DRUM_KITS,
+                   pattern->kits + p->tracks[source].kit_slot * DRUM_KITS, DRUM_KITS * sizeof(LabKit));
+        else pattern->levels[t] = pattern->levels[source];
+    }
+    return t;
+}
+
+bool lab_track_delete(LabProject *p, int t)
+{
+    const int pos = lab_track_position(p, t);
+    if (pos < 0 || p->track_count == 1) return false;
+    const LabTrack *track = &p->tracks[t];
+    const int bank = track->kit_slot * DRUM_KITS;
+    for (int i = 0; i < LAB_PATTERNS; ++i) {
+        LabPattern *pattern = &p->patterns[i];
+        lab_pattern_resize_notes(pattern, t, 0);
+        memset(&pattern->levels[t], 0, sizeof(LabKit));
+        if (track->kind == TRACK_DRUM) memset(pattern->kits + bank, 0, DRUM_KITS * sizeof(LabKit));
+    }
+    memset(p->synth_base[t], 0, sizeof p->synth_base[t]);
+    p->synth_controls[t] = (LabControlBank){0};
+    if (track->kind == TRACK_DRUM) {
+        memset(p->base + bank, 0, DRUM_KITS * sizeof p->base[0]);
+        memset(p->drum_controls + bank, 0, DRUM_KITS * sizeof p->drum_controls[0]);
+    }
+    p->tracks[t] = (LabTrack){0};
+    --p->track_count;
+    memmove(p->order + pos, p->order + pos + 1, p->track_count - pos);
+    p->order[p->track_count] = 0;
+    return true;
 }
 
 bool lab_bars_valid(int bars)
@@ -83,24 +250,55 @@ bool lab_pattern_delete(LabProject *p, int slot)
     return true;
 }
 
-int lab_note_capacity(int track) { return track == LAB_DRUM ? LAB_NOTES : LAB_MELODIC_NOTES; }
+int lab_note_capacity(TrackKind kind)
+{
+    return kind == TRACK_DRUM ? LAB_NOTES : kind == TRACK_MELODIC ? LAB_MELODIC_NOTES : 0;
+}
+
+static unsigned note_offset(const LabPattern *pattern, int track)
+{
+    unsigned offset = 0;
+    for (int t = 0; t < track; ++t) offset += pattern->used[t];
+    return offset;
+}
+
+unsigned lab_pattern_note_room(const LabPattern *pattern)
+{
+    return LAB_PATTERN_NOTES - note_offset(pattern, LAB_TRACKS);
+}
 
 const LabNote *lab_notes_const(const LabPattern *pattern, int track)
 {
-    return track == LAB_DRUM ? pattern->drums : pattern->melody[track];
+    return pattern->notes + note_offset(pattern, track);
 }
 
 LabNote *lab_notes(LabPattern *pattern, int track)
 {
-    return track == LAB_DRUM ? pattern->drums : pattern->melody[track];
+    return pattern->notes + note_offset(pattern, track);
 }
 
-static LabKit *automation(LabPattern *pattern, int track, int lane)
+bool lab_pattern_resize_notes(LabPattern *pattern, int track, unsigned size)
 {
-    return track == LAB_DRUM ? &pattern->kits[lane] : &pattern->levels[track];
+    const unsigned old = pattern->used[track];
+    if (size == old) return true;
+    const unsigned total = note_offset(pattern, LAB_TRACKS);
+    if (size > LAB_NOTES || total - old + size > LAB_PATTERN_NOTES) return false;
+    const unsigned begin = note_offset(pattern, track);
+    memmove(pattern->notes + begin + size, pattern->notes + begin + old,
+            (total - begin - old) * sizeof(LabNote));
+    if (size > old) memset(pattern->notes + begin + old, 0, (size - old) * sizeof(LabNote));
+    else memset(pattern->notes + total - old + size, 0, (old - size) * sizeof(LabNote));
+    pattern->used[track] = size;
+    return true;
 }
 
-LabTrim lab_pattern_trim(LabPattern *pattern, int bars, bool apply)
+static LabKit *automation(const LabProject *p, LabPattern *pattern, int t, int lane)
+{
+    const LabTrack *track = &p->tracks[t];
+    return track->kind == TRACK_DRUM ? &pattern->kits[track->kit_slot * DRUM_KITS + lane] : &pattern->levels[t];
+}
+
+LabTrim lab_pattern_trim(LabProject *p, LabPattern *pattern, int bars, bool apply)
 {
     LabTrim result = {0};
     if (!lab_bars_valid(bars)) return result;
@@ -118,10 +316,13 @@ LabTrim lab_pattern_trim(LabPattern *pattern, int bars, bool apply)
                 if (apply) n->duration = length - n->start;
             }
         }
-        if (apply)
-            while (pattern->used[t] && !notes[pattern->used[t]-1].id) --pattern->used[t];
-        for (int k = 0; k < (t == LAB_DRUM ? DRUM_KITS : 1); ++k) {
-            LabKit *kit = automation(pattern, t, k);
+        if (apply) {
+            unsigned used = pattern->used[t];
+            while (used && !notes[used-1].id) --used;
+            lab_pattern_resize_notes(pattern, t, used);
+        }
+        for (int k = 0; k < (p->tracks[t].kind == TRACK_DRUM ? DRUM_KITS : 1); ++k) {
+            LabKit *kit = automation(p, pattern, t, k);
             unsigned kept = 0;
             for (unsigned i = 0; i < kit->count; ++i) {
                 if (kit->events[i].step >= bars * LAB_STEPS) ++result.points;
@@ -134,15 +335,15 @@ LabTrim lab_pattern_trim(LabPattern *pattern, int bars, bool apply)
     return result;
 }
 
-void lab_pattern_rotate(LabPattern *pattern, int track, int steps)
+void lab_pattern_rotate(LabProject *p, LabPattern *pattern, int track, int steps)
 {
     const int length = pattern->bars * LAB_STEPS;
     const int offset = (steps % length + length) % length;
     LabNote *notes = lab_notes(pattern, track);
     for (int i = 0; i < pattern->used[track]; ++i)
         if (notes[i].id) notes[i].start = (notes[i].start + offset * LAB_STEP) % (length * LAB_STEP);
-    for (int k = 0; k < (track == LAB_DRUM ? DRUM_KITS : 1); ++k) {
-        LabKit *kit = automation(pattern, track, k);
+    for (int k = 0; k < (p->tracks[track].kind == TRACK_DRUM ? DRUM_KITS : 1); ++k) {
+        LabKit *kit = automation(p, pattern, track, k);
         for (int i = 0; i < kit->count; ++i)
             kit->events[i].step = (kit->events[i].step + offset) % length;
     }
@@ -154,16 +355,17 @@ int lab_add_to(LabProject *p, LabPattern *pattern, int track, LabNote note)
     if (track < 0 || track >= LAB_TRACKS || p->next_id == UINT32_MAX ||
         note.start >= length || !note.duration || note.duration > length ||
         !note.velocity || note.velocity > 127 || note.pitch > 127) return -1;
-    if (track == LAB_DRUM && drum_lane(note.pitch) < 0) return -1;
+    const TrackKind kind = p->tracks[track].kind;
+    if (kind == TRACK_DRUM && drum_lane(note.pitch) < 0) return -1;
     LabNote *notes = lab_notes(pattern, track);
-    for (int i = 0; i < lab_note_capacity(track); ++i) {
-        if (notes[i].id) continue;
-        note.id = p->next_id++;
-        notes[i] = note;
-        if (i == pattern->used[track]) ++pattern->used[track];
-        return i;
-    }
-    return -1;
+    unsigned slot = 0;
+    while (slot < pattern->used[track] && notes[slot].id) ++slot;
+    if (slot == pattern->used[track] &&
+        (slot == (unsigned)lab_note_capacity(kind) || !lab_pattern_resize_notes(pattern, track, slot + 1)))
+        return -1;
+    note.id = p->next_id++;
+    notes[slot] = note;
+    return slot;
 }
 
 int lab_add(LabProject *p, int track, LabNote note)
@@ -268,29 +470,45 @@ const InstrumentDescriptor *lab_descriptor(const LabProject *p, int track)
 bool lab_parameter_available(const LabProject *p, int track, int parameter)
 {
     const InstrumentDescriptor *d = lab_descriptor(p, track);
-    return parameter >= 0 && (unsigned)parameter < d->parameter_count &&
-        (track == LAB_DRUM || amy_parameter_available(p->tracks[track].patch, parameter));
+    return d && parameter >= 0 && (unsigned)parameter < d->parameter_count &&
+        (d->engine != ENGINE_AMY || amy_parameter_available(p->tracks[track].patch, parameter));
 }
 
 int lab_parameter_default(const LabProject *p, int track, int parameter)
 {
-    if (track < LAB_SYNTHS) return amy_parameter_default(p->tracks[track].patch, parameter);
+    if (p->tracks[track].engine == ENGINE_AMY) return amy_parameter_default(p->tracks[track].patch, parameter);
     return lab_descriptor(p, track)->parameters[parameter].initial;
 }
 
 int lab_parameter_base(const LabProject *p, int track, int parameter)
 {
-    if (track < LAB_SYNTHS && parameter == AMY_PARAM_LEVEL) return p->tracks[track].level;
-    int raw = track == LAB_DRUM ? p->base[p->tracks[track].engine - ENGINE_6W6][parameter] :
-        p->synth_base[track][parameter];
+    if (p->tracks[track].engine == ENGINE_AMY && parameter == AMY_PARAM_LEVEL) return p->tracks[track].level;
+    int raw = lab_base_const(p, track)[parameter];
     return raw ? raw - 1 : lab_parameter_default(p, track, parameter);
+}
+
+const uint8_t *lab_base_const(const LabProject *p, int t)
+{
+    const LabTrack *track = &p->tracks[t];
+    return track->kind == TRACK_DRUM ? p->base[lab_kit_bank(track)] : p->synth_base[t];
+}
+
+const LabControlBank *lab_control_bank(const LabProject *p, int t)
+{
+    const LabTrack *track = &p->tracks[t];
+    return track->kind == TRACK_DRUM ? &p->drum_controls[lab_kit_bank(track)] : &p->synth_controls[t];
+}
+
+const LabKit *lab_parameter_lane_const(const LabProject *p, int t, int slot)
+{
+    const LabTrack *track = &p->tracks[t];
+    const LabPattern *pattern = &p->patterns[slot];
+    return track->kind == TRACK_DRUM ? &pattern->kits[lab_kit_bank(track)] : &pattern->levels[t];
 }
 
 LabKit *lab_parameter_lane(LabProject *p, int track, int slot)
 {
-    LabPattern *pattern = &p->patterns[slot];
-    return track == LAB_DRUM ? &pattern->kits[p->tracks[track].engine - ENGINE_6W6] :
-        &pattern->levels[track];
+    return (LabKit *)lab_parameter_lane_const(p, track, slot);
 }
 
 static bool track_name_valid(const char name[13])
@@ -320,8 +538,7 @@ int lab_control_bank_count(const LabProject *p, int track)
 int lab_encoder_parameter(const LabProject *p, int track, int index)
 {
     if (index < 0 || index >= LAB_ENCODERS) return -1;
-    const LabControlBank *bank = track == LAB_DRUM ? &p->drum_controls[p->tracks[track].engine - ENGINE_6W6] :
-        &p->synth_controls[track];
+    const LabControlBank *bank = lab_control_bank(p, track);
     int remaining = bank->bank * LAB_ENCODERS + index;
     const InstrumentDescriptor *d = lab_descriptor(p, track);
     for (unsigned i = 0; i < d->parameter_count; ++i)
@@ -336,30 +553,35 @@ bool lab_cc_allowed(int cc)
 
 bool lab_cc_valid(const LabProject *p)
 {
-    bool used[16][128] = {{0}};
-    for (int t = 0; t < LAB_SYNTHS; ++t) {
-        const LabControlBank *bank = &p->synth_controls[t];
-        bool *channel = used[p->tracks[t].channel - 1];
+    bool used[17][128] = {{0}};
+    for (int t = 0; t < LAB_TRACKS; ++t) {
+        const LabTrack *track = &p->tracks[t];
+        if (!track->id) continue;
+        if (track->channel < 1 || track->channel > 16) return false;
+        const InstrumentDescriptor *d = lab_descriptor(p, t);
+        if (!d) return false;
+        const LabControlBank *bank = lab_control_bank(p, t);
         if (bank->bank >= lab_control_bank_count(p, t)) return false;
         for (int i = 0; i < DRUM_CONTROLS; ++i) {
             if (!bank->cc[i]) continue;
             const int cc = bank->cc[i] - 1;
-            if (i >= AMY_PARAMS || !lab_cc_allowed(cc) || channel[cc]) return false;
-            channel[cc] = true;
+            if ((unsigned)i >= d->parameter_count || !lab_cc_allowed(cc) || used[track->channel][cc]) return false;
+            used[track->channel][cc] = true;
         }
     }
-    for (int k = 0; k < DRUM_KITS; ++k) {
-        const LabControlBank *bank = &p->drum_controls[k];
-        const InstrumentDescriptor *d = instrument_descriptor(ENGINE_6W6 + k);
-        bool channel[128];
-        memcpy(channel, used[p->tracks[LAB_DRUM].channel - 1], sizeof channel);
-        if (bank->bank >= (d->parameter_count + LAB_ENCODERS - 1) / LAB_ENCODERS) return false;
-        for (int i = 0; i < DRUM_CONTROLS; ++i) {
-            if (!bank->cc[i]) continue;
-            const int cc = bank->cc[i] - 1;
-            if ((unsigned)i >= d->parameter_count || !lab_cc_allowed(cc) || channel[cc]) return false;
-            channel[cc] = true;
-        }
+    return true;
+}
+
+static bool points_valid(const LabKit *kit, const InstrumentDescriptor *d, unsigned bars)
+{
+    if (kit->count > LAB_AUTOMATION) return false;
+    for (int i = 0; i < kit->count; ++i) {
+        const LabAutomation *e = &kit->events[i];
+        if (!d || e->step >= bars * LAB_STEPS ||
+            lab_automation_find(kit, e->parameter, e->step) != i ||
+            e->parameter >= d->parameter_count || !d->parameters[e->parameter].automatable ||
+            e->value < d->parameters[e->parameter].minimum ||
+            e->value > d->parameters[e->parameter].maximum) return false;
     }
     return true;
 }
@@ -371,21 +593,34 @@ bool lab_project_valid(const LabProject *p)
         p->entry_count < 0 || p->entry_count > LAB_ENTRIES || p->bpm < 40 || p->bpm > 240 ||
         p->swing < 50 || p->swing > 75 || !p->next_id ||
         (p->midi != 0 && p->midi != 1)) return false;
-    int patches[LAB_SYNTHS];
+    if (!p->track_count || p->track_count > LAB_TRACKS || !p->next_track) return false;
+    unsigned slots = 0, drum_slots = 0;
+    for (int i = 0; i < p->track_count; ++i) {
+        const unsigned slot = p->order[i];
+        if (slot >= LAB_TRACKS || slots & (1u << slot) || !p->tracks[slot].id) return false;
+        slots |= 1u << slot;
+    }
     for (int t = 0; t < LAB_TRACKS; ++t) {
         const LabTrack *track = &p->tracks[t];
+        if (!track->id) continue;
         const InstrumentDescriptor *d = instrument_descriptor(track->engine);
-        TrackKind kind = t == LAB_DRUM ? TRACK_DRUM : TRACK_MELODIC;
-        if (!d || d->kind != kind || track->kind != kind || !track_name_valid(track->name) ||
-            track->level < 0 || track->level > 100 || track->mute < 0 || track->mute > 1 ||
+        const TrackKind kind = track->kind;
+        if (!(slots & (1u << t)) || track->id >= p->next_track || lab_track_find(p, track->id) != t ||
+            !d || d->kind != kind || !track_name_valid(track->name) ||
+            track->level < 0 || track->level > 100 || track->mute < 0 || track->mute > 1 || track->solo < 0 || track->solo > 1 ||
             track->channel < 1 || track->channel > 16 ||
             (track->swing && (track->swing < 50 || track->swing > 75))) return false;
         bool patch_valid = false;
         for (unsigned i = 0; i < d->patch_count; ++i) patch_valid |= track->patch == d->patches[i].id;
         if (!patch_valid || track->lane_mutes >> DRUM_LANES ||
             (kind == TRACK_MELODIC && track->lane_mutes)) return false;
-        if (t < LAB_SYNTHS) {
-            patches[t] = track->patch;
+        if (kind == TRACK_DRUM) {
+            if (track->voices || track->kit_slot < 0 || track->kit_slot >= LAB_DRUM_INSTANCES ||
+                drum_slots & (1u << track->kit_slot)) return false;
+            drum_slots |= 1u << track->kit_slot;
+        }
+        if (track->engine == ENGINE_AMY) {
+            if (track->kit_slot || !lab_resources_fit(p, t, track->patch, track->voices)) return false;
             if (p->synth_base[t][AMY_PARAM_LEVEL]) return false;
             for (int i = 1; i < AMY_PARAMS; ++i) {
                 const int value = p->synth_base[t][i] - 1;
@@ -397,8 +632,8 @@ bool lab_project_valid(const LabProject *p)
     for (int i = 0; i < p->entry_count; ++i)
         if (lab_pattern_find(p, p->entries[i].pattern) < 0 ||
             !p->entries[i].repeats || p->entries[i].repeats > LAB_REPEATS) return false;
-    for (int k = 0; k < DRUM_KITS; ++k) {
-        const InstrumentDescriptor *d = instrument_descriptor(ENGINE_6W6 + k);
+    for (int k = 0; k < LAB_KIT_BANKS; ++k) {
+        const InstrumentDescriptor *d = instrument_descriptor(ENGINE_6W6 + k % DRUM_KITS);
         for (unsigned i = 0; i < DRUM_CONTROLS; ++i)
             if (p->base[k][i] && (i >= d->parameter_count ||
                 p->base[k][i] - 1 < d->parameters[i].minimum ||
@@ -410,11 +645,12 @@ bool lab_project_valid(const LabProject *p)
         if (pattern->id >= p->next_pattern || lab_pattern_find(p, pattern->id) != slot ||
             !lab_bars_valid(pattern->bars) || !memchr(pattern->name, 0, sizeof pattern->name) ||
             !lab_pattern_name(pattern->name)) return false;
-        uint32_t ids[LAB_NOTES + LAB_SYNTHS * LAB_MELODIC_NOTES];
+        if (note_offset(pattern, LAB_TRACKS) > LAB_PATTERN_NOTES) return false;
+        uint32_t ids[LAB_PATTERN_NOTES];
         unsigned id_count = 0;
         for (int t = 0; t < LAB_TRACKS; ++t) {
             const LabNote *notes = lab_notes_const(pattern, t);
-            if (pattern->used[t] > lab_note_capacity(t) ||
+            if (pattern->used[t] > lab_note_capacity(p->tracks[t].kind) ||
                 (pattern->used[t] && !notes[pattern->used[t]-1].id)) return false;
             for (int i = 0; i < pattern->used[t]; ++i) {
                 const LabNote *n = &notes[i];
@@ -422,27 +658,18 @@ bool lab_project_valid(const LabProject *p)
                 if (n->id >= p->next_id || n->start >= (unsigned)pattern->bars * LAB_BAR ||
                     !n->duration || n->duration > (unsigned)pattern->bars * LAB_BAR ||
                     n->pitch > 127 || !n->velocity || n->velocity > 127 ||
-                    (t == LAB_DRUM && drum_lane(n->pitch) < 0)) return false;
+                    (p->tracks[t].kind == TRACK_DRUM && drum_lane(n->pitch) < 0)) return false;
                 ids[id_count++] = n->id;
             }
         }
         qsort(ids, id_count, sizeof ids[0], compare_ids);
         for (unsigned i = 1; i < id_count; ++i)
             if (ids[i-1] == ids[i]) return false;
-        for (int k = 0; k < DRUM_KITS + LAB_SYNTHS; ++k) {
-            const bool drum = k < DRUM_KITS;
-            const LabKit *kit = drum ? &pattern->kits[k] : &pattern->levels[k - DRUM_KITS];
-            const InstrumentDescriptor *d = drum ? instrument_descriptor(ENGINE_6W6 + k) : amy_descriptor();
-            if (kit->count > LAB_AUTOMATION) return false;
-            for (int i = 0; i < kit->count; ++i) {
-                const LabAutomation *e = &kit->events[i];
-                if (e->step >= pattern->bars * LAB_STEPS ||
-                    lab_automation_find(kit, e->parameter, e->step) != i) return false;
-                if (e->parameter >= d->parameter_count || !d->parameters[e->parameter].automatable ||
-                    e->value < d->parameters[e->parameter].minimum ||
-                    e->value > d->parameters[e->parameter].maximum) return false;
-            }
-        }
+        for (int k = 0; k < LAB_KIT_BANKS; ++k)
+            if (!points_valid(&pattern->kits[k], instrument_descriptor(ENGINE_6W6 + k % DRUM_KITS),
+                              pattern->bars)) return false;
+        for (int t = 0; t < LAB_TRACKS; ++t)
+            if (!points_valid(&pattern->levels[t], lab_descriptor(p, t), pattern->bars)) return false;
     }
-    return lab_patches_fit(patches) && lab_cc_valid(p);
+    return lab_cc_valid(p);
 }

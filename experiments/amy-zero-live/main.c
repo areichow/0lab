@@ -229,7 +229,7 @@ static void edit_screen(Screen *s, const View *v)
     line(s, 55, text);
     snprintf(text, sizeof text, "Bar %d Step %02d Oct %d", e->bar+1, e->step+1, e->octave);
     line(s, 19, text);
-    int slots[LAB_NOTES], count = lab_tones(e, pattern, slots);
+    int slots[LAB_NOTES], count = lab_tones(e, pattern, v->project.tracks[e->track].kind, slots);
     if (!count) line(s, 74, "Empty step");
     else {
         int tone = lab_clamp(e->tone, 0, count-1);

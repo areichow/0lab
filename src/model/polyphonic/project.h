@@ -8,10 +8,11 @@
 extern "C" {
 #endif
 
-enum { LAB_SYNTHS = 2, LAB_TRACKS = 3, LAB_DRUM = 2, LAB_AUTOMATION = 512, LAB_STEPS = 16, LAB_BARS = 8, LAB_NOTES = 2304,
-       LAB_MELODIC_NOTES = 768, LAB_PATTERNS = 16, LAB_ENTRIES = 64, LAB_REPEATS = 32,
+enum { LAB_SYNTHS = 2, LAB_TRACKS = 8, LAB_DRUM = 2, LAB_INITIAL_TRACKS = 3,
+       LAB_DRUM_INSTANCES = 2, LAB_KIT_BANKS = DRUM_KITS * LAB_DRUM_INSTANCES, LAB_AUTOMATION = 512, LAB_STEPS = 16, LAB_BARS = 8, LAB_NOTES = 2304,
+       LAB_PATTERN_NOTES = 6144, LAB_MELODIC_NOTES = 768, LAB_PATTERNS = 16, LAB_ENTRIES = 64, LAB_REPEATS = 32,
        LAB_STEP = PHRASE_BEAT / 4, LAB_BAR = LAB_STEPS * LAB_STEP,
-       LAB_ENCODERS = 8, LAB_VOICES = 4, LAB_OSCS = 128 };
+       LAB_ENCODERS = 8, LAB_VOICES = 4, LAB_MAX_TRACK_VOICES = 8, LAB_MAX_VOICES = 20, LAB_OSCS = 128 };
 
 typedef struct {
     uint32_t id; /* Zero denotes a vacant slot. */
@@ -34,7 +35,8 @@ typedef struct {
     char name[13];
     TrackKind kind;
     EngineId engine;
-    uint32_t lane_mutes;
+    uint32_t id, lane_mutes;
+    int voices, kit_slot, solo;
     int patch, level, mute, channel, swing;
 } LabTrack;
 
@@ -43,8 +45,8 @@ typedef struct {
     char name[13];
     uint8_t bars;
     uint16_t used[LAB_TRACKS]; /* One past the last occupied note slot. */
-    LabNote melody[LAB_SYNTHS][LAB_MELODIC_NOTES], drums[LAB_NOTES];
-    LabKit kits[DRUM_KITS], levels[LAB_SYNTHS];
+    LabNote notes[LAB_PATTERN_NOTES]; /* Packed per-slot ranges. Internal holes retain their deadlines. */
+    LabKit kits[LAB_KIT_BANKS], levels[LAB_TRACKS];
 } LabPattern;
 
 typedef struct {
@@ -64,18 +66,32 @@ typedef struct {
 typedef struct {
     int bpm, swing, midi, edit, entry_count;
     bool song_loop, song_mode;
-    uint32_t next_id, next_pattern, playback_id;
+    uint32_t next_id, next_pattern, playback_id, next_track;
+    uint8_t track_count, order[LAB_TRACKS];
     LabTrack tracks[LAB_TRACKS];
-    uint8_t synth_base[LAB_SYNTHS][AMY_PARAMS];
-    uint8_t base[DRUM_KITS][DRUM_CONTROLS]; /* Zero means factory; otherwise value + 1. */
-    LabControlBank synth_controls[LAB_SYNTHS], drum_controls[DRUM_KITS];
+    uint8_t synth_base[LAB_TRACKS][AMY_PARAMS];
+    uint8_t base[LAB_KIT_BANKS][DRUM_CONTROLS]; /* Zero means factory; otherwise value + 1. */
+    LabControlBank synth_controls[LAB_TRACKS], drum_controls[LAB_KIT_BANKS];
     LabPattern patterns[LAB_PATTERNS];
     LabEntry entries[LAB_ENTRIES];
 } LabProject;
 
 const InstrumentPatch *lab_patch(int id);
 int lab_default_patch(int track);
-bool lab_patches_fit(const int patches[LAB_SYNTHS]);
+int lab_track_find(const LabProject *, uint32_t id);
+int lab_track_position(const LabProject *, int slot);
+bool lab_track_move(LabProject *, int slot, int delta);
+int lab_track_add(LabProject *, EngineId, const char *name, int source);
+bool lab_track_delete(LabProject *, int slot);
+bool lab_voice_count_valid(int);
+bool lab_resources_fit(const LabProject *, int replace, int patch, int voices);
+unsigned lab_oscillators(const LabProject *);
+unsigned lab_voices(const LabProject *);
+int lab_kit_bank(const LabTrack *);
+bool lab_sequence_audible(const LabProject *, int track);
+const LabControlBank *lab_control_bank(const LabProject *, int track);
+const uint8_t *lab_base_const(const LabProject *, int track);
+const LabKit *lab_parameter_lane_const(const LabProject *, int track, int slot);
 void lab_project_init(LabProject *);
 void lab_project_demo(LabProject *);
 void lab_project_groove(LabProject *);
@@ -84,9 +100,11 @@ int lab_pattern_find(const LabProject *, uint32_t id);
 int lab_pattern_create(LabProject *, int source, const char *name, int bars);
 unsigned lab_pattern_references(const LabProject *, uint32_t id);
 bool lab_pattern_delete(LabProject *, int slot);
-LabTrim lab_pattern_trim(LabPattern *, int bars, bool apply);
-void lab_pattern_rotate(LabPattern *, int track, int steps);
-int lab_note_capacity(int track);
+LabTrim lab_pattern_trim(LabProject *, LabPattern *, int bars, bool apply);
+void lab_pattern_rotate(LabProject *, LabPattern *, int track, int steps);
+int lab_note_capacity(TrackKind kind);
+unsigned lab_pattern_note_room(const LabPattern *);
+bool lab_pattern_resize_notes(LabPattern *, int track, unsigned size);
 LabNote *lab_notes(LabPattern *, int track);
 const LabNote *lab_notes_const(const LabPattern *, int track);
 bool lab_pattern_name(const char *);

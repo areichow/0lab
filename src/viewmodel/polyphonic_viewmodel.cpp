@@ -18,6 +18,8 @@ PolyphonicViewModel::PolyphonicViewModel(BaseViewModel& app, std::filesystem::pa
 
 void PolyphonicViewModel::reset() {
     editor_ = {};
+    selected_id_ = 1;
+    track_overview_ = true;
     editor_.octave = 3;
     editor_.lane = 36;
     parameter_ = scope_ = entry_ = 0;
@@ -45,7 +47,10 @@ void PolyphonicViewModel::suspend() {
 
 void PolyphonicViewModel::resume() {
     if (!parked_) return;
-    app_.install_polyphonic(*parked_);
+    if (!app_.install_polyphonic(*parked_)) {
+        message_ = "Could not prepare saved instruments";
+        return;
+    }
     app_.with_polyphonic([&](auto& s) {
         s.select_encoder_track(editor_.track);
         saved_revision_ = s.seq.revision - parked_dirty_;
@@ -107,10 +112,9 @@ void PolyphonicViewModel::load(std::string_view demo) {
         const char* error = poly_file_load(folder.string().c_str(), demo == "filter_sweep" ? "filter-sweep" : example ? "arrangement-demo" : typed_.c_str(), project.get());
         if (error) { message_ = error; return; }
     }
+    if (!app_.install_polyphonic(*project)) { message_ = "Could not prepare project instruments"; return; }
     held_ = {};
-    editor_.lane = 36;
-    parameter_ = scope_ = 0;
-    app_.install_polyphonic(*project);
+    app_.with_polyphonic([&](auto& s) { select_track(s, s.seq.project.order[0]); });
     reset_cursor();
     entry_ = 0;
     name_ = demo.empty() ? typed_ : "";
@@ -127,6 +131,7 @@ void PolyphonicViewModel::name_key(char value) {
     if (value == '\n') {
         if (file_ == File::SaveAs) save(false);
         else if (file_ == File::Load) load({});
+        else if (file_ >= File::NewSynth) name_track();
         else name_pattern();
         return;
     }
@@ -140,6 +145,41 @@ void PolyphonicViewModel::name_key(char value) {
                 (file_ >= File::Create && value == ' '))) {
         typed_ += static_cast<char>(std::toupper(static_cast<unsigned char>(value)));
     }
+}
+
+void PolyphonicViewModel::select_track(model::PolyphonicSession& session, int slot) {
+    const auto& track = session.seq.project.tracks[slot];
+    editor_.track = slot;
+    selected_id_ = track.id;
+    editor_.tone = parameter_ = scope_ = 0;
+    editor_.lane = 36;
+    mix_field_ = 0;
+    session.select_encoder_track(slot);
+}
+
+void PolyphonicViewModel::name_track() {
+    if (!lab_pattern_name(typed_.c_str())) { message_ = "Enter a track name"; return; }
+    app_.with_polyphonic([&](auto& s) {
+        auto& p = s.seq.project;
+        const int selected = lab_track_find(&p, selected_id_);
+        if (selected < 0) return;
+        if (file_ == File::RenameTrack) {
+            std::snprintf(p.tracks[selected].name, sizeof p.tracks[selected].name, "%s", typed_.c_str());
+            ++s.seq.revision;
+        } else {
+            const auto engine = file_ == File::NewDrum ? ENGINE_6W6 : ENGINE_AMY;
+            const int track = s.add_track(engine, typed_.c_str(), file_ == File::DuplicateTrack ? selected : -1);
+            if (track < 0) {
+                if (p.track_count == LAB_TRACKS) message_ = "Eight track slots are full";
+                else if (file_ == File::NewDrum || (file_ == File::DuplicateTrack && p.tracks[selected].kind == TRACK_DRUM))
+                    message_ = "Limit two drum kits, or kit unavailable";
+                else message_ = "Track exceeds voice, oscillator, or note budget";
+                return;
+            }
+            select_track(s, track);
+        }
+        file_ = File::None;
+    });
 }
 
 void PolyphonicViewModel::reset_cursor() {
@@ -218,14 +258,14 @@ void PolyphonicViewModel::patterns(model::PolyphonicSession& s, std::string_view
             const int bars = key == "increase" ? pattern.bars * 2 : pattern.bars / 2;
             if (!lab_bars_valid(bars)) return;
             if (bars < pattern.bars) {
-                const auto trim = lab_pattern_trim(&pattern, bars, false);
+                const auto trim = lab_pattern_trim(&p, &pattern, bars, false);
                 if ((trim.notes || trim.points || trim.ends) && confirm_ != confirmation) {
                     confirm_ = confirmation;
                     message_ = "Repeat: drop " + std::to_string(trim.notes) + " notes, " +
                                std::to_string(trim.points) + " pts, trim " + std::to_string(trim.ends);
                     return;
                 }
-                lab_pattern_trim(&pattern, bars, true);
+                lab_pattern_trim(&p, &pattern, bars, true);
             } else pattern.bars = bars;
             editor_.bar = std::min(editor_.bar, bars - 1);
             editor_.tone = 0;
@@ -306,6 +346,10 @@ void PolyphonicViewModel::adjust(model::PolyphonicSession& s, int delta) {
             break;
         }
         case PolyCard::Mix:
+            if (track_overview_) {
+                lab_level(&s.seq, editor_.track, lab_clamp(track.level + delta * 5, 0, 100));
+                break;
+            }
             if (mix_field_ == 0) {
                 if (drums) {
                     auto next = static_cast<EngineId>(ENGINE_6W6 +
@@ -322,11 +366,16 @@ void PolyphonicViewModel::adjust(model::PolyphonicSession& s, int delta) {
                                                    [&](const auto& patch) { return patch.id == track.patch; });
                 auto index = static_cast<int>(chosen - d.patches);
                 const auto count = static_cast<int>(d.patch_count);
-                lab_change_patch(&s.seq, editor_.track, d.patches[(index + delta + count) % count].id);
-                parameter_ = 0;
-                message_ = "Patch loaded. Overrides reset";
-            } else {
+                if (lab_change_patch(&s.seq, editor_.track, d.patches[(index + delta + count) % count].id)) {
+                    parameter_ = 0;
+                    message_ = "Patch loaded. Overrides reset";
+                } else message_ = "Patch refused by voice or oscillator budget";
+            } else if (mix_field_ == 1) {
                 lab_level(&s.seq, editor_.track, lab_clamp(track.level + delta * 5, 0, 100));
+            } else if (!drums) {
+                const int next = lab_clamp(delta > 0 ? track.voices * 2 : track.voices / 2, 1, LAB_MAX_TRACK_VOICES);
+                if (next != track.voices && !lab_change_voices(&s.seq, editor_.track, next))
+                    message_ = "Polyphony refused by voice or oscillator budget";
             }
             break;
         case PolyCard::Timing:
@@ -406,6 +455,7 @@ void PolyphonicViewModel::action(std::string_view key) {
         return;
     }
     if (key == "files") { card_ = PolyCard::Files; return; }
+    if (key == "mixer") { card_ = PolyCard::Mix; return; }
     if (key == "instrument") { card_ = PolyCard::Kit; return; }
     if (key == "automation") { card_ = PolyCard::Automation; return; }
     if (key == "midi") { card_ = PolyCard::Midi; return; }
@@ -420,10 +470,17 @@ void PolyphonicViewModel::action(std::string_view key) {
         return;
     }
     if (key == "live") { card_ = card_ == PolyCard::Live ? PolyCard::Edit : PolyCard::Live; return; }
-    if (key == "track_a" || key == "track_b" || key == "track_drums") {
-        editor_.track = key == "track_a" ? 0 : key == "track_b" ? 1 : LAB_DRUM;
-        editor_.tone = parameter_ = scope_ = 0;
-        app_.with_polyphonic([&](auto& s) { s.select_encoder_track(editor_.track); });
+    if (key == "track_a" || key == "track_b" || key == "track_drums" ||
+        key == "track_next" || key == "track_previous") {
+        app_.with_polyphonic([&](auto& s) {
+            const auto& p = s.seq.project;
+            int pos = key == "track_a" ? 0 : key == "track_b" ? 1 : 2;
+            if (key == "track_next" || key == "track_previous") {
+                const int before = lab_track_position(&p, editor_.track);
+                pos = (before + p.track_count + (key == "track_next" ? 1 : -1)) % p.track_count;
+            }
+            if (pos < p.track_count) select_track(s, p.order[pos]);
+        });
         return;
     }
     if (key == "octave_down" || key == "octave_up") {
@@ -443,6 +500,27 @@ void PolyphonicViewModel::action(std::string_view key) {
         auto& p = s.seq.project;
         auto& pattern = p.patterns[p.edit];
         auto& track = s.seq.project.tracks[editor_.track];
+        if (key == "track_new_synth" || key == "track_new_drum" || key == "track_duplicate" || key == "track_rename") {
+            file_ = key == "track_new_synth" ? File::NewSynth : key == "track_new_drum" ? File::NewDrum :
+                    key == "track_duplicate" ? File::DuplicateTrack : File::RenameTrack;
+            typed_.clear();
+            return;
+        }
+        if (key == "track_up" || key == "track_down") {
+            if (lab_track_move(&p, editor_.track, key == "track_up" ? -1 : 1)) ++s.seq.revision;
+            return;
+        }
+        if (key == "track_delete") {
+            if (p.track_count == 1) { message_ = "Keep at least one track"; return; }
+            if (confirm_ != key) { confirm_ = key; message_ = "Press again to delete this track and its notes"; return; }
+            const int old = lab_track_position(&p, editor_.track);
+            if (lab_delete_track(&s.seq, editor_.track))
+                select_track(s, p.order[std::min(old, p.track_count - 1)]);
+            confirm_.clear();
+            return;
+        }
+        if (key == "track_overview") { track_overview_ = !track_overview_; return; }
+        if (key == "track_panic") { lab_panic_track(&s.seq, editor_.track); return; }
         const auto& d = s.descriptor(editor_.track);
         const bool drums = track.kind == TRACK_DRUM;
         const bool controls = card_ == PolyCard::Kit || card_ == PolyCard::Automation;
@@ -461,7 +539,7 @@ void PolyphonicViewModel::action(std::string_view key) {
         } else if (card_ == PolyCard::Patterns) patterns(s, key);
         else if (card_ == PolyCard::Song) arrangement(s, key);
         else if (key == "rotate_left" || key == "rotate_right") {
-            lab_pattern_rotate(&pattern, editor_.track, key == "rotate_left" ? -1 : 1);
+            lab_pattern_rotate(&p, &pattern, editor_.track, key == "rotate_left" ? -1 : 1);
             lab_pattern_changed(&s.seq, editor_.track);
             ++s.seq.revision;
             editor_.tone = 0;
@@ -509,7 +587,7 @@ void PolyphonicViewModel::action(std::string_view key) {
                 return;
             }
             int slots[LAB_NOTES];
-            const int count = lab_tones(&editor_, &pattern, slots);
+            const int count = lab_tones(&editor_, &pattern, track.kind, slots);
             editor_.tone = count ? (editor_.tone + 1) % count : 0;
         } else if (key == "delete") message_ = lab_edit(&editor_, &s.seq, ED_DELETE, 0);
         else if (key == "copy") message_ = lab_edit(&editor_, &s.seq, ED_COPY, 0);
@@ -524,10 +602,14 @@ void PolyphonicViewModel::action(std::string_view key) {
                 do { change_parameter(p, 1); } while (group == amy_parameter_group(parameter_));
             }
             if (card_ == PolyCard::Edit && !drums) edit_field_ = (edit_field_ + 1) % 3;
-            if (card_ == PolyCard::Mix) mix_field_ = (mix_field_ + 1) % 2;
+            if (card_ == PolyCard::Mix) {
+                if (track_overview_) track_overview_ = false;
+                else mix_field_ = (mix_field_ + 1) % (drums ? 2 : 3);
+            }
             if (card_ == PolyCard::Timing) time_field_ = (time_field_ + 1) % 3;
         } else if (key == "decrease" || key == "increase") adjust(s, key == "increase" ? 1 : -1);
         else if (key == "mute") lab_mute(&s.seq, editor_.track);
+        else if (key == "solo") lab_solo(&s.seq, editor_.track);
         else if (key == "inherit") {
             s.seq.project.tracks[editor_.track].swing = 0;
             ++s.seq.revision;
@@ -552,10 +634,10 @@ void PolyphonicViewModel::note(int input, int offset) {
         which = std::find_if(held_.begin(), held_.end(), [](auto h) { return !h.key; });
         if (which == held_.end()) return;
         const auto already = std::find_if(held_.begin(), held_.end(), [&](auto h) {
-            return h.key && h.track == editor_.track && h.pitch == pitch;
+            return h.key && h.track == selected_id_ && h.pitch == pitch;
         });
         if (already == held_.end()) s.keys(editor_.track, pitch, 96);
-        *which = {input, editor_.track, pitch};
+        *which = {input, selected_id_, pitch};
     });
 }
 
@@ -567,7 +649,7 @@ void PolyphonicViewModel::release(int input) {
     if (std::any_of(held_.begin(), held_.end(), [h](auto other) {
             return other.key && h.track == other.track && h.pitch == other.pitch;
         })) return;
-    app_.with_polyphonic([&](auto& s) { s.keys(h.track, h.pitch, 0); });
+    app_.with_polyphonic([&](auto& s) { s.keys_for_track(h.track, h.pitch, 0); });
 }
 
 void PolyphonicViewModel::release_all() {
@@ -578,6 +660,7 @@ void PolyphonicViewModel::release_all() {
 PolyView PolyphonicViewModel::snapshot() {
     PolyView v;
     v.card = card_;
+    v.track_overview = track_overview_;
     v.scope = scope_;
     v.parameter = parameter_;
     v.editor.track = editor_.track;
@@ -595,6 +678,10 @@ PolyView PolyphonicViewModel::snapshot() {
         case File::Create: v.prompt = "New one-bar pattern"; break;
         case File::Duplicate: v.prompt = "Name the duplicate"; break;
         case File::Rename: v.prompt = "New pattern name"; break;
+        case File::NewSynth: v.prompt = "Name the new AMY track"; break;
+        case File::NewDrum: v.prompt = "Name the new Schwung track"; break;
+        case File::DuplicateTrack: v.prompt = "Name the duplicate track"; break;
+        case File::RenameTrack: v.prompt = "New track name"; break;
         case File::None: break;
     }
     v.message = message_;
@@ -606,6 +693,19 @@ PolyView PolyphonicViewModel::snapshot() {
         v.pattern = p.patterns[p.edit];
         std::copy_n(p.tracks, LAB_TRACKS, v.tracks.begin());
         const int t = editor_.track;
+        v.track_count = p.track_count;
+        v.track_position = lab_track_position(&p, t);
+        std::copy_n(p.order, p.track_count, v.order.begin());
+        v.oscillators = lab_oscillators(&p);
+        v.voices = lab_voices(&p);
+        for (int i = 0; i < p.track_count; ++i) {
+            const int slot = p.order[i];
+            v.activity[slot] = s.recent_attack(slot);
+            const auto& play = seq.playback[slot];
+            for (int note = 0; note < 128 && !v.activity[slot]; ++note)
+                v.activity[slot] = play.sequence[note] || play.held[LAB_KEYBOARD][note] ||
+                                   play.held[LAB_MIDI][note] || play.sustained[note];
+        }
         if (lab_parameter_available(&p, t, parameter_)) {
             v.base_value = lab_parameter_base(&p, t, parameter_);
             v.effective_value = s.parameter_value(t, parameter_);
