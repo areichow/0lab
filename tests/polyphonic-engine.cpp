@@ -537,9 +537,27 @@ static void verify_external_scheduler(const char* directory) {
         released |= packet.bytes[0] == 0x8a && packet.bytes[1] == 70;
     }
     assert(released);
+
+    session->keys(midi, 70, 90);
+    session->midi(same_pitch, sizeof same_pitch, "/dev/pts/34");
+    session->render(pcm, PHRASE_BLOCK);
+    assert(session->pop_midi_output(100000, packet) && packet.bytes[0] == 0x9a);
+    assert(!session->pop_midi_output(100000, packet));
+    session->keys(midi, 70, 0);
+    session->render(pcm, PHRASE_BLOCK);
+    assert(!session->pop_midi_output(100000, packet)); // MIDI input still owns the pitch.
+    const uint8_t end_pitch[]{uint8_t(0x80 | (p.tracks[midi].channel - 1)), 70, 0};
+    session->midi(end_pitch, sizeof end_pitch, "/dev/pts/34");
+    session->render(pcm, PHRASE_BLOCK);
+    assert(session->pop_midi_output(100000, packet) && packet.bytes[0] == 0x8a);
+    session->keys(midi, 72, 90);
+    session->render(pcm, PHRASE_BLOCK);
+    session->reset_midi_output(port);
+    assert(!session->pop_midi_output(100000, packet));
     assert(lab_delete_track(&seq, midi));
+    assert(session->pop_midi_output(100000, packet) && packet.bytes[0] == 0x8a);
     assert(session->pop_midi_output(100000, packet) && packet.bytes[0] == 0xba && packet.bytes[1] == 123);
-    std::puts("External MIDI notes, CC, Program Change, SPP byte order, unswung clock and track panic passed");
+    std::puts("External MIDI notes, shared-pitch ownership, reconnect, CC, program, SPP, clock and panic passed");
 }
 
 static void verify_track_collection(const char* directory) {
