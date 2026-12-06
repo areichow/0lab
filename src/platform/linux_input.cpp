@@ -385,6 +385,13 @@ void evdev_delete_cb(lv_event_t* event) {
 }
 
 lv_indev_t* create_keypad_from_fd(int fd) {
+    // This fullscreen fbdev application owns its keyboard until indev teardown.
+    // Otherwise labwc also executes media keys (double steps / double mute).
+    if (ioctl(fd, EVIOCGRAB, 1) < 0) {
+        LV_LOG_WARN("cannot acquire exclusive keyboard: %s", strerror(errno));
+        close(fd);
+        return nullptr;
+    }
     auto* keypad = new EvdevKeypad;
     keypad->fd = fd;
     char name[128]{};
