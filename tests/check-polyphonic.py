@@ -520,16 +520,20 @@ def multitrack(trial, master, output_fd):
         trial.keys("Ctrl+a", "h", "8")
         trial.keys("1", "Ctrl+e", "z", "Right", "b", "2", "v", "Right", "c")
         trial.keys("6", "Ctrl+g", "Ctrl+y", "m", *"external", "Return")
-        trial.keys("Ctrl+m", "f", "8", "u", "u")
+        # External tracks now allocate channels independently of internal tracks.
+        # Channel 1 is the default receive route. Explicitly select send
+        # channel 4 so this also exercises distinct input and output routing.
+        trial.keys("Ctrl+m")
+        trial.keys("f", "8", "f", "8", "8", "8", "u", "u")
         trial.wait(lambda: "Groovebox MIDI output opened" in trial.log.read_text(), "MIDI output")
-        trial.keys("5", "Alt+1")
-        os.write(master, bytes((0x93, 65, 104, 0xb3, 64, 127, 0x83, 65, 0)))
+        trial.keys("5", "Alt+1", "Space")
+        os.write(master, bytes((0x90, 65, 104, 0xb0, 64, 127, 0x80, 65, 0)))
         time.sleep(.36)
-        os.write(master, bytes((0xb3, 64, 0)))
+        os.write(master, bytes((0xb0, 64, 0)))
         time.sleep(.12)
         trial.keys("Space", "Ctrl+t", "h", "Ctrl+p")
         trial.keys("Ctrl+s", *"roundtrip", "Return")
-        trial.wait(trial.project.exists, "saved multitrack arrangement")
+        trial.wait(lambda: "Saved ROUNDTRIP" in trial.log.read_text(), "saved multitrack arrangement")
         trial.keys("Ctrl+q")
     text = trial.project.read_text()
     assert "slot 3 4 4 0 0 -10" in text, text[:1200]
