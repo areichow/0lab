@@ -2,6 +2,7 @@
 #pragma once
 #include "editor.h"
 #include "midi_route.h"
+#include "track_transport.h"
 #include "../../instrument/instrument.h"
 #include <array>
 #include <bitset>
@@ -25,6 +26,17 @@ public:
     }
     bool playing() const { return seq.playing; }
     bool install(const LabProject&);
+    bool install_tracks(const LabProject&, TrackProject);
+    bool track_mode() const { return bool(tracks); }
+    bool start_entry(int);
+    void toggle_transport();
+    bool song_ready() const;
+    bool change_track_type(int slot, EngineId, bool discard);
+    bool rename_track(TrackId, const std::string&);
+    bool move_track(TrackId, int delta);
+    bool set_voice_mode(TrackId, VoiceMode);
+    std::unique_ptr<TrackProject> tracks;
+    TrackTransport track_transport{this, track_output};
     int add_track(EngineId, const char*, int source = -1);
     bool delete_track(int slot);
     bool change_kit(int slot, EngineId);
@@ -78,6 +90,9 @@ private:
     static void midi_cc(void*, int channel, int cc, int value);
     LabControlBank& editable_bank(int track);
     void clear_live();
+    static void track_output(void*, LabSound, int, int, int);
+    void track_midi_byte(uint8_t);
+    void track_disconnect();
     static void output(void*, LabSound, int, int, int);
     struct Event {
         enum Kind { Byte, Key, MidiLost, KeyboardLost } kind;

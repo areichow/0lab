@@ -75,10 +75,20 @@ bool BaseViewModel::install_polyphonic(const LabProject& project) {
     return installed;
 }
 
+bool BaseViewModel::install_track_project(const LabProject& settings, model::TrackProject tracks) {
+    stop_recording();
+    playback_->suspend();
+    bool installed = false;
+    pattern_.with_polyphonic([&](auto& s) { installed = s.install_tracks(settings, std::move(tracks)); });
+    last_status_ = platform::PlaybackState::Stopped;
+    playback_->set_playing(true);
+    return installed;
+}
+
 void BaseViewModel::toggle_playback() {
     if (song_capture_pending_) return;
     if (polyphonic()) {
-        pattern_.with_polyphonic([](model::PolyphonicSession& session) { lab_transport(&session.seq); });
+        pattern_.with_polyphonic([](model::PolyphonicSession& session) { session.toggle_transport(); });
         set_playing(pattern_.is_playing());
         return;
     }
@@ -93,7 +103,7 @@ void BaseViewModel::toggle_playback() {
 bool BaseViewModel::start_polyphonic_entry(int entry) {
     if (song_capture_pending_) return false;
     bool started = false;
-    pattern_.with_polyphonic([&](auto& session) { started = lab_start_entry(&session.seq, entry); });
+    pattern_.with_polyphonic([&](auto& session) { started = session.start_entry(entry); });
     if (started) set_playing(true);
     return started;
 }
@@ -101,9 +111,7 @@ bool BaseViewModel::start_polyphonic_entry(int entry) {
 bool BaseViewModel::capture_song() {
     bool ready = false;
     pattern_.with_polyphonic([&](auto& session) {
-        const auto& s = session.seq;
-        ready = s.project.song_mode && s.project.entry_count && !s.song_finished &&
-                !s.playing && s.armed < 0;
+        ready = session.song_ready();
     });
     if (!ready || !start_recording()) return false;
     song_capture_pending_ = true;

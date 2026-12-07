@@ -7,7 +7,7 @@
 include(GNUInstallDirs)
 
 set(APP_DISPLAY_NAME "ZeroAcid" CACHE STRING "Human-readable application name used by launchers")
-set(APP_DEBIAN_REVISION "rev21" CACHE STRING "Debian package revision/vendor suffix")
+set(APP_DEBIAN_REVISION "rev22" CACHE STRING "Debian package revision/vendor suffix")
 set(APP_DEBIAN_ARCHITECTURE "arm64" CACHE STRING "Debian package architecture")
 set(APP_MAINTAINER "Aaron Reichow <areichow@gmail.com>" CACHE STRING "Debian package maintainer")
 set(APP_PACKAGE_DESCRIPTION "Groovebox and polyphonic sequencer for CardputerZero" CACHE STRING "Debian package summary")
@@ -74,7 +74,7 @@ install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/LICENSE.txt"
 )
 
 install(FILES packaging/copyright DESTINATION "${CMAKE_INSTALL_DOCDIR}")
-install(FILES docs/polyphonic.md docs/drum-models.md docs/external-io.md docs/rev12-build.md tests/probe-zero-io.sh DESTINATION "${CMAKE_INSTALL_DOCDIR}")
+install(FILES docs/track-workspace.md docs/zero-lv2-inventory.md docs/polyphonic.md docs/drum-models.md docs/external-io.md docs/rev12-build.md tests/probe-zero-io.sh DESTINATION "${CMAKE_INSTALL_DOCDIR}")
 install(FILES LICENSE DESTINATION "${CMAKE_INSTALL_DOCDIR}" RENAME "zeroacid-license.txt")
 install(FILES "${lvgl_SOURCE_DIR}/LICENCE.txt" DESTINATION "${CMAKE_INSTALL_DOCDIR}" RENAME "lvgl-license.txt")
 if(fmt_SOURCE_DIR)

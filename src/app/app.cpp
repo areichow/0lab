@@ -2,6 +2,7 @@
 #include "hotkeys.h"
 #include "system_controls.h"
 #include "polyphonic_viewmodel.h"
+#include "track_viewmodel.h"
 #include "polyphonic_card.h"
 #include "zero_keys.h"
 /*
@@ -76,7 +77,7 @@ public:
     ShortcutController(viewmodel::BaseViewModel& model, screen::EditorScreen& editor,
                        ApplicationConfig& config, std::string path, const AssetManager& assets)
         : model_(model), editor_(editor), toast_(lv_layer_top()), config_(config),
-          path_(std::move(path)), setup_(config), hotkeys_(config.hotkeys), poly_(model, assets.resolve("projects/arrangement-demo.zpoly").parent_path()) {
+          path_(std::move(path)), setup_(config), hotkeys_(config.hotkeys), poly_(model, assets.resolve("projects/arrangement-demo.zpoly").parent_path()), tracks_(model) {
         toast_.build();
         system_timer_ = lv_timer_create([](lv_timer_t* timer) {
             auto* self = static_cast<ShortcutController*>(lv_timer_get_user_data(timer));
@@ -113,7 +114,7 @@ public:
 
 private:
     void request_quit() {
-        if (!poly_.allow_discard("quit")) {
+        if (tracks_.mode() ? !tracks_.allow_discard() : !poly_.allow_discard("quit")) {
             if (!model_.polyphonic())
                 toast_.show("Unsaved project. Repeat Quit to discard", view::widgets::ToastTone::Warning, 3500);
             return;
@@ -155,6 +156,7 @@ private:
     void restore_overlay() {
         if (!model_.polyphonic()) { editor_.set_overlay({}); return; }
         editor_.set_overlay([this](IGfx& gfx) {
+            if (tracks_.mode()) { screen::draw_tracks(gfx, tracks_.snapshot(), model_.is_dark_mode()); return; }
             const auto view = poly_.snapshot();
             const auto context = screen::polyphonic_context(view.card);
             const auto help = poly_help_ ? hotkeys_.poly_help(context, view.tracks[view.editor.track].kind == TRACK_DRUM) : std::vector<zero_keys::HelpBinding>{};
@@ -164,7 +166,83 @@ private:
         });
     }
 
+    void track_workspace() {
+        if (tracks_.mode()) {
+            if (!tracks_.allow_discard()) return;
+            tracks_.release_all();
+            poly_.resume();
+        } else {
+            poly_.suspend();
+            if (!tracks_.open()) poly_.resume();
+        }
+        poly_help_ = false;
+    }
+
+    void track_key(const platform::KeyboardEvent& key, int lower) {
+        if (key.reset) { tracks_.release_all(); return; }
+        if (key.released) { if (lower) tracks_.release(lower); return; }
+        if (key.key == platform::kKeyClose || hotkeys_.matches("global.quit", key)) {
+            if (!key.repeat) request_quit();
+            return;
+        }
+        if (tracks_.naming()) {
+            if (!key.ctrl && !key.alt && !key.meta) tracks_.name_key(key.key == LV_KEY_ESC ? 27 :
+                key.key == LV_KEY_ENTER ? '\n' : key.key == LV_KEY_BACKSPACE ? '\b' : lower);
+            return;
+        }
+        if (hotkeys_.matches("global.track_workspace", key)) { if (!key.repeat) track_workspace(); return; }
+        if (!key.repeat && (hotkeys_.matches("global.help", key) || key.key == platform::kKeyHelp)) {
+            tracks_.action("help");
+            return;
+        }
+        if (key.key == platform::kKeyPrintScreen && !key.repeat) { platform::screenshot::capture_active_screen(); return; }
+        if (hotkeys_.matches("global.record", key) && !key.repeat) {
+            if (model_.recording_active()) model_.stop_recording();
+            else if (model_.is_playing()) model_.start_recording();
+            else if (!model_.capture_song())
+                toast_.show("Select Song mode or start playback", view::widgets::ToastTone::Warning, 1800);
+            return;
+        }
+        const auto action = hotkeys_.poly_action("tracks", key);
+        if (action == "previous_card") tracks_.action("up_page");
+        else if (action == "next_card") tracks_.action("down_page");
+        else if (action == "track_previous") tracks_.action("prev_track");
+        else if (action == "track_next") tracks_.action("next_track");
+        else if (action == "track_bank_previous") tracks_.action("prev_bank");
+        else if (action == "track_bank_next") tracks_.action("next_bank");
+        else if (action == "files") tracks_.action("files");
+        else if (action == "automation") tracks_.action("automation");
+        else if (action == "edit") tracks_.action("sequencer");
+        else if (action == "arrangement") tracks_.action("song");
+        else if (hotkeys_.matches("global.play", key)) { if (!key.repeat) tracks_.action("play"); }
+        else if (hotkeys_.matches("global.save", key)) { if (!key.repeat) tracks_.action("save"); }
+        else if (key.ctrl && lower == 'g') { if (!key.repeat) tracks_.action("mute"); }
+        else if (key.ctrl && lower == 'h') { if (!key.repeat) tracks_.action("solo"); }
+        else if (key.ctrl && (lower == '-' || lower == '=' || lower == '+')) tracks_.action(lower == '-' ? "tempo_down" : "tempo_up", key.shift);
+        else if (key.key == platform::kKeyPageUp || (key.alt && lower == 'a')) tracks_.action("jump_back");
+        else if (key.key == platform::kKeyPageDown || (key.alt && lower == 'd')) tracks_.action("jump_forward");
+        else if (key.alt && lower == 'f') tracks_.action("rotate_forward");
+        else if (key.alt && lower == 'v') tracks_.action("rotate_back");
+        else if (!key.ctrl && !key.alt && !key.meta) {
+            if (key.key == LV_KEY_ENTER) { if (!key.repeat) tracks_.action("enter"); }
+            else if (key.key == LV_KEY_BACKSPACE) { if (!key.repeat) tracks_.action("backspace"); }
+            else if (lower) {
+                constexpr std::string_view chromatic = "zxcvbnmqwertyuiop";
+                // Track view resolves card commands before audition input.
+                if (!key.repeat && tracks_.accepts_note(lower) && chromatic.find(lower) != chromatic.npos)
+                    tracks_.note(lower, chromatic.find(lower));
+                else if (!key.repeat || lower == 'a' || lower == 'd' || lower == '7' || lower == '8') {
+                    const char value = lower;
+                    tracks_.action(std::string_view(&value, 1), key.shift);
+                }
+            }
+        }
+    }
+
     void poly_key(const platform::KeyboardEvent& key, int lower) {
+        if (tracks_.mode()) { track_key(key, lower); return; }
+        if (!key.repeat && !key.released && !key.reset && !poly_.naming() &&
+            hotkeys_.matches("global.track_workspace", key)) { track_workspace(); return; }
         if (key.reset) { poly_.release_all(); return; }
         if (key.released) { if (lower) poly_.release(lower); return; }
         if (key.repeat) return;
@@ -197,6 +275,7 @@ private:
             if (action == "increase" && poly_help_page_ < 12) ++poly_help_page_;
             return;
         }
+        if (action == "track_workspace") { track_workspace(); return; }
         if (action == "legacy") { change_project(); return; }
         if (hotkeys_.matches("global.record", key)) {
             if (model_.recording_active()) model_.stop_recording();
@@ -230,11 +309,12 @@ private:
         }
         const auto original = key.key < 128 ? std::tolower(static_cast<unsigned char>(key.key)) : 0;
         if (!key.repeat && !key.released && !key.reset && hotkeys_.matches("global.setup", key) &&
-            (setup_visible_ || (model_.polyphonic() ? !poly_.naming() : editor_.hotkey_context() != "dialog"))) {
+            (setup_visible_ || (model_.polyphonic() ? (tracks_.mode() ? !tracks_.naming() : !poly_.naming()) : editor_.hotkey_context() != "dialog"))) {
             setup_visible_ = !setup_visible_;
             if (setup_visible_) {
                 setup_.open(model_.polyphonic());
-                if (model_.polyphonic()) poly_.release_all();
+                if (tracks_.mode()) tracks_.release_all();
+                else if (model_.polyphonic()) poly_.release_all();
                 editor_.set_overlay([this](IGfx& gfx) {
                     bool cr78 = false, sixw6 = false;
                     if (!model_.polyphonic()) model_.with_engine([&](MiniAcid& engine) {
@@ -354,6 +434,7 @@ private:
     ExternalSetup setup_;
     Hotkeys hotkeys_;
     viewmodel::PolyphonicViewModel poly_;
+    viewmodel::TrackViewModel tracks_;
     bool poly_help_ = false;
     bool quit_groove_confirmed_ = false;
     unsigned poly_help_page_ = 0;

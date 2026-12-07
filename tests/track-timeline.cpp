@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: MIT
+#include "polyphonic/track_file.h"
+#include "polyphonic/track_transport.h"
+#include <algorithm>
+#include <cassert>
+#include <fstream>
+#include <iostream>
+#include <tuple>
+using namespace model;
+using Hit = std::tuple<LabSound, int, int, int>;
+
+static void output(void* raw, LabSound event, int track, int pitch, int velocity) {
+    static_cast<std::vector<Hit>*>(raw)->emplace_back(event, track, pitch, velocity);
+}
+int main(int argc, char** argv) {
+    assert(argc == 2);
+    LabProject settings{};
+    auto p = track_project_example(settings, true);
+    assert(p.valid(settings));
+    const std::filesystem::path dest(argv[1]);
+    const auto path = dest / "long.ztrack";
+    assert(!track_file_save(path, settings, p, false));
+    LabProject loaded{};
+    TrackProject copy;
+    assert(!track_file_load(path, loaded, copy));
+    assert(copy.parts[1].patterns.front().points.back().step == 900);
+    assert(!track_file_save(dest / "again.ztrack", loaded, copy, false));
+    std::ifstream first(path), second(dest / "again.ztrack");
+    assert(std::string(std::istreambuf_iterator<char>(first), {}) ==
+           std::string(std::istreambuf_iterator<char>(second), {}));
+
+    auto& bass = p.parts[0];
+    const auto origin = bass.launch;
+    const auto alt = bass.chain.back().pattern;
+    assert(p.rename(1, alt, "Turn renamed") && p.move(1, alt, -1));
+    assert(bass.chain.back().pattern == alt && !p.remove(1, alt));
+    auto& drums = p.parts[2].patterns.front();
+    drums.steps = 15;
+    drums.notes = {{0, 1, 36, 100}, {14 * LAB_STEP, 1, 38, 90}};
+    drums.prepare();
+    p.song = false;
+    std::vector<Hit> events;
+    TrackTransport transport(&events, output);
+    assert(transport.start(p, settings, 0));
+    transport.advance(p, settings, 0);
+    const auto attacks = [&](int t, int pitch) {
+        return std::count_if(events.begin(), events.end(), [&](auto e) {
+            return std::get<0>(e) == LAB_ATTACK && std::get<1>(e) == t && std::get<2>(e) == pitch;
+        });
+    };
+    assert(attacks(2, 36) == 1);
+    const auto boundary = phrase_warp(15 * LAB_STEP, settings.swing);
+    transport.advance(p, settings, boundary - 1);
+    assert(attacks(2, 36) == 1 && attacks(2, 38) == 1);
+    transport.advance(p, settings, boundary);
+    assert(attacks(2, 36) == 2);
+    transport.advance(p, settings, boundary + 1);
+    assert(attacks(2, 36) == 2);
+    transport.advance(p, settings, 64 * LAB_STEP);
+    assert(transport.cursor(0).active == alt);
+    assert(transport.queue(p, 0, origin) && transport.queue(p, 0, 0));
+    transport.advance(p, settings, phrase_warp(73 * LAB_STEP, settings.swing));
+    assert(transport.cursor(0).active == alt);
+    assert(transport.queue(p, 0, alt) && transport.queue(p, 0, origin));
+    transport.advance(p, settings, 82 * LAB_STEP);
+    assert(transport.cursor(0).active == origin && transport.cursor(0).chain == -1);
+    transport.stop(p);
+
+    events.clear();
+    transport.live(p, 0, TrackTransport::Keyboard, 55, 90);
+    transport.live(p, 0, TrackTransport::Midi, 62, 74);
+    assert((events.back() == Hit{LAB_ATTACK, 0, 62, 74}));
+    const auto before = events.size();
+    transport.live(p, 0, TrackTransport::Keyboard, 55, 0);
+    assert(events.size() == before);
+    transport.live(p, 0, TrackTransport::Keyboard, 51, 80);
+    transport.live(p, 0, TrackTransport::Keyboard, 51, 0);
+    assert((events.back() == Hit{LAB_ATTACK, 0, 62, 74}));
+    transport.pedal(p, 0, true);
+    const auto pedal = events.size();
+    transport.live(p, 0, TrackTransport::Midi, 62, 0);
+    assert(events.size() == pedal);
+    transport.pedal(p, 0, false);
+    assert((events.back() == Hit{LAB_RELEASE, 0, 62, 0}));
+
+    assert(transport.arm(p, 0, alt) && transport.start(p, settings, 0));
+    transport.advance(p, settings, LAB_STEP);
+    transport.live(p, 0, TrackTransport::Midi, 42, 93, false);
+    transport.advance(p, settings, 2 * LAB_STEP);
+    transport.live(p, 0, TrackTransport::Midi, 42, 0, false);
+    transport.advance(p, settings, 10 * LAB_STEP);
+    transport.stop(p);
+    assert(transport.commit_take(p));
+    assert(bass.find(alt)->notes.size() == 1 && bass.find(alt)->notes.front().pitch == 42);
+    assert(transport.arm(p, 0, alt) && transport.start(p, settings, 0));
+    transport.advance(p, settings, LAB_STEP);
+    transport.live(p, 0, TrackTransport::Midi, 70, 90);
+    transport.stop(p);
+    assert(!transport.commit_take(p) && bass.find(alt)->notes.front().pitch == 42);
+
+    p.song = true;
+    assert(transport.start(p, settings, 0));
+    transport.advance(p, settings, 64 * LAB_STEP);
+    assert(transport.section() == 1 && transport.cursor(1).origin == 0);
+    assert(transport.advance(p, settings, 129 * LAB_STEP) && !transport.playing());
+    assert(transport.start(p, settings, 1) && transport.position() == 64 * LAB_STEP);
+    assert(!transport.cursor(0).active);
+    std::cout << "Track file, 1024 steps, step 900 automation, shared swing, chain queue, sections, mono and recording passed\n";
+}

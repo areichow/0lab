@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include "track_project.h"
+#include "sequencer.h"
+#include <bitset>
+
+namespace model {
+class TrackTransport {
+public:
+    enum Source { Sequence, Keyboard, Midi };
+    struct Cursor {
+        PatternId active = 0, queued = 0;
+        uint64_t origin = 0;
+        size_t event = 0;
+        int chain = -1, repeat = 0, step = -1;
+        std::array<int, DRUM_CONTROLS> automation{};
+        bool automation_dirty = true;
+        const TrackPattern* pattern = nullptr;
+    };
+    using Send = void (*)(void*, LabSound, int, int, int);
+    TrackTransport(void* context, Send send) : context_(context), send_(send) {}
+    bool start(const TrackProject&, const LabProject&, int section);
+    bool advance(const TrackProject&, const LabProject&, double ticks);
+    void stop(const TrackProject&, bool cancel_take = true);
+    void panic(const TrackProject&);
+    void silence(const TrackProject&, int slot);
+    bool queue(const TrackProject&, int slot, PatternId);
+    void live(const TrackProject&, int slot, Source, int pitch, int velocity, bool monitor = true);
+    void pedal(const TrackProject&, int slot, bool down);
+    void release(const TrackProject&, Source);
+    void release_track_source(const TrackProject& p, int t, Source source) { clear(p, t, source); }
+    bool arm(const TrackProject&, int slot, PatternId);
+    bool commit_take(TrackProject&);
+    bool taking() const { return take_slot_ >= 0; }
+    bool pending_take() const { return take_ready_; }
+    bool playing() const { return playing_; }
+    int section() const { return section_; }
+    uint64_t section_start() const { return section_origin_; }
+    double position() const { return now_; }
+    const Cursor& cursor(int slot) const { return cursors_[slot]; }
+    Cursor& cursor(int slot) { return cursors_[slot]; }
+
+private:
+    struct Hold { uint64_t order = 0; uint16_t count = 0; uint8_t velocity = 0; };
+    struct Gates {
+        std::array<std::array<Hold, 128>, 3> held{};
+        std::bitset<128> sustained, midi_down, sounding;
+        bool pedal = false;
+        int mono = -1;
+    };
+    void set(const TrackProject&, int, Source, int, int, bool);
+    void reconcile(const TrackProject&, int, int);
+    void clear(const TrackProject&, int, Source);
+    void enter(const TrackProject&, int, PatternId, uint64_t origin);
+    void assign(const TrackProject&, bool first);
+    void until(const TrackProject&, const LabProject&, double ticks, bool inclusive);
+    void track_until(const TrackProject&, const LabProject&, int, double, bool);
+    void capture(const TrackProject&, int, Source, int, int);
+    void finish_take();
+    std::array<Cursor, LAB_TRACKS> cursors_{};
+    std::array<Gates, LAB_TRACKS> gates_{};
+    void* context_;
+    Send send_;
+    uint64_t order_ = 0, section_origin_ = 0;
+    double now_ = 0;
+    int section_ = -1, section_repeat_ = 0;
+    bool playing_ = false;
+    int take_slot_ = -1;
+    PatternId take_pattern_ = 0;
+    bool take_armed_ = false, take_ready_ = false, take_full_ = false;
+    uint64_t take_origin_ = 0;
+    uint32_t take_length_ = 0;
+    std::vector<TrackNote> take_;
+    std::array<std::array<int, 128>, 2> take_held_{};
+};
+}

@@ -524,6 +524,22 @@ static void write_track_pattern(FILE *f, const LabProject *p, const LabPattern *
     }
 }
 
+bool lab_read_track_settings(FILE *f, LabProject *p)
+{
+    char text[128];
+    int used = 0;
+    lab_project_init(p);
+    return row(f, text) && sscanf(text, "settings %3d %2d %1d%n", &p->bpm, &p->swing, &p->midi, &used) == 3 &&
+           end_row(text, used) && read_tracks(f, p) && lab_project_valid(p);
+}
+
+bool lab_write_track_settings(FILE *f, const LabProject *p)
+{
+    fprintf(f, "settings %d %d %d\n", p->bpm, p->swing, p->midi);
+    write_tracks(f, p);
+    return !ferror(f);
+}
+
 static bool write_project(FILE *f, const LabProject *p, bool poly)
 {
     int count = 0;

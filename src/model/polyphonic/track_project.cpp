@@ -1,0 +1,348 @@
+// SPDX-License-Identifier: MIT
+#include "track_project.h"
+#include <algorithm>
+#include <utility>
+
+namespace model {
+bool track_name_valid(const std::string& name) {
+    return !name.empty() && name.size() <= 12 && name.find('\0') == name.npos && lab_pattern_name(name.c_str());
+}
+
+void TrackPattern::prepare() {
+    events.clear();
+    events.reserve(notes.size() * 2 + points.size());
+    for (const auto& n : notes) {
+        events.push_back({n.start, TrackEvent::Attack, n.pitch, n.velocity});
+        const auto end = std::min<uint64_t>(duration(), uint64_t(n.start) + n.duration);
+        if (end < duration()) events.push_back({uint32_t(end), TrackEvent::Release, n.pitch, 0});
+    }
+    for (const auto& p : points)
+        events.push_back({unsigned(p.step) * LAB_STEP, TrackEvent::Point, p.parameter, p.value});
+    std::sort(events.begin(), events.end(), [](auto a, auto b) {
+        if (a.tick != b.tick) return a.tick < b.tick;
+        if (a.kind != b.kind) return a.kind < b.kind;
+        return a.item != b.item ? a.item < b.item : a.value < b.value;
+    });
+}
+
+bool TrackPattern::resize(int length, bool trim) {
+    if (length < 1 || length > track_steps_max) return false;
+    const auto end = unsigned(length) * LAB_STEP;
+    const auto outside = [end](const TrackNote& n) { return n.start >= end || uint64_t(n.start) + n.duration > end; };
+    if (!trim && (std::any_of(notes.begin(), notes.end(), outside) ||
+                  std::any_of(points.begin(), points.end(), [length](auto p) { return p.step >= length; }))) return false;
+    notes.erase(std::remove_if(notes.begin(), notes.end(), [end](auto n) { return n.start >= end; }), notes.end());
+    for (auto& n : notes) n.duration = std::min(n.duration, end - n.start);
+    points.erase(std::remove_if(points.begin(), points.end(), [length](auto p) { return p.step >= length; }), points.end());
+    steps = length;
+    prepare();
+    return true;
+}
+
+bool TrackPattern::toggle(int step, int pitch, int velocity, int ticks) {
+    if (step < 0 || step >= steps || pitch < 0 || pitch > 127 || velocity < 1 || velocity > 127 || ticks < 1) return false;
+    const auto start = unsigned(step) * LAB_STEP;
+    const auto existing = std::find_if(notes.begin(), notes.end(), [&](auto n) {
+        return n.start / LAB_STEP == unsigned(step) && n.pitch == pitch;
+    });
+    if (existing != notes.end()) notes.erase(existing);
+    else {
+        if (notes.size() == track_notes_max) return false;
+        notes.push_back({start, std::min(unsigned(ticks), duration() - start), uint8_t(pitch), uint8_t(velocity)});
+    }
+    prepare();
+    return true;
+}
+
+bool TrackPattern::point(int step, int parameter, int value) {
+    if (step < 0 || step >= steps || parameter < 0 || parameter >= DRUM_CONTROLS || value < -1 || value > 127) return false;
+    const auto existing = std::find_if(points.begin(), points.end(), [&](auto p) {
+        return p.step == step && p.parameter == parameter;
+    });
+    if (existing != points.end()) {
+        if (value < 0) points.erase(existing);
+        else existing->value = value;
+    } else {
+        if (value < 0 || points.size() == track_points_max) return false;
+        points.push_back({uint16_t(step), uint8_t(parameter), uint8_t(value)});
+    }
+    prepare();
+    return true;
+}
+
+bool TrackPattern::paste_bar(int bar, const std::vector<TrackNote>& clip) {
+    if (bar < 0 || bar >= (steps + 15) / 16) return false;
+    const unsigned first = bar * LAB_BAR, end = std::min(duration(), first + LAB_BAR);
+    auto next = notes;
+    next.erase(std::remove_if(next.begin(), next.end(), [&](auto n) { return n.start >= first && n.start < end; }), next.end());
+    for (auto n : clip) {
+        if (n.start >= end - first) continue;
+        n.start += first;
+        n.duration = std::min(n.duration, duration() - n.start);
+        next.push_back(n);
+    }
+    if (next.size() > track_notes_max) return false;
+    notes.swap(next);
+    prepare();
+    return true;
+}
+
+void TrackPattern::rotate(int delta) {
+    const unsigned shift = ((delta % steps + steps) % steps) * LAB_STEP;
+    for (auto& n : notes) {
+        n.start = (n.start + shift) % duration();
+    }
+    for (auto& p : points) p.step = (p.step + shift / LAB_STEP) % steps;
+    prepare();
+}
+
+TrackPattern* TrackPart::find(PatternId id) {
+    const auto match = std::find_if(patterns.begin(), patterns.end(), [&](const auto& p) { return p.id == id; });
+    return match == patterns.end() ? nullptr : &*match;
+}
+const TrackPattern* TrackPart::find(PatternId id) const { return const_cast<TrackPart*>(this)->find(id); }
+TrackPart* TrackProject::find(TrackId id) {
+    if (!id) return nullptr;
+    const auto match = std::find_if(parts.begin(), parts.end(), [&](const auto& p) { return p.owner == id; });
+    return match == parts.end() ? nullptr : &*match;
+}
+const TrackPart* TrackProject::find(TrackId id) const { return const_cast<TrackProject*>(this)->find(id); }
+
+TrackType track_type(const LabTrack& t) {
+    return t.kind == TRACK_DRUM ? TrackType::Drums : t.engine == ENGINE_MIDI ? TrackType::Midi : TrackType::Synth;
+}
+std::vector<TrackPage> track_pages(const TrackPart& part) {
+    const auto settings = part.engine.type == TrackType::Midi ? TrackPage::Routing :
+                          part.engine.type == TrackType::Plugin ? TrackPage::Plugin : TrackPage::Instrument;
+    return {TrackPage::Sequencer, TrackPage::Patterns, TrackPage::Chain, settings, TrackPage::Song, TrackPage::Files, TrackPage::Automation};
+}
+void TrackProject::add(int slot, const LabTrack& track) {
+    if (slot < 0 || slot >= LAB_TRACKS || !track.id) return;
+    auto& part = parts[slot];
+    part = {};
+    part.owner = track.id;
+    part.engine.type = track_type(track);
+    part.launch = create(track.id, "Pattern 1", 16);
+}
+void TrackProject::erase(int slot) {
+    const auto id = parts[slot].owner;
+    parts[slot] = {};
+    for (auto& section : sections)
+        section.assignments.erase(std::remove_if(section.assignments.begin(), section.assignments.end(),
+            [&](auto item) { return item.track == id; }), section.assignments.end());
+}
+PatternId TrackProject::create(TrackId owner, std::string name, int steps, PatternId source) {
+    auto* part = find(owner);
+    if (!part || !track_name_valid(name) || steps < 1 || steps > track_steps_max ||
+        part->patterns.size() >= track_patterns_max || !next_pattern || next_pattern == UINT32_MAX) return 0;
+    TrackPattern pattern;
+    if (source) {
+        const auto* from = part->find(source);
+        if (!from || from->notes.size() + from->points.size() > content_room()) return 0;
+        pattern = *from;
+    } else pattern.steps = steps;
+    pattern.id = next_pattern;
+    pattern.name = std::move(name);
+    part->patterns.push_back(std::move(pattern));
+    part->selected = next_pattern++;
+    return part->selected;
+}
+bool TrackProject::remove(TrackId owner, PatternId id) {
+    auto* part = find(owner);
+    if (!part || part->patterns.size() < 2 || !part->find(id) ||
+        std::any_of(part->chain.begin(), part->chain.end(), [&](auto e) { return e.pattern == id; })) return false;
+    for (const auto& section : sections)
+        for (auto a : section.assignments)
+            if (a.track == owner && a.pattern == id) return false;
+    part->patterns.erase(std::remove_if(part->patterns.begin(), part->patterns.end(),
+        [&](const auto& p) { return p.id == id; }), part->patterns.end());
+    if (part->selected == id) part->selected = part->patterns.front().id;
+    if (part->launch == id) part->launch = part->patterns.front().id;
+    return true;
+}
+bool TrackProject::rename(TrackId owner, PatternId id, std::string name) {
+    auto* part = find(owner);
+    auto* pattern = part ? part->find(id) : nullptr;
+    if (!pattern || !track_name_valid(name)) return false;
+    pattern->name = std::move(name);
+    return true;
+}
+bool TrackProject::move(TrackId owner, PatternId id, int delta) {
+    auto* part = find(owner);
+    if (!part) return false;
+    for (size_t i = 0; i < part->patterns.size(); ++i) {
+        if (part->patterns[i].id != id) continue;
+        const int next = int(i) + delta;
+        if (next < 0 || next >= int(part->patterns.size())) return false;
+        std::swap(part->patterns[i], part->patterns[next]);
+        return true;
+    }
+    return false;
+}
+bool TrackProject::assign(TrackId owner, EngineAssignment engine, bool discard) {
+    auto* part = find(owner);
+    if (!part || (engine.type == TrackType::Plugin && engine.plugin_uri.empty())) return false;
+    if (engine.type == part->engine.type && engine.plugin_uri == part->engine.plugin_uri) return true;
+    const bool drum_conversion = (part->engine.type == TrackType::Drums) != (engine.type == TrackType::Drums);
+    for (const auto& p : part->patterns)
+        if (!discard && (!p.points.empty() || (drum_conversion && !p.notes.empty()))) return false;
+    for (auto& p : part->patterns) {
+        p.points.clear();
+        if (drum_conversion) p.notes.clear();
+        p.prepare();
+    }
+    part->engine = std::move(engine);
+    part->drum_input.fill(0);
+    if (part->engine.type == TrackType::Drums) part->voice = VoiceMode::Poly;
+    return true;
+}
+bool TrackProject::chain_entry(TrackId owner, size_t index, ChainEntry e) {
+    auto* part = find(owner);
+    if (!part || !part->find(e.pattern) || e.repeats < 1 || e.repeats > LAB_REPEATS ||
+        index > part->chain.size() || index >= track_chain_max) return false;
+    if (index == part->chain.size()) part->chain.push_back(e); else part->chain[index] = e;
+    return true;
+}
+bool TrackProject::section_assignment(size_t section, SectionAssignment a) {
+    const auto* part = find(a.track);
+    if (section >= sections.size() || !part ||
+        (a.mode == SectionMode::Pattern && !part->find(a.pattern)) ||
+        (a.mode == SectionMode::Chain && part->chain.empty())) return false;
+    if (a.mode != SectionMode::Pattern) a.pattern = 0;
+    auto& list = sections[section].assignments;
+    const auto match = std::find_if(list.begin(), list.end(), [&](auto e) { return e.track == a.track; });
+    if (match == list.end()) list.push_back(a); else *match = a;
+    return true;
+}
+
+size_t TrackProject::content_room() const {
+    size_t used = 0;
+    for (const auto& part : parts) for (const auto& p : part.patterns) used += p.notes.size() + p.points.size();
+    return used >= track_content_max ? 0 : track_content_max - used;
+}
+
+bool TrackProject::valid(const LabProject& settings) const {
+    if (!lab_project_valid(&settings) || !next_pattern || sections.size() > LAB_ENTRIES) return false;
+    std::vector<PatternId> ids;
+    size_t content = 0;
+    for (int t = 0; t < LAB_TRACKS; ++t) {
+        const auto& part = parts[t];
+        const auto& track = settings.tracks[t];
+        if (part.owner != track.id) return false;
+        if (!part.owner) continue;
+        if ((part.engine.type != TrackType::Plugin && part.engine.type != track_type(track)) ||
+            (part.engine.type == TrackType::Plugin && (track.engine != ENGINE_MIDI || track.output[0] ||
+             part.engine.plugin_uri.empty() || part.engine.plugin_uri.size() > 200)) ||
+            (part.engine.type != TrackType::Plugin && !part.engine.plugin_uri.empty()) ||
+            (part.engine.type == TrackType::Drums && part.voice != VoiceMode::Poly) ||
+            !part.find(part.selected) || !part.find(part.launch) || part.patterns.size() > track_patterns_max ||
+            part.chain.size() > track_chain_max || (part.use_chain && part.chain.empty())) return false;
+        std::array<bool, 128> used_pitches{};
+        const auto* descriptor = lab_descriptor(&settings, t);
+        for (unsigned lane = 0; lane < part.drum_input.size(); ++lane) {
+            const int mapped = part.drum_input[lane];
+            if (mapped && (lane >= descriptor->voice_count || mapped > 128)) return false;
+            if (lane >= descriptor->voice_count) continue;
+            const int pitch = mapped ? mapped - 1 : descriptor->voices[lane].note;
+            if (used_pitches[pitch]) return false;
+            used_pitches[pitch] = true;
+        }
+        for (const auto& p : part.patterns) {
+            if (!p.id || p.id >= next_pattern || !track_name_valid(p.name) || p.steps < 1 || p.steps > track_steps_max ||
+                p.notes.size() > track_notes_max || p.points.size() > track_points_max) return false;
+            ids.push_back(p.id);
+            content += p.notes.size() + p.points.size();
+            for (auto n : p.notes)
+                if (n.start >= p.duration() || !n.duration || n.duration > p.duration() || n.pitch > 127 ||
+                    !n.velocity || n.velocity > 127 || (part.engine.type == TrackType::Drums &&
+                    instrument_voice(lab_descriptor(&settings, t), n.pitch) < 0)) return false;
+            std::vector<unsigned> points;
+            for (auto point : p.points) {
+                if (point.step >= p.steps || !lab_parameter_available(&settings, t, point.parameter)) return false;
+                const auto& control = lab_descriptor(&settings, t)->parameters[point.parameter];
+                if (!control.automatable || point.value < control.minimum || point.value > control.maximum) return false;
+                points.push_back(unsigned(point.step) * DRUM_CONTROLS + point.parameter);
+            }
+            std::sort(points.begin(), points.end());
+            if (std::adjacent_find(points.begin(), points.end()) != points.end()) return false;
+        }
+        for (auto e : part.chain)
+            if (!part.find(e.pattern) || e.repeats < 1 || e.repeats > LAB_REPEATS) return false;
+    }
+    std::sort(ids.begin(), ids.end());
+    if (content > track_content_max || std::adjacent_find(ids.begin(), ids.end()) != ids.end()) return false;
+    for (const auto& section : sections) {
+        if (!track_name_valid(section.name) || section.steps < 1 || section.steps > track_steps_max ||
+            section.repeats < 1 || section.repeats > LAB_REPEATS || section.assignments.size() > LAB_TRACKS) return false;
+        uint32_t seen = 0;
+        for (auto a : section.assignments) {
+            const int slot = lab_track_find(&settings, a.track);
+            if (slot < 0 || (seen & (uint32_t(1) << slot))) return false;
+            seen |= uint32_t(1) << slot;
+            const auto& part = parts[slot];
+            if (a.mode == SectionMode::Pattern ? !part.find(a.pattern) : a.pattern != 0) return false;
+            if (a.mode == SectionMode::Chain && part.chain.empty()) return false;
+        }
+    }
+    return true;
+}
+void TrackProject::prepare() {
+    for (auto& part : parts) for (auto& pattern : part.patterns) pattern.prepare();
+}
+TrackProject track_project_blank(const LabProject& settings) {
+    TrackProject p;
+    for (int t = 0; t < LAB_TRACKS; ++t) p.add(t, settings.tracks[t]);
+    return p;
+}
+
+TrackProject track_project_example(LabProject& settings, bool dense, bool sparse_long) {
+    lab_project_init(&settings);
+    settings.bpm = 132;
+    settings.swing = 61;
+    settings.tracks[0].voices = 1;
+    settings.tracks[0].level = 78;
+    settings.tracks[1].level = 56;
+    settings.tracks[1].pan = 16;
+    settings.tracks[LAB_DRUM].channel = 4;
+    auto p = track_project_blank(settings);
+    p.parts[0].voice = VoiceMode::Mono;
+    auto& bass = p.parts[0].patterns[0];
+    auto& chords = p.parts[1].patterns[0];
+    auto& drums = p.parts[LAB_DRUM].patterns[0];
+    bass.name = "Bass 64"; bass.steps = 64;
+    chords.name = "Chords 128"; chords.steps = dense || sparse_long ? 1024 : 128;
+    drums.name = "Drums 15"; drums.steps = dense ? 1024 : 15;
+    const auto note = [](auto& pattern, int step, int pitch, int vel, unsigned length) {
+        const unsigned start = step * LAB_STEP;
+        pattern.notes.push_back({start, std::min(length, pattern.duration() - start), uint8_t(pitch), uint8_t(vel)});
+    };
+    for (int step = 0; step < bass.steps; step += 3)
+        note(bass, step, 36 + ((step / 16) % 2) * 5 + (step % 4 == 0 ? 7 : 0), 93, LAB_STEP * 2);
+    for (int step = 0; step < chords.steps; step += sparse_long ? 64 : 8) {
+        const int root = step % 64 < 32 ? 48 : 53;
+        for (int interval : {0, 3, 7, 10}) note(chords, step, root + interval, 63, LAB_STEP * 6);
+    }
+    for (int step = 0; step < drums.steps; ++step) {
+        if (step % 4 == 0) note(drums, step, 36, 110, 1);
+        if (step % 8 == 4) note(drums, step, 38, 100, 1);
+        if (step % 2 == 0 || dense) note(drums, step, 42, 71, 1);
+        if (dense) for (int pitch : {39, 45, 46, 50}) note(drums, step, pitch, 50, 1);
+    }
+    chords.points.push_back({32, AMY_PARAM_PAN, 72});
+    if (dense || sparse_long) chords.points.push_back({900, AMY_PARAM_PAN, 20});
+    const auto alternate = p.create(settings.tracks[0].id, "Turn 9", 9);
+    auto& turn = *p.parts[0].find(alternate);
+    for (int step : {0, 2, 5, 8}) note(turn, step, step == 8 ? 43 : 41, 97, LAB_STEP);
+    auto& bp = p.parts[0];
+    bp.selected = bp.launch;
+    bp.chain = {{bp.launch, 1}, {alternate, 2}};
+    bp.use_chain = true;
+    p.song = true;
+    p.sections = {{"Opening", 64, 1, {{1, SectionMode::Chain}, {2, SectionMode::Pattern, chords.id},
+                                     {3, SectionMode::Pattern, drums.id}}},
+                  {"Continue", 65, 1, {{1, SectionMode::Continue}, {2, SectionMode::Continue},
+                                       {3, SectionMode::Continue}}}};
+    p.prepare();
+    return p;
+}
+}

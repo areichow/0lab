@@ -66,6 +66,7 @@ class Hotkeys {
         {"poly_kit", "bank_previous", "J"},
         {"poly_files", "save", "1"}, {"poly_files", "save_as", "2"},
         {"poly_files", "load", "3"}, {"poly_files", "demo", "4"}, {"poly_files", "example_song", "D"}, {"poly_files", "filter_sweep", "F"}, {"poly_files", "multitrack_demo", "M"},
+        {"poly_files", "track_workspace", "T"}, {"global", "track_workspace", "Ctrl+Shift+T"},
         {"poly_files", "large_groove", "G"}, {"poly_files", "external_template", "E"}, {"poly_files", "mixed_project", "X"},
         {"poly_edit", "rotate_right", "Alt+F"}, {"poly_edit", "rotate_left", "Alt+V"},
         {"poly_edit", "bar_previous", "Shift+S"}, {"poly_auto", "bar_previous", "Shift+S"},

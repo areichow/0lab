@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "polyphonic_card.h"
+#include "track_viewmodel.h"
 #include "theme.h"
 #include "ui_colors.h"
 #include <algorithm>
@@ -334,7 +335,7 @@ void draw_polyphonic(IGfx& gfx, const viewmodel::PolyView& v, const platform::Ex
             row(4, zero_keys::label("poly_files.large_groove", "G") + " 16-track groove  " +
                 zero_keys::label("poly_files.mixed_project", "X") + " Mixed 32");
             row(5, zero_keys::label("poly_files.external_template", "E") + " MIDI 16  " +
-                zero_keys::label("poly_files.multitrack_demo", "M") + " Small demo");
+                zero_keys::label("poly_files.track_workspace", "T") + " Tracks  M Small demo");
             row(3, zero_keys::label("poly_files.filter_sweep", "F") + " Filter Sweep   " +
                 zero_keys::label("poly_files.new_project", "N") + " New   " +
                 zero_keys::label("poly_files.legacy", "L") + " Legacy");
@@ -354,4 +355,33 @@ void draw_polyphonic(IGfx& gfx, const viewmodel::PolyView& v, const platform::Ex
         footer(playback);
     }
 }
+void draw_tracks(IGfx& gfx, const viewmodel::TrackView& v, bool dark) {
+    const auto colors = card_colors(dark);
+    gfx.clear(colors.background);
+    gfx.fillRect(0, 0, gfx.width(), 21, colors.panel);
+    auto text = [&](int y, std::string line, IGfxColor color) {
+        gfx.setTextColor(color);
+        while (!line.empty() && gfx.textWidth(line.c_str()) > gfx.width() - 14) line.pop_back();
+        gfx.drawText(7, y, line.c_str());
+    };
+    gfx.setFont(GfxFont::kDinaCompact);
+    text(5, v.title, colors.foreground);
+    for (size_t row = 0; row < v.rows.size(); ++row) {
+        auto line = v.rows[row];
+        if (line == "Ctrl+K Up   Ctrl+N Down") line = zero_keys::label("global.previous_card_alias", "Ctrl+K") +
+            " Up   " + zero_keys::label("global.next_card_alias", "Ctrl+N") + " Down";
+        text(26 + row * 16, line, row == 0 || row == 2 ? colors.foreground : colors.secondary);
+    }
+    if (v.grid) {
+        const int w = (gfx.width() - 14) / 16;
+        for (int i = 0; i < 16; ++i) {
+            const int x = 7 + w * i;
+            gfx.fillRect(x, 76, w - 2, 11, v.hits[i] ? colors.secondary : colors.panel);
+            if (v.cursor == i) gfx.drawRect(x, 75, w - 2, 13, colors.foreground);
+            if (v.sounding == i) gfx.fillRect(x, 88, w - 2, 2, colors.foreground);
+        }
+    }
+    text(gfx.height() - 17, v.status, colors.foreground);
+}
+
 }
