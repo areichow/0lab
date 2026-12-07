@@ -3,6 +3,7 @@
 #include "track_project.h"
 #include "sequencer.h"
 #include <bitset>
+#include <utility>
 
 namespace model {
 class TrackTransport {
@@ -20,7 +21,7 @@ public:
     using Send = void (*)(void*, LabSound, int, int, int);
     TrackTransport(void* context, Send send) : context_(context), send_(send) {}
     bool start(const TrackProject&, const LabProject&, int section);
-    bool advance(const TrackProject&, const LabProject&, double ticks);
+    bool advance(TrackProject&, const LabProject&, double ticks);
     void stop(const TrackProject&, bool cancel_take = true);
     void panic(const TrackProject&);
     void silence(const TrackProject&, int slot);
@@ -31,8 +32,10 @@ public:
     void release_track_source(const TrackProject& p, int t, Source source) { clear(p, t, source); }
     bool arm(const TrackProject&, int slot, PatternId);
     bool commit_take(TrackProject&);
+    void cancel_take();
     bool taking() const { return take_slot_ >= 0; }
-    bool pending_take() const { return take_ready_; }
+    bool pending_take() const { return take_ready_ || staged_take_; }
+    bool take_published() { return std::exchange(published_take_, false); }
     bool playing() const { return playing_; }
     int section() const { return section_; }
     uint64_t section_start() const { return section_origin_; }
@@ -53,10 +56,13 @@ private:
     void clear(const TrackProject&, int, Source);
     void enter(const TrackProject&, int, PatternId, uint64_t origin);
     void assign(const TrackProject&, bool first);
-    void until(const TrackProject&, const LabProject&, double ticks, bool inclusive);
-    void track_until(const TrackProject&, const LabProject&, int, double, bool);
+    void until(TrackProject&, const LabProject&, double ticks, bool inclusive);
+    void track_until(TrackProject&, const LabProject&, int, double, bool);
     void capture(const TrackProject&, int, Source, int, int);
     void finish_take();
+    void publish_take(TrackPattern&);
+    TrackPattern replacement_;
+    bool staged_take_ = false, published_take_ = false;
     std::array<Cursor, LAB_TRACKS> cursors_{};
     std::array<Gates, LAB_TRACKS> gates_{};
     void* context_;

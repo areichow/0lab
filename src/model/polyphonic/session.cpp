@@ -543,7 +543,8 @@ void PolyphonicSession::toggle_transport() {
     seq.playing = false;
     seq.entry = -1;
     transport_output(this, false, -1);
-    if (track_transport.commit_take(*tracks)) ++seq.revision;
+    track_transport.commit_take(*tracks);
+    if (track_transport.take_published()) ++seq.revision;
 }
 
 int PolyphonicSession::add_track(EngineId engine, const char* name, int source) {
@@ -573,6 +574,7 @@ void PolyphonicSession::panic() {
     if (tracks) {
         track_transport.stop(*tracks);
         track_transport.panic(*tracks);
+        track_transport.cancel_take();
     }
     clear_live();
     write_automation_ = false;
@@ -915,6 +917,7 @@ bool PolyphonicSession::render(int16_t* output, size_t frames, unsigned channels
                     seq.position = seq.anchor + (frame_ - seq.anchor_frame) *
                         (PHRASE_BEAT / (44100.0 * 60)) * seq.project.bpm;
                     const bool ended = track_transport.advance(*tracks, seq.project, seq.position);
+                    if (track_transport.take_published()) ++seq.revision;
                     seq.entry = track_transport.section();
                     if (ended) {
                         seq.playing = false;

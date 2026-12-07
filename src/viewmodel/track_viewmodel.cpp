@@ -97,7 +97,8 @@ void TrackViewModel::save(const std::string& name, bool replace) {
     TrackProject project;
     unsigned revision = 0;
     app_.with_polyphonic([&](auto& s) {
-        if (s.track_transport.commit_take(*s.tracks)) ++s.seq.revision;
+        s.track_transport.commit_take(*s.tracks);
+        if (s.track_transport.take_published()) ++s.seq.revision;
         settings = s.seq.project;
         project = *s.tracks;
         revision = s.seq.revision;
@@ -495,7 +496,8 @@ TrackView TrackViewModel::snapshot() {
     v.status = status_;
     app_.with_polyphonic([&](auto& s) {
         if (!s.tracks) return;
-        if (s.track_transport.commit_take(*s.tracks)) {
+        s.track_transport.commit_take(*s.tracks);
+        if (s.track_transport.take_published()) {
             ++s.seq.revision;
             status_ = v.status = "Take committed";
         }
@@ -516,7 +518,7 @@ TrackView TrackViewModel::snapshot() {
                     (s.playing() ? "PLAY" : "STOP") + (s.seq.revision != saved_ ? " *" : "");
         v.rows[1] = "Play " + (cursor.pattern ? cursor.pattern->name + " @" + std::to_string(cursor.step + 1) : "-") +
                     (cursor.queued ? " > " + part.find(cursor.queued)->name : "") +
-                    (s.track_transport.taking() ? " REC" : "");
+                    (s.track_transport.taking() ? " REC" : s.track_transport.pending_take() ? " TAKE QUEUED" : "");
         if (naming()) {
             v.rows[2] = "Enter name";
             v.rows[3] = typed_ + "_";

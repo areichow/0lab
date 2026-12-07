@@ -90,13 +90,28 @@ int main(int argc, char** argv) {
     transport.live(p, 0, TrackTransport::Midi, 42, 0, false);
     transport.advance(p, settings, 10 * LAB_STEP);
     transport.stop(p);
-    assert(transport.commit_take(p));
+    assert(transport.commit_take(p) && transport.take_published());
     assert(bass.find(alt)->notes.size() == 1 && bass.find(alt)->notes.front().pitch == 42);
     assert(transport.arm(p, 0, alt) && transport.start(p, settings, 0));
     transport.advance(p, settings, LAB_STEP);
     transport.live(p, 0, TrackTransport::Midi, 70, 90);
     transport.stop(p);
     assert(!transport.commit_take(p) && bass.find(alt)->notes.front().pitch == 42);
+
+    // Record into an odd drum loop while the bass advances through its chain.
+    assert(transport.arm(p, 2, drums.id) && transport.start(p, settings, 0));
+    transport.advance(p, settings, LAB_STEP);
+    transport.live(p, 2, TrackTransport::Midi, 42, 97, false);
+    transport.advance(p, settings, phrase_warp(15 * LAB_STEP, settings.swing));
+    assert(transport.pending_take() && !transport.commit_take(p));
+    assert(drums.notes.front().pitch == 36 && transport.cursor(0).chain == 0);
+    transport.advance(p, settings, 30 * LAB_STEP);
+    assert(transport.playing() && transport.take_published() && !transport.pending_take());
+    assert(drums.notes.size() == 1 && drums.notes.front().pitch == 42);
+    assert(transport.cursor(0).origin == 0 && transport.cursor(0).chain == 0);
+    transport.advance(p, settings, 64 * LAB_STEP);
+    assert(transport.cursor(0).chain == 1);
+    transport.stop(p);
 
     p.song = true;
     assert(transport.start(p, settings, 0));

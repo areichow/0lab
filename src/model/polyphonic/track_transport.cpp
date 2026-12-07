@@ -68,7 +68,11 @@ void TrackTransport::panic(const TrackProject& p) {
 }
 
 void TrackTransport::live(const TrackProject& p, int t, Source source, int pitch, int velocity, bool monitor) {
-    if (t < 0 || t >= LAB_TRACKS || !p.parts[t].owner || pitch < 0 || pitch > 127) return;
+    if (t < 0 || t >= LAB_TRACKS || !p.parts[t].owner) return;
+    if (pitch < 0 || pitch > 127 || velocity < 0 || velocity > 127) {
+        if (take_slot_ == t && !take_armed_ && source != Sequence) take_full_ = true;
+        return;
+    }
     capture(p, t, source, pitch, velocity);
     if (!monitor) return;
     if (p.parts[t].engine.type == TrackType::Drums) {
@@ -166,7 +170,7 @@ bool TrackTransport::queue(const TrackProject& p, int t, PatternId id) {
     return true;
 }
 
-void TrackTransport::track_until(const TrackProject& p, const LabProject& settings, int t, double ticks, bool inclusive) {
+void TrackTransport::track_until(TrackProject& p, const LabProject& settings, int t, double ticks, bool inclusive) {
     auto& c = cursors_[t];
     const auto& track = settings.tracks[t];
     const int swing = track.swing ? track.swing : settings.swing;
@@ -211,16 +215,17 @@ void TrackTransport::track_until(const TrackProject& p, const LabProject& settin
             id = chain[c.chain].pattern;
         }
         if (take_armed_ && take_slot_ == t) { id = take_pattern_; c.chain = -1; }
+        if (staged_take_ && id == take_pattern_) publish_take(*p.parts[t].find(id));
         enter(p, t, id, next);
         send_(context_, LAB_PARAMETERS, t, 0, 0);
     }
 }
 
-void TrackTransport::until(const TrackProject& p, const LabProject& settings, double ticks, bool inclusive) {
+void TrackTransport::until(TrackProject& p, const LabProject& settings, double ticks, bool inclusive) {
     for (int t = 0; t < LAB_TRACKS; ++t)
         if (cursors_[t].pattern) track_until(p, settings, t, ticks, inclusive);
 }
-bool TrackTransport::advance(const TrackProject& p, const LabProject& settings, double ticks) {
+bool TrackTransport::advance(TrackProject& p, const LabProject& settings, double ticks) {
     if (!playing_) return false;
     now_ = ticks;
     while (section_ >= 0) {
@@ -252,10 +257,19 @@ void TrackTransport::stop(const TrackProject& p, bool cancel_take) {
     section_ = -1;
 }
 
+void TrackTransport::cancel_take() {
+    take_slot_ = -1;
+    take_armed_ = take_ready_ = staged_take_ = false;
+}
+
 bool TrackTransport::arm(const TrackProject& p, int slot, PatternId id) {
-    if (take_slot_ >= 0) { take_slot_ = -1; take_armed_ = false; return true; }
+    if (take_slot_ >= 0 || pending_take()) {
+        cancel_take();
+        return true;
+    }
+    if (slot < 0 || slot >= LAB_TRACKS) return false;
     const auto* pattern = p.parts[slot].find(id);
-    if (!pattern || take_ready_) return false;
+    if (!pattern) return false;
     take_.clear();
     take_.reserve(track_notes_max);
     for (auto& notes : take_held_) notes.fill(-1);
@@ -288,18 +302,30 @@ void TrackTransport::finish_take() {
     }
     take_slot_ = -1;
 }
+void TrackTransport::publish_take(TrackPattern& pattern) {
+    pattern.notes.swap(replacement_.notes);
+    pattern.events.swap(replacement_.events);
+    staged_take_ = false;
+    published_take_ = true;
+}
+
 bool TrackTransport::commit_take(TrackProject& p) {
-    if (!take_ready_ || playing_) return false;
-    take_ready_ = false;
+    if (!pending_take()) return false;
     for (auto& part : p.parts) if (auto* pattern = part.find(take_pattern_)) {
-        if (take_.size() > p.content_room() + pattern->notes.size()) return false;
-        auto prepared = *pattern;
-        prepared.notes.assign(take_.begin(), take_.end());
-        prepared.prepare();
-        pattern->notes.swap(prepared.notes);
-        pattern->events.swap(prepared.events);
+        if (take_ready_) {
+            take_ready_ = false;
+            if (take_length_ != pattern->duration() ||
+                take_.size() > p.content_room() + pattern->notes.size()) return false;
+            replacement_ = *pattern;
+            replacement_.notes.assign(take_.begin(), take_.end());
+            replacement_.prepare();
+            staged_take_ = true;
+        }
+        if (playing_) return false;
+        publish_take(*pattern);
         return true;
     }
+    take_ready_ = staged_take_ = false;
     return false;
 }
 }
