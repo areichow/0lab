@@ -508,6 +508,38 @@ else()
     target_include_directories(zeroacid_drums SYSTEM BEFORE PRIVATE ${CM0_MULTIARCH_INCLUDE_DIRS})
 endif()
 
+add_library(zeroacid_lv2 STATIC src/instrument/lv2_host.cpp)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_path(LILV_INCLUDE_DIR lilv/lilv.h PATH_SUFFIXES lilv-0)
+    find_path(LV2_INCLUDE_DIR lv2/core/lv2.h)
+    if(CMAKE_CROSSCOMPILING)
+        # The BSP provides Lilv's runtime library. Its public declarations and
+        # the LV2 extension headers are architecture-independent.
+        if(NOT LILV_INCLUDE_DIR)
+            find_path(LILV_INCLUDE_DIR lilv/lilv.h PATH_SUFFIXES lilv-0 NO_CMAKE_FIND_ROOT_PATH)
+        endif()
+        if(NOT LV2_INCLUDE_DIR)
+            find_path(LV2_INCLUDE_DIR lv2/core/lv2.h NO_CMAKE_FIND_ROOT_PATH)
+        endif()
+    endif()
+    find_library(LILV_LIBRARY NAMES lilv-0 liblilv-0.so.0 REQUIRED)
+    if(NOT LILV_INCLUDE_DIR OR NOT LV2_INCLUDE_DIR)
+        message(FATAL_ERROR "Install the Lilv and LV2 development headers")
+    endif()
+    # Only use the architecture-independent header trees from the host.
+    if(CMAKE_CROSSCOMPILING AND LV2_INCLUDE_DIR STREQUAL "/usr/include")
+        file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/lv2-headers")
+        file(CREATE_LINK "${LV2_INCLUDE_DIR}/lv2" "${CMAKE_CURRENT_BINARY_DIR}/lv2-headers/lv2" SYMBOLIC)
+        set(LV2_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/lv2-headers")
+    endif()
+    if(NOT USE_DESKTOP)
+        target_include_directories(zeroacid_lv2 SYSTEM BEFORE PRIVATE ${CM0_MULTIARCH_INCLUDE_DIRS})
+    endif()
+    target_include_directories(zeroacid_lv2 PRIVATE "${LILV_INCLUDE_DIR}" "${LV2_INCLUDE_DIR}")
+    target_compile_definitions(zeroacid_lv2 PRIVATE ZEROACID_LV2=1)
+    target_link_libraries(zeroacid_lv2 PRIVATE "${LILV_LIBRARY}" Threads::Threads)
+endif()
+
 file(GLOB_RECURSE MODEL_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/model/*.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/model/*.cpp"
@@ -523,7 +555,7 @@ target_include_directories(${PROJECT_NAME}_model
         "${CMAKE_CURRENT_SOURCE_DIR}/src/model"
 )
 
-target_link_libraries(${PROJECT_NAME}_model PUBLIC miniacid_engine zeroacid_amy zeroacid_drums)
+target_link_libraries(${PROJECT_NAME}_model PUBLIC miniacid_engine zeroacid_amy zeroacid_drums zeroacid_lv2)
 target_link_libraries(${PROJECT_NAME}_platform PRIVATE ${PROJECT_NAME}_model Threads::Threads)
 if(NOT USE_DESKTOP)
     target_include_directories(${PROJECT_NAME}_platform SYSTEM PRIVATE "${miniaudio_SOURCE_DIR}")

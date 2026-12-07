@@ -1,0 +1,1050 @@
+// SPDX-License-Identifier: MIT
+#include "lv2_host.h"
+#include "../model/polyphonic/musical_time.h"
+#include <algorithm>
+#include <cmath>
+#include <iterator>
+
+namespace instrument {
+float Lv2Parameter::clamp(float value) const {
+    if (!std::isfinite(value)) return initial;
+    value = std::clamp(value, minimum, maximum);
+    if (toggle) return value >= (minimum + maximum) * .5f ? maximum : minimum;
+    if (enumeration && !choices.empty())
+        return std::min_element(choices.begin(), choices.end(), [value](const auto& a, const auto& b) {
+            return std::abs(a.first - value) < std::abs(b.first - value);
+        })->first;
+    return integer ? std::clamp(std::round(value), minimum, maximum) : value;
+}
+float Lv2Parameter::from_normal(float amount) const {
+    amount = std::clamp(amount, 0.f, 1.f);
+    if (enumeration && !choices.empty()) return choices[std::lround(amount * (choices.size() - 1))].first;
+    if (logarithmic && minimum > 0) return clamp(minimum * std::pow(maximum / minimum, amount));
+    return clamp(minimum + amount * (maximum - minimum));
+}
+float Lv2Parameter::adjust(float value, int steps) const {
+    if (enumeration && !choices.empty()) {
+        const auto at = std::lower_bound(choices.begin(), choices.end(), clamp(value),
+            [](const auto& choice, float v) { return choice.first < v; });
+        return choices[std::clamp(int(at - choices.begin()) + steps, 0, int(choices.size()) - 1)].first;
+    }
+    if (toggle) return steps > 0 ? maximum : minimum;
+    if (integer) return clamp(value + steps);
+    if (logarithmic && minimum > 0) return clamp(value * std::pow(maximum / minimum, steps / 100.f));
+    return clamp(value + (maximum - minimum) * steps / 100.f);
+}
+}
+
+#if ZEROACID_LV2
+#include <lilv/lilv.h>
+#include <lv2/atom/forge.h>
+#include <lv2/buf-size/buf-size.h>
+#include <lv2/midi/midi.h>
+#include <lv2/options/options.h>
+#include <lv2/parameters/parameters.h>
+#include <lv2/patch/patch.h>
+#include <lv2/port-groups/port-groups.h>
+#include <lv2/port-props/port-props.h>
+#include <lv2/resize-port/resize-port.h>
+#include <lv2/state/state.h>
+#include <lv2/time/time.h>
+#include <lv2/units/units.h>
+#include <lv2/worker/worker.h>
+#include <array>
+#include <atomic>
+#include <bitset>
+#include <chrono>
+#include <cstring>
+#include <fstream>
+#include <mutex>
+#include <thread>
+#include <unistd.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <sys/socket.h>
+#include <poll.h>
+#include <signal.h>
+
+namespace instrument {
+namespace {
+constexpr unsigned sequence_bytes = 32768;
+constexpr unsigned max_ports = 1024;
+constexpr unsigned sample_rate = 44100;
+
+constexpr const char* supported[] = {
+    LV2_URID__map, LV2_URID__unmap, LV2_OPTIONS__options, LV2_WORKER__schedule,
+    LV2_BUF_SIZE__boundedBlockLength, LV2_BUF_SIZE__fixedBlockLength, LV2_BUF_SIZE__powerOf2BlockLength
+};
+constexpr const char* option_keys[] = {
+    LV2_BUF_SIZE__minBlockLength, LV2_BUF_SIZE__maxBlockLength, LV2_BUF_SIZE__nominalBlockLength,
+    LV2_BUF_SIZE__sequenceSize, LV2_PARAMETERS__sampleRate
+};
+
+using Node = std::unique_ptr<LilvNode, decltype(&lilv_node_free)>;
+using Nodes = std::unique_ptr<LilvNodes, decltype(&lilv_nodes_free)>;
+std::string name(const LilvNode* n) { return n ? lilv_node_as_string(n) : ""; }
+float number(const LilvNode* n, float fallback) {
+    if (n && lilv_node_is_float(n)) return lilv_node_as_float(n);
+    if (n && lilv_node_is_int(n)) return lilv_node_as_int(n);
+    return fallback;
+}
+class World {
+public:
+    World() : world(lilv_world_new(), lilv_world_free) {
+        if (!world) return;
+        auto no = Node(lilv_new_bool(world.get(), false), lilv_node_free);
+        lilv_world_set_option(world.get(), LILV_OPTION_DYN_MANIFEST, no.get());
+        // Keep Lilv's defaults unless the user supplied an explicit search path.
+        if (const auto* path = std::getenv("LV2_PATH")) {
+            auto expanded = Node(lilv_new_string(world.get(), (std::string(path) + ":/usr/lib/lv2").c_str()), lilv_node_free);
+            lilv_world_set_option(world.get(), LILV_OPTION_LV2_PATH, expanded.get());
+        }
+        lilv_world_load_all(world.get());
+        const auto* plugins = lilv_world_get_all_plugins(world.get());
+        LILV_FOREACH(plugins, i, plugins) {
+            const auto* p = lilv_plugins_get(plugins, i);
+            auto d = describe(p);
+            if (!d.uri.empty()) catalog.push_back(std::move(d));
+        }
+        std::sort(catalog.begin(), catalog.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
+    }
+
+    Node uri(const char* value) const { return Node(lilv_new_uri(world.get(), value), lilv_node_free); }
+    const LilvPlugin* find(const std::string& id) const {
+        if (!world) return nullptr;
+        auto key = uri(id.c_str());
+        return lilv_plugins_get_by_uri(lilv_world_get_all_plugins(world.get()), key.get());
+    }
+    std::unique_ptr<LilvWorld, decltype(&lilv_world_free)> world;
+    std::vector<Lv2Plugin> catalog;
+
+private:
+    Lv2Plugin describe(const LilvPlugin* p) const {
+        Lv2Plugin d;
+        auto type = uri(LILV_NS_RDF "type");
+        auto types = Nodes(lilv_plugin_get_value(p, type.get()), lilv_nodes_free);
+        auto instrument = uri(LV2_CORE__InstrumentPlugin);
+        const auto* cls = lilv_plugin_get_class(p);
+        // Include synths explicitly classified as instruments, and MIDI instruments
+        // whose bundle uses a custom class or only declares the generic plugin class.
+        const bool classified = types && lilv_nodes_contains(types.get(), instrument.get());
+        d.uri = name(lilv_plugin_get_uri(p));
+        d.name = name(Node(lilv_plugin_get_name(p), lilv_node_free).get());
+        d.classification = cls ? name(lilv_plugin_class_get_label(cls)) : "";
+        if (d.name.empty()) d.name = d.uri;
+        auto required = Nodes(lilv_plugin_get_required_features(p), lilv_nodes_free);
+        auto require_option = uri(LV2_OPTIONS__requiredOption);
+        auto options = Nodes(lilv_plugin_get_value(p, require_option.get()), lilv_nodes_free);
+        if (required) LILV_FOREACH(nodes, i, required.get()) {
+            const auto feature = name(lilv_nodes_get(required.get(), i));
+            d.required.push_back(feature);
+            if (std::find(std::begin(supported), std::end(supported), feature) == std::end(supported))
+                d.unavailable = "Required feature " + feature;
+        }
+        if (options) LILV_FOREACH(nodes, i, options.get()) {
+            const auto key = name(lilv_nodes_get(options.get(), i));
+            if (std::find(std::begin(option_keys), std::end(option_keys), key) == std::end(option_keys))
+                d.unavailable = "Required option " + key;
+        }
+        d.worker = lilv_plugin_has_extension_data(p, uri(LV2_WORKER__interface).get());
+        d.state = lilv_plugin_has_extension_data(p, uri(LV2_STATE__interface).get());
+        if (!d.worker && std::find(d.required.begin(), d.required.end(), LV2_WORKER__schedule) != d.required.end())
+            d.unavailable = "Missing worker interface";
+        auto writable = Nodes(lilv_plugin_get_value(p, uri(LV2_PATCH__writable).get()), lilv_nodes_free);
+        if (writable) LILV_FOREACH(nodes, i, writable.get()) {
+            const auto* property = lilv_nodes_get(writable.get(), i);
+            auto range = Node(lilv_world_get(world.get(), property, uri(LILV_NS_RDFS "range").get(), nullptr), lilv_node_free);
+            if (name(range.get()) == LV2_ATOM__Path) { d.file_property = name(property); break; }
+        }
+
+        const auto count = lilv_plugin_get_num_ports(p);
+        if (count > max_ports) {
+            if (!classified) return {};
+            d.unavailable = "Too many ports";
+            return d;
+        }
+        unsigned midi = 0, outputs = 0;
+        for (unsigned i = 0; i < count; ++i) {
+            const auto* port = lilv_plugin_get_port_by_index(p, i);
+            if (!port) { d.unavailable = "Missing port index"; break; }
+            auto is = [&](const char* c) { return lilv_port_is_a(p, port, uri(c).get()); };
+            auto property = [&](const char* c) { return lilv_port_has_property(p, port, uri(c).get()); };
+            auto value = [&](const char* k) { return Node(lilv_port_get(p, port, uri(k).get()), lilv_node_free); };
+            const bool input = is(LV2_CORE__InputPort);
+            const bool output = is(LV2_CORE__OutputPort);
+            Lv2Port q;
+            q.symbol = name(lilv_port_get_symbol(p, port));
+            if (input != output && is(LV2_CORE__AudioPort)) {
+                q.type = input ? Lv2PortType::AudioIn : Lv2PortType::AudioOut;
+                outputs += output;
+            } else if (input != output && is(LV2_CORE__ControlPort)) {
+                q.type = input ? Lv2PortType::ControlIn : Lv2PortType::ControlOut;
+                if (input) d.parameters.push_back(parameter(p, port, q.symbol));
+            } else if (input != output && is(LV2_ATOM__AtomPort) && name(value(LV2_ATOM__bufferType).get()) == LV2_ATOM__Sequence) {
+                q.type = input ? Lv2PortType::SequenceIn : Lv2PortType::SequenceOut;
+                q.midi = input && lilv_port_supports_event(p, port, uri(LV2_MIDI__MidiEvent).get());
+                q.time = input && lilv_port_supports_event(p, port, uri(LV2_TIME__Position).get());
+                q.patch = input && lilv_port_supports_event(p, port, uri(LV2_PATCH__Message).get());
+                const float minimum_size = number(value(LV2_RESIZE_PORT__minimumSize).get(), 0);
+                q.minimum_size = unsigned(std::clamp(std::isfinite(minimum_size) ? minimum_size : 0.f, 0.f, float(sequence_bytes + 1)));
+                if (q.minimum_size > sequence_bytes) d.unavailable = "Sequence exceeds host capacity";
+                midi += q.midi;
+            } else if (!property(LV2_CORE__connectionOptional)) {
+                d.unavailable = "Unsupported required port " + q.symbol;
+            }
+            d.ports.push_back(std::move(q));
+        }
+        if (!classified && (!midi || !outputs)) return {};
+        if (!midi || !outputs || outputs > 2) {
+            if (d.unavailable.empty()) d.unavailable = "Requires MIDI input and one or two audio outputs";
+        }
+        return d;
+    }
+
+    Lv2Parameter parameter(const LilvPlugin* p, const LilvPort* port, const std::string& symbol) const {
+        Lv2Parameter d;
+        d.symbol = symbol;
+        d.name = name(Node(lilv_port_get_name(p, port), lilv_node_free).get());
+        if (d.name.empty()) d.name = symbol;
+        auto property = [&](const char* c) { return lilv_port_has_property(p, port, uri(c).get()); };
+        d.integer = property(LV2_CORE__integer);
+        d.toggle = property(LV2_CORE__toggled);
+        d.logarithmic = property(LV2_PORT_PROPS__logarithmic);
+        d.enumeration = property(LV2_CORE__enumeration);
+        LilvNode *initial = nullptr, *minimum = nullptr, *maximum = nullptr;
+        lilv_port_get_range(p, port, &initial, &minimum, &maximum);
+        d.minimum = number(Node(minimum, lilv_node_free).get(), 0);
+        d.maximum = number(Node(maximum, lilv_node_free).get(), 1);
+        if (!std::isfinite(d.minimum) || !std::isfinite(d.maximum) || d.minimum > d.maximum) {
+            d.minimum = 0;
+            d.maximum = 1;
+        }
+        d.initial = d.minimum;
+        const float start = number(Node(initial, lilv_node_free).get(), d.minimum);
+        auto unit = Node(lilv_port_get(p, port, uri(LV2_UNITS__unit).get()), lilv_node_free);
+        if (unit) d.unit = name(Node(lilv_world_get(world.get(), unit.get(), uri(LV2_UNITS__symbol).get(), nullptr), lilv_node_free).get());
+        auto group = Node(lilv_port_get(p, port, uri(LV2_PORT_GROUPS__group).get()), lilv_node_free);
+        if (group) d.group = name(Node(lilv_world_get(world.get(), group.get(), uri(LV2_CORE__name).get(), nullptr), lilv_node_free).get());
+        auto points = std::unique_ptr<LilvScalePoints, decltype(&lilv_scale_points_free)>(
+            lilv_port_get_scale_points(p, port), lilv_scale_points_free);
+        if (points) LILV_FOREACH(scale_points, i, points.get()) {
+            const auto* point = lilv_scale_points_get(points.get(), i);
+            const float v = number(lilv_scale_point_get_value(point), d.minimum);
+            if (std::isfinite(v) && v >= d.minimum && v <= d.maximum)
+                d.choices.emplace_back(v, name(lilv_scale_point_get_label(point)));
+        }
+        std::sort(d.choices.begin(), d.choices.end());
+        d.initial = d.clamp(start);
+        return d;
+    }
+};
+World& world() { static World catalog; return catalog; }
+
+bool probe_enabled = false;
+bool probe(const std::string& uri, std::string& error) {
+    if (!probe_enabled) return true;
+    static std::vector<std::string> verified;
+    if (std::find(verified.begin(), verified.end(), uri) != verified.end()) return true;
+    constexpr auto exe = "/proc/self/exe";
+    char* args[] = {const_cast<char*>(exe), const_cast<char*>("--lv2-probe"),
+                    const_cast<char*>(uri.c_str()), nullptr};
+    pid_t child = 0;
+    if (posix_spawn(&child, exe, nullptr, nullptr, args, environ)) {
+        error = "Could not start LV2 load probe";
+        return false;
+    }
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    for (;;) {
+        int status = 0;
+        const auto result = waitpid(child, &status, WNOHANG);
+        if (result == child) {
+            if (!WIFEXITED(status) || WEXITSTATUS(status)) {
+                error = "LV2 load probe failed";
+                return false;
+            }
+            verified.push_back(uri);
+            return true;
+        }
+        if (result < 0 && errno != EINTR) { error = "Could not wait for LV2 probe"; return false; }
+        if (std::chrono::steady_clock::now() >= deadline) {
+            kill(child, SIGKILL);
+            while (waitpid(child, &status, 0) < 0 && errno == EINTR) {}
+            error = "LV2 load probe timed out";
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+}
+
+class Urids {
+public:
+    LV2_URID_Map map{this, [](void* ctx, const char* uri) {
+        return static_cast<Urids*>(ctx)->id(uri);
+    }};
+    LV2_URID_Unmap unmap{this, [](void* ctx, LV2_URID id) {
+        return static_cast<Urids*>(ctx)->uri(id);
+    }};
+    LV2_URID id(const char* uri) {
+        if (auto i = find(uri)) return i;
+        // Plugins normally create mappings during setup. Published entries are
+        // immutable, so lookups of known URIs work in run and worker contexts.
+        std::lock_guard lock(mutex_);
+        if (auto i = find(uri)) return i;
+        const unsigned at = count_.load(std::memory_order_relaxed);
+        if (at == entries_.size() || std::strlen(uri) >= entries_[at].size()) return 0;
+        std::strcpy(entries_[at].data(), uri);
+        count_.store(at + 1, std::memory_order_release);
+        return at + 1;
+    }
+    const char* uri(unsigned id) const {
+        return id && id <= count_.load(std::memory_order_acquire) ? entries_[id - 1].data() : nullptr;
+    }
+private:
+    unsigned find(const char* uri) const {
+        const unsigned count = count_.load(std::memory_order_acquire);
+        for (unsigned i = 0; i < count; ++i) if (!std::strcmp(uri, entries_[i].data())) return i + 1;
+        return 0;
+    }
+    std::array<std::array<char, 512>, 512> entries_{};
+    std::atomic<unsigned> count_{0};
+    std::mutex mutex_;
+};
+Urids& urids() { static Urids table; return table; }
+
+class WorkQueue {
+public:
+    bool push(uint32_t size, const void* data) {
+        const auto write = write_.load(std::memory_order_relaxed);
+        if (size > messages_[0].data.size() || write - read_.load(std::memory_order_acquire) == messages_.size())
+            return false;
+        auto& slot = messages_[write % messages_.size()];
+        slot.size = size;
+        if (size) std::memcpy(slot.data.data(), data, size);
+        write_.store(write + 1, std::memory_order_release);
+        return true;
+    }
+    template<typename Callback>
+    bool pop(Callback callback) {
+        const auto read = read_.load(std::memory_order_relaxed);
+        if (read == write_.load(std::memory_order_acquire)) return false;
+        const auto& msg = messages_[read % messages_.size()];
+        callback(msg.size, msg.data.data());
+        read_.store(read + 1, std::memory_order_release);
+        return true;
+    }
+    bool empty() const { return read_.load(std::memory_order_acquire) == write_.load(std::memory_order_acquire); }
+private:
+    struct Slot { uint32_t size; alignas(8) std::array<uint8_t, 8192> data; };
+    std::array<Slot, 16> messages_{};
+    std::atomic<unsigned> read_{0}, write_{0};
+};
+
+struct Worker {
+    const LV2_Worker_Interface* interface = nullptr;
+    LV2_Handle instance = nullptr;
+    LV2_Worker_Schedule schedule{this, [](void* context, uint32_t size, const void* data) {
+        auto& w = *static_cast<Worker*>(context);
+        if (w.closing.load(std::memory_order_acquire)) return LV2_WORKER_ERR_UNKNOWN;
+        if (w.requests.push(size, data)) return LV2_WORKER_SUCCESS;
+        ++w.overflow;
+        return LV2_WORKER_ERR_NO_SPACE;
+    }};
+    WorkQueue requests, responses;
+    std::atomic<bool> closing{false};
+    std::atomic<unsigned> overflow{0};
+    std::thread thread;
+
+    void start() {
+        thread = std::thread([this] {
+            do {
+                const bool worked = requests.pop([this](uint32_t size, const void* data) {
+                    interface->work(instance, [](void* context, uint32_t n, const void* bytes) {
+                        auto& w = *static_cast<Worker*>(context);
+                        if (w.responses.push(n, bytes)) return LV2_WORKER_SUCCESS;
+                        ++w.overflow;
+                        return LV2_WORKER_ERR_NO_SPACE;
+                    }, this, size, data);
+                });
+                if (!worked) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            } while (!closing.load(std::memory_order_acquire) || !requests.empty());
+        });
+    }
+    void end_run() {
+        if (interface->work_response) {
+            // Bound delivery even when processing a response schedules additional work.
+            for (int i = 0; i < 16 && responses.pop([this](uint32_t size, const void* data) {
+                interface->work_response(instance, size, data);
+            }); ++i) {}
+        }
+        if (interface->end_run) interface->end_run(instance);
+    }
+    void stop() {
+        closing.store(true, std::memory_order_release);
+        if (thread.joinable()) thread.join();
+    }
+    ~Worker() { stop(); }
+};
+enum class Request { Block, Save, Restore, File };
+struct PluginRequest {
+    Request kind = Request::Block;
+    Lv2Position time;
+    std::array<float, max_ports> controls{};
+    std::array<std::array<uint8_t, 3>, 1024> midi{};
+    uint32_t notes = 0;
+    char path[4096]{};
+};
+struct PluginReply {
+    bool ok = false;
+    unsigned overflows = 0;
+    std::array<float, PHRASE_BLOCK> left{}, right{};
+};
+template<typename T>
+bool packet_send(int fd, const T& packet) {
+    return send(fd, &packet, sizeof(T), MSG_DONTWAIT | MSG_NOSIGNAL) == sizeof(T);
+}
+template<typename T>
+bool packet_read(int fd, T& packet, int timeout = -1) {
+    pollfd ready{fd, POLLIN, 0};
+    if (poll(&ready, 1, timeout) != 1 || !(ready.revents & POLLIN)) return false;
+    return recv(fd, &packet, sizeof(T), MSG_DONTWAIT) == sizeof(T);
+}
+
+// Private exchange file between a spawned DSP process and its host. It lives
+// in a mode-0700 directory and is used only for stopped state operations.
+bool exchange_state(const std::filesystem::path& path, Lv2State& state, bool write) {
+    auto fd = std::fstream(path, std::ios::binary | (write ? std::ios::out | std::ios::trunc : std::ios::in));
+    if (!fd) return false;
+    auto number = [&](uint32_t& value) {
+        if (write) fd.write(reinterpret_cast<const char*>(&value), sizeof value);
+        else fd.read(reinterpret_cast<char*>(&value), sizeof value);
+        return bool(fd);
+    };
+    auto bytes = [&](auto& buffer, size_t maximum) {
+        uint32_t size = buffer.size();
+        if (!number(size) || size > maximum) return false;
+        if (write) fd.write(reinterpret_cast<const char*>(buffer.data()), size);
+        else {
+            buffer.resize(size);
+            fd.read(reinterpret_cast<char*>(buffer.data()), size);
+        }
+        return bool(fd);
+    };
+    uint32_t properties = state.properties.size(), assets = state.assets.size();
+    if (!number(properties) || !number(assets) || properties > 1024 || assets > 32) return false;
+    state.properties.resize(properties);
+    state.assets.resize(assets);
+    size_t property_bytes = 0, asset_bytes = 0;
+    for (auto& item : state.properties) {
+        if (!bytes(item.key, 255) || !bytes(item.type, 255) || !number(item.flags) ||
+            !bytes(item.bytes, lv2_state_max - property_bytes)) return false;
+        property_bytes += item.bytes.size();
+    }
+    for (auto& item : state.assets) {
+        if (!bytes(item.name, 100) || !bytes(item.bytes, lv2_asset_max - asset_bytes)) return false;
+        asset_bytes += item.bytes.size();
+    }
+    fd.close();
+    return bool(fd);
+}
+
+class Isolated {
+public:
+    PluginRequest command;
+    PluginReply reply;
+    bool offline = false;
+    unsigned misses = 0;
+    std::filesystem::path directory;
+
+    bool open(const std::string& uri) {
+        auto temp = (std::filesystem::temp_directory_path() / "zeroacid-dsp-XXXXXX").string();
+        if (!::mkdtemp(temp.data())) return false;
+        directory = temp;
+        int ends[2];
+        if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, ends)) return false;
+        fd_ = ends[0];
+        const int child_fd = ends[1] == 3 || ends[0] == 3 ? 4 : 3;
+        posix_spawn_file_actions_t actions;
+        int result = posix_spawn_file_actions_init(&actions);
+        if (!result) {
+            result = posix_spawn_file_actions_adddup2(&actions, ends[1], child_fd);
+            if (!result) {
+                constexpr auto exe = "/proc/self/exe";
+                const auto fd_arg = std::to_string(child_fd);
+                char* args[] = {const_cast<char*>(exe), const_cast<char*>("--lv2-isolated"),
+                    const_cast<char*>(uri.c_str()), const_cast<char*>(fd_arg.c_str()),
+                    const_cast<char*>(directory.c_str()), nullptr};
+                result = posix_spawn(&child_, exe, &actions, nullptr, args, environ);
+            }
+            posix_spawn_file_actions_destroy(&actions);
+        }
+        close(ends[1]);
+        return !result && packet_read(fd_, reply, 3000) && reply.ok;
+    }
+    bool call(Request kind, int deadline) {
+        if (offline) return false;
+        command.kind = kind;
+        if (!packet_send(fd_, command) || !packet_read(fd_, reply, deadline)) {
+            offline = true;
+            ++misses;
+            return false;
+        }
+        return reply.ok;
+    }
+    ~Isolated() {
+        if (fd_ >= 0) close(fd_);
+        if (child_ > 0) {
+            int status = 0;
+            bool exited = false;
+            for (int i = 0; i < 100; ++i) {
+                const auto result = waitpid(child_, &status, WNOHANG);
+                if (result == child_ || (result < 0 && errno == ECHILD)) { exited = true; break; }
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+            if (!exited) {
+                kill(child_, SIGKILL);
+                while (waitpid(child_, &status, 0) < 0 && errno == EINTR) {}
+            }
+        }
+        std::error_code error;
+        if (!directory.empty()) std::filesystem::remove_all(directory, error);
+    }
+private:
+    int fd_ = -1;
+    pid_t child_ = 0;
+};
+
+}
+
+struct Lv2Instance::Impl {
+    explicit Impl(const Lv2Plugin& info) : info(info) {}
+    ~Impl() {
+        if (worker) worker->stop();
+        if (active) lilv_instance_deactivate(instance.get());
+        instance.reset();
+        std::error_code ec;
+        if (!asset_dir.empty()) std::filesystem::remove_all(asset_dir, ec);
+    }
+
+    struct PortStorage {
+        float control = 0;
+        std::vector<float> audio;
+        std::vector<uint64_t> sequence;
+    };
+    const Lv2Plugin& info;
+    std::unique_ptr<Isolated> isolated;
+    std::unique_ptr<LilvInstance, decltype(&lilv_instance_free)> instance{nullptr, lilv_instance_free};
+    std::unique_ptr<Worker> worker;
+    std::vector<PortStorage> storage;
+    std::vector<unsigned> controls, outputs;
+    std::array<std::array<uint8_t, 3>, 1024> midi{};
+    std::bitset<128> held;
+    unsigned midi_count = 0, overflow = 0;
+    bool midi_lost = false, active = false;
+    int32_t block = PHRASE_BLOCK, sequence = sequence_bytes;
+    float rate = sample_rate;
+    LV2_Atom_Forge forge{};
+    std::array<LV2_Options_Option, 6> options{};
+    std::array<LV2_Feature, 7> features{};
+    std::array<const LV2_Feature*, 8> feature_ptrs{};
+    const LV2_State_Interface* state = nullptr;
+    std::filesystem::path asset_dir;
+    std::string sample_request;
+    LV2_URID midi_id = 0, sample_id = 0, position_id = 0, frame_id = 0, speed_id = 0,
+             bpm_id = 0, beat_id = 0, bar_id = 0, bar_beat_id = 0, beat_unit_id = 0, beats_per_bar_id = 0,
+             patch_set_id = 0, patch_property_id = 0, patch_value_id = 0;
+
+    bool prepare(std::string& error) {
+        auto& ids = urids();
+        lv2_atom_forge_init(&forge, &ids.map);
+        midi_id = ids.id(LV2_MIDI__MidiEvent);
+        position_id = ids.id(LV2_TIME__Position);
+        frame_id = ids.id(LV2_TIME__frame);
+        speed_id = ids.id(LV2_TIME__speed);
+        bpm_id = ids.id(LV2_TIME__beatsPerMinute);
+        beat_id = ids.id(LV2_TIME__beat);
+        bar_id = ids.id(LV2_TIME__bar);
+        bar_beat_id = ids.id(LV2_TIME__barBeat);
+        beat_unit_id = ids.id(LV2_TIME__beatUnit);
+        beats_per_bar_id = ids.id(LV2_TIME__beatsPerBar);
+        patch_set_id = ids.id(LV2_PATCH__Set);
+        patch_property_id = ids.id(LV2_PATCH__property);
+        patch_value_id = ids.id(LV2_PATCH__value);
+        if (!info.file_property.empty()) sample_id = ids.id(info.file_property.c_str());
+
+        for (unsigned i = 0; i < 5; ++i) {
+            options[i] = {LV2_OPTIONS_INSTANCE, 0, ids.id(option_keys[i]), sizeof(int32_t),
+                i == 4 ? forge.Float : forge.Int, i == 4 ? static_cast<const void*>(&rate) :
+                i == 3 ? static_cast<const void*>(&sequence) : static_cast<const void*>(&block)};
+        }
+        if (info.worker) worker = std::make_unique<Worker>();
+        features = {{{LV2_URID__map, &ids.map}, {LV2_URID__unmap, &ids.unmap},
+            {LV2_OPTIONS__options, options.data()}, {LV2_BUF_SIZE__boundedBlockLength, nullptr},
+            {LV2_BUF_SIZE__fixedBlockLength, nullptr}, {LV2_BUF_SIZE__powerOf2BlockLength, nullptr},
+            {LV2_WORKER__schedule, worker ? &worker->schedule : nullptr}}};
+        for (unsigned i = 0; i < features.size() - !worker; ++i) feature_ptrs[i] = &features[i];
+
+        instance.reset(lilv_plugin_instantiate(world().find(info.uri), rate, feature_ptrs.data()));
+        if (!instance) { error = "Could not instantiate " + info.name; return false; }
+        if (worker) {
+            worker->interface = static_cast<const LV2_Worker_Interface*>(lilv_instance_get_extension_data(instance.get(), LV2_WORKER__interface));
+            worker->instance = lilv_instance_get_handle(instance.get());
+            if (!worker->interface || !worker->interface->work) { error = "Missing LV2 worker implementation"; return false; }
+        }
+        state = static_cast<const LV2_State_Interface*>(lilv_instance_get_extension_data(instance.get(), LV2_STATE__interface));
+
+        storage.resize(info.ports.size());
+        for (unsigned i = 0; i < storage.size(); ++i) {
+            auto& data = storage[i];
+            void* buffer = nullptr;
+            switch (info.ports[i].type) {
+                case Lv2PortType::AudioOut: outputs.push_back(i); [[fallthrough]];
+                case Lv2PortType::AudioIn:
+                    data.audio.resize(PHRASE_BLOCK);
+                    buffer = data.audio.data();
+                    break;
+                case Lv2PortType::ControlIn:
+                    data.control = info.parameters[controls.size()].initial;
+                    controls.push_back(i);
+                    [[fallthrough]];
+                case Lv2PortType::ControlOut: buffer = &data.control; break;
+                case Lv2PortType::SequenceIn:
+                case Lv2PortType::SequenceOut:
+                    data.sequence.resize(sequence_bytes / sizeof(uint64_t));
+                    buffer = data.sequence.data();
+                    break;
+                case Lv2PortType::Optional: break;
+            }
+            lilv_instance_connect_port(instance.get(), i, buffer);
+        }
+        if (worker) worker->start();
+        lilv_instance_activate(instance.get());
+        active = true;
+        return true;
+    }
+
+    void send(uint8_t status, int pitch, int value) {
+        if (midi_lost || midi_count == midi.size()) { midi_lost = true; ++overflow; return; }
+        midi[midi_count++] = {status, uint8_t(pitch), uint8_t(value)};
+    }
+
+    void fill_sequence(unsigned index, const Lv2Position& time) {
+        auto& buf = storage[index].sequence;
+        const auto& port = info.ports[index];
+        lv2_atom_forge_set_buffer(&forge, reinterpret_cast<uint8_t*>(buf.data()), sequence_bytes);
+        LV2_Atom_Forge_Frame seq;
+        lv2_atom_forge_sequence_head(&forge, &seq, 0);
+        if (port.time) {
+            LV2_Atom_Forge_Frame object;
+            lv2_atom_forge_frame_time(&forge, 0);
+            lv2_atom_forge_object(&forge, &object, 0, position_id);
+            lv2_atom_forge_key(&forge, frame_id);
+            lv2_atom_forge_long(&forge, time.frame);
+            lv2_atom_forge_key(&forge, speed_id);
+            lv2_atom_forge_float(&forge, time.playing ? 1 : 0);
+            lv2_atom_forge_key(&forge, bpm_id);
+            lv2_atom_forge_float(&forge, time.bpm);
+            lv2_atom_forge_key(&forge, beat_id);
+            lv2_atom_forge_double(&forge, time.beat);
+            lv2_atom_forge_key(&forge, bar_id);
+            lv2_atom_forge_long(&forge, int64_t(time.beat / 4));
+            lv2_atom_forge_key(&forge, bar_beat_id);
+            lv2_atom_forge_float(&forge, std::fmod(time.beat, 4.0));
+            lv2_atom_forge_key(&forge, beat_unit_id);
+            lv2_atom_forge_int(&forge, 4);
+            lv2_atom_forge_key(&forge, beats_per_bar_id);
+            lv2_atom_forge_float(&forge, 4);
+            lv2_atom_forge_pop(&forge, &object);
+        }
+        if (port.patch && !sample_request.empty()) {
+            LV2_Atom_Forge_Frame object;
+            lv2_atom_forge_frame_time(&forge, 0);
+            lv2_atom_forge_object(&forge, &object, 0, patch_set_id);
+            lv2_atom_forge_key(&forge, patch_property_id);
+            lv2_atom_forge_urid(&forge, sample_id);
+            lv2_atom_forge_key(&forge, patch_value_id);
+            lv2_atom_forge_path(&forge, sample_request.c_str(), sample_request.size());
+            lv2_atom_forge_pop(&forge, &object);
+        }
+        if (port.midi) for (unsigned i = 0; i < midi_count; ++i) {
+            lv2_atom_forge_frame_time(&forge, 0);
+            lv2_atom_forge_atom(&forge, 3, midi_id);
+            lv2_atom_forge_write(&forge, midi[i].data(), 3);
+        }
+        lv2_atom_forge_pop(&forge, &seq);
+    }
+
+    void run(float* left, float* right, const Lv2Position& time) {
+        if (midi_lost) {
+            midi_count = 0;
+            midi_lost = false;
+            for (int p = 0; p < 128; ++p) send(0x80, p, 0);
+        }
+        for (unsigned i = 0; i < storage.size(); ++i) {
+            if (info.ports[i].type == Lv2PortType::SequenceIn) fill_sequence(i, time);
+            if (info.ports[i].type == Lv2PortType::SequenceOut) {
+                auto& atom = *reinterpret_cast<LV2_Atom*>(storage[i].sequence.data());
+                atom.type = forge.Chunk;
+                atom.size = sequence_bytes - sizeof(LV2_Atom);
+            }
+        }
+        midi_count = 0;
+        sample_request.clear();
+        lilv_instance_run(instance.get(), PHRASE_BLOCK);
+        if (worker) worker->end_run();
+        const auto& l = storage[outputs.front()].audio;
+        const auto& r = storage[outputs.back()].audio;
+        for (unsigned i = 0; i < PHRASE_BLOCK; ++i) {
+            left[i] = std::isfinite(l[i]) ? l[i] : 0;
+            right[i] = std::isfinite(r[i]) ? r[i] : 0;
+        }
+    }
+
+    struct StateContext {
+        Impl& host;
+        Lv2State& data;
+        bool failed = false;
+        size_t property_bytes = 0, asset_bytes = 0;
+        LV2_State_Map_Path paths{this, abstract_path, absolute_path};
+        LV2_State_Free_Path free_path{nullptr, [](void*, char* s) { std::free(s); }};
+        LV2_Feature map_feature{LV2_STATE__mapPath, &paths};
+        LV2_Feature free_feature{LV2_STATE__freePath, &free_path};
+        std::array<const LV2_Feature*, 3> features{&map_feature, &free_feature, nullptr};
+
+        static char* abstract_path(void* handle, const char* path) {
+            auto& ctx = *static_cast<StateContext*>(handle);
+            try {
+                if (!path || !*path) return ::strdup("");
+                std::error_code ec;
+                const auto size = std::filesystem::file_size(path, ec);
+                if (ec || !size || size > lv2_asset_max - ctx.asset_bytes) {
+                    ctx.failed = true;
+                    return nullptr;
+                }
+                Lv2Asset asset;
+                asset.name = "sample-" + std::to_string(ctx.data.assets.size()) + ".wav";
+                asset.bytes.resize(size);
+                std::ifstream input(path, std::ios::binary);
+                if (!input.read(reinterpret_cast<char*>(asset.bytes.data()), size)) {
+                    ctx.failed = true;
+                    return nullptr;
+                }
+                ctx.asset_bytes += size;
+                ctx.data.assets.push_back(std::move(asset));
+                return ::strdup(ctx.data.assets.back().name.c_str());
+            } catch (...) {
+                ctx.failed = true;
+                return nullptr;
+            }
+        }
+
+        static char* absolute_path(void* handle, const char* path) {
+            auto& ctx = *static_cast<StateContext*>(handle);
+            try {
+                if (!path || !*path) return ::strdup("");
+                for (const auto& asset : ctx.data.assets) if (asset.name == path)
+                    return ::strdup((ctx.host.asset_dir / asset.name).c_str());
+            } catch (...) {}
+            ctx.failed = true;
+            return nullptr;
+        }
+
+        static LV2_State_Status store(void* handle, uint32_t key, const void* data, size_t size, uint32_t type, uint32_t flags) {
+            auto& ctx = *static_cast<StateContext*>(handle);
+            try {
+                const auto* key_uri = urids().uri(key);
+                const auto* type_uri = urids().uri(type);
+                if (!key_uri || !type_uri || !size || size > lv2_state_max - ctx.property_bytes) {
+                    ctx.failed = true;
+                    return LV2_STATE_ERR_NO_SPACE;
+                }
+                const auto* bytes = static_cast<const uint8_t*>(data);
+                if (type == ctx.host.forge.Path) {
+                    if (std::memchr(bytes, 0, size) != bytes + size - 1) {
+                        ctx.failed = true;
+                        return LV2_STATE_ERR_BAD_TYPE;
+                    }
+                    auto asset = std::find_if(ctx.data.assets.begin(), ctx.data.assets.end(), [&](const auto& item) {
+                        return item.name == reinterpret_cast<const char*>(bytes);
+                    });
+                    if (bytes[0] && asset == ctx.data.assets.end()) {
+                        ctx.failed = true;
+                        return LV2_STATE_ERR_NO_FEATURE;
+                    }
+                } else if ((flags & (LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE)) !=
+                           (LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE)) {
+                    ctx.failed = true;
+                    return LV2_STATE_ERR_BAD_FLAGS;
+                }
+                ctx.data.properties.push_back({key_uri, type_uri, flags, {bytes, bytes + size}});
+                ctx.property_bytes += size;
+                return LV2_STATE_SUCCESS;
+            } catch (...) {
+                ctx.failed = true;
+                return LV2_STATE_ERR_NO_SPACE;
+            }
+        }
+
+        static const void* retrieve(void* handle, uint32_t key, size_t* size, uint32_t* type, uint32_t* flags) {
+            auto& ctx = *static_cast<StateContext*>(handle);
+            const char* uri = urids().uri(key);
+            if (!uri) return nullptr;
+            for (const auto& p : ctx.data.properties) if (p.key == uri) {
+                if (size) *size = p.bytes.size();
+                if (type) *type = urids().id(p.type.c_str());
+                if (flags) *flags = p.flags;
+                return p.bytes.data();
+            }
+            return nullptr;
+        }
+    };
+
+    bool restore(Lv2State& saved, std::string& error) {
+        if (saved.properties.empty() && saved.assets.empty()) return true;
+        if (!state || !state->restore) { error = "Plugin no longer supports saved state"; return false; }
+        StateContext ctx{*this, saved};
+        if (!saved.assets.empty()) {
+            auto pattern = (std::filesystem::temp_directory_path() / "zeroacid-lv2-XXXXXX").string();
+            if (asset_dir.empty()) {
+                if (!::mkdtemp(pattern.data())) { error = "Cannot prepare LV2 asset directory"; return false; }
+                asset_dir = pattern;
+            }
+            for (size_t i = 0; i < saved.assets.size(); ++i) {
+                const auto& asset = saved.assets[i];
+                if (asset.name != "sample-" + std::to_string(i) + ".wav" || asset.bytes.empty() ||
+                    asset.bytes.size() > lv2_asset_max - ctx.asset_bytes) {
+                    error = "Invalid or missing project asset";
+                    return false;
+                }
+                ctx.asset_bytes += asset.bytes.size();
+                std::ofstream file(asset_dir / asset.name, std::ios::binary | std::ios::trunc);
+                file.write(reinterpret_cast<const char*>(asset.bytes.data()), asset.bytes.size());
+                file.close();
+                if (!file) { error = "Could not restore project asset"; return false; }
+            }
+        }
+        for (const auto& p : saved.properties) if (p.type == LV2_ATOM__Path) {
+            if (p.bytes.empty() || std::memchr(p.bytes.data(), 0, p.bytes.size()) != p.bytes.data() + p.bytes.size() - 1 ||
+                (p.bytes.front() && std::none_of(saved.assets.begin(), saved.assets.end(), [&](const auto& a) {
+                    return a.name == reinterpret_cast<const char*>(p.bytes.data());
+                }))) { error = "Missing project asset"; return false; }
+        }
+        if (state->restore(lilv_instance_get_handle(instance.get()), StateContext::retrieve, &ctx, 0, ctx.features.data()) ||
+            ctx.failed) { error = "LV2 state restoration failed"; return false; }
+        return true;
+    }
+};
+
+Lv2Instance::Lv2Instance(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
+Lv2Instance::~Lv2Instance() = default;
+const Lv2Plugin& Lv2Instance::plugin() const { return impl_->info; }
+void Lv2Instance::control(unsigned index, float value) {
+    if (impl_->isolated) {
+        if (index < impl_->info.parameters.size())
+            impl_->isolated->command.controls[index] = impl_->info.parameters[index].clamp(value);
+        return;
+    }
+    if (index < impl_->controls.size()) impl_->storage[impl_->controls[index]].control = impl_->info.parameters[index].clamp(value);
+}
+void Lv2Instance::note(int pitch, int velocity) {
+    if (pitch < 0 || pitch >= 128 || velocity < 0 || velocity >= 128) return;
+    impl_->held[pitch] = velocity != 0;
+    impl_->send(velocity ? 0x90 : 0x80, pitch, velocity);
+}
+void Lv2Instance::all_notes_off() {
+    for (int i = 0; i < 128; ++i) if (impl_->held[i]) note(i, 0);
+}
+void Lv2Instance::run(float* left, float* right, const Lv2Position& time) {
+    auto* remote = impl_->isolated.get();
+    if (!remote) { impl_->run(left, right, time); return; }
+    if (impl_->midi_lost) {
+        impl_->midi_count = 0;
+        impl_->midi_lost = false;
+        for (int p = 0; p < 128; ++p) impl_->send(0x80, p, 0);
+    }
+    remote->command.time = time;
+    remote->command.notes = impl_->midi_count;
+    std::copy_n(impl_->midi.begin(), impl_->midi_count, remote->command.midi.begin());
+    impl_->midi_count = 0;
+    if (remote->call(Request::Block, 20)) {
+        std::copy(remote->reply.left.begin(), remote->reply.left.end(), left);
+        std::copy(remote->reply.right.begin(), remote->reply.right.end(), right);
+    } else {
+        std::fill_n(left, PHRASE_BLOCK, 0);
+        std::fill_n(right, PHRASE_BLOCK, 0);
+    }
+}
+unsigned Lv2Instance::overflows() const {
+    return impl_->overflow + (impl_->worker ? impl_->worker->overflow.load() : 0) +
+        (impl_->isolated ? impl_->isolated->misses + impl_->isolated->reply.overflows : 0);
+}
+bool Lv2Instance::failed() const { return impl_->isolated && impl_->isolated->offline; }
+bool Lv2Instance::sample(const std::filesystem::path& path, std::string& error) {
+    error.clear();
+    if (impl_->isolated) {
+        const auto name = path.string();
+        if (name.size() >= sizeof impl_->isolated->command.path) { error = "Sample path too long"; return false; }
+        std::strcpy(impl_->isolated->command.path, name.c_str());
+        if (impl_->isolated->call(Request::File, 3000)) return true;
+        error = "Isolated LV2 sample load failed";
+        return false;
+    }
+    if (!impl_->sample_id) { error = "Plugin has no writable file property"; return false; }
+    std::error_code ec;
+    const auto file = std::filesystem::canonical(path, ec);
+    const auto size = ec ? 0 : std::filesystem::file_size(file, ec);
+    if (ec || !size || size > lv2_asset_max || file.native().size() >= 4096 ||
+        !std::filesystem::is_regular_file(file, ec)) {
+        error = "Sample must be a readable file of at most 8 MiB";
+        return false;
+    }
+    impl_->sample_request = file.string();
+    return true;
+}
+bool Lv2Instance::save(Lv2State& output, std::string& error) {
+    error.clear();
+    auto& host = *impl_;
+    if (host.isolated) {
+        Lv2State prepared;
+        if (host.isolated->call(Request::Save, 3000) &&
+            exchange_state(host.isolated->directory / "state", prepared, false)) {
+            output = std::move(prepared);
+            return true;
+        }
+        error = "Isolated LV2 state save failed";
+        return false;
+    }
+    if (!host.state || !host.state->save) return true;
+    if (!host.sample_request.empty() || (host.worker && (!host.worker->requests.empty() || !host.worker->responses.empty()))) {
+        error = "LV2 work pending. Retry when ready.";
+        return false;
+    }
+    Lv2State prepared;
+    Impl::StateContext ctx{host, prepared};
+    if (host.state->save(lilv_instance_get_handle(host.instance.get()), Impl::StateContext::store, &ctx,
+                         LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE, ctx.features.data()) || ctx.failed) {
+        error = "LV2 state or sample could not be saved";
+        return false;
+    }
+    output = std::move(prepared);
+    return true;
+}
+bool Lv2Instance::restore(const Lv2State& input, std::string& error) {
+    error.clear();
+    try {
+        auto copy = input;
+        if (impl_->isolated) {
+            if (copy.properties.empty() && copy.assets.empty()) return true;
+            if (exchange_state(impl_->isolated->directory / "state", copy, true) &&
+                impl_->isolated->call(Request::Restore, 3000)) return true;
+            error = "Isolated LV2 state restoration failed";
+            return false;
+        }
+        return impl_->restore(copy, error);
+    } catch (const std::exception& e) {
+        error = e.what();
+        return false;
+    }
+}
+
+int run_lv2_isolated(const char* uri, int socket, const char* directory) {
+    std::string error;
+    auto plugin = make_lv2(uri, error);
+    PluginRequest request;
+    PluginReply reply;
+    if (!plugin) return 1;
+    const auto count = plugin->plugin().parameters.size();
+    // Generate the initial table before accepting notes from the song.
+    for (int i = 0; i < 32; ++i) {
+        plugin->run(reply.left.data(), reply.right.data(), {});
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    reply.ok = true;
+    if (!packet_send(socket, reply)) return 1;
+    const auto path = std::filesystem::path(directory) / "state";
+    while (packet_read(socket, request)) {
+        reply.ok = true;
+        switch (request.kind) {
+            case Request::Block:
+                for (unsigned i = 0; i < count; ++i) plugin->control(i, request.controls[i]);
+                for (unsigned i = 0; i < std::min<unsigned>(request.notes, request.midi.size()); ++i) {
+                    const auto& note = request.midi[i];
+                    plugin->note(note[1], note[2]);
+                }
+                plugin->run(reply.left.data(), reply.right.data(), request.time);
+                break;
+            case Request::Save: {
+                Lv2State state;
+                reply.ok = plugin->save(state, error) && exchange_state(path, state, true);
+                break;
+            }
+            case Request::Restore: {
+                Lv2State state;
+                reply.ok = exchange_state(path, state, false) && plugin->restore(state, error);
+                break;
+            }
+            case Request::File:
+                request.path[sizeof request.path - 1] = 0;
+                reply.ok = plugin->sample(request.path, error);
+                break;
+        }
+        reply.overflows = plugin->overflows();
+        if (!packet_send(socket, reply)) break;
+    }
+    return 0;
+}
+void enable_lv2_probe() { probe_enabled = true; }
+const std::vector<Lv2Plugin>& lv2_catalog() { return world().catalog; }
+const Lv2Plugin* lv2_plugin(const std::string& uri) {
+    const auto& list = lv2_catalog();
+    const auto found = std::find_if(list.begin(), list.end(), [&](const auto& p) { return p.uri == uri; });
+    return found == list.end() ? nullptr : &*found;
+}
+std::unique_ptr<Lv2Instance> make_lv2(const std::string& uri, std::string& error) {
+    error.clear();
+    try {
+        const auto* info = lv2_plugin(uri);
+        if (!info) { error = "Missing LV2 plugin " + uri; return nullptr; }
+        if (!info->unavailable.empty()) { error = info->unavailable; return nullptr; }
+        // Some DSP libraries lazily construct a Qt application even without
+        // a native plugin window. Keep that application off the display.
+        if (!std::getenv("QT_QPA_PLATFORM")) setenv("QT_QPA_PLATFORM", "offscreen", 0);
+        auto impl = std::make_unique<Lv2Instance::Impl>(*info);
+        // padthv1 1.3.1 uses a process-global wavetable scheduler and
+        // releasing one instance can invalidate another instance's work.
+        if (probe_enabled && uri == "http://padthv1.sourceforge.net/lv2") {
+            impl->isolated = std::make_unique<Isolated>();
+            if (!impl->isolated->open(uri)) { error = "Isolated LV2 instrument could not start"; return nullptr; }
+            for (unsigned i = 0; i < info->parameters.size(); ++i)
+                impl->isolated->command.controls[i] = info->parameters[i].initial;
+        } else if (!probe(uri, error) || !impl->prepare(error)) return nullptr;
+        return std::unique_ptr<Lv2Instance>(new Lv2Instance(std::move(impl)));
+    } catch (const std::exception& e) {
+        error = e.what();
+        return nullptr;
+    }
+}
+}
+#else
+namespace instrument {
+struct Lv2Instance::Impl {};
+Lv2Instance::~Lv2Instance() = default;
+const Lv2Plugin& Lv2Instance::plugin() const { static const Lv2Plugin unavailable; return unavailable; }
+void Lv2Instance::control(unsigned, float) {}
+void Lv2Instance::note(int, int) {}
+void Lv2Instance::all_notes_off() {}
+void Lv2Instance::run(float*, float*, const Lv2Position&) {}
+bool Lv2Instance::save(Lv2State&, std::string&) { return false; }
+bool Lv2Instance::restore(const Lv2State&, std::string&) { return false; }
+bool Lv2Instance::sample(const std::filesystem::path&, std::string&) { return false; }
+unsigned Lv2Instance::overflows() const { return 0; }
+bool Lv2Instance::failed() const { return true; }
+int run_lv2_isolated(const char*, int, const char*) { return 1; }
+void enable_lv2_probe() {}
+const std::vector<Lv2Plugin>& lv2_catalog() { static const std::vector<Lv2Plugin> empty; return empty; }
+const Lv2Plugin* lv2_plugin(const std::string&) { return nullptr; }
+std::unique_ptr<Lv2Instance> make_lv2(const std::string&, std::string& error) {
+    error = "LV2 hosting is unavailable in this build";
+    return nullptr;
+}
+}
+#endif

@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace instrument {
+struct Lv2Parameter {
+    std::string symbol, name, unit, group;
+    float minimum = 0, maximum = 1, initial = 0;
+    bool integer = false, toggle = false, logarithmic = false, enumeration = false;
+    std::vector<std::pair<float, std::string>> choices;
+    float clamp(float) const;
+    float from_normal(float) const;
+    float adjust(float, int steps) const;
+};
+enum class Lv2PortType { Optional, AudioIn, AudioOut, ControlIn, ControlOut, SequenceIn, SequenceOut };
+struct Lv2Port {
+    Lv2PortType type = Lv2PortType::Optional;
+    std::string symbol;
+    unsigned minimum_size = 0;
+    bool midi = false, time = false, patch = false;
+};
+struct Lv2Plugin {
+    std::string uri, name, classification, unavailable;
+    std::vector<std::string> required;
+    std::vector<Lv2Port> ports;
+    std::vector<Lv2Parameter> parameters;
+    bool state = false, worker = false;
+    std::string file_property;
+};
+constexpr size_t lv2_asset_max = 8 * 1024 * 1024;
+constexpr size_t lv2_state_max = 64 * 1024;
+struct Lv2Property {
+    std::string key, type;
+    uint32_t flags = 0;
+    std::vector<uint8_t> bytes;
+};
+struct Lv2Asset {
+    std::string name;
+    std::vector<uint8_t> bytes;
+};
+struct Lv2State {
+    std::vector<Lv2Property> properties;
+    std::vector<Lv2Asset> assets;
+};
+
+struct Lv2Position {
+    uint64_t frame = 0;
+    double beat = 0;
+    float bpm = 120;
+    bool playing = false;
+};
+
+class Lv2Instance {
+public:
+    ~Lv2Instance();
+    const Lv2Plugin& plugin() const;
+    void control(unsigned index, float value);
+    void note(int pitch, int velocity);
+    void all_notes_off();
+    void run(float* left, float* right, const Lv2Position&);
+    bool save(Lv2State&, std::string& error);
+    bool restore(const Lv2State&, std::string& error);
+    bool sample(const std::filesystem::path&, std::string& error);
+    unsigned overflows() const;
+    bool failed() const;
+
+private:
+    friend std::unique_ptr<Lv2Instance> make_lv2(const std::string&, std::string&);
+    struct Impl;
+    explicit Lv2Instance(std::unique_ptr<Impl>);
+    std::unique_ptr<Impl> impl_;
+};
+
+void enable_lv2_probe();
+int run_lv2_isolated(const char* uri, int socket, const char* directory);
+const std::vector<Lv2Plugin>& lv2_catalog();
+const Lv2Plugin* lv2_plugin(const std::string& uri);
+std::unique_ptr<Lv2Instance> make_lv2(const std::string& uri, std::string& error);
+}
