@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 #include "track_project.h"
 #include <algorithm>
+#include <cmath>
+#include <bitset>
+#include <set>
 #include <utility>
 
 namespace model {
@@ -12,7 +15,7 @@ void TrackPattern::prepare() {
     events.clear();
     events.reserve(notes.size() * 2 + points.size());
     for (const auto& n : notes) {
-        events.push_back({n.start, TrackEvent::Attack, n.pitch, n.velocity});
+        events.push_back({n.start, TrackEvent::Attack, n.pitch, float(n.velocity)});
         const auto end = std::min<uint64_t>(duration(), uint64_t(n.start) + n.duration);
         if (end < duration()) events.push_back({uint32_t(end), TrackEvent::Release, n.pitch, 0});
     }
@@ -54,17 +57,17 @@ bool TrackPattern::toggle(int step, int pitch, int velocity, int ticks) {
     return true;
 }
 
-bool TrackPattern::point(int step, int parameter, int value) {
-    if (step < 0 || step >= steps || parameter < 0 || parameter >= DRUM_CONTROLS || value < -1 || value > 127) return false;
+bool TrackPattern::point(int step, int parameter, std::optional<float> value) {
+    if (step < 0 || step >= steps || parameter < 0 || parameter >= track_parameters_max || (value && !std::isfinite(*value))) return false;
     const auto existing = std::find_if(points.begin(), points.end(), [&](auto p) {
         return p.step == step && p.parameter == parameter;
     });
     if (existing != points.end()) {
-        if (value < 0) points.erase(existing);
-        else existing->value = value;
+        if (!value) points.erase(existing);
+        else existing->value = *value;
     } else {
-        if (value < 0 || points.size() == track_points_max) return false;
-        points.push_back({uint16_t(step), uint8_t(parameter), uint8_t(value)});
+        if (!value || points.size() == track_points_max) return false;
+        points.push_back({uint16_t(step), uint16_t(parameter), *value});
     }
     prepare();
     return true;
@@ -114,7 +117,7 @@ TrackType track_type(const LabTrack& t) {
 std::vector<TrackPage> track_pages(const TrackPart& part) {
     const auto settings = part.engine.type == TrackType::Midi ? TrackPage::Routing :
                           part.engine.type == TrackType::Plugin ? TrackPage::Plugin : TrackPage::Instrument;
-    return {TrackPage::Sequencer, TrackPage::Patterns, TrackPage::Chain, settings, TrackPage::Song, TrackPage::Files, TrackPage::Automation};
+    return {TrackPage::Sequencer, TrackPage::Patterns, TrackPage::Chain, settings, TrackPage::Controls, TrackPage::Mixer, TrackPage::Song, TrackPage::Files, TrackPage::Automation};
 }
 void TrackProject::add(int slot, const LabTrack& track) {
     if (slot < 0 || slot >= LAB_TRACKS || !track.id) return;
@@ -192,6 +195,9 @@ bool TrackProject::assign(TrackId owner, EngineAssignment engine, bool discard) 
         p.prepare();
     }
     part->engine = std::move(engine);
+    part->plugin_controls.clear();
+    part->plugin_state = {};
+    part->plugin_bank = 0;
     part->drum_input.fill(0);
     if (part->engine.type == TrackType::Drums) part->voice = VoiceMode::Poly;
     return true;
@@ -224,7 +230,7 @@ size_t TrackProject::content_room() const {
 bool TrackProject::valid(const LabProject& settings) const {
     if (!lab_project_valid(&settings) || !next_pattern || sections.size() > LAB_ENTRIES) return false;
     std::vector<PatternId> ids;
-    size_t content = 0;
+    size_t content = 0, asset_total = 0;
     for (int t = 0; t < LAB_TRACKS; ++t) {
         const auto& part = parts[t];
         const auto& track = settings.tracks[t];
@@ -237,6 +243,34 @@ bool TrackProject::valid(const LabProject& settings) const {
             (part.engine.type == TrackType::Drums && part.voice != VoiceMode::Poly) ||
             !part.find(part.selected) || !part.find(part.launch) || part.patterns.size() > track_patterns_max ||
             part.chain.size() > track_chain_max || (part.use_chain && part.chain.empty())) return false;
+        if (part.engine.type == TrackType::Plugin) {
+            if (part.plugin_controls.size() > track_parameters_max || part.plugin_bank >= track_parameters_max / LAB_ENCODERS ||
+                part.plugin_state.properties.size() > 1024 || part.plugin_state.assets.size() > 32) return false;
+            std::set<std::string> symbols;
+            std::bitset<128> cc;
+            for (const auto& control : part.plugin_controls) {
+                if (control.symbol.empty() || control.symbol.size() > 128 ||
+                    control.symbol.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") != std::string::npos ||
+                    !symbols.insert(control.symbol).second || (control.base && !std::isfinite(*control.base)) ||
+                    (control.cc && (!lab_cc_allowed(control.cc - 1) || cc.test(control.cc - 1)))) return false;
+                if (control.cc) cc.set(control.cc - 1);
+            }
+            size_t asset_bytes = 0, property_bytes = 0;
+            for (size_t i = 0; i < part.plugin_state.assets.size(); ++i) {
+                const auto& asset = part.plugin_state.assets[i];
+                if (asset.name != "sample-" + std::to_string(i) + ".wav" || asset.bytes.empty() ||
+                    asset.bytes.size() > instrument::lv2_asset_max - asset_bytes) return false;
+                asset_bytes += asset.bytes.size();
+            }
+            asset_total += asset_bytes;
+            if (asset_total > 32 * 1024 * 1024) return false;
+            for (const auto& property : part.plugin_state.properties) {
+                if (property.key.empty() || property.key.size() > 255 || property.type.empty() || property.type.size() > 255 ||
+                    property.key.find_first_of("\r\n") != std::string::npos || property.type.find_first_of("\r\n") != std::string::npos ||
+                    property.bytes.empty() || property.bytes.size() > instrument::lv2_state_max - property_bytes) return false;
+                property_bytes += property.bytes.size();
+            }
+        } else if (!part.plugin_controls.empty() || !part.plugin_state.properties.empty() || !part.plugin_state.assets.empty()) return false;
         std::array<bool, 128> used_pitches{};
         const auto* descriptor = lab_descriptor(&settings, t);
         for (unsigned lane = 0; lane < part.drum_input.size(); ++lane) {
@@ -258,10 +292,16 @@ bool TrackProject::valid(const LabProject& settings) const {
                     instrument_voice(lab_descriptor(&settings, t), n.pitch) < 0)) return false;
             std::vector<unsigned> points;
             for (auto point : p.points) {
-                if (point.step >= p.steps || !lab_parameter_available(&settings, t, point.parameter)) return false;
-                const auto& control = lab_descriptor(&settings, t)->parameters[point.parameter];
-                if (!control.automatable || point.value < control.minimum || point.value > control.maximum) return false;
-                points.push_back(unsigned(point.step) * DRUM_CONTROLS + point.parameter);
+                if (point.step >= p.steps || !std::isfinite(point.value)) return false;
+                if (part.engine.type == TrackType::Plugin) {
+                    if (point.parameter >= part.plugin_controls.size()) return false;
+                } else {
+                    if (!lab_parameter_available(&settings, t, point.parameter)) return false;
+                    const auto& control = lab_descriptor(&settings, t)->parameters[point.parameter];
+                    if (!control.automatable || point.value < control.minimum || point.value > control.maximum ||
+                        point.value != std::floor(point.value)) return false;
+                }
+                points.push_back(unsigned(point.step) * track_parameters_max + point.parameter);
             }
             std::sort(points.begin(), points.end());
             if (std::adjacent_find(points.begin(), points.end()) != points.end()) return false;

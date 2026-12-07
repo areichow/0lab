@@ -14,13 +14,15 @@ public:
         uint64_t origin = 0;
         size_t event = 0;
         int chain = -1, repeat = 0, step = -1;
-        std::array<int, DRUM_CONTROLS> automation{};
+        std::array<float, track_parameters_max> automation{};
+        std::bitset<track_parameters_max> has_automation;
         bool automation_dirty = true;
         const TrackPattern* pattern = nullptr;
     };
     using Send = void (*)(void*, LabSound, int, int, int);
     TrackTransport(void* context, Send send) : context_(context), send_(send) {}
     bool start(const TrackProject&, const LabProject&, int section);
+    bool start_at(const TrackProject&, const LabProject&, int slot, PatternId, int step);
     bool advance(TrackProject&, const LabProject&, double ticks);
     void stop(const TrackProject&, bool cancel_take = true);
     void panic(const TrackProject&);
@@ -76,6 +78,8 @@ private:
     bool take_armed_ = false, take_ready_ = false, take_full_ = false;
     uint64_t take_origin_ = 0;
     uint32_t take_length_ = 0;
+    int take_swing_ = 50;
+    std::bitset<128> take_pedaled_;
     std::vector<TrackNote> take_;
     std::array<std::array<int, 128>, 2> take_held_{};
 };

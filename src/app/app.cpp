@@ -130,7 +130,10 @@ private:
     void change_project() {
         if (setup_visible_) return;
         if (model_.polyphonic()) {
-            poly_.suspend();
+            if (tracks_.mode()) {
+                if (!tracks_.allow_discard()) return;
+                tracks_.release_all();
+            } else poly_.suspend();
             model_.activate_polyphonic(false);
             editor_.open_legacy();
             editor_.set_overlay({});
@@ -146,7 +149,13 @@ private:
             toast_.show("Cannot prepare Groovebox instruments", view::widgets::ToastTone::Error, 2800);
             return;
         }
-        poly_.resume();
+        if (!tracks_.mode()) {
+            if (!compatibility_ready_) {
+                poly_.suspend();
+                compatibility_ready_ = true;
+            }
+            if (!tracks_.open(true)) poly_.resume();
+        }
         LOG_INFO("Project mode: Groovebox");
         if (retained) toast_.show("Legacy edits kept for this session", view::widgets::ToastTone::Success, 1700);
         poly_help_ = false;
@@ -166,14 +175,26 @@ private:
         });
     }
 
+    bool app_compatibility() {
+        if (compatibility_ready_) {
+            poly_.resume();
+            compatibility_ready_ = false;
+            if (!tracks_.mode()) return true;
+        }
+        LabProject settings{};
+        lab_project_init(&settings);
+        return model_.install_polyphonic(settings);
+    }
+
     void track_workspace() {
         if (tracks_.mode()) {
             if (!tracks_.allow_discard()) return;
             tracks_.release_all();
-            poly_.resume();
+            if (!app_compatibility()) return;
         } else {
             poly_.suspend();
-            if (!tracks_.open()) poly_.resume();
+            compatibility_ready_ = true;
+            if (!tracks_.open(true)) poly_.resume();
         }
         poly_help_ = false;
     }
@@ -187,10 +208,11 @@ private:
         }
         if (tracks_.naming()) {
             if (!key.ctrl && !key.alt && !key.meta) tracks_.name_key(key.key == LV_KEY_ESC ? 27 :
-                key.key == LV_KEY_ENTER ? '\n' : key.key == LV_KEY_BACKSPACE ? '\b' : lower);
+                key.key == LV_KEY_ENTER ? '\n' : key.key == LV_KEY_BACKSPACE ? '\b' : key.key);
             return;
         }
         if (hotkeys_.matches("global.track_workspace", key)) { if (!key.repeat) track_workspace(); return; }
+        if (hotkeys_.matches("global.polyphonic", key)) { if (!key.repeat) change_project(); return; }
         if (!key.repeat && (hotkeys_.matches("global.help", key) || key.key == platform::kKeyHelp)) {
             tracks_.action("help");
             return;
@@ -214,6 +236,11 @@ private:
         else if (action == "automation") tracks_.action("automation");
         else if (action == "edit") tracks_.action("sequencer");
         else if (action == "arrangement") tracks_.action("song");
+        else if (action == "instrument") tracks_.action("instrument");
+        else if (action == "mixer") tracks_.action("mixer");
+        else if (action == "patterns") tracks_.action("patterns");
+        else if (action == "write_automation" || action == "resume_automation") tracks_.action(action);
+        else if (action == "controls" || action == "audition_at") tracks_.action(action);
         else if (hotkeys_.matches("global.play", key)) { if (!key.repeat) tracks_.action("play"); }
         else if (hotkeys_.matches("global.save", key)) { if (!key.repeat) tracks_.action("save"); }
         else if (key.ctrl && lower == 'g') { if (!key.repeat) tracks_.action("mute"); }
@@ -224,7 +251,7 @@ private:
         else if (key.alt && lower == 'f') tracks_.action("rotate_forward");
         else if (key.alt && lower == 'v') tracks_.action("rotate_back");
         else if (!key.ctrl && !key.alt && !key.meta) {
-            if (key.key == LV_KEY_ENTER) { if (!key.repeat) tracks_.action("enter"); }
+            if (key.key == LV_KEY_ENTER) { if (!key.repeat) tracks_.action("enter", key.shift); }
             else if (key.key == LV_KEY_BACKSPACE) { if (!key.repeat) tracks_.action("backspace"); }
             else if (lower) {
                 constexpr std::string_view chromatic = "zxcvbnmqwertyuiop";
@@ -435,6 +462,7 @@ private:
     Hotkeys hotkeys_;
     viewmodel::PolyphonicViewModel poly_;
     viewmodel::TrackViewModel tracks_;
+    bool compatibility_ready_ = false;
     bool poly_help_ = false;
     bool quit_groove_confirmed_ = false;
     unsigned poly_help_page_ = 0;

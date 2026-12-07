@@ -37,6 +37,7 @@ bool Pattern::activate_polyphonic(bool active) {
         poly_ = std::move(session);
     } else {
         std::fprintf(stderr, "Polyphonic input overflows: %u\n", poly_->overflows());
+        std::fprintf(stderr, "LV2 queue overflows/timeouts: %u\n", poly_->plugin_overflows());
         poly_->panic();
         poly_.reset();
         prepare_legacy();

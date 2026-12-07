@@ -15,7 +15,8 @@ struct TrackView {
 class TrackViewModel {
 public:
     explicit TrackViewModel(BaseViewModel&);
-    bool open();
+    bool open(bool blank = false);
+    bool browsing() const { return browser_ != Browser::None; }
     bool mode();
     bool allow_discard();
     bool naming() const { return prompt_ != Prompt::None; }
@@ -27,9 +28,12 @@ public:
     void release_all();
     TrackView snapshot();
 private:
-    enum class Prompt { None, Open, Save, Pattern, Duplicate, RenamePattern, RenameTrack, Synth, Drum, Midi };
+    enum class Browser { None, Add, Assign };
+    enum class Prompt { None, Open, Save, Pattern, Duplicate, RenamePattern, RenameTrack, Synth, Drum, Midi, Sample };
     void install(LabProject&, model::TrackProject, std::string name, bool clean);
     void example(bool dense, bool blank = false, bool mc101 = false, bool sparse_long = false);
+    void mixed_example();
+    void browser_action(std::string_view, bool);
     void save(const std::string&, bool);
     void open_file(const std::string&);
     void select(const LabProject&, int slot);
@@ -41,6 +45,8 @@ private:
     int octave_ = 3, velocity_ = 95, length_ = LAB_STEP;
     bool live_ = false, help_ = false, confirm_ = false, type_confirm_ = false;
     unsigned saved_ = 0;
+    Browser browser_ = Browser::None;
+    int plugin_index_ = 0, detail_offset_ = 0;
     Prompt prompt_ = Prompt::None;
     std::string name_, typed_, status_;
     std::vector<model::TrackNote> clipboard_;

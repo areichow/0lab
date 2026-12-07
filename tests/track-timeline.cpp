@@ -29,6 +29,35 @@ int main(int argc, char** argv) {
     assert(std::string(std::istreambuf_iterator<char>(first), {}) ==
            std::string(std::istreambuf_iterator<char>(second), {}));
 
+    {
+        auto lv2 = track_project_example(settings, false, true);
+        const int slot = lab_track_add(&settings, ENGINE_MIDI, "Fixture", -1);
+        assert(slot >= 0);
+        lv2.add(slot, settings.tracks[slot]);
+        auto& part = lv2.parts[slot];
+        assert(lv2.assign(part.owner, {TrackType::Plugin, "urn:unavailable:fixture"}, false));
+        for (int i = 0; i < 290; ++i)
+            part.plugin_controls.push_back({"port_" + std::to_string(i), {}, 0});
+        part.plugin_controls[289].base = .375f;
+        part.plugin_controls[289].cc = 75;
+        auto& pattern = part.patterns[0];
+        assert(pattern.point(9, 289, -3.125f));
+        part.plugin_state.properties.push_back({"urn:fixture:path", "http://lv2plug.in/ns/ext/atom#Path",
+            3, {'s','a','m','p','l','e','-','0','.','w','a','v',0}});
+        part.plugin_state.assets.push_back({"sample-0.wav", {0, 10, 255}});
+        assert(!track_file_save(dest / "plugin.ztrack", settings, lv2, false));
+        LabProject lv2_loaded{};
+        TrackProject restored;
+        assert(!track_file_load(dest / "plugin.ztrack", lv2_loaded, restored));
+        const auto& plugin = restored.parts[slot];
+        assert(plugin.engine.plugin_uri == part.engine.plugin_uri);
+        assert(plugin.plugin_controls[289].symbol == "port_289" && plugin.plugin_controls[289].base == .375f);
+        assert(plugin.patterns[0].points[0].parameter == 289 && plugin.patterns[0].points[0].value == -3.125f);
+        assert(plugin.plugin_state.assets[0].bytes == part.plugin_state.assets[0].bytes);
+        assert(!restored.assign(part.owner, {TrackType::Plugin, "urn:different"}, false));
+        p = track_project_example(settings, true);
+    }
+
     auto& bass = p.parts[0];
     const auto origin = bass.launch;
     const auto alt = bass.chain.back().pattern;
@@ -111,6 +140,13 @@ int main(int argc, char** argv) {
     assert(transport.cursor(0).origin == 0 && transport.cursor(0).chain == 0);
     transport.advance(p, settings, 64 * LAB_STEP);
     assert(transport.cursor(0).chain == 1);
+    transport.stop(p);
+
+    assert(transport.start_at(p, settings, 1, p.parts[1].launch, 900));
+    assert(transport.cursor(1).step == 900 && transport.cursor(0).step == 0);
+    transport.advance(p, settings, transport.position());
+    assert(transport.cursor(1).has_automation[AMY_PARAM_PAN]);
+    assert(transport.cursor(1).automation[AMY_PARAM_PAN] == 20);
     transport.stop(p);
 
     p.song = true;

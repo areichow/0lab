@@ -25,7 +25,7 @@ try:
    for path in (root/'data',root/'data/zeroacid',trial.project.parent,trial.project): os.chown(path,user.pw_uid,user.pw_gid)
   midi=bytearray()
   with trial.launch(a.mode):
-   trial.enter();trial.keys('ctrl+o','3',*'roundtrip','return')
+   trial.enter(compatibility=True);trial.keys('ctrl+o','3',*'roundtrip','return')
    trial.wait(lambda:'Loaded ROUNDTRIP' in trial.log.read_text(),'large project load')
    # Reach the last bank directly and edit its final track, including >16.
    count=internal+external
@@ -61,7 +61,7 @@ try:
   assert 'missing_frames=0' in trial.log.read_text()
   assert 'MIDI output overflows: 0' in trial.log.read_text()
   with trial.launch('reopen'):
-   trial.enter();trial.keys('ctrl+o','3',*'roundtrip','return')
+   trial.enter(compatibility=True);trial.keys('ctrl+o','3',*'roundtrip','return')
    trial.wait(lambda:'Loaded ROUNDTRIP' in trial.log.read_text(),'reopen')
    trial.keys('ctrl+s');trial.wait(lambda:'Saved ROUNDTRIP' in trial.log.read_text(),'resave')
    assert trial.project.read_bytes()==saved

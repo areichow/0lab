@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "project.h"
+#include "../../instrument/lv2_host.h"
 #include <array>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -12,12 +14,13 @@ constexpr int track_steps_max = 1024;
 constexpr int track_patterns_max = 32;
 constexpr int track_chain_max = 64;
 constexpr int track_notes_max = 8192;
+constexpr int track_parameters_max = 1024;
 constexpr int track_points_max = 4096;
 constexpr int track_content_max = 262144;
 
 enum class TrackType { Synth, Drums, Midi, Plugin };
 enum class VoiceMode { Poly, Mono };
-enum class TrackPage { Sequencer, Automation, Patterns, Chain, Instrument, Routing, Plugin, Song, Files };
+enum class TrackPage { Sequencer, Automation, Patterns, Chain, Instrument, Routing, Plugin, Controls, Mixer, Song, Files };
 struct EngineAssignment {
     TrackType type = TrackType::Synth;
     std::string plugin_uri;
@@ -27,12 +30,13 @@ struct EngineCapabilities {
     bool legato = false;
 };
 struct TrackNote { uint32_t start, duration; uint8_t pitch, velocity; };
-struct TrackPoint { uint16_t step; uint8_t parameter, value; };
+struct TrackPoint { uint16_t step, parameter; float value; };
 struct TrackEvent {
-    enum Kind : uint8_t { Release, Point, Attack };
+    enum Kind : uint8_t { Point, Release, Attack };
     uint32_t tick;
     Kind kind;
-    uint8_t item, value;
+    uint16_t item;
+    float value;
 };
 struct TrackPattern {
     PatternId id = 0;
@@ -45,14 +49,22 @@ struct TrackPattern {
     void prepare();
     bool resize(int length, bool trim);
     bool toggle(int step, int pitch, int velocity, int duration);
-    bool point(int step, int parameter, int value);
+    bool point(int step, int parameter, std::optional<float> value);
     bool paste_bar(int bar, const std::vector<TrackNote>&);
     void rotate(int steps);
 };
 struct ChainEntry { PatternId pattern = 0; int repeats = 1; };
+struct PluginControl {
+    std::string symbol;
+    std::optional<float> base;
+    int cc = 0; // MIDI CC + 1, zero when unassigned.
+};
 struct TrackPart {
     TrackId owner = 0;
     EngineAssignment engine;
+    std::vector<PluginControl> plugin_controls;
+    instrument::Lv2State plugin_state;
+    unsigned plugin_bank = 0;
     VoiceMode voice = VoiceMode::Poly;
     PatternId selected = 0, launch = 0;
     bool use_chain = false;

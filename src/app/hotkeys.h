@@ -24,6 +24,7 @@ class Hotkeys {
         {"global", "system_volume_down", "Fn+S"}, {"global", "system_volume_up", "Fn+D"},
         {"global", "system_brightness_down", "Fn+U"}, {"global", "system_brightness_up", "Fn+I"},
         {"global", "polyphonic", "Ctrl+J"},
+        {"tracks", "controls", "Ctrl+L"}, {"tracks", "audition_at", "Ctrl+Enter"},
         {"polyphonic", "next_card", "Alt+M"}, {"polyphonic", "previous_card", "Alt+L"},
         {"polyphonic", "files", "Ctrl+O"}, {"polyphonic", "instrument", "Ctrl+I"},
         {"polyphonic", "automation", "Ctrl+A"}, {"polyphonic", "midi", "Ctrl+M"},

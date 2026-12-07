@@ -5,6 +5,8 @@
 #include <cstring>
 #include <cstdio>
 #include <utility>
+#include <sstream>
+#include <iomanip>
 
 namespace model {
 
@@ -51,10 +53,11 @@ void PolyphonicSession::discard_inactive_kits() {
 }
 
 bool PolyphonicSession::delete_track(int slot) {
-    if (tracks && (seq.playing || track_transport.taking() || track_transport.pending_take())) return false;
+    if (tracks && (playing() || track_transport.taking() || track_transport.pending_take())) return false;
     if (tracks) track_transport.panic(*tracks);
     if (!lab_delete_track(&seq, slot)) return false;
     if (tracks) tracks->erase(slot);
+    plugins_[slot] = {};
     discard_inactive_kits();
     return true;
 }
@@ -65,13 +68,39 @@ bool PolyphonicSession::change_kit(int slot, EngineId kit) {
     return true;
 }
 
+bool PolyphonicSession::change_track_patch(int t, int patch, bool discard) {
+    if (!tracks) return lab_change_patch(&seq, t, patch);
+    if (playing() || track_transport.taking() || track_transport.pending_take()) return false;
+    auto& part = tracks->parts[t];
+    const auto incompatible = [&](const TrackPoint& point) {
+        return !amy_parameter_available(patch, point.parameter);
+    };
+    if (!discard && std::any_of(part.patterns.begin(), part.patterns.end(), [&](const auto& pattern) {
+        return std::any_of(pattern.points.begin(), pattern.points.end(), incompatible);
+    })) return false;
+    if (!lab_change_patch(&seq, t, patch)) return false;
+    for (auto& pattern : part.patterns) {
+        pattern.points.erase(std::remove_if(pattern.points.begin(), pattern.points.end(), incompatible), pattern.points.end());
+        pattern.prepare();
+    }
+    return true;
+}
+
 instrument::Instrument& PolyphonicSession::active_drum(int track) {
     return *drums_[lab_kit_bank(&seq.project.tracks[track])];
 }
 
 void PolyphonicSession::track_output(void* context, LabSound event, int t, int item, int velocity) {
     auto& self = *static_cast<PolyphonicSession*>(context);
-    if (self.tracks->parts[t].engine.type == TrackType::Plugin) return;
+    if (self.is_plugin(t)) {
+        auto& plugin = self.plugins_[t].instance;
+        if (!plugin) return;
+        if (event == LAB_PARAMETERS || event == LAB_ATTACK)
+            self.parameters(t, self.track_transport.cursor(t).step);
+        if (event == LAB_ATTACK) self.activity_until_[t] = self.frame_ + 6615;
+        if (event == LAB_ATTACK || event == LAB_RELEASE) plugin->note(item, velocity);
+        return;
+    }
     if (event == LAB_ATTACK) {
         const auto& track = self.seq.project.tracks[t];
         if (track.kind == TRACK_DRUM) {
@@ -145,11 +174,20 @@ void PolyphonicSession::parameters(int t, int step) {
     state.engine = track.engine;
     state.pattern = seq.sound;
     state.revision = seq.revision;
+    if (is_plugin(t)) {
+        cursor.automation_dirty = false;
+        auto& runtime = plugins_[t];
+        if (!runtime.instance) return;
+        for (unsigned i = 0; i < runtime.ports.size(); ++i) if (runtime.ports[i] >= 0)
+            runtime.instance->control(runtime.ports[i], control_value(t, i));
+        return;
+    }
     int values[DRUM_CONTROLS];
     const auto evaluate = [&](const LabKit& lane, const uint8_t* base, unsigned count, int position) {
         if (!independent) { lab_automation_values(&lane, base, count, position, values); return; }
         for (unsigned i = 0; i < count; ++i)
-            values[i] = position >= 0 && cursor.automation[i] >= 0 ? cursor.automation[i] : int(base[i]) - 1;
+            values[i] = track_override(t, i) ? int(track_overrides_[t].values[i]) :
+                position >= 0 && cursor.has_automation[i] ? int(cursor.automation[i]) : int(base[i]) - 1;
     };
     cursor.automation_dirty = false;
     if (track.engine == ENGINE_MIDI) {
@@ -211,6 +249,8 @@ void PolyphonicSession::parameters(int t, int step) {
 }
 
 bool PolyphonicSession::automated(int t, int index) const {
+    if (tracks) return playing() && control_available(t, index) &&
+        !track_override(t, index) && track_transport.cursor(t).has_automation[index];
     if (!seq.playing || overridden(t, index)) return false;
     const auto& lane = *lab_parameter_lane_const(&seq.project, t, seq.sound);
     const int step = lab_playing_step(&seq, t);
@@ -220,6 +260,7 @@ bool PolyphonicSession::automated(int t, int index) const {
 }
 
 int PolyphonicSession::parameter_value(int t, int index) const {
+    if (tracks) return int(control_value(t, index));
     int value = lab_parameter_base(&seq.project, t, index);
     if (overridden(t, index)) return live_[t][index];
     if (!seq.playing) return value;
@@ -240,7 +281,7 @@ bool PolyphonicSession::set_parameter(int t, int index, int value) {
     if (!lab_parameter_available(&p, t, index)) return false;
     const auto& control = descriptor(t).parameters[index];
     value = lab_clamp(value, control.minimum, control.maximum);
-    if (write_automation_) {
+    if (!tracks && write_automation_) {
         if (!seq.playing) { parameter_status_ = "Play before writing"; return false; }
         if (!control.automatable) { parameter_status_ = "Control cannot be automated"; return false; }
         const int step = lab_playing_step(&seq, t);
@@ -253,8 +294,8 @@ bool PolyphonicSession::set_parameter(int t, int index, int value) {
         parameter_status_ = "Writing automation";
         return true;
     }
-    if (parameter_value(t, index) == value) return true;
-    if (seq.playing && control.automatable) {
+    if (!tracks && parameter_value(t, index) == value) return true;
+    if (!tracks && seq.playing && control.automatable) {
         live_pattern_ = seq.sound;
         live_cycle_ = seq.cycle;
         live_[t][index] = value;
@@ -277,10 +318,21 @@ bool PolyphonicSession::set_parameter(int t, int index, int value) {
 }
 
 void PolyphonicSession::reset_parameters(int t, int index) {
+    if (is_plugin(t)) {
+        if (!plugin_parameter(t, index)) return;
+        auto& control = tracks->parts[t].plugin_controls[index];
+        control.base.reset();
+        track_overrides_[t].set.reset(index);
+        parameters_[t].step = -2;
+        ++seq.revision;
+        return;
+    }
     auto& p = seq.project;
     live_[t].fill(-1);
     parameters_[t].step = -2;
+    if (tracks) track_overrides_[t].set.reset(index);
     if (p.tracks[t].kind == TRACK_DRUM) p.base[lab_kit_bank(&p.tracks[t])][index] = 0;
+    else if (tracks) p.synth_base[t][index] = 0;
     else {
         if (std::none_of(std::begin(p.synth_base[t]), std::end(p.synth_base[t]), [](auto value) { return value; })) return;
         std::fill_n(p.synth_base[t], AMY_PARAMS, 0);
@@ -289,11 +341,13 @@ void PolyphonicSession::reset_parameters(int t, int index) {
 }
 
 bool PolyphonicSession::overridden(int track, int index) const {
+    if (tracks) return track_override(track, index);
     return seq.playing && live_cycle_ == seq.cycle && live_pattern_ == seq.sound && live_[track][index] >= 0;
 }
 
 void PolyphonicSession::clear_live() {
     for (auto& row : live_) row.fill(-1);
+    for (auto& row : track_overrides_) row.set.reset();
     for (auto& state : parameters_) state.step = -2;
     live_pattern_ = -1;
 }
@@ -306,6 +360,14 @@ void PolyphonicSession::resume_automation() {
 void PolyphonicSession::prepare_realtime() {
     // Called under the host lock on UI/IO workers, never from render(). New
     // tracks/patterns must be ready before that lock publishes the edit.
+    if (tracks) {
+        for (unsigned i = 0; i < track_write_count_; ++i) {
+            const auto point = track_writes_[i];
+            update_player_point(point.slot, point.pattern, point.step, point.index, point.value);
+        }
+        track_write_count_ = 0;
+        return;
+    }
     if (!write_automation_) return;
     for (int i = 0; i < LAB_PATTERNS; ++i) {
         if (!seq.project.patterns[i].id) continue;
@@ -337,6 +399,13 @@ LabControlBank& PolyphonicSession::editable_bank(int t) {
 }
 
 void PolyphonicSession::change_bank(int t, int delta) {
+    if (is_plugin(t)) {
+        auto& current = tracks->parts[t].plugin_bank;
+        const int count = std::max(1u, (control_count(t) + LAB_ENCODERS - 1) / LAB_ENCODERS);
+        current = (current + delta + count) % count;
+        ++seq.revision;
+        return;
+    }
     auto& current = editable_bank(t).bank;
     const int count = lab_control_bank_count(&seq.project, t);
     const int next = (current + delta + count) % count;
@@ -354,6 +423,12 @@ void PolyphonicSession::encoder_frame(const uint8_t (&counters)[LAB_ENCODERS * 4
         const int32_t delta = static_cast<int32_t>(raw - uint32_t(previous[i]));
         previous[i] = static_cast<int32_t>(raw);
         if (!seeded || !delta) continue;
+        if (tracks) {
+            const int parameter = is_plugin(t) ? int(bank(t) * LAB_ENCODERS + i) : lab_encoder_parameter(&seq.project, t, i);
+            if (control_available(t, parameter))
+                set_control(t, parameter, control_adjust(t, parameter, control_value(t, parameter), std::clamp(delta, -32, 32)));
+            continue;
+        }
         const int parameter = lab_encoder_parameter(&seq.project, t, i);
         if (parameter >= 0)
             set_parameter(t, parameter, parameter_value(t, parameter) + std::clamp(delta, -32, 32));
@@ -368,6 +443,13 @@ void PolyphonicSession::learn_cc(int t, int parameter) {
 }
 
 void PolyphonicSession::clear_cc(int t, int parameter) {
+    if (!control_available(t, parameter)) return;
+    if (is_plugin(t)) {
+        tracks->parts[t].plugin_controls[parameter].cc = 0;
+        ++seq.revision;
+        learn_track_ = 0;
+        return;
+    }
     auto& binding = editable_bank(t).cc[parameter];
     if (binding) { binding = 0; ++seq.revision; }
     learn_track_ = 0;
@@ -382,7 +464,18 @@ void PolyphonicSession::midi_cc(void* context, int channel, int cc, int value) {
         const int t = learned, index = s.learn_parameter_;
         if (channel != p.tracks[t].channel) { s.parameter_status_ = "Use the selected track channel"; return; }
         if (!lab_cc_allowed(cc)) { s.parameter_status_ = "CC reserved for MIDI notes"; return; }
-        if (!lab_parameter_available(&p, t, index)) { s.learn_track_ = 0; return; }
+        if (!s.control_available(t, index)) { s.learn_track_ = 0; return; }
+        if (s.cc_in_use(t, index, cc)) {
+            s.parameter_status_ = "CC already assigned on this channel";
+            return;
+        }
+        if (s.is_plugin(t)) {
+            s.tracks->parts[t].plugin_controls[index].cc = cc + 1;
+            ++s.seq.revision;
+            s.learn_track_ = 0;
+            s.parameter_status_ = "MIDI CC assigned";
+            return;
+        }
         auto& binding = s.editable_bank(t).cc[index];
         const auto before = binding;
         binding = cc + 1;
@@ -399,7 +492,20 @@ void PolyphonicSession::midi_cc(void* context, int channel, int cc, int value) {
     if (!lab_cc_allowed(cc)) return;
     for (int t = 0; t < LAB_TRACKS; ++t) {
         if (!p.tracks[t].id || channel != p.tracks[t].channel ||
-            (p.tracks[t].engine == ENGINE_MIDI && s.seq.playback[t].monitor_blocked)) continue;
+            (p.tracks[t].engine == ENGINE_MIDI && !s.is_plugin(t) && s.seq.playback[t].monitor_blocked)) continue;
+        if (s.tracks) {
+            for (unsigned index = 0; index < s.control_count(t); ++index) {
+                if (s.control_cc(t, index) != cc + 1 || !s.control_available(t, index)) continue;
+                if (const auto* parameter = s.plugin_parameter(t, index))
+                    s.set_control(t, index, parameter->from_normal(value / 127.f));
+                else {
+                    const auto& d = s.descriptor(t).parameters[index];
+                    s.set_control(t, index, d.minimum + (value * (d.maximum - d.minimum) + 63) / 127);
+                }
+                return;
+            }
+            continue;
+        }
         const auto& bank = s.control_bank(t);
         const auto& d = s.descriptor(t);
         for (unsigned index = 0; index < d.parameter_count; ++index) {
@@ -412,7 +518,7 @@ void PolyphonicSession::midi_cc(void* context, int channel, int cc, int value) {
     }
 }
 
-bool PolyphonicSession::install(const LabProject& project) {
+bool PolyphonicSession::install_settings(const LabProject& project) {
     if (!lab_project_valid(&project)) return false;
     for (const auto& track : project.tracks) {
         if (track.kind == TRACK_DRUM && !prepare_kit(track.kit_slot, track.engine)) {
@@ -433,12 +539,311 @@ bool PolyphonicSession::install(const LabProject& project) {
     return true;
 }
 
-bool PolyphonicSession::install_tracks(const LabProject& settings, TrackProject project) {
+PolyphonicSession::PluginSlot PolyphonicSession::prepare_plugin(TrackPart& part) {
+    PluginSlot slot;
+    slot.instance = instrument::make_lv2(part.engine.plugin_uri, slot.error);
+    if (!slot.instance) return slot;
+    if (!slot.instance->restore(part.plugin_state, slot.error)) {
+        slot.instance.reset();
+        return slot;
+    }
+    const auto& params = slot.instance->plugin().parameters;
+    slot.ports.assign(part.plugin_controls.size(), -1);
+    for (unsigned i = 0; i < params.size(); ++i) {
+        auto found = std::find_if(part.plugin_controls.begin(), part.plugin_controls.end(), [&](const auto& c) {
+            return c.symbol == params[i].symbol;
+        });
+        if (found == part.plugin_controls.end()) {
+            if (part.plugin_controls.size() >= track_parameters_max) {
+                slot.error = "Plugin control capacity exceeded";
+                slot.instance.reset();
+                return slot;
+            }
+            part.plugin_controls.push_back({params[i].symbol, {}, 0});
+            slot.ports.push_back(i);
+        } else {
+            slot.ports[found - part.plugin_controls.begin()] = i;
+            if (found->base) slot.instance->control(i, *found->base);
+        }
+    }
+    return slot;
+}
+
+int PolyphonicSession::add_plugin(const std::string& uri, std::string& error) {
+    if (!tracks || playing() || track_transport.taking() || track_transport.pending_take()) {
+        error = "Stop before adding an instrument";
+        return -1;
+    }
+    TrackPart candidate;
+    candidate.engine = {TrackType::Plugin, uri};
+    auto plugin = prepare_plugin(candidate);
+    if (!plugin.instance) { error = std::move(plugin.error); return -1; }
+    const int t = add_track(ENGINE_MIDI, "LV2");
+    if (t < 0) { error = "Track limit reached"; return -1; }
+    auto& track = seq.project.tracks[t];
+    std::bitset<17> used;
+    for (const auto& other : seq.project.tracks) if (other.id && other.id != track.id) used.set(other.channel);
+    for (int ch = 1; ch <= 16; ++ch) if (!used[ch]) { track.channel = ch; break; }
+    auto& part = tracks->parts[t];
+    part.engine = std::move(candidate.engine);
+    part.plugin_controls = std::move(candidate.plugin_controls);
+    plugins_[t] = std::move(plugin);
+    return t;
+}
+
+bool PolyphonicSession::replace_plugin(int t, const std::string& uri, bool discard, std::string& error) {
+    if (!tracks || playing() || track_transport.taking() || track_transport.pending_take()) {
+        error = "Stop before changing an instrument";
+        return false;
+    }
+    if (!is_plugin(t)) {
+        const auto* descriptor = instrument::lv2_plugin(uri);
+        if (!descriptor || !descriptor->unavailable.empty()) {
+            error = descriptor ? descriptor->unavailable : "LV2 instrument not installed";
+            return false;
+        }
+        if (change_track_type(t, ENGINE_MIDI, discard, uri)) return true;
+        error = "Assignment failed. Shift+Enter discards incompatible edits.";
+        return false;
+    }
+    if (tracks->parts[t].engine.plugin_uri == uri) {
+        if (plugins_[t].instance && !plugins_[t].instance->failed()) return true;
+        return reset_plugin_state(t, error);
+    }
+    auto candidate = *tracks;
+    if (!candidate.assign(candidate.parts[t].owner, {TrackType::Plugin, uri}, discard)) {
+        error = "Shift+Enter discards incompatible automation";
+        return false;
+    }
+    auto& part = candidate.parts[t];
+    auto staged = prepare_plugin(part);
+    if (!staged.instance) { error = std::move(staged.error); return false; }
+    track_transport.release_track_source(*tracks, t, TrackTransport::Keyboard);
+    track_transport.release_track_source(*tracks, t, TrackTransport::Midi);
+    tracks->parts[t] = std::move(part);
+    plugins_[t] = std::move(staged);
+    parameters_[t] = {};
+    ++seq.revision;
+    return true;
+}
+
+bool PolyphonicSession::reset_plugin_state(int t, std::string& error) {
+    if (!is_plugin(t) || playing() || track_transport.pending_take() || track_transport.taking()) {
+        error = "Stop before resetting LV2 state";
+        return false;
+    }
+    auto part = tracks->parts[t];
+    const bool retry = !plugins_[t].instance || plugins_[t].instance->failed();
+    if (!retry) {
+        part.plugin_state = {};
+        for (auto& c : part.plugin_controls) c.base.reset();
+    }
+    auto staged = prepare_plugin(part);
+    if (!staged.instance) { error = std::move(staged.error); return false; }
+    track_transport.release_track_source(*tracks, t, TrackTransport::Keyboard);
+    track_transport.release_track_source(*tracks, t, TrackTransport::Midi);
+    tracks->parts[t] = std::move(part);
+    plugins_[t] = std::move(staged);
+    parameters_[t] = {};
+    ++seq.revision;
+    return true;
+}
+
+bool PolyphonicSession::plugin_sample(int t, const std::filesystem::path& path, std::string& error) {
+    if (!is_plugin(t) || !plugins_[t].instance) { error = "LV2 instrument unavailable"; return false; }
+    if (!plugins_[t].instance->sample(path, error)) return false;
+    ++seq.revision;
+    return true;
+}
+
+bool PolyphonicSession::save_plugin_states(TrackProject& copy, std::string& error) {
+    for (int t = 0; t < LAB_TRACKS; ++t) {
+        auto& slot = plugins_[t];
+        if (slot.instance && !slot.instance->failed() && !slot.instance->save(copy.parts[t].plugin_state, error)) return false;
+    }
+    for (int t = 0; t < LAB_TRACKS; ++t) if (is_plugin(t))
+        tracks->parts[t].plugin_state = copy.parts[t].plugin_state;
+    return true;
+}
+
+std::string PolyphonicSession::plugin_error(int t) const {
+    if (plugins_[t].instance && plugins_[t].instance->failed()) return "LV2 process stopped responding";
+    return plugins_[t].error;
+}
+
+unsigned PolyphonicSession::plugin_overflows() const {
+    unsigned total = 0;
+    for (const auto& slot : plugins_) if (slot.instance) total += slot.instance->overflows();
+    return total;
+}
+
+const instrument::Lv2Parameter* PolyphonicSession::plugin_parameter(int t, int index) const {
+    const auto& slot = plugins_[t];
+    if (!slot.instance || index < 0 || size_t(index) >= slot.ports.size() || slot.ports[index] < 0) return nullptr;
+    return &slot.instance->plugin().parameters[slot.ports[index]];
+}
+unsigned PolyphonicSession::control_count(int t) const {
+    return is_plugin(t) ? tracks->parts[t].plugin_controls.size() : descriptor(t).parameter_count;
+}
+unsigned PolyphonicSession::bank(int t) const {
+    return is_plugin(t) ? tracks->parts[t].plugin_bank : control_bank(t).bank;
+}
+int PolyphonicSession::control_cc(int t, int index) const {
+    if (index < 0 || unsigned(index) >= control_count(t)) return 0;
+    return is_plugin(t) ? tracks->parts[t].plugin_controls[index].cc : control_bank(t).cc[index];
+}
+bool PolyphonicSession::control_available(int t, int index, bool automate) const {
+    if (is_plugin(t)) return plugin_parameter(t, index) != nullptr;
+    return lab_parameter_available(&seq.project, t, index) && (!automate || descriptor(t).parameters[index].automatable);
+}
+bool PolyphonicSession::cc_in_use(int slot, int index, int cc) const {
+    for (int t = 0; t < LAB_TRACKS; ++t) {
+        if (!seq.project.tracks[t].id || seq.project.tracks[t].channel != seq.project.tracks[slot].channel) continue;
+        for (unsigned i = 0; i < control_count(t); ++i)
+            if ((t != slot || int(i) != index) && control_cc(t, i) == cc + 1) return true;
+    }
+    return false;
+}
+bool PolyphonicSession::track_override(int t, int index) const {
+    const auto& cursor = track_transport.cursor(t);
+    const auto& row = track_overrides_[t];
+    return playing() && cursor.pattern && row.origin == cursor.origin && row.set[index];
+}
+float PolyphonicSession::control_value(int t, int index) const {
+    if (!control_available(t, index)) return 0;
+    if (tracks && track_override(t, index)) return track_overrides_[t].values[index];
+    const auto& cursor = track_transport.cursor(t);
+    if (tracks && playing() && cursor.has_automation[index]) return cursor.automation[index];
+    if (const auto* param = plugin_parameter(t, index))
+        return tracks->parts[t].plugin_controls[index].base.value_or(param->initial);
+    return lab_parameter_base(&seq.project, t, index);
+}
+float PolyphonicSession::control_adjust(int t, int index, float value, int steps) const {
+    if (const auto* param = plugin_parameter(t, index)) return param->adjust(value, steps);
+    const auto& d = descriptor(t).parameters[index];
+    return lab_clamp(int(value) + steps, d.minimum, d.maximum);
+}
+std::string PolyphonicSession::control_name(int t, int index) const {
+    if (const auto* p = plugin_parameter(t, index)) return p->name;
+    if (is_plugin(t)) return tracks->parts[t].plugin_controls[index].symbol;
+    return descriptor(t).parameters[index].name;
+}
+std::string PolyphonicSession::control_text(int t, int index, float value) const {
+    if (const auto* p = plugin_parameter(t, index)) {
+        for (const auto& choice : p->choices) if (choice.first == value) return choice.second;
+        if (p->toggle) return value == p->maximum ? "On" : "Off";
+        std::ostringstream text;
+        text << std::setprecision(5) << value;
+        if (!p->unit.empty()) text << ' ' << p->unit;
+        return text.str();
+    }
+    const auto& control = descriptor(t).parameters[index];
+    if (control.choices && value >= control.minimum && value <= control.maximum)
+        return control.choices[int(value) - control.minimum];
+    return std::to_string(int(value)) + (control.unit ? control.unit : "");
+}
+
+bool PolyphonicSession::pattern_control(int t, PatternId id, int step, int index, std::optional<float> value) {
+    if (!tracks || !control_available(t, index, true)) return false;
+    auto* pattern = tracks->parts[t].find(id);
+    if (!pattern || track_transport.pending_take()) return false;
+    if (value) {
+        if (!std::isfinite(*value)) return false;
+        if (const auto* param = plugin_parameter(t, index)) *value = param->clamp(*value);
+        else {
+            const auto& d = descriptor(t).parameters[index];
+            *value = lab_clamp(int(*value), d.minimum, d.maximum);
+        }
+        if (!tracks->content_room() && std::none_of(pattern->points.begin(), pattern->points.end(), [&](auto p) {
+            return p.step == step && p.parameter == index;
+        })) return false;
+    }
+    if (!pattern->point(step, index, value)) return false;
+    ++seq.revision;
+    return true;
+}
+
+void PolyphonicSession::update_player_point(int t, PatternId id, int step, int index, float value) {
+    if (!pattern_control(t, id, step, index, value)) {
+        parameter_status_ = "Automation point could not be stored";
+        return;
+    }
+    auto& c = track_transport.cursor(t);
+    if (c.active != id || !c.pattern || c.step < step) return;
+    const auto& track = seq.project.tracks[t];
+    const double now = track_transport.position();
+    const int swing = track.swing ? track.swing : seq.project.swing;
+    const auto& events = c.pattern->events;
+    c.event = std::upper_bound(events.begin(), events.end(), now,
+        [&](double tick, const auto& e) { return tick < phrase_warp(c.origin + e.tick, swing); }) - events.begin();
+    if (c.step != step) return;
+    c.automation[index] = value;
+    c.has_automation.set(index);
+    c.automation_dirty = true;
+}
+
+bool PolyphonicSession::set_control(int t, int index, float value) {
+    if (!control_available(t, index) || !std::isfinite(value)) return false;
+    if (!tracks) return set_parameter(t, index, int(value));
+    auto& cursor = track_transport.cursor(t);
+    const auto* plugin = plugin_parameter(t, index);
+    value = plugin ? plugin->clamp(value) : control_adjust(t, index, value, 0);
+    if (write_automation_) {
+        if (!playing() || !cursor.pattern) { parameter_status_ = "Play before writing"; return false; }
+        if (!control_available(t, index, true)) { parameter_status_ = "Control cannot be automated"; return false; }
+        if (control_value(t, index) == value) return true;
+        if (track_write_count_ == track_writes_.size() || track_transport.pending_take()) {
+            parameter_status_ = "Automation write queue unavailable";
+            return false;
+        }
+        track_writes_[track_write_count_++] = {t, cursor.active, cursor.step, index, value};
+        cursor.automation[index] = value;
+        cursor.has_automation.set(index);
+        cursor.automation_dirty = true;
+        parameter_status_ = "Writing automation";
+        return true;
+    }
+    if (plugin) {
+        auto& base = tracks->parts[t].plugin_controls[index].base;
+        if (base != value) { base = value; ++seq.revision; }
+    } else if (!set_parameter(t, index, int(value))) return false;
+    if (playing() && cursor.pattern && control_available(t, index, true)) {
+        auto& row = track_overrides_[t];
+        if (row.origin != cursor.origin) row.set.reset();
+        row.origin = cursor.origin;
+        row.set.set(index);
+        row.values[index] = value;
+    }
+    parameters_[t].step = -2;
+    return true;
+}
+
+bool PolyphonicSession::install(const LabProject& settings) {
+    if (!install_settings(settings)) return false;
+    for (auto& plugin : plugins_) plugin = {};
+    return true;
+}
+
+bool PolyphonicSession::install_tracks(const LabProject& settings, TrackProject project, bool reuse, int required_plugin) {
     if (!project.valid(settings)) return false;
+    std::array<PluginSlot, LAB_TRACKS> staged;
+    std::bitset<LAB_TRACKS> retained;
+    for (int t = 0; t < LAB_TRACKS; ++t) {
+        auto& part = project.parts[t];
+        if (part.engine.type != TrackType::Plugin) continue;
+        if (reuse && t != required_plugin && is_plugin(t) && tracks->parts[t].engine.plugin_uri == part.engine.plugin_uri) {
+            retained.set(t);
+            continue;
+        }
+        staged[t] = prepare_plugin(part);
+        if (t == required_plugin && !staged[t].instance) return false;
+    }
     project.prepare();
     auto prepared = std::make_unique<TrackProject>(std::move(project));
-    if (!install(settings)) return false;
+    if (!install_settings(settings)) return false;
     tracks = std::move(prepared);
+    for (int t = 0; t < LAB_TRACKS; ++t) if (!retained[t]) plugins_[t] = std::move(staged[t]);
+    for (auto& state : parameters_) state.step = -2;
     return true;
 }
 
@@ -456,7 +861,7 @@ bool PolyphonicSession::move_track(TrackId id, int delta) {
 }
 bool PolyphonicSession::set_voice_mode(TrackId id, VoiceMode mode) {
     auto* part = tracks ? tracks->find(id) : nullptr;
-    if (!part || seq.playing || part->engine.type == TrackType::Drums) return false;
+    if (!part || playing() || part->engine.type == TrackType::Drums) return false;
     if (part->voice == mode) return true;
     track_transport.panic(*tracks);
     part->voice = mode;
@@ -464,11 +869,11 @@ bool PolyphonicSession::set_voice_mode(TrackId id, VoiceMode mode) {
     return true;
 }
 
-bool PolyphonicSession::change_track_type(int slot, EngineId engine, bool discard) {
+bool PolyphonicSession::change_track_type(int slot, EngineId engine, bool discard, const std::string& uri) {
     const auto* descriptor = instrument_descriptor(engine);
-    if (!tracks || seq.playing || track_transport.pending_take() || track_transport.taking() || !descriptor ||
+    if (!tracks || playing() || track_transport.pending_take() || track_transport.taking() || !descriptor ||
         slot < 0 || slot >= LAB_TRACKS || !seq.project.tracks[slot].id) return false;
-    if (seq.project.tracks[slot].engine == engine) return true;
+    if (seq.project.tracks[slot].engine == engine && !is_plugin(slot) && uri.empty()) return true;
     auto changed = *tracks;
     auto settings = std::make_unique<LabProject>(seq.project);
     auto& t = settings->tracks[slot];
@@ -516,13 +921,14 @@ bool PolyphonicSession::change_track_type(int slot, EngineId engine, bool discar
             pattern.notes.erase(std::remove_if(pattern.notes.begin(), pattern.notes.end(),
                 [&](auto n) { return instrument_voice(descriptor, n.pitch) < 0; }), pattern.notes.end());
         }
-    } else if (!changed.assign(t.id, {track_type(t), {}}, discard)) return false;
-    return install_tracks(*settings, std::move(changed));
+    } else if (!changed.assign(t.id, {uri.empty() ? track_type(t) : TrackType::Plugin, uri}, discard)) return false;
+    return install_tracks(*settings, std::move(changed), true, uri.empty() ? -1 : slot);
 }
 
 bool PolyphonicSession::start_entry(int entry) {
     if (!tracks) return lab_start_entry(&seq, entry);
     if (seq.song_finished || !track_transport.start(*tracks, seq.project, entry)) return false;
+    clear_live();
     seq.position = seq.anchor = track_transport.position();
     seq.anchor_frame = frame_;
     seq.playing = true;
@@ -531,14 +937,25 @@ bool PolyphonicSession::start_entry(int entry) {
     return true;
 }
 
+bool PolyphonicSession::start_track_at(int t, PatternId pattern, int step) {
+    if (!tracks || seq.song_finished || seq.project.sync_mode || !track_transport.start_at(*tracks, seq.project, t, pattern, step))
+        return false;
+    clear_live();
+    seq.position = seq.anchor = track_transport.position();
+    seq.anchor_frame = frame_;
+    seq.playing = true;
+    transport_output(this, true, -1);
+    return true;
+}
+
 bool PolyphonicSession::song_ready() const {
-    return !seq.song_finished && !seq.playing && (tracks ? tracks->song && !tracks->sections.empty() :
+    return !seq.song_finished && !playing() && (tracks ? tracks->song && !tracks->sections.empty() :
         seq.project.song_mode && seq.project.entry_count && seq.armed < 0);
 }
 
 void PolyphonicSession::toggle_transport() {
     if (!tracks) { lab_transport(&seq); return; }
-    if (!seq.playing) { start_entry(0); return; }
+    if (!playing()) { start_entry(0); return; }
     track_transport.stop(*tracks);
     seq.playing = false;
     seq.entry = -1;
@@ -548,7 +965,7 @@ void PolyphonicSession::toggle_transport() {
 }
 
 int PolyphonicSession::add_track(EngineId engine, const char* name, int source) {
-    if (tracks && seq.playing) return -1;
+    if (tracks && playing()) return -1;
     const int track = lab_track_add(&seq.project, engine, name, source);
     if (track < 0) return -1;
     const auto& candidate = seq.project.tracks[track];
@@ -575,6 +992,8 @@ void PolyphonicSession::panic() {
         track_transport.stop(*tracks);
         track_transport.panic(*tracks);
         track_transport.cancel_take();
+        track_write_count_ = 0;
+        for (auto& plugin : plugins_) if (plugin.instance) plugin.instance->all_notes_off();
     }
     clear_live();
     write_automation_ = false;
@@ -615,7 +1034,10 @@ void PolyphonicSession::midi(const uint8_t* bytes, size_t count, const char* sou
 void PolyphonicSession::disconnect_midi() { queue({Event::MidiLost, 0, 0, 0}); }
 
 void PolyphonicSession::enable_midi() {
-    if (seq.project.midi) lab_midi_disconnect(&seq, &parser_);
+    if (seq.project.midi) {
+        if (tracks) track_disconnect();
+        else lab_midi_disconnect(&seq, &parser_);
+    }
     seq.project.midi ^= 1;
     ++seq.revision;
 }
@@ -635,7 +1057,8 @@ void PolyphonicSession::change_channel(int track, int channel) {
         parameter_status_ = "Channel conflicts with a CC assignment";
         return;
     }
-    lab_release_source(&seq, track, LAB_MIDI);
+    if (tracks) track_transport.release_track_source(*tracks, track, TrackTransport::Midi);
+    else lab_release_source(&seq, track, LAB_MIDI);
     ++seq.revision;
 }
 
@@ -664,7 +1087,7 @@ void PolyphonicSession::track_midi_byte(uint8_t byte) {
     for (int t = 0; t < LAB_TRACKS; ++t) {
         const auto& track = seq.project.tracks[t];
         if (!track.id || track.channel != channel) continue;
-        const bool monitor = track.engine != ENGINE_MIDI || (track.monitor && track.output[0] &&
+        const bool monitor = is_plugin(t) || track.engine != ENGINE_MIDI || (track.monitor && track.output[0] &&
                              std::strcmp(track.output, midi_input_port_.data()));
         if (kind == 0x90 || kind == 0x80) {
             int pitch = message.first;
@@ -894,7 +1317,7 @@ void PolyphonicSession::transport_output(void* context, bool playing, int entry)
 }
 
 void PolyphonicSession::midi_clock() {
-    if (!seq.playing || !seq.project.sync_mode) return;
+    if (!playing() || !seq.project.sync_mode) return;
     constexpr unsigned ticks_per_clock = PHRASE_BEAT / 24;
     const double frames_per_tick = 44100.0 * 60 / (PHRASE_BEAT * seq.project.bpm);
     while (next_clock_ * ticks_per_clock <= seq.position) {
@@ -913,7 +1336,7 @@ bool PolyphonicSession::render(int16_t* output, size_t frames, unsigned channels
             if (!tracks) lab_advance(&seq, frame_);
             else {
                 seq.frame = frame_;
-                if (seq.playing) {
+                if (playing()) {
                     seq.position = seq.anchor + (frame_ - seq.anchor_frame) *
                         (PHRASE_BEAT / (44100.0 * 60)) * seq.project.bpm;
                     const bool ended = track_transport.advance(*tracks, seq.project, seq.position);
@@ -937,8 +1360,9 @@ bool PolyphonicSession::render(int16_t* output, size_t frames, unsigned channels
                 seq.song_finished = false;
                 tail_end_ = 0;
             }
-            if (!seq.playing && !tail_end_)
-                for (int t = 0; t < LAB_TRACKS; ++t) parameters(t, -1);
+            if (tracks || (!seq.playing && !tail_end_))
+                for (int t = 0; t < LAB_TRACKS; ++t)
+                    parameters(t, tracks ? track_transport.cursor(t).step : -1);
             engine_->render_stereo(synth_left_, synth_right_, PHRASE_BLOCK);
             for (unsigned i = 0; i < PHRASE_BLOCK; ++i) {
                 synth_left_[i] *= .68f;
@@ -946,20 +1370,26 @@ bool PolyphonicSession::render(int16_t* output, size_t frames, unsigned channels
             }
             for (int t = 0; t < LAB_TRACKS; ++t) {
                 const auto& track = seq.project.tracks[t];
-                if (track.kind != TRACK_DRUM) continue;
-                active_drum(t).render(drum_, PHRASE_BLOCK);
+                auto& plugin = plugins_[t].instance;
+                if (track.kind != TRACK_DRUM && !plugin) continue;
+                if (plugin) {
+                    plugin->run(drum_, plugin_right_,
+                        {frame_, seq.position / PHRASE_BEAT, float(seq.project.bpm), playing()});
+                } else active_drum(t).render(drum_, PHRASE_BLOCK);
                 auto& mix = parameters_[t];
                 // Leave headroom for the AMY bus and ramp changes for one block.
-                const float gain = .16f * std::max(0, mix.level) / 100;
-                const float left = gain * std::min(1.0f, (100 - mix.pan) * .02f);
-                const float right = gain * std::min(1.0f, mix.pan * .02f);
+                const float gain = plugin ? (lab_sequence_audible(&seq.project, t) ? .32f * track.level / 100 : 0) :
+                    .16f * std::max(0, mix.level) / 100;
+                const int pan = plugin ? track.pan + 50 : mix.pan;
+                const float left = gain * std::min(1.0f, (100 - pan) * .02f);
+                const float right = gain * std::min(1.0f, pan * .02f);
                 const float left_step = (left - mix.left) / PHRASE_BLOCK;
                 const float right_step = (right - mix.right) / PHRASE_BLOCK;
                 for (unsigned i = 0; i < PHRASE_BLOCK; ++i) {
                     mix.left += left_step;
                     mix.right += right_step;
                     synth_left_[i] += mix.left * drum_[i];
-                    synth_right_[i] += mix.right * drum_[i];
+                    synth_right_[i] += mix.right * (plugin ? plugin_right_[i] : drum_[i]);
                 }
                 mix.left = left;
                 mix.right = right;

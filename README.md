@@ -1,10 +1,10 @@
 # ZeroAcid
 
-ZeroAcid is a keyboard groovebox for CardputerZero and desktop. It opens a blank project with bass, chords, and drums. Add AMY, Schwung, and external MIDI tracks in a 32-track project, arrange patterns into songs, automate the stereo mixer and instrument controls, and record the master to WAV.
+ZeroAcid is a keyboard groovebox for CardputerZero and desktop. It opens a blank track project with AMY bass, AMY chords, and Schwung drums. Add installed LV2 instruments or external MIDI, arrange independent patterns and chains into songs, automate controls, and record the stereo master to WAV.
 
-Press **Ctrl+O, M, Space** to play the multitrack example. **Ctrl+Y** opens Mix, and **Alt+1/Alt+2** select tracks. **Ctrl+I** opens Instrument, **Ctrl+A** opens Auto, **Ctrl+M** opens MIDI, and **Ctrl+U** opens device setup. **Esc** shows the current shortcuts. [Groovebox walkthrough and parameter reference](docs/polyphonic.md)
+Press **Ctrl+O, V, Space** for the mixed LV2 song, or **Ctrl+O, G, Space** for the built-in-engine example. **Alt+1/Alt+2** select tracks. **Ctrl+I** opens Instrument or Routing, **Ctrl+L** opens Controls, **Ctrl+Y** opens Mixer, and **Ctrl+U** opens device setup. **Esc** shows the shortcuts. [Track workspace and physical keys](docs/track-workspace.md)
 
-Open **Ctrl+O, L** to use Legacy MiniAcid scenes and press **Ctrl+J** to return. The Legacy keyboard, scene, and ajrAcid sections below describe that workflow.
+Use **Ctrl+Shift+T** for v5 Groovebox projects and **Ctrl+J** for Legacy MiniAcid scenes. Press the workspace shortcut again to return to the track workspace. [v5 Groovebox reference](docs/polyphonic.md)
 
 ## AMY Lab
 
@@ -113,7 +113,7 @@ The Legacy master format is 44,100 Hz signed 16-bit mono. Groovebox uses stereo 
 
 ## Build and package
 
-On Linux, install CMake 3.31 or newer, Ninja, GCC, and the SDL2, FreeType, libpng, libjpeg, zlib and fmt development packages. Build and run the simulator.
+On Linux, install CMake 3.31 or newer, Ninja, GCC, and the SDL2, FreeType, libpng, libjpeg, zlib, fmt, Lilv and LV2 development packages. Build and run the simulator.
 
 ```sh
 cmake --preset linux-x86-64

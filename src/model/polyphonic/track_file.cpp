@@ -2,6 +2,9 @@
 #include "track_file.h"
 #include "project_file.h"
 #include <cstring>
+#include <cmath>
+#include <limits>
+#include <locale>
 #include <iomanip>
 #include <memory>
 #include <sstream>
@@ -9,11 +12,16 @@
 
 namespace model {
 namespace {
-constexpr char header[] = "ZEROACID TRACKS 6\n";
+constexpr char header[] = "ZEROACID TRACKS 7\n";
+constexpr char legacy_header[] = "ZEROACID TRACKS 6\n";
 
 class Reader {
 public:
-    explicit Reader(FILE* file) : file_(file) {}
+    explicit Reader(FILE* file) : file_(file) { line_.imbue(std::locale::classic()); }
+    bool blob(std::vector<uint8_t>& bytes, size_t size) {
+        bytes.resize(size);
+        return std::fread(bytes.data(), 1, size, file_) == size && std::fgetc(file_) == '\n';
+    }
     bool row(const char* tag) {
         char line[1024];
         if (!std::fgets(line, sizeof line, file_) || !std::strchr(line, '\n')) return false;
@@ -43,13 +51,49 @@ private:
     std::istringstream line_;
 };
 
-bool read_parts(FILE* file, const LabProject& settings, TrackProject& p) {
+bool read_plugin(Reader& r, TrackPart& part, size_t& combined_assets) {
+    unsigned controls, properties, assets;
+    if (!r.row("plugin") || !r.fields(controls, part.plugin_bank, properties, assets) ||
+        controls > track_parameters_max || properties > 1024 || assets > 32) return false;
+    for (unsigned i = 0; i < controls; ++i) {
+        PluginControl control;
+        float value;
+        int base;
+        if (!r.row("control") || !r.fields(std::quoted(control.symbol), base, value, control.cc) ||
+            (base != 0 && base != 1) || !std::isfinite(value)) return false;
+        if (base) control.base = value;
+        part.plugin_controls.push_back(std::move(control));
+    }
+    size_t property_bytes = 0;
+    for (unsigned i = 0; i < properties; ++i) {
+        instrument::Lv2Property property;
+        unsigned size;
+        if (!r.row("state") || !r.fields(std::quoted(property.key), std::quoted(property.type), property.flags, size) ||
+            !size || size > instrument::lv2_state_max - property_bytes || !r.blob(property.bytes, size)) return false;
+        property_bytes += size;
+        part.plugin_state.properties.push_back(std::move(property));
+    }
+    size_t asset_bytes = 0;
+    for (unsigned i = 0; i < assets; ++i) {
+        instrument::Lv2Asset asset;
+        unsigned size;
+        if (!r.row("asset") || !r.fields(std::quoted(asset.name), size) ||
+            !size || size > instrument::lv2_asset_max - asset_bytes ||
+            size > 32 * 1024 * 1024 - combined_assets || !r.blob(asset.bytes, size)) return false;
+        asset_bytes += size;
+        combined_assets += size;
+        part.plugin_state.assets.push_back(std::move(asset));
+    }
+    return true;
+}
+
+bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool legacy) {
     Reader r(file);
     int song, loop;
     if (!r.row("timeline") || !r.fields(p.next_pattern, song, loop) || song < 0 || song > 1 || loop < 0 || loop > 1) return false;
     p.song = song;
     p.loop = loop;
-    size_t content = 0;
+    size_t content = 0, asset_bytes = 0;
     for (int index = 0; index < settings.track_count; ++index) {
         const int t = settings.order[index];
         auto& part = p.parts[t];
@@ -63,6 +107,11 @@ bool read_parts(FILE* file, const LabProject& settings, TrackProject& p) {
         part.voice = static_cast<VoiceMode>(voice);
         part.use_chain = chain;
         if (!r.row("drum_input") || !r.midi_map(part.drum_input)) return false;
+        if (part.engine.type == TrackType::Plugin) {
+            if (!legacy && !read_plugin(r, part, asset_bytes)) return false;
+            if (legacy) for (int cc = 0; cc < LAB_MIDI_CCS; ++cc)
+                part.plugin_controls.push_back({"legacy_cc_" + std::to_string(cc), {}, 0});
+        }
         for (int i = 0; i < patterns; ++i) {
             TrackPattern pattern;
             int notes, points;
@@ -80,10 +129,11 @@ bool read_parts(FILE* file, const LabProject& settings, TrackProject& p) {
                 pattern.notes.push_back(note);
             }
             for (int n = 0; n < points; ++n) {
-                int step, parameter, value;
+                int step, parameter;
+                float value;
                 if (!r.row("point") || !r.fields(step, parameter, value) || step < 0 || step >= track_steps_max ||
-                    parameter < 0 || parameter >= DRUM_CONTROLS || value < 0 || value > 127) return false;
-                pattern.points.push_back({uint16_t(step), uint8_t(parameter), uint8_t(value)});
+                    parameter < 0 || parameter >= track_parameters_max || !std::isfinite(value)) return false;
+                pattern.points.push_back({uint16_t(step), uint16_t(parameter), value});
             }
             part.patterns.push_back(std::move(pattern));
         }
@@ -114,6 +164,17 @@ bool read_parts(FILE* file, const LabProject& settings, TrackProject& p) {
 
 bool write_parts(FILE* file, const LabProject& settings, const TrackProject& p) {
     std::ostringstream out;
+    out.imbue(std::locale::classic());
+    out << std::setprecision(std::numeric_limits<float>::max_digits10);
+    const auto flush = [&] {
+        const auto data = out.str();
+        out.str("");
+        return std::fwrite(data.data(), 1, data.size(), file) == data.size();
+    };
+    const auto blob = [&](const auto& bytes) {
+        return flush() && std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size() &&
+            std::fputc('\n', file) != EOF;
+    };
     out << "timeline " << p.next_pattern << ' ' << p.song << ' ' << p.loop << '\n';
     for (int i = 0; i < settings.track_count; ++i) {
         const auto& part = p.parts[settings.order[i]];
@@ -123,13 +184,30 @@ bool write_parts(FILE* file, const LabProject& settings, const TrackProject& p) 
         out << "drum_input";
         for (auto input : part.drum_input) out << ' ' << int(input);
         out << '\n';
+        if (part.engine.type == TrackType::Plugin) {
+            const auto& state = part.plugin_state;
+            out << "plugin " << part.plugin_controls.size() << ' ' << part.plugin_bank << ' '
+                << state.properties.size() << ' ' << state.assets.size() << '\n';
+            for (const auto& control : part.plugin_controls)
+                out << "control " << std::quoted(control.symbol) << ' ' << control.base.has_value() << ' '
+                    << control.base.value_or(0) << ' ' << control.cc << '\n';
+            for (const auto& item : state.properties) {
+                out << "state " << std::quoted(item.key) << ' ' << std::quoted(item.type) << ' '
+                    << item.flags << ' ' << item.bytes.size() << '\n';
+                if (!blob(item.bytes)) return false;
+            }
+            for (const auto& item : state.assets) {
+                out << "asset " << std::quoted(item.name) << ' ' << item.bytes.size() << '\n';
+                if (!blob(item.bytes)) return false;
+            }
+        }
         for (const auto& pattern : part.patterns) {
             out << "pattern " << pattern.id << ' ' << pattern.steps << ' ' << pattern.notes.size() << ' '
                 << pattern.points.size() << ' ' << std::quoted(pattern.name) << '\n';
             for (auto n : pattern.notes)
                 out << "note " << n.start << ' ' << n.duration << ' ' << int(n.pitch) << ' ' << int(n.velocity) << '\n';
             for (auto a : pattern.points)
-                out << "point " << a.step << ' ' << int(a.parameter) << ' ' << int(a.value) << '\n';
+                out << "point " << a.step << ' ' << int(a.parameter) << ' ' << a.value << '\n';
         }
         for (auto e : part.chain) out << "chain " << e.pattern << ' ' << e.repeats << '\n';
     }
@@ -139,8 +217,7 @@ bool write_parts(FILE* file, const LabProject& settings, const TrackProject& p) 
         for (auto a : s.assignments) out << "assign " << a.track << ' ' << int(a.mode) << ' ' << a.pattern << '\n';
     }
     out << "end\n";
-    const auto text = out.str();
-    return std::fwrite(text.data(), 1, text.size(), file) == text.size();
+    return flush();
 }
 }
 
@@ -152,8 +229,10 @@ const char* track_file_load(const std::filesystem::path& path, LabProject& setti
     char first[64];
     LabProject candidate{};
     TrackProject timeline;
-    if (!std::fgets(first, sizeof first, file.get()) || std::strcmp(first, header)) return "Expected a v6 track project";
-    if (!lab_read_track_settings(file.get(), &candidate) || !read_parts(file.get(), candidate, timeline) ||
+    if (!std::fgets(first, sizeof first, file.get())) return "Empty track project";
+    const bool legacy = !std::strcmp(first, legacy_header);
+    if (!legacy && std::strcmp(first, header)) return "Expected a v6 or v7 track project";
+    if (!lab_read_track_settings(file.get(), &candidate) || !read_parts(file.get(), candidate, timeline, legacy) ||
         !timeline.valid(candidate)) return "Invalid track project";
     timeline.prepare();
     if (!lab_project_copy(&settings, &candidate)) return "Out of memory";

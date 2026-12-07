@@ -24,14 +24,34 @@ public:
     const instrument::Descriptor& descriptor(int track) const {
         return *instrument_descriptor(seq.project.tracks[track].engine);
     }
-    bool playing() const { return seq.playing; }
+    bool playing() const { return tracks ? track_transport.playing() : seq.playing; }
     bool install(const LabProject&);
-    bool install_tracks(const LabProject&, TrackProject);
+    bool install_tracks(const LabProject&, TrackProject, bool reuse = false, int required_plugin = -1);
+    int add_plugin(const std::string&, std::string&);
+    bool replace_plugin(int, const std::string&, bool discard, std::string&);
+    bool reset_plugin_state(int, std::string&);
+    bool save_plugin_states(TrackProject&, std::string&);
+    bool plugin_sample(int, const std::filesystem::path&, std::string&);
+    const instrument::Lv2Parameter* plugin_parameter(int, int) const;
+    std::string plugin_error(int track) const;
+    unsigned plugin_overflows() const;
+    bool is_plugin(int track) const { return tracks && tracks->parts[track].engine.type == TrackType::Plugin; }
+    unsigned control_count(int) const;
+    unsigned bank(int) const;
+    int control_cc(int, int) const;
+    bool control_available(int, int, bool automate = false) const;
+    float control_value(int, int) const;
+    float control_adjust(int, int, float value, int steps) const;
+    std::string control_name(int, int) const;
+    std::string control_text(int, int, float) const;
+    bool set_control(int, int, float);
+    bool pattern_control(int, PatternId, int step, int index, std::optional<float>);
     bool track_mode() const { return bool(tracks); }
     bool start_entry(int);
+    bool start_track_at(int slot, PatternId, int step);
     void toggle_transport();
     bool song_ready() const;
-    bool change_track_type(int slot, EngineId, bool discard);
+    bool change_track_type(int slot, EngineId, bool discard, const std::string& uri = {});
     bool rename_track(TrackId, const std::string&);
     bool move_track(TrackId, int delta);
     bool set_voice_mode(TrackId, VoiceMode);
@@ -40,6 +60,7 @@ public:
     int add_track(EngineId, const char*, int source = -1);
     bool delete_track(int slot);
     bool change_kit(int slot, EngineId);
+    bool change_track_patch(int slot, int patch, bool discard);
     void keys_for_track(uint32_t id, int note, int velocity);
     void panic();
     bool render(int16_t*, size_t, unsigned channels = 1);
@@ -80,6 +101,26 @@ public:
     LabSequencer seq{};
 
 private:
+    struct PluginSlot {
+        std::unique_ptr<instrument::Lv2Instance> instance;
+        std::vector<int> ports;
+        std::string error;
+    };
+    static PluginSlot prepare_plugin(TrackPart&);
+    bool install_settings(const LabProject&);
+    struct TrackOverrides {
+        uint64_t origin = UINT64_MAX;
+        std::bitset<track_parameters_max> set;
+        std::array<float, track_parameters_max> values{};
+    };
+    struct WritePoint { int slot; PatternId pattern; int step, index; float value; };
+    std::array<PluginSlot, LAB_TRACKS> plugins_;
+    std::array<TrackOverrides, LAB_TRACKS> track_overrides_{};
+    std::array<WritePoint, 256> track_writes_{};
+    unsigned track_write_count_ = 0;
+    bool cc_in_use(int slot, int index, int cc) const;
+    bool track_override(int slot, int index) const;
+    void update_player_point(int, PatternId, int, int, float);
     static void transport_output(void*, bool, int);
     void midi_clock();
     void midi_output(const char* port, uint32_t track, uint64_t frame,
@@ -126,7 +167,7 @@ private:
     float peak_ = 0;
     unsigned clipped_frames_ = 0;
     std::array<uint32_t, LAB_KIT_BANKS> drum_mutes_{};
-    float synth_left_[PHRASE_BLOCK]{}, synth_right_[PHRASE_BLOCK]{}, drum_[PHRASE_BLOCK]{};
+    float synth_left_[PHRASE_BLOCK]{}, synth_right_[PHRASE_BLOCK]{}, drum_[PHRASE_BLOCK]{}, plugin_right_[PHRASE_BLOCK]{};
 
     std::unique_ptr<instrument::Instrument> engine_;
     MidiBytesParser parser_{};

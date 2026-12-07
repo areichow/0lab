@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify v6 from the normal keyboard route and profile playback on the Zero."""
+"""Verify track projects from the normal keyboard route and profile playback on the Zero."""
 import argparse
 import importlib.util
 import os
@@ -49,11 +49,11 @@ with keyboard:
         trial.config.write_text(config)
     with trial.launch("tracks"):
         trial.enter()
-        trial.keys("ctrl+shift+t")
-        trial.wait(lambda: "Tracks Track project ready" in trial.log.read_text(), "track workspace")
+        trial.keys("ctrl+o", "g")
+        trial.wait(lambda: trial.log.read_text().count("Tracks Track project ready") == 2, "track workspace")
         if options.dense or options.sparse or options.physical_midi:
             trial.keys("ctrl+o", "d" if options.dense else "l" if options.sparse else "i")
-            trial.wait(lambda: trial.log.read_text().count("Tracks Track project ready") == 2, "example preset")
+            trial.wait(lambda: trial.log.read_text().count("Tracks Track project ready") == 3, "example preset")
         trial.keys("ctrl+e", "6", "ctrl+k", "h", "8", "ctrl+e", "ctrl+n", "n", *"break", "return")
         trial.keys("8", "8", "ctrl+e", "z", "d", "x", "ctrl+e", "ctrl+n", "ctrl+n", "h", "8")
         if options.dense or options.sparse:
@@ -65,7 +65,7 @@ with keyboard:
         trial.keys("ctrl+t", "a", "ctrl+s", *"oddtrack", "return")
         trial.wait(lambda: "Tracks Saved ODDTRACK" in trial.log.read_text(), "v6 save")
         snapshot = project.read_bytes()
-        assert snapshot.startswith(b"ZEROACID TRACKS 6\n")
+        assert snapshot.startswith(b"ZEROACID TRACKS 7\n")
         assert b'"Bass 64"' in snapshot and b'"Chords 128"' in snapshot and b'"Drums 15"' in snapshot
         assert b'"BREAK"' in snapshot or b'"break"' in snapshot
         assert b"chain 4 2" in snapshot
@@ -94,7 +94,7 @@ with keyboard:
     trial.capture(next(trial.wavs.glob("*.wav")))
     with trial.launch("track-reopen"):
         trial.enter()
-        trial.keys("ctrl+shift+t", "ctrl+o", "3", *"oddtrack", "return")
+        trial.keys("ctrl+o", "3", *"oddtrack", "return")
         trial.wait(lambda: "Tracks Opened ODDTRACK" in trial.log.read_text(), "v6 reopen")
         trial.keys("ctrl+s")
         trial.wait(lambda: "Tracks Saved ODDTRACK" in trial.log.read_text(), "v6 resave")

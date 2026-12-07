@@ -62,6 +62,8 @@ class DesktopKeyboard:
 
 
 class DeviceKeyboard:
+    repeat_alt = True
+
     def __enter__(self):
         self.fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
         fcntl.ioctl(self.fd, 0x40045564, 1)
@@ -83,7 +85,7 @@ class DeviceKeyboard:
             events = []
             for value, order in ((1, codes), (0, reversed(codes))):
                 events.extend(EVENT.pack(0, 0, 1, code, value) for code in order)
-                if value == 1 and combo.lower().startswith("alt+"):
+                if self.repeat_alt and value == 1 and combo.lower().startswith("alt+"):
                     events.append(EVENT.pack(0, 0, 1, codes[-1], 2))
                 events.append(EVENT.pack(0, 0, 0, 0, 0))
             os.write(self.fd, b"".join(events))
@@ -150,7 +152,11 @@ poly_edit.step_right=Right
             finally:
                 if app.poll() is None:
                     app.terminate()
-                    app.wait(timeout=8)
+                    try:
+                        app.wait(timeout=8)
+                    except subprocess.TimeoutExpired:
+                        app.kill()
+                        app.wait(timeout=5)
                 print(f"--- {label} ---\n{log.read_text()}", flush=True)
                 now = resource.getrusage(resource.RUSAGE_CHILDREN)
                 print(f"wall={time.monotonic()-start:.3f}s CPU={now.ru_utime-before.ru_utime+now.ru_stime-before.ru_stime:.3f}s peak_child_rss={now.ru_maxrss}KiB", flush=True)
@@ -169,12 +175,14 @@ poly_edit.step_right=Right
     def card(self, count):
         self.keys(*(["Alt+m"] * count))
 
-    def enter(self):
+    def enter(self, compatibility=False):
         self.wait(lambda: "Project mode: Groovebox" in self.log.read_text(),
                   "launch into Groovebox")
         self.wait(lambda: "SDL " in self.log.read_text() or "ZeroAcid engine:" in self.log.read_text(),
                   "audio open")
         time.sleep(.15)
+        if compatibility:
+            self.keys("ctrl+shift+t")
 
     def recording_ready(self):
         for path in self.wavs.glob("*.wav"):
@@ -190,14 +198,15 @@ poly_edit.step_right=Right
             assets = Path("/usr/share/zeroacid/projects")
         return assets / f"{name}.zpoly"
 
-    def capture(self, path):
+    def capture(self, path, allow_clipping=False):
         with wave.open(str(path), "rb") as wav:
             assert wav.getframerate() == 44100 and wav.getnchannels() == 2 and wav.getsampwidth() == 2
             pcm = array.array("h", wav.readframes(wav.getnframes()))
             assert sum(sample != 0 for sample in pcm) > 10000, "WAV has insufficient audio"
             peak = max(map(abs, pcm))
-            assert peak < 32767, "WAV contains clipped samples"
-            print(f"Stereo WAV {len(pcm) // 2} frames, peak {peak}", flush=True)
+            clipped = sum(sample <= -32768 or sample >= 32767 for sample in pcm)
+            assert allow_clipping or not clipped, "WAV contains clipped samples"
+            print(f"Stereo WAV {len(pcm) // 2} frames, peak {peak}, clipped samples {clipped}", flush=True)
 
 
 def inspect(project):
@@ -225,7 +234,7 @@ def inspect(project):
 def run(trial, master):
     midi = lambda *data: os.write(master, bytes(data))
     with trial.launch("create"):
-        trial.enter()
+        trial.enter(compatibility=True)
         trial.keys("3", "z", "Right", "Right", "Right", "Right", "q", "h", "s", "j", "s")
         trial.keys("a", "a", "a", "a", "2", "4", "4", "z", "b", "q", "h", "s", "j")
         trial.card(2)  # Edit -> Live -> Mix.
@@ -291,7 +300,7 @@ def run(trial, master):
         assert payload[12800:25600] in disk_pcm or payload[12800:25600] in samples[::2].tobytes()
 
     with trial.launch("reopen"):
-        trial.enter()
+        trial.enter(compatibility=True)
         if trial.physical_midi:
             trial.wait(lambda: "Polyphonic MIDI input opened: CH345:0" in trial.log.read_text(),
                        "physical MIDI adapter")
@@ -310,7 +319,7 @@ def run_dense(trial, master):
     for index, engine in enumerate(("6w6", "8w8", "9w9")):
         existing = set(trial.wavs.glob("*.wav"))
         with trial.launch("dense-" + engine):
-            trial.enter()
+            trial.enter(compatibility=True)
             trial.keys("Alt+l", "4", "Ctrl+e", "6")
             trial.card(2)
             trial.keys("f", *(["8"] * index))
@@ -344,7 +353,7 @@ def navigation(trial):
             with trial.config.open("a") as config:
                 config.write("global.previous_subpage=Alt+Z\n")
         with trial.launch(label):
-            trial.enter()
+            trial.enter(compatibility=True)
             trial.keys(next_card, previous, previous, "4")
             trial.wait(lambda: "Groove demo loaded" in trial.log.read_text(), f"{label} previous card")
             trial.keys(next_card, next_card, previous, "x",
@@ -368,7 +377,7 @@ def profile_rss(trial):
 
 def song_variation(trial):
     with trial.launch("arrange"):
-        trial.enter()
+        trial.enter(compatibility=True)
         trial.keys("Alt+l", "d")
         trial.wait(lambda: "Example song loaded" in trial.log.read_text(), "example song")
         trial.keys("Ctrl+b", "j", *"custom", "Return")
@@ -390,7 +399,7 @@ def song_variation(trial):
     for track in ("1", "3"):
         assert main.split(f"notes {track}\n")[1].split("end\n")[0] != custom.split(f"notes {track}\n")[1].split("end\n")[0]
     with trial.launch("reopen"):
-        trial.enter()
+        trial.enter(compatibility=True)
         trial.keys("Alt+z", "3", *"roundtrip", "Return")
         trial.wait(lambda: "Loaded ROUNDTRIP" in trial.log.read_text(), "reopened arrangement")
         trial.keys("Ctrl+s", "Ctrl+r")
@@ -435,7 +444,7 @@ def dense_song(trial, master):
         for path in (trial.root / "data", trial.root / "data/zeroacid", trial.project.parent, trial.project):
             os.chown(path, trial.user.pw_uid, trial.user.pw_gid)
     with trial.launch("dense-song"):
-        trial.enter()
+        trial.enter(compatibility=True)
         trial.keys("Alt+l", "3", *"roundtrip", "Return", "Ctrl+e", "Ctrl+r")
         trial.wait(lambda: "Loaded ROUNDTRIP" in trial.log.read_text(), "dense song")
         trial.keys("Ctrl+i", "g", "h")
@@ -466,7 +475,7 @@ def dense_song(trial, master):
 
 def parameters(trial, master):
     with trial.launch("parameters"):
-        trial.enter()
+        trial.enter(compatibility=True)
         trial.keys("Ctrl+u", "Ctrl+s", "Escape", "Ctrl+o", "f")
         trial.wait(lambda: "Filter Sweep loaded" in trial.log.read_text(), "open Filter Sweep")
         trial.keys("Ctrl+i", "g", "8", "h")
@@ -493,7 +502,7 @@ def parameters(trial, master):
     (recording,) = trial.wavs.glob("*.wav")
     trial.capture(recording)
     with trial.launch("reopen"):
-        trial.enter()
+        trial.enter(compatibility=True)
         trial.keys("Ctrl+o", "3", "Down", "Return", "Ctrl+s")
         trial.wait(lambda: "Saved ROUNDTRIP" in trial.log.read_text(), "browse and reopen the saved project")
         assert trial.project.read_text() == text
@@ -514,7 +523,7 @@ def drain_output(fd):
 
 def multitrack(trial, master, output_fd):
     with trial.launch("multitrack-edit"):
-        trial.enter()
+        trial.enter(compatibility=True)
         trial.keys("Ctrl+y", "n", *"lead", "Return", "k", "f", "f", "f", "7", "7", "f", "8")
         trial.keys("Alt+1", "Alt+2", "Ctrl+e", "z", "Right", "x")
         trial.keys("Ctrl+a", "h", "8")
@@ -542,7 +551,7 @@ def multitrack(trial, master, output_fd):
     assert text.index("slot 3 4 ") < text.index("slot 2 3 ")
     drain_output(output_fd)
     with trial.launch("reopen"):
-        trial.enter()
+        trial.enter(compatibility=True)
         trial.keys("Ctrl+o", "3", "Down", "Return", "Ctrl+s")
         trial.wait(lambda: "Saved ROUNDTRIP" in trial.log.read_text(), "reopened multitrack project")
         trial.wait(lambda: "Groovebox MIDI output opened" in trial.log.read_text(), "reopened output")
@@ -625,7 +634,7 @@ def profile_multitrack(trial, master, output_fd, destination, heavy):
             os.chown(path, trial.user.pw_uid, trial.user.pw_gid)
 
     with trial.launch("heavy-multitrack" if heavy else "four-local-tracks"):
-        trial.enter()
+        trial.enter(compatibility=True)
         trial.keys("Ctrl+o", "3", *"roundtrip", "Return")
         trial.wait(lambda: "Loaded ROUNDTRIP" in trial.log.read_text(), "profile project")
         trial.wait(lambda: "Groovebox MIDI output opened" in trial.log.read_text(), "profile MIDI output")

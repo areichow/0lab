@@ -4,7 +4,7 @@ Run commands from the repository root. Builds use CMake 3.31 or newer and Ninja 
 
 ## Desktop simulator
 
-Install a C/C++ compiler, CMake, Ninja, and SDL2, FreeType, libpng, libjpeg, zlib, and fmt development libraries. On Linux x86-64:
+Install a C/C++ compiler, CMake, Ninja, and SDL2, FreeType, libpng, libjpeg, zlib, and fmt development libraries. Linux also needs the Lilv and LV2 development headers, named `liblilv-dev` and `lv2-dev` on Debian. On Linux x86-64:
 
 ```sh
 cmake --preset linux-x86-64
@@ -18,7 +18,7 @@ The other desktop configure presets are `darwin-arm64` (Apple Silicon), `darwin-
 
 ## CardputerZero
 
-For a Linux x86-64 cross build, put `aarch64-linux-gnu-gcc` and `aarch64-linux-gnu-g++` on `PATH`. The `cp0-cross` preset uses the BSP sysroot at `.cache/sdk_bsp-src` and fetches it if missing. Configure, build Release, and package in one command:
+For a Linux x86-64 cross build, put `aarch64-linux-gnu-gcc` and `aarch64-linux-gnu-g++` on `PATH`. Install the same architecture-independent Lilv and LV2 development headers on the Linux cross-build host. The arm64 link uses the BSP Lilv runtime. The `cp0-cross` preset uses the BSP sysroot at `.cache/sdk_bsp-src` and fetches it if missing. Configure, build Release, and package in one command:
 
 ```sh
 cmake --workflow --preset cp0-cross-package

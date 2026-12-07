@@ -1,6 +1,6 @@
 # Keyboard commands
 
-[Groovebox shortcuts and physical-key walkthrough](docs/polyphonic.md)
+[Track workspace and physical-key walkthrough](docs/track-workspace.md) · [v5 Groovebox shortcuts](docs/polyphonic.md)
 
 ## Legacy MiniAcid
 

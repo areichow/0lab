@@ -73,7 +73,13 @@ void TrackTransport::live(const TrackProject& p, int t, Source source, int pitch
         if (take_slot_ == t && !take_armed_ && source != Sequence) take_full_ = true;
         return;
     }
-    capture(p, t, source, pitch, velocity);
+    if (source == Midi && take_slot_ == t && !take_armed_ && p.parts[t].engine.type != TrackType::Drums) {
+        if (!velocity && gates_[t].pedal && take_held_[Midi - 1][pitch] >= 0) take_pedaled_.set(pitch);
+        else {
+            take_pedaled_.reset(pitch);
+            capture(p, t, source, pitch, velocity);
+        }
+    } else capture(p, t, source, pitch, velocity);
     if (!monitor) return;
     if (p.parts[t].engine.type == TrackType::Drums) {
         if (velocity) send_(context_, LAB_ATTACK, t, pitch, velocity);
@@ -92,6 +98,11 @@ void TrackTransport::pedal(const TrackProject& p, int t, bool down) {
     auto& gates = gates_[t];
     gates.pedal = down;
     if (down) return;
+    if (take_slot_ == t && !take_armed_) {
+        for (int pitch = 0; pitch < 128; ++pitch)
+            if (take_pedaled_[pitch]) capture(p, t, Midi, pitch, 0);
+        take_pedaled_.reset();
+    }
     for (int pitch = 0; pitch < 128; ++pitch) if (gates.sustained[pitch]) {
         gates.sustained[pitch] = false;
         if (!gates.midi_down[pitch]) gates.held[Midi][pitch].count = 0;
@@ -108,7 +119,7 @@ void TrackTransport::enter(const TrackProject& p, int t, PatternId id, uint64_t 
     cursor.origin = origin;
     cursor.event = 0;
     cursor.step = id ? 0 : -1;
-    cursor.automation.fill(-1);
+    cursor.has_automation.reset();
     cursor.automation_dirty = true;
     if (take_armed_ && take_slot_ == t && take_pattern_ == id) {
         take_armed_ = false;
@@ -116,7 +127,7 @@ void TrackTransport::enter(const TrackProject& p, int t, PatternId id, uint64_t 
     }
 }
 
-bool TrackTransport::start(const TrackProject& p, const LabProject&, int section) {
+bool TrackTransport::start(const TrackProject& p, const LabProject& settings, int section) {
     if (playing_ || (p.song && (section < 0 || section >= int(p.sections.size())))) return false;
     section_origin_ = 0;
     section_ = p.song ? section : -1;
@@ -125,11 +136,37 @@ bool TrackTransport::start(const TrackProject& p, const LabProject&, int section
         section_origin_ += uint64_t(p.sections[i].steps) * p.sections[i].repeats * LAB_STEP;
     now_ = double(section_origin_);
     playing_ = true;
+    if (take_slot_ >= 0) {
+        const int swing = settings.tracks[take_slot_].swing;
+        take_swing_ = swing ? swing : settings.swing;
+    }
     for (int t = 0; t < LAB_TRACKS; ++t) {
         cursors_[t].queued = 0;
         cursors_[t].chain = -1;
     }
     assign(p, true);
+    return true;
+}
+
+bool TrackTransport::start_at(const TrackProject& p, const LabProject& settings, int slot, PatternId id, int step) {
+    const auto* pattern = p.parts[slot].find(id);
+    if (p.song || taking() || pending_take() || !pattern || step < 0 || step >= pattern->steps ||
+        !start(p, settings, 0)) return false;
+    const unsigned tick = unsigned(step) * LAB_STEP;
+    for (int t = 0; t < LAB_TRACKS; ++t) if (t != slot) cursors_[t].origin = tick;
+    enter(p, slot, id, 0);
+    auto& c = cursors_[slot];
+    c.chain = -1;
+    c.step = step;
+    for (; c.event < pattern->events.size() && pattern->events[c.event].tick < tick; ++c.event) {
+        const auto& event = pattern->events[c.event];
+        if (event.kind == TrackEvent::Point) {
+            c.automation[event.item] = event.value;
+            c.has_automation.set(event.item);
+        }
+    }
+    const auto& track = settings.tracks[slot];
+    now_ = phrase_warp(tick, track.swing ? track.swing : settings.swing);
     return true;
 }
 
@@ -174,6 +211,7 @@ void TrackTransport::track_until(TrackProject& p, const LabProject& settings, in
     auto& c = cursors_[t];
     const auto& track = settings.tracks[t];
     const int swing = track.swing ? track.swing : settings.swing;
+    if (t == take_slot_) take_swing_ = swing;
     const bool audible = lab_sequence_audible(&settings, t);
     const bool drums = p.parts[t].engine.type == TrackType::Drums;
     const auto due = [&](uint64_t tick) {
@@ -188,12 +226,13 @@ void TrackTransport::track_until(TrackProject& p, const LabProject& settings, in
             ++c.event;
             if (e.kind == TrackEvent::Point) {
                 c.automation[e.item] = e.value;
+                c.has_automation.set(e.item);
                 c.automation_dirty = true;
                 send_(context_, LAB_PARAMETERS, t, int(e.tick / LAB_STEP), 0);
             } else if (!drums) {
                 if (e.kind == TrackEvent::Release || audible)
-                    set(p, t, Sequence, e.item, e.value, true);
-            } else if (e.kind == TrackEvent::Attack && audible) send_(context_, LAB_ATTACK, t, e.item, e.value);
+                    set(p, t, Sequence, e.item, int(e.value), true);
+            } else if (e.kind == TrackEvent::Attack && audible) send_(context_, LAB_ATTACK, t, e.item, int(e.value));
         }
         const uint64_t next = c.origin + pattern.duration();
         if (!due(next)) {
@@ -271,6 +310,7 @@ bool TrackTransport::arm(const TrackProject& p, int slot, PatternId id) {
     const auto* pattern = p.parts[slot].find(id);
     if (!pattern) return false;
     take_.clear();
+    take_pedaled_.reset();
     take_.reserve(track_notes_max);
     for (auto& notes : take_held_) notes.fill(-1);
     take_slot_ = slot;
@@ -282,7 +322,7 @@ bool TrackTransport::arm(const TrackProject& p, int slot, PatternId id) {
 }
 void TrackTransport::capture(const TrackProject& p, int slot, Source source, int pitch, int velocity) {
     if (take_slot_ != slot || take_armed_ || !playing_ || source == Sequence) return;
-    const auto elapsed = uint32_t(std::clamp(now_ - take_origin_, 0.0, double(take_length_ - 1)));
+    const auto elapsed = uint32_t(std::clamp(phrase_unwarp(now_, take_swing_) - take_origin_, 0.0, double(take_length_ - 1)));
     auto& open = take_held_[source - 1][pitch];
     if (open >= 0) {
         auto& n = take_[open];
