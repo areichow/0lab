@@ -12,7 +12,7 @@ extern uint16_t *voice_to_base_osc, *osc_to_voice;
 
 /* Physical allocation includes room for gaps between the six- and eight-oscillator
    ROM patches. The project admits at most LAB_OSCS occupied oscillators. */
-enum { AMY_OSC_STORAGE = 160 };
+enum { AMY_OSC_STORAGE = 320 };
 typedef struct {
     uint16_t base;
     float cutoff, resonance, sustain, pulse, saw, feedback;

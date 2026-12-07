@@ -106,10 +106,10 @@ void PolyphonicViewModel::load(std::string_view demo) {
     auto project = std::make_unique<LabProject>();
     if (demo == "demo") lab_project_groove(project.get());
     else {
-        const bool example = demo == "example_song" || demo == "filter_sweep" || demo == "multitrack_demo";
+        const bool example = demo == "example_song" || demo == "filter_sweep" || demo == "multitrack_demo" || demo == "large_groove" || demo == "external_template" || demo == "mixed_project";
         const auto& folder = example ? examples_ : directory_;
         if (folder.empty()) { message_ = example ? "Example song unavailable" : "Project directory unavailable"; return; }
-        const char* error = poly_file_load(folder.string().c_str(), demo == "filter_sweep" ? "filter-sweep" : demo == "multitrack_demo" ? "multitrack-demo" : example ? "arrangement-demo" : typed_.c_str(), project.get());
+        const char* error = poly_file_load(folder.string().c_str(), demo == "large_groove" ? "large-groove" : demo == "external_template" ? "external-16" : demo == "mixed_project" ? "mixed-32" : demo == "filter_sweep" ? "filter-sweep" : demo == "multitrack_demo" ? "multitrack-demo" : example ? "arrangement-demo" : typed_.c_str(), project.get());
         if (error) { message_ = error; return; }
     }
     if (!app_.install_polyphonic(*project)) { message_ = "Could not prepare project instruments"; return; }
@@ -170,10 +170,10 @@ void PolyphonicViewModel::name_track() {
             const auto engine = file_ == File::NewDrum ? ENGINE_6W6 : file_ == File::NewMidi ? ENGINE_MIDI : ENGINE_AMY;
             const int track = s.add_track(engine, typed_.c_str(), file_ == File::DuplicateTrack ? selected : -1);
             if (track < 0) {
-                if (p.track_count == LAB_TRACKS) message_ = "Eight track slots are full";
+                if (p.track_count == LAB_TRACKS) message_ = "All 32 track slots are full";
                 else if (file_ == File::NewDrum || (file_ == File::DuplicateTrack && p.tracks[selected].kind == TRACK_DRUM))
-                    message_ = "Limit two drum kits, or kit unavailable";
-                else message_ = "Track exceeds voice, oscillator, or note budget";
+                    message_ = "16 internal tracks maximum; check kit resources";
+                else message_ = "Limit: 16 internal/16 MIDI, 32 voices, 208 oscs";
                 return;
             }
             select_track(s, track);
@@ -444,7 +444,7 @@ void PolyphonicViewModel::adjust(model::PolyphonicSession& s, int delta) {
 
 void PolyphonicViewModel::action(std::string_view key) {
     message_.clear();
-    if (key == "demo" || key == "example_song" || key == "filter_sweep" || key == "multitrack_demo") { load(key); return; }
+    if (key == "demo" || key == "example_song" || key == "filter_sweep" || key == "multitrack_demo" || key == "large_groove" || key == "external_template" || key == "mixed_project") { load(key); return; }
     if (confirm_ != key) confirm_.clear();
     if (key == "save" && !name_.empty()) { save(true); return; }
     if (key == "save" || key == "save_as" || key == "load") {
@@ -498,13 +498,17 @@ void PolyphonicViewModel::action(std::string_view key) {
     }
     if (key == "live") { card_ = card_ == PolyCard::Live ? PolyCard::Edit : PolyCard::Live; return; }
     if (key == "track_a" || key == "track_b" || key == "track_drums" ||
-        key == "track_next" || key == "track_previous") {
+        key == "track_next" || key == "track_previous" || key == "track_bank_next" || key == "track_bank_previous") {
         app_.with_polyphonic([&](auto& s) {
             const auto& p = s.seq.project;
             int pos = key == "track_a" ? 0 : key == "track_b" ? 1 : 2;
-            if (key == "track_next" || key == "track_previous") {
+            if (key == "track_next" || key == "track_previous" || key == "track_bank_next" || key == "track_bank_previous") {
                 const int before = lab_track_position(&p, editor_.track);
-                pos = (before + p.track_count + (key == "track_next" ? 1 : -1)) % p.track_count;
+                if (key == "track_bank_next" || key == "track_bank_previous") {
+                    const int banks = (p.track_count + 7) / 8;
+                    const int bank = (before / 8 + banks + (key == "track_bank_next" ? 1 : -1)) % banks;
+                    pos = std::min(bank * 8 + before % 8, int(p.track_count) - 1);
+                } else pos = (before + p.track_count + (key == "track_next" ? 1 : -1)) % p.track_count;
             }
             if (pos < p.track_count) select_track(s, p.order[pos]);
         });

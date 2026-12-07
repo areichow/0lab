@@ -277,20 +277,27 @@ void PolyphonicSession::resume_automation() {
     parameter_status_ = "Stored automation resumed";
 }
 
-void PolyphonicSession::set_write(bool enabled) {
-    // Called from UI, before publishing write mode to the renderer. Reserve only
-    // configured lanes of existing patterns, including subsequent song entries.
-    if (enabled) for (int i = 0; i < LAB_PATTERNS; ++i) {
+void PolyphonicSession::prepare_realtime() {
+    // Called under the host lock on UI/IO workers, never from render(). New
+    // tracks/patterns must be ready before that lock publishes the edit.
+    if (!write_automation_) return;
+    for (int i = 0; i < LAB_PATTERNS; ++i) {
         if (!seq.project.patterns[i].id) continue;
         for (int n = 0; n < seq.project.track_count; ++n) {
             const int t = seq.project.order[n];
             if (!lab_kit_reserve(lab_parameter_lane(&seq.project, t, i))) {
+                write_automation_ = false;
                 parameter_status_ = "Cannot reserve automation memory";
                 return;
             }
         }
     }
+}
+
+void PolyphonicSession::set_write(bool enabled) {
     write_automation_ = enabled;
+    prepare_realtime();
+    if (enabled && !write_automation_) return;
     clear_live();
     parameter_status_ = enabled ? "Automation write armed" : "Automation write off";
 }

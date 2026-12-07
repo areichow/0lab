@@ -143,7 +143,10 @@ public:
                 reset_session(it->first);
                 continue;
             }
-            route.queue.push_back({packet.bytes, packet.size});
+            enqueue(route, {packet.bytes, packet.size});
+            queue_peak_ = std::max(queue_peak_, unsigned(route.queue.size()));
+            if (route.queue.size() >= 96 && !route.congested) { ++congestion_; route.congested = true; }
+            if (route.queue.size() < 32) route.congested = false;
         }
         status.groove_outputs.clear();
         for (auto it = routes_.begin(); it != routes_.end();) {
@@ -171,11 +174,16 @@ public:
             } else ++it;
         }
         status.groove_output_overflows = worker_overflows_ + overflows_;
+        status.groove_output_congestion = congestion_;
+        status.groove_output_coalesced = coalesced_;
+        status.groove_output_queue_peak = queue_peak_;
     }
 
     void shutdown() {
         if (used_) {
             std::fprintf(stderr, "Groovebox MIDI worker overflows: %u\n", worker_overflows_);
+            std::fprintf(stderr, "Groovebox MIDI queue: peak=%u congestion=%u coalesced=%u DIN_bytes_per_second=3125\n",
+                         queue_peak_, congestion_, coalesced_);
             used_ = false;
         }
         if (routes_.empty()) return;
@@ -201,9 +209,37 @@ private:
         Fd fd;
         std::deque<Pending> queue;
         uint16_t channels = 0;
-        bool transport = false, wanted = false;
+        bool transport = false, wanted = false, congested = false;
+        double tokens = 30;
+        Clock::time_point replenished = Clock::now();
         Clock::time_point expires{}, retry{};
     };
+
+    void enqueue(Route& route, Pending packet) {
+        const auto status = packet.bytes[0];
+        if ((status & 0xf0) == 0xb0 && packet.bytes[1] < 120) {
+            // Preserve controller/note ordering; coalesce within the latest CC run.
+            for (auto it = route.queue.rbegin(); it != route.queue.rend(); ++it) {
+                if (it->offset || (it->bytes[0] & 0xf0) != 0xb0) break;
+                if (it->bytes[0] == status && it->bytes[1] == packet.bytes[1]) {
+                    it->bytes[2] = packet.bytes[2]; ++coalesced_; return;
+                }
+            }
+        }
+        const bool release = (status & 0xf0) == 0x80 || ((status & 0xf0) == 0x90 && !packet.bytes[2]);
+        if (release || status == 0xfc || status == 0xfa || status == 0xfb) {
+            size_t after = !route.queue.empty() && route.queue.front().offset ? 1 : 0;
+            if (release) {
+                // A release must never overtake its own queued attack.
+                for (size_t i = after; i < route.queue.size(); ++i) {
+                    const auto& old = route.queue[i];
+                    if ((old.bytes[0] & 15) == (status & 15) && old.bytes[1] == packet.bytes[1] &&
+                        ((old.bytes[0] & 0xf0) == 0x90 || (old.bytes[0] & 0xf0) == 0x80)) after = i + 1;
+                }
+            }
+            route.queue.insert(route.queue.begin() + after, packet);
+        } else route.queue.push_back(packet);
+    }
 
     void reset_session(const std::string& port) {
         pattern_.with_polyphonic([&](auto& session) { session.reset_midi_output(port.c_str()); });
@@ -227,14 +263,20 @@ private:
         if (route.fd.value < 0) return false;
         pollfd probe{route.fd.value, POLLOUT, 0};
         if (poll(&probe, 1, 0) > 0 && (probe.revents & (POLLERR | POLLHUP | POLLNVAL))) return false;
+        const auto now = Clock::now();
+        route.tokens = std::min(30.0, route.tokens + std::chrono::duration<double>(now - route.replenished).count() * 3125);
+        route.replenished = now;
         while (!route.queue.empty()) {
             auto& packet = route.queue.front();
+            const unsigned remaining = packet.size - packet.offset;
+            if (route.tokens < remaining) return true;
             const auto status = packet.bytes[0];
             if (status < 0xf0) route.channels |= 1u << (status & 15);
             else if (status == 0xfa || status == 0xfb) route.transport = true;
             const auto sent = ::write(route.fd.value, packet.bytes.data() + packet.offset, packet.size - packet.offset);
             if (sent < 0) return errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK;
             if (!sent) return true;
+            route.tokens -= sent;
             packet.offset += sent;
             if (packet.offset == packet.size) {
                 if (status == 0xfc) route.transport = false;
@@ -247,6 +289,7 @@ private:
     model::Pattern& pattern_;
     std::map<std::string, Route> routes_;
     unsigned overflows_ = 0, worker_overflows_ = 0;
+    unsigned congestion_ = 0, coalesced_ = 0, queue_peak_ = 0;
     bool used_ = false;
 };
 

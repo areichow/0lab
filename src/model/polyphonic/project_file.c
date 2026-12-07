@@ -14,6 +14,11 @@ bool lab_file_name(const char *name)
            strspn(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") == n;
 }
 
+static char track_symbol(int track) {
+    static const char symbols[] = "abcdefghijklmnopqrstuvwxyzABCDEF";
+    return track >= 0 && track < LAB_TRACKS ? symbols[track] : '?';
+}
+
 static bool row(FILE *f, char text[128])
 {
     return fgets(text, 128, f) && strchr(text, '\n');
@@ -60,7 +65,7 @@ static bool read_track(FILE *f, LabTrack *track, int t, bool poly)
         unsigned mutes;
         if (sscanf(text, "track %c %7s %7s %3d %3d %1d %2d %2d %6u %12[^\n]%n",
                    &id, kind, key, &track->patch, &track->level, &track->mute, &track->channel,
-                   &track->swing, &mutes, track->name, &used) != 10 || id != 'a' + t || !end_row(text, used)) return false;
+                   &track->swing, &mutes, track->name, &used) != 10 || id != track_symbol(t) || !end_row(text, used)) return false;
         const InstrumentDescriptor *d = instrument_by_id(key);
         if (!d || strcmp(kind, d->kind == TRACK_DRUM ? "drum" : "melody")) return false;
         track->kind = d->kind;
@@ -167,7 +172,7 @@ static bool read_bank(FILE *f, int track, const InstrumentDescriptor *d, LabCont
     unsigned bank_index;
     int used = 0;
     if (!row(f, text) || sscanf(text, "controls %c %7s %3u%n", &type, id, &bank_index, &used) != 3 ||
-        type != 'a' + track || strcmp(id, d->id) || !end_row(text, used) ||
+        type != track_symbol(track) || strcmp(id, d->id) || !end_row(text, used) ||
         bank_index >= (d->parameter_count + LAB_ENCODERS - 1) / LAB_ENCODERS) return false;
     bank->bank = bank_index;
     while (row(f, text)) {
@@ -195,7 +200,7 @@ static bool read_controls(FILE *f, LabProject *p)
 static bool read_part_kit(FILE *f, int t, const InstrumentDescriptor *d, uint8_t *base, LabKit *lane)
 {
     char text[128], heading[32];
-    snprintf(heading, sizeof heading, "part %c %s\n", 'a' + t, d->id);
+    snprintf(heading, sizeof heading, "part %c %s\n", track_symbol(t), d->id);
     return row(f, text) && !strcmp(text, heading) && read_kit(f, base, lane, d);
 }
 
@@ -402,7 +407,7 @@ static void write_notes(FILE *f, const LabPattern *pattern, int track)
 static void write_controls(FILE *f, const char *group, int track, const InstrumentDescriptor *d,
                            const uint8_t *base, const LabKit *kit)
 {
-    fprintf(f, "%s %c %s\n", group, 'a' + track, d->id);
+    fprintf(f, "%s %c %s\n", group, track_symbol(track), d->id);
     for (unsigned i = 0; base && i < d->parameter_count; ++i)
         if (base[i]) fprintf(f, "base %s %d %d\n", d->parameters[i].id, d->parameters[i].voice, base[i] - 1);
     for (int i = 0; kit && i < kit->count; ++i) {
@@ -428,7 +433,7 @@ static bool has_bank_data(const LabControlBank *bank)
 
 static void write_control_bank(FILE *f, int t, const InstrumentDescriptor *d, const LabControlBank *bank)
 {
-    fprintf(f, "controls %c %s %u\n", 'a' + t, d->id, bank->bank);
+    fprintf(f, "controls %c %s %u\n", track_symbol(t), d->id, bank->bank);
     for (unsigned i = 0; i < d->parameter_count; ++i)
         if (bank->cc[i])
             fprintf(f, "cc %s %d %d\n", d->parameters[i].id, d->parameters[i].voice, bank->cc[i] - 1);
@@ -458,7 +463,7 @@ static void write_track(FILE *f, int t, const LabTrack *track, bool poly)
     if (poly) {
         const InstrumentDescriptor *d = instrument_descriptor(track->engine);
         fprintf(f, "track %c %s %s %d %d %d %d %d %u %s\n",
-                'a' + t, track->kind == TRACK_DRUM ? "drum" : "melody", d->id,
+                track_symbol(t), track->kind == TRACK_DRUM ? "drum" : "melody", d->id,
                 track->patch, track->level, track->mute, track->channel, track->swing,
                 track->lane_mutes, track->name);
     } else {
@@ -558,7 +563,7 @@ static bool write_project(FILE *f, const LabProject *p, bool poly)
             continue;
         }
         for (int t = 0; t < LAB_INITIAL_TRACKS; ++t) {
-            fprintf(f, "notes %c\n", 'a' + t);
+            fprintf(f, "notes %c\n", track_symbol(t));
             write_notes(f, pattern, t);
         }
         for (int k = 0; k < DRUM_KITS; ++k) write_kit(f, k, NULL, &pattern->kits[k]);
@@ -568,7 +573,7 @@ static bool write_project(FILE *f, const LabProject *p, bool poly)
                 write_controls(f, "synth", t, amy_descriptor(), NULL, kit);
                 continue;
             }
-            fprintf(f, "level %c\n", 'a' + t);
+            fprintf(f, "level %c\n", track_symbol(t));
             for (int j = 0; j < kit->count; ++j)
                 fprintf(f, "point %u %u\n", kit->events[j].step, kit->events[j].value);
             fputs("end\n", f);

@@ -11,13 +11,13 @@ export ZEROACID_9W9_ASSETS="$root/third_party/schwung-9w9"
     -Ithird_party/schwung-6w6/src/dsp -Ithird_party/schwung-8w8/src/dsp -Ithird_party/schwung-9w9/src/dsp \
     tests/polyphonic-engine.cpp "$build/libzeroacid_model.a" "$build/libzeroacid_drums.a" \
     "$build/libzeroacid_amy.a" "$build/libschwung_6w6.a" "$build/libschwung_8w8.a" \
-    "$build/libschwung_9w9.a" -lm -pthread -o "$scratch/engine"
+    "$build/libschwung_9w9.a" "$build/libminiacid_engine.a" -lm -pthread -o "$scratch/engine"
 "$scratch/engine" "$scratch"
 "${CXX:-c++}" -std=c++17 -O2 -Wall -Wextra -Isrc/model -Ithird_party/miniacid/src/dsp -Ithird_party/miniacid \
     -Ithird_party/schwung-6w6/src/dsp -Ithird_party/schwung-8w8/src/dsp -Ithird_party/schwung-9w9/src/dsp \
     tests/polyphonic-parameters.cpp "$build/libzeroacid_model.a" "$build/libzeroacid_drums.a" \
     "$build/libzeroacid_amy.a" "$build/libschwung_6w6.a" "$build/libschwung_8w8.a" \
-    "$build/libschwung_9w9.a" -lm -pthread -o "$scratch/parameters"
+    "$build/libschwung_9w9.a" "$build/libminiacid_engine.a" -lm -pthread -o "$scratch/parameters"
 "$scratch/parameters" "$scratch" "${@:2}"
 cmp "$scratch/PARAMS.zpoly" "$scratch/PARAMS_REOPEN.zpoly"
 if (( $# == 3 )); then

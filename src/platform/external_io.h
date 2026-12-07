@@ -18,6 +18,7 @@ struct ExternalStatus {
     std::vector<std::string> midi_ports;
     std::vector<std::string> groove_outputs;
     unsigned groove_output_overflows = 0;
+    unsigned groove_output_congestion = 0, groove_output_coalesced = 0, groove_output_queue_peak = 0;
     std::vector<std::string> audio_sinks;
 };
 

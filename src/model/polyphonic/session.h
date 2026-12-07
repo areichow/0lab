@@ -52,6 +52,7 @@ public:
     void learn_cc(int track, int parameter);
     void clear_cc(int track, int parameter);
     void set_write(bool enabled);
+    void prepare_realtime();
     void resume_automation();
     bool writing() const { return write_automation_; }
     bool overridden(int track, int index) const;

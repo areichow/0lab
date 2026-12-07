@@ -113,3 +113,5 @@ System controls work on every card, in Legacy, and while help or a dialog is ope
 | Fn+U / Fn+I | Lower / raise physical screen brightness |
 
 Hold an adjustment key to repeat. Steps are 5 percentage points; volume is bounded to 0–100% and brightness to 10–100%. Each change reads the system value again. A brief indicator confirms the result. The `global.system_*` actions in `zeroacid.conf` accept alternate bindings; physical system keys remain reserved.
+
+In Groovebox, **Alt+1 / Alt+2** select the previous or next track and **Alt+3 / Alt+4** jump by one bank of eight. **1 / 2 / 6** select tracks 1, 2, and 3. **Ctrl+Y** opens the mixer and **H** switches between the scrolling overview and track settings. In the mixer, **G / S** toggle mute and solo, and **K / L** move the selected track without changing its identity. Open Files with **Ctrl+O** and use **G** for the 16-track groove, **E** for the 16-channel MIDI template, or **X** for the 32-track mixed project. The templates target `CH345:0`; choose a different destination on the MIDI card if needed.

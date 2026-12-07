@@ -92,7 +92,7 @@ void draw_polyphonic(IGfx& gfx, const viewmodel::PolyView& v, const platform::Ex
     const std::string state = v.recording >= 0 ? std::string("REC ") + char('A'+v.recording) :
                               v.armed >= 0 ? std::string("ARM ") + char('A'+v.armed) :
                               v.position >= 0 ? "PLAY" : "STOP";
-    std::snprintf(header, sizeof header, "%d %s%s  %s", v.track_position + 1, track.name, v.dirty ? "*" : "", state.c_str());
+    std::snprintf(header, sizeof header, "%d/%d %s%s %s", v.track_position + 1, int(v.track_count), track.name, v.dirty ? "*" : "", state.c_str());
     text(native ? 156 : 130, 6, header);
     if (v.writing) text(gfx.width()-31, 6, "WRITE");
     else if (v.wav) text(gfx.width()-31, 6, "WAV");
@@ -192,7 +192,7 @@ void draw_polyphonic(IGfx& gfx, const viewmodel::PolyView& v, const platform::Ex
                 row(i - first, line, slot == t ? colors.foreground : colors.secondary);
             }
             char meter[48];
-            std::snprintf(meter, sizeof meter, "Peak %d%%  Clip %u  %s Setup", int(v.peak * 100), v.clipped_frames,
+            std::snprintf(meter, sizeof meter, "Bank %d/%d Peak %d%% %s Setup", v.track_position / 8 + 1, (int(v.track_count) + 7) / 8, int(v.peak * 100),
                           zero_keys::label("polyphonic.field", "F").c_str());
             row(5, meter, colors.secondary);
         } else if (external) {
@@ -241,8 +241,10 @@ void draw_polyphonic(IGfx& gfx, const viewmodel::PolyView& v, const platform::Ex
                 row(i - first + 1, std::string(i == v.field ? "> " : "  ") + rows[i]);
             static const char* sync[] = {"Off", "Clock", "Clock + transport"};
             row(4, std::string("Sync  ") + sync[v.sync_mode] + (v.sync_mode ? "  " + v.sync_output : ""));
-            if (status.groove_output_overflows)
-                row(5, "MIDI output overflows " + std::to_string(status.groove_output_overflows), colors.secondary);
+            if (status.groove_output_overflows || status.groove_output_congestion)
+                row(5, "Queue " + std::to_string(status.groove_output_queue_peak) + " Busy " +
+                    std::to_string(status.groove_output_congestion) + " Lost " +
+                    std::to_string(status.groove_output_overflows), colors.secondary);
         } else {
         row(1, "> Receive channel  " + std::to_string(track.channel) + (v.shared_input ? " shared" : ""));
         if (v.instrument && v.parameter_count) {
@@ -329,7 +331,10 @@ void draw_polyphonic(IGfx& gfx, const viewmodel::PolyView& v, const platform::Ex
         row(1, v.naming ? v.name + "_" : "1 Save   2 Save As   3 Open");
         row(2, v.naming ? "Enter accept   Esc cancel" : "4 Groove demo   D Example song");
         if (!v.naming) {
-            row(4, zero_keys::label("poly_files.multitrack_demo", "M") + " Multitrack demo");
+            row(4, zero_keys::label("poly_files.large_groove", "G") + " 16-track groove  " +
+                zero_keys::label("poly_files.mixed_project", "X") + " Mixed 32");
+            row(5, zero_keys::label("poly_files.external_template", "E") + " MIDI 16  " +
+                zero_keys::label("poly_files.multitrack_demo", "M") + " Small demo");
             row(3, zero_keys::label("poly_files.filter_sweep", "F") + " Filter Sweep   " +
                 zero_keys::label("poly_files.new_project", "N") + " New   " +
                 zero_keys::label("poly_files.legacy", "L") + " Legacy");

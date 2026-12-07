@@ -178,6 +178,12 @@ int lab_track_add(LabProject *p, EngineId engine, const char *name, int source)
     if (source >= 0) engine = p->tracks[source].engine;
     const InstrumentDescriptor *d = instrument_descriptor(engine);
     if (!d) return -1;
+    int internal = 0, external = 0;
+    for (int i = 0; i < p->track_count; ++i) {
+        if (p->tracks[p->order[i]].engine == ENGINE_MIDI) ++external;
+        else ++internal;
+    }
+    if (engine == ENGINE_MIDI ? external >= LAB_EXTERNAL_TRACKS : internal >= LAB_INTERNAL_TRACKS) return -1;
     int t = 0;
     while (p->tracks[t].id) ++t;
     LabTrack track = {.engine=engine, .kind=d->kind, .patch=d->patches[0].id,
@@ -205,9 +211,10 @@ int lab_track_add(LabProject *p, EngineId engine, const char *name, int source)
     }
     unsigned channels = 0;
     for (int i = 0; i < p->track_count; ++i)
-        if (p->tracks[p->order[i]].channel) channels |= 1u << p->tracks[p->order[i]].channel;
+        if ((p->tracks[p->order[i]].engine == ENGINE_MIDI) == (engine == ENGINE_MIDI))
+            channels |= 1u << p->tracks[p->order[i]].channel;
     track.channel = 1;
-    while (channels & (1u << track.channel)) ++track.channel;
+    while (track.channel < 16 && (channels & (1u << track.channel))) ++track.channel;
     if (engine == ENGINE_MIDI) {
         if (source < 0) {
             const uint8_t defaults[] = {1, 7, 10, 74};
@@ -725,7 +732,8 @@ bool lab_project_valid(const LabProject *p)
     if (!p->track_count || p->track_count > LAB_TRACKS || !p->next_track ||
         p->sync_mode > 2 || !lab_port_valid(p->sync_output) ||
         (p->sync_mode && !p->sync_output[0])) return false;
-    unsigned slots = 0, drum_slots = 0;
+    uint32_t slots = 0, drum_slots = 0;
+    unsigned internal = 0, external = 0;
     for (int i = 0; i < p->track_count; ++i) {
         const unsigned slot = p->order[i];
         if (slot >= LAB_TRACKS || slots & (1u << slot) || !p->tracks[slot].id) return false;
@@ -734,6 +742,8 @@ bool lab_project_valid(const LabProject *p)
     for (int t = 0; t < LAB_TRACKS; ++t) {
         const LabTrack *track = &p->tracks[t];
         if (!track->id) continue;
+        if (track->engine == ENGINE_MIDI) ++external; else ++internal;
+        if (internal > LAB_INTERNAL_TRACKS || external > LAB_EXTERNAL_TRACKS) return false;
         const InstrumentDescriptor *d = instrument_descriptor(track->engine);
         const TrackKind kind = track->kind;
         if (!(slots & (1u << t)) || track->id >= p->next_track || lab_track_find(p, track->id) != t ||
