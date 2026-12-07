@@ -563,6 +563,22 @@ static void verify_external_scheduler(const char* directory) {
     assert(lab_delete_track(&seq, midi));
     assert(session->pop_midi_output(100000, packet) && packet.bytes[0] == 0x8a);
     assert(session->pop_midi_output(100000, packet) && packet.bytes[0] == 0xba && packet.bytes[1] == 123);
+    const int first = session->add_track(ENGINE_MIDI, "Shared One");
+    const int second = session->add_track(ENGINE_MIDI, "Shared Two");
+    assert(session->change_output(first, port, 11, false));
+    assert(session->change_output(second, port, 11, false));
+    session->keys(first, 74, 90);
+    session->keys(second, 74, 100);
+    session->render(pcm, PHRASE_BLOCK);
+    int joint_attacks = 0;
+    while (session->pop_midi_output(100000, packet)) joint_attacks += packet.bytes[0] == 0x9a;
+    assert(joint_attacks == 1);
+    assert(session->delete_track(first));
+    assert(!session->pop_midi_output(100000, packet));
+    session->keys(second, 74, 0);
+    session->render(pcm, PHRASE_BLOCK);
+    assert(session->pop_midi_output(100000, packet) && packet.bytes[0] == 0x8a);
+    assert(!session->pop_midi_output(100000, packet));
     std::puts("External MIDI notes, shared-pitch ownership, reconnect, CC, program, SPP, clock and panic passed");
 }
 

@@ -425,10 +425,10 @@ void PolyphonicViewModel::adjust(model::PolyphonicSession& s, int delta) {
                 const int current = found == ports.end() ? 0 : found - ports.begin();
                 if (!s.change_output(t, ports[(current + delta + size) % size].c_str(),
                                       track.send_channel, track.monitor))
-                    message_ = "MIDI destination and channel already assigned";
+                    message_ = "Invalid MIDI destination or channel";
             } else if (midi_field_ == 2) {
                 if (!s.change_output(t, track.output, 1 + (track.send_channel + delta + 15) % 16, track.monitor))
-                    message_ = "MIDI destination and channel already assigned";
+                    message_ = "Invalid MIDI destination or channel";
             } else if (midi_field_ == 3) {
                 s.change_output(t, track.output, track.send_channel, !track.monitor);
             } else if (midi_field_ == 4) {

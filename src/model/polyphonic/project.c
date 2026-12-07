@@ -672,13 +672,6 @@ bool lab_output_valid(const LabProject *p, int t)
         for (int j = 0; j < i; ++j)
             if (track->send_cc[i] == track->send_cc[j]) return false;
     }
-    if (!track->output[0]) return true;
-    for (int other = 0; other < LAB_TRACKS; ++other) {
-        const LabTrack *candidate = &p->tracks[other];
-        if (other != t && candidate->id && candidate->engine == ENGINE_MIDI &&
-            candidate->send_channel == track->send_channel &&
-            !strncmp(candidate->output, track->output, LAB_MIDI_PORT)) return false;
-    }
     return true;
 }
 

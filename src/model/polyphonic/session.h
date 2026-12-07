@@ -4,6 +4,7 @@
 #include "midi_route.h"
 #include "../../instrument/instrument.h"
 #include <array>
+#include <bitset>
 #include <cstddef>
 
 namespace model {
@@ -122,6 +123,7 @@ private:
     std::array<char, LAB_MIDI_PORT> midi_input_port_{};
     std::array<GrooveMidiPacket, 2048> midi_output_queue_{};
     unsigned midi_output_read_ = 0, midi_output_write_ = 0, midi_output_overflows_ = 0;
+    std::array<std::bitset<128>, LAB_TRACKS> output_notes_{};
     std::array<int, LAB_TRACKS> sent_program_{};
     std::array<std::array<int, LAB_MIDI_CCS>, LAB_TRACKS> sent_cc_{};
     int16_t block_[2 * PHRASE_BLOCK]{};

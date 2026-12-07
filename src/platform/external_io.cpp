@@ -236,6 +236,10 @@ private:
                     if ((old.bytes[0] & 15) == (status & 15) && old.bytes[1] == packet.bytes[1] &&
                         ((old.bytes[0] & 0xf0) == 0x90 || (old.bytes[0] & 0xf0) == 0x80)) after = i + 1;
                 }
+            } else {
+                // Keep Song Position Pointer, clock, and transport in wire order.
+                for (size_t i = after; i < route.queue.size(); ++i)
+                    if (route.queue[i].bytes[0] >= 0xf0) after = i + 1;
             }
             route.queue.insert(route.queue.begin() + after, packet);
         } else route.queue.push_back(packet);

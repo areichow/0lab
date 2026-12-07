@@ -621,16 +621,32 @@ void PolyphonicSession::change_program(int track, int program) {
 void PolyphonicSession::external_event(LabSound event, int t, int item, int velocity) {
     const auto& track = seq.project.tracks[t];
     const auto channel = track.send_channel - 1;
+    const auto shares_destination = [&](int other) {
+        const auto& candidate = seq.project.tracks[other];
+        return other != t && track.output[0] && candidate.id && candidate.engine == ENGINE_MIDI &&
+               candidate.send_channel == track.send_channel && !std::strcmp(candidate.output, track.output);
+    };
+    const auto other_owns = [&](int pitch) {
+        for (int other = 0; other < LAB_TRACKS; ++other)
+            if (output_notes_[other][pitch] && shares_destination(other)) return true;
+        return false;
+    };
     switch (event) {
     case LAB_ATTACK:
         parameters(t, lab_playing_step(&seq, t));
         activity_until_[t] = frame_ + 6615;
-        midi_output(track.output, track.id, frame_, 0x90 | channel, item, velocity);
+        output_notes_[t][item] = true;
+        if (!other_owns(item)) midi_output(track.output, track.id, frame_, 0x90 | channel, item, velocity);
         break;
     case LAB_RELEASE:
-        midi_output(track.output, track.id, frame_, 0x80 | channel, item, 0);
+        output_notes_[t][item] = false;
+        if (!other_owns(item)) midi_output(track.output, track.id, frame_, 0x80 | channel, item, 0);
         break;
     case LAB_PANIC:
+        // The sequencer has already released this track's sources. A channel-wide
+        // panic would cut off notes still owned by another track.
+        for (int other = 0; other < LAB_TRACKS; ++other)
+            if (shares_destination(other)) return;
         for (unsigned i = midi_output_read_; i != midi_output_write_; ++i) {
             auto& packet = midi_output_queue_[i % midi_output_queue_.size()];
             if (packet.track == track.id && (packet.bytes[0] & 0xf0) == 0x90) packet.size = 0;
@@ -638,7 +654,7 @@ void PolyphonicSession::external_event(LabSound event, int t, int item, int velo
         midi_output(track.output, track.id, frame_, 0xb0 | channel, 123, 0);
         break;
     case LAB_PARAMETERS: parameters(t, item); break;
-    case LAB_FREE: reset_external_parameters(t); activity_until_[t] = 0; break;
+    case LAB_FREE: output_notes_[t].reset(); reset_external_parameters(t); activity_until_[t] = 0; break;
     default: break;
     }
 }
