@@ -1,6 +1,6 @@
 # ZeroAcid
 
-ZeroAcid is a keyboard groovebox for CardputerZero and desktop. It opens a blank project with bass, chords, and drums. Add AMY, Schwung, and external MIDI tracks in an eight-slot project, arrange patterns into songs, automate the stereo mixer and instrument controls, and record the master to WAV.
+ZeroAcid is a keyboard groovebox for CardputerZero and desktop. It opens a blank project with bass, chords, and drums. Add AMY, Schwung, and external MIDI tracks in a 32-track project, arrange patterns into songs, automate the stereo mixer and instrument controls, and record the master to WAV.
 
 Press **Ctrl+O, M, Space** to play the multitrack example. **Ctrl+Y** opens Mix, and **Alt+1/Alt+2** select tracks. **Ctrl+I** opens Instrument, **Ctrl+A** opens Auto, **Ctrl+M** opens MIDI, and **Ctrl+U** opens device setup. **Esc** shows the current shortcuts. [Groovebox walkthrough and parameter reference](docs/polyphonic.md)
 
