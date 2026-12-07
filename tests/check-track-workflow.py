@@ -23,6 +23,7 @@ parser.add_argument("--zero", action="store_true")
 parser.add_argument("--dense", action="store_true")
 parser.add_argument("--sparse", action="store_true")
 parser.add_argument("--physical-midi", action="store_true")
+parser.add_argument("--midi-output", action="store_true")
 parser.add_argument("--results", type=Path)
 options = parser.parse_args()
 
@@ -33,10 +34,19 @@ master, slave = pty.openpty()
 tty.setraw(slave)
 if user:
     os.chown(os.ttyname(slave), user.pw_uid, user.pw_gid)
+if options.midi_output:
+    out, endpoint = pty.openpty()
+    tty.setraw(endpoint)
+    os.set_blocking(out, False)
+    if user:
+        os.chown(os.ttyname(endpoint), user.pw_uid, user.pw_gid)
 keyboard = workflow.DeviceKeyboard() if user else workflow.DesktopKeyboard(root, Path(__file__).with_name("polyphonic-sdl-input.c"))
 with keyboard:
     trial = workflow.Trial(root, options.binary, keyboard, user, "" if options.physical_midi else os.ttyname(slave))
     project = root / "data/zeroacid/tracks/ODDTRACK.ztrack"
+    if options.midi_output:
+        config = trial.config.read_text().replace("[external]\n", f"[external]\ndestination={os.ttyname(endpoint)}\n")
+        trial.config.write_text(config)
     with trial.launch("tracks"):
         trial.enter()
         trial.keys("ctrl+shift+t")
@@ -48,6 +58,10 @@ with keyboard:
         trial.keys("8", "8", "ctrl+e", "z", "d", "x", "ctrl+e", "ctrl+n", "ctrl+n", "h", "8")
         if options.dense or options.sparse:
             trial.keys("2", "ctrl+e", "alt+d", "alt+d", "ctrl+k", "h")
+        if options.midi_output:
+            trial.keys("ctrl+e", "ctrl+n", "ctrl+n", "ctrl+n", "m", *"out", "return")
+            trial.keys("f", "f", "8", "f", "f", "8", "8", "ctrl+e", "z", "ctrl+t", "b")
+            trial.wait(lambda: "Groovebox MIDI output opened" in trial.log.read_text(), "v6 MIDI output port")
         trial.keys("ctrl+t", "a", "ctrl+s", *"oddtrack", "return")
         trial.wait(lambda: "Tracks Saved ODDTRACK" in trial.log.read_text(), "v6 save")
         snapshot = project.read_bytes()
@@ -61,7 +75,19 @@ with keyboard:
         started = time.monotonic()
         time.sleep(.7)
         trial.keys("ctrl+=")
-        trial.wait(trial.recording_ready, "song WAV tail", timeout=24)
+        if options.midi_output:
+            midi = bytearray()
+            while not trial.recording_ready():
+                assert time.monotonic() - started < 24, "song WAV tail timeout"
+                midi.extend(workflow.drain_output(out))
+                time.sleep(.05)
+            midi.extend(workflow.drain_output(out))
+            (root / "track-midi.bin").write_bytes(midi)
+            assert 0xfa in midi and 0xfc in midi and midi.count(0xf8) >= 700, len(midi)
+            assert bytes((0x90, 48, 95)) in midi and bytes((0x80, 48, 0)) in midi
+            print(f"v6 MIDI: {len(midi)} bytes, {midi.count(0xf8)} clocks, note on/off and start/stop", flush=True)
+        else:
+            trial.wait(trial.recording_ready, "song WAV tail", timeout=24)
         print(f"Song and tail elapsed {time.monotonic() - started:.3f}s", flush=True)
         workflow.profile_rss(trial)
         trial.keys("ctrl+q", "ctrl+q")
@@ -73,7 +99,7 @@ with keyboard:
         trial.keys("ctrl+s")
         trial.wait(lambda: "Tracks Saved ODDTRACK" in trial.log.read_text(), "v6 resave")
         assert project.read_bytes() == snapshot
-        if not options.dense and not options.sparse:
+        if not options.dense and not options.sparse and not options.midi_output:
             trial.keys("ctrl+t", "p", "6", "ctrl+e", "ctrl+n", "a", "ctrl+e", "5", "space")
             if not options.physical_midi:
                 time.sleep(.25)
@@ -92,3 +118,6 @@ with keyboard:
     print(f"Track workflow passed. Results: {root}", flush=True)
 os.close(master)
 os.close(slave)
+if options.midi_output:
+    os.close(out)
+    os.close(endpoint)
