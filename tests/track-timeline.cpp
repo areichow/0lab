@@ -105,5 +105,33 @@ int main(int argc, char** argv) {
     assert(transport.advance(p, settings, 129 * LAB_STEP) && !transport.playing());
     assert(transport.start(p, settings, 1) && transport.position() == 64 * LAB_STEP);
     assert(!transport.cursor(0).active);
+    transport.stop(p);
+    assert(transport.start(copy, loaded, 0));
+    transport.stop(copy);
+    copy.song = false;
+    assert(transport.start(copy, loaded, 0));
+    transport.advance(copy, loaded, phrase_warp(900 * LAB_STEP, loaded.swing));
+    assert(transport.cursor(1).step == 900);
+    assert(transport.cursor(1).automation[AMY_PARAM_PAN] == 20);
+    transport.stop(copy);
+
+    // Track removal repairs song references without disturbing other IDs.
+    const auto drums_id = copy.parts[2].owner;
+    assert(!copy.assign(drums_id, {TrackType::Synth, {}}, false));
+    assert(copy.parts[2].patterns[0].notes.size() > 1024);
+    assert(copy.assign(drums_id, {TrackType::Synth, {}}, true));
+    assert(copy.parts[2].patterns[0].notes.empty());
+    assert(!copy.valid(loaded)); // The engine settings must change with the type.
+    copy.erase(2);
+    assert(lab_track_delete(&loaded, 2));
+    assert(copy.valid(loaded));
+    for (auto& section : copy.sections)
+        for (auto a : section.assignments) assert(a.track != drums_id);
+
+    // A rejected replacement cannot overwrite the last valid file.
+    copy.parts[1].patterns[0].steps = 1025;
+    assert(track_file_save(path, loaded, copy, true));
+    assert(!track_file_load(path, loaded, copy));
+    assert(copy.parts[1].patterns[0].steps == 1024);
     std::cout << "Track file, 1024 steps, step 900 automation, shared swing, chain queue, sections, mono and recording passed\n";
 }
