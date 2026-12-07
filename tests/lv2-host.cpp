@@ -94,6 +94,9 @@ int main(int argc, char** argv) {
     const auto path = std::filesystem::path(argv[1]) / "sine.wav";
     wave(path);
     auto sample = open(sampler);
+    Lv2State blank;
+    assert(sample->save(blank, error) && blank.assets.empty());
+    assert(sample->restore(blank, error));
     assert(sample->sample(path, error));
     run(*sample, 120, true);
     sample->note(60, 100);

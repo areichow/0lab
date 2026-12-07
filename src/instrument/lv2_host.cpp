@@ -462,7 +462,8 @@ public:
         int ends[2];
         if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, ends)) return false;
         fd_ = ends[0];
-        const int child_fd = ends[1] == 3 || ends[0] == 3 ? 4 : 3;
+        int child_fd = 3;
+        while (child_fd == ends[0] || child_fd == ends[1]) ++child_fd;
         posix_spawn_file_actions_t actions;
         int result = posix_spawn_file_actions_init(&actions);
         if (!result) {
@@ -549,6 +550,7 @@ struct Lv2Instance::Impl {
     const LV2_State_Interface* state = nullptr;
     std::filesystem::path asset_dir;
     std::string sample_request;
+    bool file_selected = false;
     LV2_URID midi_id = 0, sample_id = 0, position_id = 0, frame_id = 0, speed_id = 0,
              bpm_id = 0, beat_id = 0, bar_id = 0, bar_beat_id = 0, beat_unit_id = 0, beats_per_bar_id = 0,
              patch_set_id = 0, patch_property_id = 0, patch_value_id = 0;
@@ -898,6 +900,7 @@ bool Lv2Instance::sample(const std::filesystem::path& path, std::string& error) 
         return false;
     }
     impl_->sample_request = file.string();
+    impl_->file_selected = true;
     return true;
 }
 bool Lv2Instance::save(Lv2State& output, std::string& error) {
@@ -920,8 +923,13 @@ bool Lv2Instance::save(Lv2State& output, std::string& error) {
     }
     Lv2State prepared;
     Impl::StateContext ctx{host, prepared};
-    if (host.state->save(lilv_instance_get_handle(host.instance.get()), Impl::StateContext::store, &ctx,
-                         LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE, ctx.features.data()) || ctx.failed) {
+    const auto status = host.state->save(lilv_instance_get_handle(host.instance.get()), Impl::StateContext::store,
+        &ctx, LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE, ctx.features.data());
+    // samplv1 1.3.1 returns an error before storing any state if no sample
+    // has been selected. Its control ports still define a valid blank track.
+    const bool empty_sampler = host.info.uri == "http://samplv1.sourceforge.net/lv2" &&
+        status == LV2_STATE_ERR_UNKNOWN && !host.file_selected && prepared.properties.empty();
+    if ((status && !empty_sampler) || ctx.failed) {
         error = "LV2 state or sample could not be saved";
         return false;
     }
@@ -939,7 +947,9 @@ bool Lv2Instance::restore(const Lv2State& input, std::string& error) {
             error = "Isolated LV2 state restoration failed";
             return false;
         }
-        return impl_->restore(copy, error);
+        if (!impl_->restore(copy, error)) return false;
+        impl_->file_selected = !copy.assets.empty();
+        return true;
     } catch (const std::exception& e) {
         error = e.what();
         return false;
