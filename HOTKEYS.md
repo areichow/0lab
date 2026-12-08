@@ -1,136 +1,50 @@
-# Keyboard commands
+# ZeroAcid v2 Keyboard & Navigation Reference
 
-[Track workspace and physical-key walkthrough](docs/track-workspace.md) · [v5 Groovebox shortcuts](docs/polyphonic.md)
+The canonical control scheme and screen layouts live in:
 
-## Legacy MiniAcid
+- [docs/zeroacid-navigation-map.html](docs/zeroacid-navigation-map.html) — Canonical Key-Layer Explorer, 6 Rules, Two-Axis Spatial Chains, and Physical Hardware Constraints
+- [docs/zeroacid-screen-layouts.html](docs/zeroacid-screen-layouts.html) — Canonical 320×170 Screen Layout Studio (16 screens + 6 overlays)
 
-This is an inventory of the current source behavior, for editing during the Zero keyboard redesign. Keys are factory defaults, not a proposed layout. `+` means held modifiers; Up/Down/Left/Right are logical arrow events. Commands depend on focus, active card and modal state. Configuration can override the actions listed in `app::Hotkeys::bindings_` in `src/app/hotkeys.h`; many other commands below are hard-coded and are not covered by that registry. The desktop virtual keypad and Linux evdev paths translate physical events before dispatch; see `src/platform/linux_input.cpp`, `src/app/desktop_virtual_keypad.cpp`, and `ShortcutController::handle_key` in `src/app/app.cpp`.
+All legacy MiniAcid, v5 Groovebox, and pre-v2 Track workspace shortcut tables have been retired. See [docs/v2-implementation-plan.md](docs/v2-implementation-plan.md) for the C++ input-router state machine, per-track 4-slot FX engine, and LVGL architecture.
 
-## Global, outside modal input
+## Physical Hardware Zones (Cardputer Zero `11×4` + Shoulders)
 
-| Key | Action |
-| --- | --- |
-| Ctrl+U | Open/close external setup |
-| Ctrl+Q | Quit |
-| Ctrl+R | Start/stop master WAV recording (start requires playback) |
-| Ctrl+S | Save current scene |
-| Ctrl+P | Toggle song mode |
-| Space | Play/stop |
-| Esc | Open context help |
-| Alt+L / Alt+M; Ctrl+Up / Ctrl+Down | Previous / next card |
-| [ / ]; Ctrl+Left / Ctrl+Right | Previous / next page |
-| K / L | Tempo down / up by 5 BPM |
-| - / = | Master volume down / up |
-| 1, 2 | Toggle mute 303 A, 303 B |
-| 3, 4, 5, 6, 7, 8, 9, 0 | Toggle mute kick, snare, closed hat, open hat, mid tom, high tom, rim, clap (lane names depend on kit) |
-| Alt+I / Alt+O / Alt+P | Randomize 303 A / 303 B / drums pattern |
-| Ctrl+C / Ctrl+V | Copy / paste in pages that support it |
-| Print Screen | Save a screenshot to `~/Pictures/Screenshots` |
-| Enter | Dismiss splash; also passed to active page |
+- **Shoulders:** `Esc` (upper-left: back/cancel; **long-press ≥700 ms** triggers platform Quit to Home with dirty confirmation; **`Ctrl+Esc`** fires immediate MIDI & Audio Panic) · `Tab` (upper-right: hop split panes / top ribbon).
+- **Fixed Left Corners:** `1 / 2` (`Track − / +` across `T-01..32`, keeping the active ribbon screen).
+- **Bottom 57 px Softkey Alignment Row:** `<3` (page/bar/bank `◀`) · `4 5 6 7 8` (5 contextual softkeys directly aligned over physical keys `4–8`) · `9>` (page/bar/bank `▶`).
+- **Fixed Right Corner:** `0` (`MPC REC`: short tap `<450 ms` = toggle overdub `●DUB`; long-press `≥450 ms` = replace take `●TAKE` with optional count-in) · `⌫` (`Delete / Clear / Snapshot Back`).
 
-`MiniAcidDisplay::translateToApplicationEvent`, `_handleGlobalKeyEvent`, and `handleEvent` in `third_party/miniacid/src/ui/miniacid_display.cpp` define dispatch and precedence. Meta is also accepted for several Ctrl shortcuts in the underlying display. Ctrl+J is translated there to legacy recorder events; the application uses Ctrl+R for master recording. Ctrl+X/Z are translated to cut/undo events, principally used by Song. Help and modal input intercept keys before normal global dispatch. Some global shortcuts consume keys before page handlers, so a raw page mapping is not necessarily reachable in every context.
+## The Six Rules
 
-## Common focus and controls
+1. **Left thumb steers (`F / Z / X / C`); right thumb shapes active `[PROP]` (`K / B N M`).**
+   - Bare `F / Z / X / C` moves the 2D cursor without editing data.
+   - `B / M` adjusts the active `[PROP]` pill by `±1` fine (`GATE`, `VEL`, `PITCH`, `MICRO`, `LEN`, `REP`, `VAL`, `PAN`, `LVL`); `K / N` adjusts coarse (`±10`, octave, or bar). On `SEQ`, softkey `6:PROP` cycles the active property pill.
+2. **`1 / 2` picks track (`T-01..32`); `<3 / 9>` turns horizontal page/bar/bank; bare letters jump in 1 key.**
+   - **Track Ribbon (frequency-ordered):** `P` (`PAT`) ↔ `Q` (`SEQ`, Boot Home) ↔ `A` (`AUTO`) ↔ `E` (`ENG`) ↔ `R` (`ROUTE/FX`) ↔ `L` (`PLAY`)
+   - **Global Views & Drawers:** `T` (`TRACKS`), `I` (`MIXER`), `S` (`SONG`), `W` (`TIME` drawer), `O` (`FILES`), `U` (`SETUP`)
+   - **Local Edit Verbs:** `D` (Duplicate), `Y` (Yank/Copy), `J` (Paste), `⌫` (Delete/Clear)
+3. **`Esc` climbs out (long-press = Quit); `Ctrl+Esc` = Panic; `↵ OK` commits (`DO IT`); `Tab` hops panes.**
+   - All confirmation modals consistently map `Esc` → `CANCEL` and `Enter/Return` (`↵ OK`) → `DO IT`, blocking underlying sequencer commands while open.
+   - `Space` always starts/stops transport immediately (except inside text entry prompts).
+4. **`G` leader accepts strictly Numbers & Places (`GO:`):**
+   - Examples: `G 12` (jump to track 12), `G 3p1` (track 3, pattern 1), `G 12r` (track 12 on `ROUTE/FX`), `G p4 ↵` (live-queue pattern 4 on current track).
+   - `G G` swaps to your previous screen; `G + <3 / 9>` flips softkeys `4–8` between Ribbon (`P Q A E R`) and Global (`T I S W O`) destinations.
+5. **`V` scope selection + plain `F/Z/X/C` arrows; `Ctrl` owns Project, Clipboard, WAV & Undo.**
+   - Tap `V` (`Beat`) → `VV` (`Bar`) → `VVV` (`Pattern`), then use plain `F/Z/X/C` to adjust the selection box (`Esc` clears scope).
+   - `Ctrl+S` Save, `Ctrl+O` Files, `Ctrl+N` New Project, `Ctrl+Q` Quit, `Ctrl+R` Master WAV Record, `Ctrl+C / Ctrl+X / Ctrl+V` Clipboard, `Ctrl+Z / Ctrl+Y` Undo/Redo (including live macro moves, snapshots, and mutes).
+6. **Purple `Shift` = Music only (`[🎹 KEYB]`); Mint `Alt` = Live Console + Snapshots (`[🎛 PERF]`).**
+   - **`Shift [🎹 KEYB]`** (hardware-latched by `tca8418c` driver on `code=42`; `Esc` clears until next `42 UP`): `A..K` lower oct / Drum Pads `1–8`, `Q..I` upper oct / Drum Pads `9–16`, `Z/C` step cursor, `X` toggle Accent, `V/B` Octave `-/+`, `N` Chord-Stack, `M` Tie `+1`, `↵ OK` Audition Step.
+   - **`Alt [🎛 PERF]`** (software-latched on `code=56`: hold `≥350 ms` momentary, tap `<300 ms` one-shot, double-tap `<350 ms` lock; tap `Alt` or `Esc` to unlock):
+     - `1–8` Track Mutes (`Z–V` selects Track Bank `1–4`, `9` Unmute All, `O` Momentary vs. Latched Mute Mode, `S` Solo Mute Mode, `P` 1–8 Live Pattern Queue Mode, `L` `IMM` vs. Quantized Launch).
+     - **Synth / Melodic Tracks:** `Q/A` through `I/K` adjust the **8 vertical Macros**; `B/M` adjust BPM `-/+`; `N` Tap Tempo.
+     - **Drum Tracks:** `A..K` and `Q..I` mute the exact **16 playable Drum Pads (`1–16`)**; `O` flips `Q/A..I/K` to Kit Macros.
+     - `Alt+↵ OK` Capture Snapshot (`◈`) · `Alt+⌫` Instant Snap-Back (`↺`).
 
-`Container::handleEvent` in `third_party/miniacid/src/ui/ui_core.h`: Tab / Shift+Tab moves focus forward / backward. Focused bank and pattern bars use Left/Right to move the cursor, Enter to select (`bank_selection_bar.cpp`, `pattern_selection_bar.cpp`); Up/Down can move focus between bars and editor. Focused knobs use Up/Down to increase/decrease; combo boxes use Up/Down to change selection. The page may handle arrows before its children. Repeat behavior is filtered by `MiniAcidDisplay::canRepeat` and by individual handlers; Linux input provides software repeat when the device does not provide kernel repeat.
+## Reserved Text & Hardware Keys
 
-## 303 A and 303 B: Params card
-
-`Synth303ParamsPage::handleEvent`, `third_party/miniacid/src/ui/pages/tb303_params_page.cpp`; pairs are increase/decrease.
-
-| Key | Action |
-| --- | --- |
-| Left / Right | Previous / next focused control |
-| Up / Down | Increase / decrease focused control |
-| D or A / Z | Cutoff |
-| F or S / X | Resonance |
-| G / C | Envelope amount |
-| H / V | Decay |
-| T / Shift+T | Oscillator next / previous |
-| M / N | Toggle delay / distortion |
-
-A and S are extra increase aliases in `zero_keys.h`, not separate registered override actions. Shift handling follows translated characters and is not uniform across all controls.
-
-## 303 A and B: Output card
-
-A / Z increases / decreases synth output volume. `SynthOutputPage::handleEvent`, `tb303_params_page.cpp`.
-
-## 303 pattern editor
-
-`NotesPatternEditPage::handleEvent`, `third_party/miniacid/src/ui/pages/pattern_edit_page.cpp`, and `zero_keys::patternEdit` in `third_party/miniacid/src/ui/zero_keys.h`.
-
-| Key | Action |
-| --- | --- |
-| Arrow keys | Move step cursor, or navigate focused bank/pattern bar |
-| Q / W | Toggle slide / accent at current step, except on the pattern row where they select patterns 1 / 2 |
-| E R T Y U I | Select patterns 3–8 (Q/W select 1–2 when pattern row focused); disabled in song mode |
-| D or A / Z | Step semitone up / down; initializes a blank note from remembered note |
-| F or S / X | Step octave up / down |
-| Backspace | Clear step note |
-| Alt+D / Alt+C | Transpose pattern up / down |
-| Alt+F / Alt+V | Rotate pattern right / left |
-| Alt+R or apostrophe | Repeat first half into second half |
-| Ctrl+C / Ctrl+V | Copy / paste pattern and automation |
-
-## Drum sequencer: pattern card
-
-`DrumSequencerMainPage::handleEvent`, `third_party/miniacid/src/ui/pages/drum_sequencer_page.cpp`. Arrows move the step/voice cursor or navigate the focused bank and pattern bars; Enter toggles a hit when the grid is focused. W toggles accent except when the pattern row is focused, where it selects pattern 2. Q/E/R/T/Y/U/I select patterns 1/3–8; pattern selection is disabled in song mode. Alt+D/C move rows up/down, Alt+F/V rotate right/left, Alt+R or apostrophe repeats half; Ctrl+C/V copy/paste. The number-key bank shortcuts in the source are commented out, while global number keys mute lanes.
-
-## Drum settings card
-
-`DrumSettingsPage::handleEvent`, `drum_sequencer_page.cpp`: Left/Right focus previous/next control; A/Z drive, S/X compression, D/C sustain, F/V reverb mix, G/B reverb tail, each increase/decrease. Focused controls also have their own arrow handling.
-
-## Automation cards: bass and drums
-
-`PatternAutomationPage::handleEvent`, `DrumPatternAutomationPage::handleEvent`, and `AutomationLaneEditor::handleEvent` in `third_party/miniacid/src/ui/pages/` and `components/automation_lane_editor.cpp`. Pattern and bank bars use the common navigation above. Q/W are reserved except when the pattern row is focused; E/R/T/Y/U/I select patterns 3–8. With the lane editor focused: Left/Right move the time cursor, Up/Down change value, Alt+Left/Right jump to previous/next point, Enter toggles a point and Backspace deletes it. On the drum automation parameter selector, Enter toggles the selected lane when applicable. Review the lane editor's modifier branches when changing coarse/fine adjustment.
-
-## Song page
-
-`SongPage::handleEvent`, `third_party/miniacid/src/ui/pages/song_page.cpp`: arrows move the cursor; Shift+arrows extend selection; Alt+Up/Down adjusts the pattern or playhead at the cursor. Q/W/E/R/T/Y/U/I assign patterns 1–8, Backspace clears a pattern, M toggles song mode, and Enter toggles it when the mode button is focused. Ctrl+L toggles looping; Ctrl+C/X/V/Z copy/cut/paste/undo selections. Global Ctrl+P also toggles song mode.
-
-## Project page and dialogs
-
-`ProjectPage::handleEvent`, `third_party/miniacid/src/ui/pages/project_page.cpp`: Left/Right select Load, Save As, New; Enter activates. In Load, Up/Down selects a scene, Left/Right selects list/cancel, Enter loads or cancels, Backspace closes. In Save As, arrows move among name, randomize, save and cancel; printable characters edit the name when focused, Backspace deletes or closes depending on focus, Enter activates the focused action. Modal input is routed directly to the page before global commands except Esc; check `MiniAcidDisplay::handleEvent` when changing escape behavior.
-
-## Waveform and help
-
-`WaveformPage::handleEvent`: Up or Down cycles waveform color. Context help (`MultiPageHelpDialog::handleEvent`, `pages/help_dialog.h`) uses Left/Up for previous help frame, Right/Down for next, Esc to close. Help text is generated from both the hotkey registry and page-specific drawing, so changing a command requires updating both where applicable.
-
-## External setup overlay
-
-`ExternalSetup::handle`, `src/app/external_setup.cpp`: Ctrl+U opens/closes setup, Ctrl+S saves, Esc closes or cancels a text edit, Up/Down selects a row, Left/Right changes a value or cycles a discovered port, Enter toggles a boolean or starts/finishes text editing. In text editing, printable characters insert and Backspace deletes. Ctrl+Q remains available. Setup uses dialog remapping rules in `Hotkeys::resolve`.
-
-## Remapping notes
-
-The configurable registry rewrites matched input to factory events before page dispatch, and rejects conflicting overrides; see `Hotkeys::parse`, constructor, and `resolve`. Its collision check does not cover every hard-coded page key or alias. Global and dialog actions also restrict unmodified printable overrides. Some bindings are represented in multiple places: registry, `zero_keys.h`, page event handlers, help frames, and input translation. A redesign should audit all of those together, including Ctrl/Meta aliases, modifier-sensitive scancodes, repeat, modal precedence, and physical Zero key availability. This inventory is a source review; physical key availability and every focus path have not been independently tested.
-
-System controls work on every card, in Legacy, and while help or a dialog is open:
-
-| Physical keys | Action |
-| --- | --- |
-| Fn+A | Toggle system audio mute (once per press) |
-| Fn+S / Fn+D | Lower / raise active system output volume |
-| Fn+U / Fn+I | Lower / raise physical screen brightness |
-
-Hold an adjustment key to repeat. Steps are 5 percentage points; volume is bounded to 0–100% and brightness to 10–100%. Each change reads the system value again. A brief indicator confirms the result. The `global.system_*` actions in `zeroacid.conf` accept alternate bindings; physical system keys remain reserved.
-
-In the v5 Groovebox, **Alt+1 / Alt+2** select the previous or next track and **Alt+3 / Alt+4** jump by one bank of eight. **1 / 2 / 6** select tracks 1, 2, and 3. **Ctrl+Y** opens the mixer and **H** switches between the scrolling overview and track settings. In the mixer, **G / S** toggle mute and solo, and **K / L** move the selected track without changing its identity. Open Files with **Ctrl+O** and use **G** for the 16-track groove, **E** for the 16-channel MIDI template, or **X** for the 32-track mixed project. The templates target `CH345:0`; choose a different destination on the MIDI card if needed.
-
-
-## Independent-track editing
-
-| Keys | Action |
-| --- | --- |
-| Ctrl+Z / Ctrl+Y | Undo / redo a project edit while stopped |
-| Ctrl+C / Ctrl+V | Copy / paste a track, track configuration, or pattern in context |
-| Ctrl+B | Patterns |
-| Q / C / U / W on Patterns | Quantize / Clear / Clear Notes / Clear Automation and CC |
-| O / I on Patterns | Double / Halve |
-| T on Patterns / Ctrl+Shift+G | Change capture mode for the pattern / all patterns on the track |
-| Ctrl+Shift+Y | Mixer |
-| Ctrl+Shift+K / Ctrl+Shift+L | Decrease / increase track swing |
-| Esc / Enter in confirmations | CANCEL / DO IT |
-
-Set capture mode before creating a track with **Tab** in the name prompt or
-**Ctrl+Shift+G** in Add LV2. The [track workspace guide](docs/track-workspace.md)
-describes the timing grid, clear ranges, memory limits and copy destinations.
+- **`Sym` (`code=383`):** Reserved strictly for punctuation and symbol entry inside text prompts (`tca8418c` has no symbol bindings on `F/Z/X/C`).
+- **Hardware System Controls (`Fn`, active globally and in modals):**
+  - `Fn+A`: Toggle system audio mute (once per press)
+  - `Fn+S / Fn+D`: Lower / raise active system output volume (`5%` steps, `0–100%`)
+  - `Fn+U / Fn+I`: Lower / raise physical screen brightness (`5%` steps, `10–100%`)
+  - `Fn+H`: Context Help · `Fn+J` / `Print Screen`: Save PNG screenshot to `~/Pictures/Screenshots`

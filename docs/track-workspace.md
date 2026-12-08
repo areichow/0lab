@@ -1,129 +1,62 @@
-# Track workspace
+# ZeroAcid Track Workspace Architecture & Persistence
 
-ZeroAcid launches directly into Steps with a blank independent-track project. **Ctrl+O, V** opens the mixed song, then **Space** auditions it. Use **Ctrl+O, G** for the 15-step 6W6, 64-step AMY bass and 128-step AMY chords example. The bass chain plays 64, 9 and 9 steps. Use **Ctrl+Shift+T** for v5 Groovebox projects and **Ctrl+J** for Legacy MiniAcid scenes.
+ZeroAcid launches directly into **SEQ `[Q]`** with an independent 32-track project. All physical controls, modifier layers, and 320×170 screen layouts follow the canonical specs:
 
-| Task | Keys on the Zero |
-| --- | --- |
-| Select a track | **Alt+1 / Alt+2** select adjacent tracks. **Alt+3 / Alt+4** jump eight-track banks. **1, 2, 6** select the first three. |
-| Open track pages | From Steps, **Ctrl+Fn+F** (Ctrl+Up) goes to Automation. **Ctrl+Fn+X** (Ctrl+Down) goes to Patterns, then Chain, Instrument or Routing, Controls, Mixer, Song and Files. The desktop uses Ctrl+Up/Down. The configurable default aliases are **Ctrl+K/N** and **Alt+L/M**. **Ctrl+E** returns to Steps. |
-| Edit and audition | **A/D** move one step, **S/Shift+S** move a bar, and **Alt+A/D** jump 128 steps. The Z-through-P note layout toggles notes at the cursor. Hold chords by entering several pitches at the same step. **F, 7/8** set upcoming note velocity or gate length. **H/J** copy/paste a bar. **Alt+F/V** rotate. **Enter** switches between editing and live keys. **Ctrl+Enter** auditions from the cursor in stopped Pattern mode with MIDI sync off. Earlier automation is in effect. Other tracks launch from their own beginning. |
-| Make patterns | On Patterns, **N** creates, **J** duplicates, **R** renames, and **K/L** reorder. **7/8** change length by one step, **Shift+7/8** by sixteen. **B** trims to the last cursor step. **A/D** select for editing. **Enter** launches or queues the selected pattern, and **X** cancels the queue without changing playback. |
-| Make a chain | On Chain, **H** appends the Edit pattern and **G** replaces the current reference with it. **A/D** select entries, **7/8** change repeats, **K/L** reorder, and **Backspace** removes. **Enter** enables chain launch in Pattern mode. |
-| Edit a song | **Ctrl+T** opens Song. **H** adds a section, **A/D** select it, **F** chooses duration or repeat count, **7/8** change the value. For the selected track, **G** cycles Stop, Restart pattern, Restart chain when available, and Continue. **B** assigns the Edit pattern directly. **Enter** starts from the selected section. **Y** toggles song loop. |
-| Record | In Pattern mode, select the track and its Edit pattern, press **5**, confirm replacement if prompted, and start playback with **Space** if stopped. Capture runs for one pattern cycle. Notes still held at the end are closed at that boundary. The completed take starts sounding at the next launch boundary of that pattern after preparation. Other tracks keep playing. While the take is armed or queued, press **5** to cancel it. Stopping publishes a completed take immediately. **Ctrl+R** records the stereo master, including a one-second tail when started from a stopped, nonlooping song. |
-| Change track settings | On Instrument/Routing use **N/D/M** to create synth, drum or MIDI tracks, **R** to rename, **K/L** to reorder, and **Backspace** to delete. **V** changes Mono/Poly on a melodic track. **X** proposes a type change. Confirm the replacement if it would discard incompatible content. **Ctrl+G/H** mute or solo the selected track. |
-| Add or assign an LV2 instrument | **Ctrl+I, P** opens Add LV2. **Ctrl+I, B** opens the same browser for the selected track. Use **A/D** to browse by name, **F** to scroll requirements or the URI, and **Enter** to select. A replacement dialog shows whether incompatible automation and state will be removed. On the LV2 instrument page, **7/8** changes receive channel, **U** enters a sample path where supported, and **Z** resets the instrument state or retries an unavailable assignment. |
-| Edit controls | **Ctrl+L** opens Controls. **A/D** select the control, **K/L** change the eight-control encoder bank, and **7/8** edit. **H** learns a MIDI CC on the receive channel, **Backspace** clears that binding, and **R** resets the stored base. **Ctrl+Shift+Y** opens the track mixer. **Ctrl+U** opens shared MIDI and device setup. |
-| Automate | From Steps press **Ctrl+Fn+F** or **Ctrl+K**. Move the step cursor with **A/D**, cycle parameters with **G/Shift+G**, add with **H**, adjust with **7/8**, and remove with **Backspace**. For a live pass, start playback and use **Ctrl+W** to arm writing, then move a learned CC, encoder, or control on **Ctrl+L**. **Ctrl+W** ends writing and **Ctrl+X** clears temporary overrides. |
-| Save and reopen | **Ctrl+S** saves. **Ctrl+O, 2** saves a new copy. **Ctrl+O, 3**, name, **Enter** reopens. The files are `.ztrack` under ZeroAcid's data directory. |
-| Load the examples | **Ctrl+O, G** loads the odd-length song. **D** loads dense 1024-step patterns, **L** loads the sparse 1024-step fixture, and **I** loads the MC-101 receive setup. **N** starts a blank track project. **V** loads the mixed LV2 song. |
+- [Navigation & Control Map v2](zeroacid-navigation-map.html)
+- [320×170 Screen Layout Studio v2](zeroacid-screen-layouts.html)
+- [v2 Architecture & Phased Implementation Spec](v2-implementation-plan.md)
 
-The examples have an explicit 64-step Opening followed by a 65-step Continue section. Continue carries a track's phase and held sequence events across the section boundary. Starting directly on a Continue section without prior material leaves that track silent. A restart or stop assignment cuts outgoing sequenced gates at the section boundary, including gates scheduled beyond the cut by swing. Independently held live notes remain held. Song length is independent of individual pattern lengths. The Song page displays the current section's length, repeat count and assignment for the selected track.
+Legacy MiniAcid scenes (`.adv` / `.json`) and `.zpoly` projects remain loadable for compatibility via **FILES `[O]`** (`Ctrl+O`), while native Track Workspace saves use `.ztrack` under `$XDG_DATA_HOME/zeroacid/tracks/` (default `~/.local/share/zeroacid/tracks/`).
 
-Mono uses last-held-note priority across the sequencer, keyboard and MIDI. Chord tones at the same musical tick arrive in ascending pitch order, leaving the highest pitch on top. Releasing a newer pitch restores the latest surviving pitch and its velocity. A shared pitch stays held while any source owns it. MIDI sustain holds the MIDI source until pedal up. Mono retriggers when the sounding pitch changes. The engine's allocation is separate, and switching voice mode preserves the stored polyphonic data. No current Track workspace engine advertises a native legato transition.
+---
 
-## Capture and pattern actions
+## Navigation & Core Editing Model
 
-Choose the track's default capture mode with **Tab** in the track name prompt or
-**Ctrl+Shift+G** in Add LV2. **Ctrl+Shift+G** changes the default and all existing
-patterns. **T** on Patterns changes only the selected pattern. These actions
-change future capture. They leave existing notes, automation and CC positions
-intact. Quantized capture snaps to sixteenths and gives melodic notes a minimum
-one-step gate. Unquantized capture preserves each accepted note-on, note-off,
-velocity, control write and MIDI CC 0–119. A recorded lane replaces points for
-that lane only. A notes-only take preserves the existing point lanes. A take
-containing only controls or CC preserves existing notes. Note-ons of the same
-pitch pair with releases in arrival order. Playback shares a sounding gate for
-overlapping instances of one pitch. Sustain is stored as CC 64 and the actual
-note-off stays at the captured position.
+- **Track Ribbon (`P Q A E R L`):**
+  - `PAT [P]` — 8 pattern banks (`A–H`, up to 32 patterns/track) and ordered track chain with repeat counts.
+  - `SEQ [Q]` — Track sequencer (Home). Supports three track-appropriate views: **`POLY SEQ`** (piano roll + chord stacks + micro-timing), **`MONO SEQ`** (16-step Pitch, Octave, Slide, Accent for any mono synth, LV2, or MIDI track), and **`DRUM SEQ`** (16-lane named drum matrix + accent + odd-length loop wall `║`).
+  - `AUTO [A]` — Parameter & MIDI CC 0–119 automation step bars and timed point list.
+  - `ENG [E]` — Track sound engine controls, top Voice/Port-Group Scope Strip (`Tab` toggles Scope Strip ↔ 2×4 parameter grid; `<3/9>` pages within group), LV2 asset loading, or external MIDI output summary.
+  - `ROUTE / FX [R]` — 3-page signal-path hub (`<3/9>` switches pages): Pg 1 **4-Slot Insert FX Chain**, Pg 2 **8-Macro / Grove 8Encoder Map**, Pg 3 **MIDI & 16-Pad Drum Note Map I/O**.
+  - `PLAY [L]` — Fullscreen live chromatic/scale keyboard (`A..K` / `Q..I`) or 16-pad drum matrix.
+- **Global Screens (`T I S W O U`):** `TRACKS [T]` (32-track overview + type/name/order), `MIXER [I]` (8-channel console across banks `01-08`..`25-32`, `F/X` hops Pan ↔ Level fader per strip), `SONG [S]` (64-section arrangement), `TIME [W]` (overlay drawer for BPM, Swing, Metro, Count-In, Launch Quantize), `FILES [O]`, and `SETUP [U]`.
+- **Decoupled Play vs. Edit Pattern (`▶` vs. `ED:`):** Selecting a pattern on `PAT [P]` moves the `ED:` cursor independently of `▶` playback, allowing silent editing of `ED:A2` while `▶A1` loops cleanly; launching `ED:A2` respects Launch Quantize (`IMM` / `BEAT` / `BAR`).
 
-The raw MIDI reader receives bytes with no driver-provided event timestamps.
-The producer assigns the completed message to the start of the **256-frame
-render block** where it consumes the bytes. The reader polls at roughly 2–5 ms
-intervals, and multiple messages read together can share a timestamp. At
-44.1 kHz, the block interval is **5.805 ms**. Capture follows the producer
-clock, which leads speaker presentation by the buffered audio and device
-latency. The file stores integer ticks at 96,000 per beat, about 5.2 µs per
-tick at 120 BPM. This finer unit avoids additional musical-step rounding.
-Tempo edits preserve the last frame/tick anchor. Swing changes take effect
-at the next two-sixteenth boundary, and capture inverts the swing in force
-for each event. Timing matches replay at the corresponding swing phase and
-with the same tempo/swing changes. Global or track swing changes outside
-that schedule reshape the positions of patterns that follow track swing.
-An odd-length loop can start on alternating halves of the absolute swing pair.
+---
 
-Open **Patterns** with **Ctrl+B**.
+## Musical Timing, Mono Policy, and Capture
 
-- **Q** opens Quantize. **F** selects a field and **7/8** changes it. Choose
-  quarter, eighth, sixteenth, thirty-second or their triplets, and a strength
-  of 0–100%. The default moves starts and keeps audible gate lengths where
-  they fit. Enable ends to quantize both edges. The command snaps automation
-  and CC points as well. It compares target distances in audible time and
-  moves each position by the selected fraction.
-- **Current track swing** uses the track swing grid measured from a fresh
-  pattern launch and plays through the track's swing. **Straight** or
-  **Selected swing** converts the pattern to a fixed playback clock and
-  bakes the chosen grid into the recorded ticks. Subsequent track swing
-  changes leave those patterns alone. Apply Current track swing to return to
-  track swing. Strength zero leaves the timing mode and data alone.
-- A tie chooses the earlier grid position. Starts stay on a grid point before
-  the endpoint. Ends can use the endpoint and keep a positive gate. An
-  overhanging gate is clipped. Every colliding note and point is kept.
-  At the same time and lane, points keep insertion order and the last value
-  applies. A 100% quantize to the same grid is idempotent.
-- **C**, **U**, and **W** open the same Clear dialog with both controls, Notes
-  only, or Automation & CC only enabled. The initial range is the whole
-  pattern. **F** selects a control or endpoint, **G** cycles bar, beat and
-  thirty-second adjustment, and **7/8** adjusts it. Positions are bar, beat,
-  and subdivision, starting at 1. Clear removes note starts and points at or
-  after Start and before End. The preview counts both classes. In playback,
-  parameter automation is recalculated from the last surviving point or base.
-- **O** doubles the length and duplicates events at the old length offset,
-  with gates clipped to the end of each copy. The command checks length and
-  capacity before editing. **I** halves, rounding up to a whole step,
-  removing later starts and points, and clipping crossing gates. **B** trims
-  to the cursor. Backspace deletes the selected pattern and its references.
-  Removing the only pattern is disallowed.
-- **Esc CANCEL** closes a confirmation. **Enter DO IT** runs it. Clear and
-  Quantize also work while playing. Stop for structural edits and history.
-  While a confirmation is open, its keys do not launch or edit the sequencer.
+- **Ticks & Render Quantum:** Stored event positions use integer ticks at **`96,000` ticks per beat** (`LAB_STEP = 24,000` ticks per sixteenth, `PHRASE_BEAT = 96,000`). The audio producer renders in **`256`-frame blocks** at **44,100 Hz** (`5.805 ms` per block).
+- **Mono Policy & Universal `MONO SEQ`:**
+  - `MONO SEQ` uses ZeroAcid's universal `TrackNote` model: **Accent** = `velocity >= 100`, **Slide** = overlapping gate past the next step onset.
+  - Across sequencer, `[🎹 KEYB]`, and MIDI input, Mono tracks use last-held-note priority (chord tones arriving on the same tick sort ascending, leaving the highest pitch on top; releasing a newer pitch restores the newest surviving held pitch and velocity; MIDI CC 64 sustain holds MIDI ownership until pedal up).
+- **Swing & Song Sections:**
+  - Track swing overrides global swing; changes take effect at the next two-sixteenth boundary, and unquantized capture inverts the active swing phase so replay matches the performance. Odd-length loops preserve continuous phase across swing pairs.
+  - Song sections (`64` max) specify per-track `Stop`, `Restart pattern`, `Restart chain`, or `Continue` (preserving phase and held sequence events across arbitrary section lengths; independent live keys stay held). Restart/Stop cuts sequenced gates cleanly at the section boundary.
+- **Recording (`0` MPC Rec & MIDI Clock):**
+  - Tap `0` for `●DUB` live overdub or long-press `0` for `●TAKE` cycle replacement (respecting Count-In from `TIME [W]`).
+  - Notes held across the cycle boundary close cleanly on completion. Quantized capture snaps to sixteenths (minimum 1-step gate); unquantized capture preserves exact block-aligned note-on, note-off, velocity, control writes, and CC 0–119. A recorded lane replaces only points on that lane.
+  - Master WAV recording (`Ctrl+R`) writes 44,100 Hz S16 stereo PCM (`~/.local/share/zeroacid/recordings/`), capturing a ~1 s reverb/release tail when started from a stopped non-looping song.
 
-## History and clipboard
+---
 
-**Ctrl+Z** undoes and **Ctrl+Y** redoes. Help shows both action names and the
-clipboard type. A completed take is one operation. Repeated adjustments
-to the same field and continuous controller changes group within a 450 ms
-pause. Save records the current history position, so an undo or redo to
-that position clears the dirty marker. A new edit discards the redo branch,
-and opening a project starts a fresh history. The history retains up to
-32 edits within a 128 MiB document snapshot budget. Large embedded samples
-reduce the available depth. Playback event lists are rebuilt on restore
-and excluded from the history budget. Track and pattern identity allocators
-remain monotonic across history branches.
+## Quantize, Clear, and Confirmation Rules
 
-**Ctrl+C** on Steps or Mixer copies the full selected track. On Instrument,
-Routing, Plugin, or Controls it copies configuration only. Paste either on
-Steps or Mixer to make a new track. Configuration paste starts with an empty
-pattern. Receive channel is assigned to a free channel when the copied one is
-occupied. Plugin state and embedded samples are copied by value. Patterns and
-chain references get fresh identities. Song sections keep their existing
-assignments. On Patterns, **Ctrl+C** copies the selected pattern and
-**Ctrl+V** pastes it onto the selected track after checking notes, automation,
-and bank capacity. The clipboard owns its data and survives source deletion.
-In a name or path prompt, Ctrl+C/Ctrl+V operate on text instead.
+- **Quantize:** Supports `1/4`, `1/8`, `1/16`, `1/32` and triplets (`1/4T..1/32T`), `0–100%` strength, start-only or start+end movement, and timing conversion between **Current track swing**, **Straight grid**, or **Selected swing (50–75%)**. Zero strength preserves existing ticks and timing mode; `100%` quantize on the same grid is idempotent.
+- **Clear & Scoped Edits (`V / VV / VVV`):** Clear dialogs target Notes only, Automation & CC only, or both across Bar/Beat/`1/32` bounds (`[First, End)` exclusive), previewing exact affected note and automation counts before execution.
+- **Standard Confirmation Contract:** Every destructive operation, project discard, and Quit with unsaved changes opens the modal using `Esc` → **`CANCEL`** and `Enter/Return` (`↵ OK`) → **`DO IT`**, displaying operation, target, scope, and consequential data loss while blocking underlying sequencer keys.
 
-## Interfaces for the next UI
+---
 
-- `TrackProject`, `TrackPart`, `TrackPattern`, `ChainEntry`, and `SongSection` in `track_project.h` define the document. Stable track and pattern IDs own edits and references, including after list reordering. Track type and voice mode are separate from the built-in engine assignment in `LabTrack`. A plugin assignment carries an instrument URI.
-- `TrackProject` supplies pattern creation, deletion, renaming, ordering, assignment validation and chain/section edits. `PolyphonicSession` supplies instrument-aware track creation, deletion, rename, reorder, voice-mode changes and validated engine changes. Structural edits in the current UI are stopped operations. Step, bar, pattern and track selection belong to the view model. `track_pages` supplies the track-dependent page list.
-- `TrackTransport` owns active and queued IDs, the local step, loop/chain repeat cursor, live source gates, and recording. It reads prepared event lists, with absolute swing and one tempo anchor. At pattern end it releases sequence gates and resets automation to base values before processing incoming events. It does not walk every stored note on every audio block.
-- `track_file.h` owns track-file validation and atomic save/reopen. Only actual notes and points allocate pattern content storage. Caps are 32 patterns per track, 64 chain entries per track, 64 song sections, 8,192 notes and 4,096 automation points per pattern and 262,144 combined notes/points per project. v7 adds stable LV2 symbols, float values and state. v8 stores timed automation and CC, capture modes, and the playback timing flag. v6 and v7 open directly, default to unquantized capture and upgrade on save. v5 opens in the compatibility workspace.
-- The MC-101 example listens on channels 1–4 with 6W6 drums on channel 4. It maps the eight pitches observed on this device (63, 73, 68, 75, 72, 70, 82, 84) to the eight kit lanes in catalog order. The mixed LV2 example uses the same channel-4 mapping. Their output and forwarding are off. The mappings are saved in track projects.
+## History, Clipboard, and Capacities
 
-## LV2 controls and project assets
-
-A plugin track identifies the instrument by URI and each control by its LV2 port symbol. Saved values use 32-bit floating point. The runtime catalog supplies range, unit, group, logarithmic, integer, toggle and scale-point information. CC input and encoder turns use the same parameter operation as Controls. Automation holds its most recent point value until the next point, with updates at the same render-block resolution as notes. The producer applies each block's control values before delivering its ordered MIDI to the plugin. The block interval is 5.805 ms. Mono note policy belongs to the track and uses note release/retrigger.
-
-For samplv1, use **Ctrl+I, U**, type the path to a readable sample, and press **Enter**. Once loading completes, save the named project. ZeroAcid embeds files provided through LV2 state path mapping in the .ztrack file, up to 8 MiB per instance and 32 MiB per project. On reopen, the host materializes them in a private temporary directory for that instance and removes the copies when it closes. Moving the .ztrack file carries those samples with it. Share only audio files that you have permission to redistribute. The host preserves a missing plugin or asset assignment, along with its notes, controls, routing, and saved state. The instrument page shows the reason and the other tracks remain playable.
-
-Plugins that store proprietary file references inside opaque state can require separate assets. The host embeds files that plugins publish through standard state path mapping. Native plugin windows and a preset browser are outside this release. [Installed targets, host features and process boundaries](zero-lv2-inventory.md)
+- **Undo / Redo (`Ctrl+Z` / `Ctrl+Y`):** Retains up to **32 edits** within a **128 MiB** snapshot budget (large embedded LV2 assets reduce available snapshot depth). Continuous encoder/macro adjustments within a `450 ms` pause coalesce into one step; live macro moves, snapshots, and track/lane mutes are undoable. Saving records the clean history token so undoing back to that token clears the dirty indicator.
+- **Clipboard (`Ctrl+C / Ctrl+X / Ctrl+V` & Local `Y / J`):** Local `Y`/`J` operates on the active step/bar/scope (`V` box). `Ctrl+C` copies full track, configuration/FX chain, or pattern data depending on context; clipboard owns its payload by value across source deletion, auto-assigning free receive MIDI channels on configuration paste. Text prompts reserve `Ctrl+C/V` for string editing.
+- **Model Capacities (`src/model/polyphonic/track_project.h`):**
+  - `32` tracks max (`16` internal instruments, `16` external MIDI), `32` AMY voices / `208` occupied oscillators.
+  - `32` patterns/track, `1..1024` steps/pattern, `64` chain entries/track, `64` song sections.
+  - `8,192` notes/pattern, `4,096` automation points/pattern, `262,144` combined notes/points/project.
+  - **`4` insert FX slots per track** (`FxKind::None | Internal | Lv2Effect`, plus per-slot parameters, bypass flag, and optional `Lv2State`), addressable as automation targets and `Alt` 8-Macros.
+- **`.ztrack` Persistence & LV2 Assets:**
+  - Empty patterns allocate zero heap note storage.
+  - Embedded LV2 sample assets (e.g., `samplv1`) are captured through LV2 `state:mapPath`, bounded at **8 MiB per instance** and **32 MiB per project**, materialized into private temp directories on load and cleaned up on close. Missing plugins or assets preserve stored notes, controls, FX slots, and routing intact.
