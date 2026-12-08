@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ZeroAcid · Navigation &amp; Control Map</title>
+  <title>ZeroAcid · Navigation &amp; Control Map v2</title>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
     .key-tile {
@@ -61,17 +61,17 @@
         <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h1 class="text-2xl md:text-3xl font-bold tracking-tight">ZEROACID</h1>
           <span class="text-2xl md:text-3xl font-bold tracking-tight badge-alt">Navigation &amp; Control Map</span>
-          <span class="text-xs font-mono px-2 py-0.5 rounded border border-[var(--card-border)] text-[var(--muted-foreground)]">Cardputer Zero · 320×170 · Draft v1</span>
+          <span class="text-xs font-mono px-2 py-0.5 rounded border tone-alt badge-alt">v2 · Contradictions &amp; Gaps Resolved</span>
         </div>
         <p class="text-sm text-[var(--muted-foreground)]">
-          two axes · two lock layers · six rules &nbsp;·&nbsp; left thumb steers, right thumb shapes &amp; commits
+          two axes · frequency-ordered ribbon · Shift = music only · Alt = 1-for-1 mutes / 8 macros + snapshots · six rules
         </p>
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-xs text-[var(--muted-foreground)]">
         <div class="flex items-center gap-2">
           <span class="inline-block w-3 h-3 rounded-sm border-2 tone-home"></span>
-          <span><strong class="text-[var(--foreground)]">Boot Home (SEQ)</strong> — center of track workflow</span>
+          <span><strong class="text-[var(--foreground)]">Boot Home (SEQ [Q])</strong> — center of track workflow</span>
         </div>
         <div class="flex items-center gap-2">
           <span class="inline-block w-3 h-3 rounded-sm border border-[var(--foreground)]"></span>
@@ -79,7 +79,7 @@
         </div>
         <div class="flex items-center gap-2">
           <span class="font-mono px-1.5 py-0.5 rounded border tone-cyan text-[var(--foreground)]">1 / 2</span>
-          <span>Track − / + (stays on current view)</span>
+          <span>Track − / + (stays on active ribbon view)</span>
         </div>
         <div class="flex items-center gap-2">
           <span class="font-mono px-1.5 py-0.5 rounded border tone-fn text-[var(--foreground)]">&lt;3 / 9&gt;</span>
@@ -94,27 +94,28 @@
         <div>
           <h2 class="text-base font-semibold tracking-tight">Cardputer Zero Key-Layer Explorer (11×4 Ortholinear + Shoulders)</h2>
           <p class="text-xs text-[var(--muted-foreground)]">
-            Switch modifier layers below or click any screen card in the Two-Axis Map to preview the live 320×170 bar and key layout.
+            Explore Base (1-key jumps + M8 [PROP] pad), Purple Shift (music only), Mint Alt (Synth Macros vs. Drum 16-Lane Mutes), G Leader, and Scope V.
           </p>
         </div>
         <div id="layer-tabs" class="flex flex-wrap gap-2"></div>
       </div>
 
       <!-- Simulated 320x170 Top/Bottom Bar Preview -->
-      <div class="max-w-4xl mx-auto border border-[var(--border)] rounded-lg overflow-hidden bg-[var(--background)]">
+      <div class="max-w-5xl mx-auto border border-[var(--border)] rounded-lg overflow-hidden bg-[var(--background)]">
         <!-- Top Status & Ribbon Bar -->
         <div class="px-3 py-2 border-b border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
           <div class="flex items-center gap-2 flex-wrap">
-            <span class="px-1.5 py-0.5 rounded border border-[var(--card-border)] text-[var(--muted-foreground)]">ESC Out</span>
+            <span class="px-1.5 py-0.5 rounded border border-[var(--card-border)] text-[var(--muted-foreground)]">ESC Out · Hold Panic</span>
             <span id="sim-track" class="font-semibold text-[var(--foreground)]">T-03 JUNO-Z</span>
             <span class="text-[var(--muted-foreground)]">│</span>
             <div id="sim-ribbon" class="flex items-center gap-1 flex-wrap"></div>
           </div>
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span id="sim-prop" class="px-1.5 py-0.5 rounded border tone-cyan badge-cyan font-semibold">[PROP: GATE]</span>
             <span id="sim-badge" class="hidden px-2 py-0.5 rounded border font-semibold"></span>
             <span id="sim-rec" class="px-1.5 py-0.5 rounded border tone-rec badge-rec">0 ●DUB</span>
-            <span class="px-1.5 py-0.5 rounded border border-[var(--card-border)] text-[var(--foreground)]">▶ 124 BPM</span>
-            <span id="sim-pager" class="px-1.5 py-0.5 rounded border tone-fn text-[var(--foreground)]">&lt;3 BAR 2/8 9&gt;</span>
+            <span class="px-1.5 py-0.5 rounded border border-[var(--card-border)] text-[var(--foreground)]">PAT ▶ 124.0</span>
+            <span id="sim-pager" class="px-1.5 py-0.5 rounded border tone-fn text-[var(--foreground)]">&lt;3 BAR 2/8» 9&gt;</span>
           </div>
         </div>
 
@@ -126,10 +127,10 @@
           <div id="sim-wing-1" class="col-span-1 text-center py-1 rounded border border-[var(--card-border)] text-[var(--muted-foreground)]">1 T−</div>
           <div id="sim-wing-2" class="col-span-1 text-center py-1 rounded border border-[var(--card-border)] text-[var(--muted-foreground)]">2 T+</div>
           <div id="sim-corner-3" class="col-span-1 text-center py-1 rounded border tone-fn font-semibold">&lt;3</div>
-          <div id="sim-soft-4" class="col-span-1 text-center py-1 rounded border border-[var(--border)] bg-[var(--card)] font-semibold truncate">4 PAT</div>
+          <div id="sim-soft-4" class="col-span-1 text-center py-1 rounded border border-[var(--border)] bg-[var(--card)] font-semibold truncate">4 MOD</div>
           <div id="sim-soft-5" class="col-span-1 text-center py-1 rounded border border-[var(--border)] bg-[var(--card)] font-semibold truncate">5 QNT</div>
-          <div id="sim-soft-6" class="col-span-1 text-center py-1 rounded border border-[var(--border)] bg-[var(--card)] font-semibold truncate">6 LEN</div>
-          <div id="sim-soft-7" class="col-span-1 text-center py-1 rounded border border-[var(--border)] bg-[var(--card)] font-semibold truncate">7 MOD</div>
+          <div id="sim-soft-6" class="col-span-1 text-center py-1 rounded border border-[var(--border)] bg-[var(--card)] font-semibold truncate">6 PROP</div>
+          <div id="sim-soft-7" class="col-span-1 text-center py-1 rounded border border-[var(--border)] bg-[var(--card)] font-semibold truncate">7 FLW</div>
           <div id="sim-soft-8" class="col-span-1 text-center py-1 rounded border border-[var(--border)] bg-[var(--card)] font-semibold truncate">8 TLS</div>
           <div id="sim-corner-9" class="col-span-1 text-center py-1 rounded border tone-fn font-semibold">9&gt;</div>
           <div id="sim-wing-0" class="col-span-1 text-center py-1 rounded border tone-rec font-semibold">0 ●</div>
@@ -139,20 +140,20 @@
 
       <!-- Hardware Shoulders + 11x4 Matrix -->
       <div class="overflow-x-auto pb-1">
-        <div class="min-w-[880px] space-y-2">
+        <div class="min-w-[920px] space-y-2">
           <!-- Shoulders Row -->
           <div class="grid grid-cols-11 gap-1.5 items-stretch">
             <button type="button" data-key="ESC" class="key-tile col-span-2 text-left rounded-lg border p-2 flex items-center justify-between gap-2 bg-[var(--background)] border-[var(--border)]">
               <span class="font-mono font-bold text-xs">ESC</span>
-              <span id="key-lbl-ESC" class="text-xs font-medium text-right truncate">Cancel / Out</span>
+              <span id="key-lbl-ESC" class="text-xs font-medium text-right truncate">Out · Hold Panic</span>
             </button>
             <div class="col-span-7 rounded-lg border border-dashed border-[var(--card-border)] px-3 py-2 flex items-center justify-between text-xs text-[var(--muted-foreground)]">
-              <span>◀ Left Thumb: Modifiers &amp; Spatial D-Pad (F/Z/X/C)</span>
-              <span id="layer-summary" class="font-mono text-[var(--foreground)] font-medium">Base Layer · Edit &amp; Steer</span>
-              <span>Right Thumb: M8 Value D-Pad (K/B N M) &amp; Commit ▶</span>
+              <span>◀ Left: Steer (F/Z/X/C) &amp; Modifiers</span>
+              <span id="layer-summary" class="font-mono text-[var(--foreground)] font-medium">Base Layer · 1-Key Jumps + M8 [PROP] Pad</span>
+              <span>Right: M8 [PROP] Pad (K/B N M) &amp; Commit ▶</span>
             </div>
             <button type="button" data-key="TAB" class="key-tile col-span-2 text-left rounded-lg border p-2 flex items-center justify-between gap-2 bg-[var(--background)] border-[var(--border)]">
-              <span id="key-lbl-TAB" class="text-xs font-medium truncate">Hop Pane</span>
+              <span id="key-lbl-TAB" class="text-xs font-medium truncate">Hop Pane / Ribbon</span>
               <span class="font-mono font-bold text-xs">TAB</span>
             </button>
           </div>
@@ -165,28 +166,28 @@
       <!-- Selected Key & Layer Detail Strip -->
       <div id="key-inspector" class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] px-3.5 py-2.5 text-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
-          <span class="font-semibold text-[var(--foreground)]" id="insp-title">Tip: Click any keycap above</span>
-          <span class="text-[var(--muted-foreground)] ml-2" id="insp-body">Hover or click any physical key to see its role across Base, Shift [KEYB], Alt [PERF], G [GO:], and Fn [HW].</span>
+          <span class="font-semibold text-[var(--foreground)]" id="insp-title">Tip: Hover or click any keycap above</span>
+          <span class="text-[var(--muted-foreground)] ml-2" id="insp-body">Inspect every key across Base, Shift [KEYB], Alt [PERF · Synth], Alt [PERF · Drums], G [GO:], and Scope V.</span>
         </div>
         <div id="insp-zone" class="font-mono text-[var(--muted-foreground)]">Two-thumb ortholinear layout</div>
       </div>
     </section>
 
-    <!-- 3. TWO-AXIS SPATIAL PAGE CHAINS -->
+    <!-- 3. TWO-AXIS SPATIAL PAGE CHAINS (Frequency-ordered Ribbon + Global Axis) -->
     <section class="space-y-4">
       <!-- Axis A: Track Ribbon -->
       <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-4">
         <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-2 border-b border-[var(--card-border)] pb-3">
           <div>
             <h2 class="text-base font-semibold tracking-tight">
-              Axis A · Track Ribbon
-              <span class="ml-2 text-xs font-mono font-normal text-[var(--muted-foreground)]">T-01 .. T-32 via 1 / 2 · switch views via G + 4–8, Tab (ribbon), or Ctrl + 3/9</span>
+              Axis A · Frequency-Ordered Track Ribbon
+              <span class="ml-2 text-xs font-mono font-normal text-[var(--muted-foreground)]">PAT [P] ↔ SEQ [Q] ↔ AUTO [A] ↔ ENG [E] ↔ FX [R] ↔ PLAY [L]</span>
             </h2>
             <p class="text-xs text-[var(--muted-foreground)]">
-              Every track owns the same 6-node horizontal ribbon. Switching tracks with <strong>1 / 2</strong> keeps your place on the ribbon.
+              PAT and AUTO flank SEQ directly so linear walks (<span class="font-mono text-[var(--foreground)]">Fn+L/M</span> or <span class="font-mono text-[var(--foreground)]">Tab</span> to ribbon) take 1 step; bare 1-key letters jump instantly from anywhere except PLAY.
             </p>
           </div>
-          <span class="text-xs font-mono px-2 py-1 rounded border tone-home self-start">SEQ = Boot Home</span>
+          <span class="text-xs font-mono px-2 py-1 rounded border tone-home self-start">SEQ [Q] = Boot Home</span>
         </div>
 
         <div id="axis-a-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3"></div>
@@ -198,13 +199,13 @@
           <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-[var(--card-border)] pb-3">
             <div>
               <h2 class="text-base font-semibold tracking-tight">
-                Axis B · Global Views (All 32 Tracks)
+                Axis B · Global Views &amp; Transport Drawer
               </h2>
               <p class="text-xs text-[var(--muted-foreground)]">
-                <strong>Esc</strong> from SEQ climbs up to TRACKS; <strong>G G</strong> flips softkeys 4–8 to Global targets from anywhere.
+                <strong>Esc</strong> from SEQ climbs up to TRACKS [T]; 1-key jumps (<span class="font-mono text-[var(--foreground)]">T I S W O U</span>) or <span class="font-mono text-[var(--foreground)]">G + &lt;3/9&gt;</span> reach any global screen cleanly.
               </p>
             </div>
-            <span class="text-xs font-mono px-2 py-0.5 rounded border border-[var(--card-border)] text-[var(--muted-foreground)] self-start">Esc ↑ · ↵ OK ↓</span>
+            <span class="text-xs font-mono px-2 py-0.5 rounded border border-[var(--card-border)] text-[var(--muted-foreground)] self-start">Esc ↑ · ↵ OK ↓ · G G ⇄ Last</span>
           </div>
           <div id="axis-b-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
         </div>
@@ -213,32 +214,32 @@
         <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-3">
           <div class="border-b border-[var(--card-border)] pb-3">
             <h2 class="text-base font-semibold tracking-tight">5-Modifier Semantic Grammar</h2>
-            <p class="text-xs text-[var(--muted-foreground)]">One-shot tap, hold chord, or double-tap lock (except Ctrl).</p>
+            <p class="text-xs text-[var(--muted-foreground)]">Zero overlaps: each modifier owns one orthogonal job.</p>
           </div>
 
           <div class="space-y-2 text-xs">
             <div class="p-2.5 rounded-lg border tone-shift">
               <div class="flex items-center justify-between font-semibold">
-                <span class="badge-shift">SHIFT (Purple) · KEYB</span>
+                <span class="badge-shift">SHIFT (Purple) · MUSIC ONLY</span>
                 <span class="font-mono text-[var(--muted-foreground)]">Hold / 2× Lock</span>
               </div>
-              <p class="text-[var(--muted-foreground)] mt-1">Turns Q–P + A–L (incl. F) into Chromatic/Scale keys or Drum Pads. Z/C step, X Accent, V/B Oct, N Stack, M Tie. Shift+Arrows = Box Select.</p>
+              <p class="text-[var(--muted-foreground)] mt-1">Outside text prompts, Shift means [🎹 KEYB] only: A..K (Pads 1–8) &amp; Q..I (Pads 9–16) play/enter notes. Z/C step, X Accent, V/B Oct, N Stack, M Tie, ↵OK Audition.</p>
             </div>
 
             <div class="p-2.5 rounded-lg border tone-alt">
               <div class="flex items-center justify-between font-semibold">
-                <span class="badge-alt">ALT (Mint) · PERF</span>
+                <span class="badge-alt">ALT (Mint) · PERFORM &amp; SNAP</span>
                 <span class="font-mono text-[var(--muted-foreground)]">Hold / 2× Lock</span>
               </div>
-              <p class="text-[var(--muted-foreground)] mt-1">1–8 Track Mutes (9/0 Bank), Q–I Drum Mutes, 8 Vertical Macros (D/Z..O/P). Tap=Toggle, Hold=Momentary Drop.</p>
+              <p class="text-[var(--muted-foreground)] mt-1">1–8 Track Mutes (9 Unmute All; Z–V Banks 1–4; P Pattern Queue). Synth: Q/A..I/K = 8 vertical Macros. Drums: A..K &amp; Q..I = same 16 Lane Mutes! B/M BPM, N Tap, Alt+↵ Snap, Alt+⌫ Snap-Back.</p>
             </div>
 
             <div class="p-2.5 rounded-lg border tone-ctrl">
               <div class="flex items-center justify-between font-semibold">
-                <span class="badge-ctrl">CTRL (Yellow) · PROJECT</span>
-                <span class="font-mono text-[var(--muted-foreground)]">Chord / 1-Shot</span>
+                <span class="badge-ctrl">CTRL (Yellow) · PROJECT &amp; UNDO</span>
+                <span class="font-mono text-[var(--muted-foreground)]">Chord Only (No Nav)</span>
               </div>
-              <p class="text-[var(--muted-foreground)] mt-1">Ctrl+S Save, Ctrl+Z/Y Undo/Redo, Ctrl+C/X/V Clipboard, Ctrl+R Master WAV, Ctrl+O Files, Ctrl+U Setup, Ctrl+3/9 Ribbon ◀/▶.</p>
+              <p class="text-[var(--muted-foreground)] mt-1">Ctrl+S Save, Ctrl+O Files, Ctrl+N New, Ctrl+C/X/V Clipboard, Ctrl+R Master WAV, Ctrl+Z/Y Undo/Redo (includes live macro moves, snapshots &amp; mutes!).</p>
             </div>
 
             <div class="p-2.5 rounded-lg border tone-fn">
@@ -246,7 +247,7 @@
                 <span class="badge-fn">FN (Orange) · HARDWARE</span>
                 <span class="font-mono text-[var(--muted-foreground)]">Shell Legends</span>
               </div>
-              <p class="text-[var(--muted-foreground)] mt-1">Fn+A/S/D Mute/Vol, Fn+U/I Brightness, Fn+H Help, Fn+J Screenshot, Fn+L/M PgUp/PgDn, Fn+K/N Home/End.</p>
+              <p class="text-[var(--muted-foreground)] mt-1">Fn+A/S/D Mute/Vol, Fn+U/I Brightness, Fn+H Help, Fn+J Screenshot, Fn+L/M Ribbon PgUp/PgDn, Fn+K/N Home/End.</p>
             </div>
 
             <div class="p-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)]">
@@ -254,7 +255,7 @@
                 <span>SYM · Text &amp; Punctuation</span>
                 <span class="font-mono text-[var(--muted-foreground)]">Name / URI Input</span>
               </div>
-              <p class="text-[var(--muted-foreground)] mt-1">Driver symbol layer reserved for text prompts (avoided for music because SYM+F/Z/X/C has unmapped holes).</p>
+              <p class="text-[var(--muted-foreground)] mt-1">Reserved strictly for text dialogs (avoids SYM+F/Z/X/C unmapped driver holes).</p>
             </div>
           </div>
         </div>
@@ -264,17 +265,17 @@
     <!-- 4. THE SIX RULES (JIANT-style 3x2 grid) -->
     <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-4">
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-[var(--card-border)] pb-3">
-        <h2 class="text-base font-semibold tracking-tight">THE SIX RULES — ZeroAcid Index Card Model</h2>
-        <span class="text-xs font-mono text-[var(--muted-foreground)]">Fit the whole groovebox on one mental index card</span>
+        <h2 class="text-base font-semibold tracking-tight">THE SIX RULES — ZeroAcid v2 Index Card Model</h2>
+        <span class="text-xs font-mono text-[var(--muted-foreground)]">One rule per subsystem · zero key collisions</span>
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         <article class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] p-3.5 flex gap-3">
           <div class="text-2xl font-bold font-mono badge-shift leading-none pt-0.5">1</div>
           <div class="space-y-1 text-xs">
-            <h3 class="font-semibold text-sm">Left thumb points; right thumb shapes</h3>
+            <h3 class="font-semibold text-sm">Left thumb steers; right thumb shapes [PROP]</h3>
             <p class="text-[var(--muted-foreground)]">
-              Bare <span class="font-mono text-[var(--foreground)]">F / Z X C</span> moves the 2D cursor and never mutates data. Right-hand <span class="font-mono text-[var(--foreground)]">K / B N M</span> acts like a Dirtywave M8 value pad (<span class="font-mono text-[var(--foreground)]">B/M</span> = ±1 fine, <span class="font-mono text-[var(--foreground)]">K/N</span> = ±10 / octave / bar coarse).
+              Bare <span class="font-mono text-[var(--foreground)]">F/Z/X/C</span> moves the 2D cursor and never edits data. <span class="font-mono text-[var(--foreground)]">K / B N M</span> always edits the active <span class="font-mono text-[var(--foreground)]">[PROP]</span> pill (<span class="font-mono text-[var(--foreground)]">B/M</span> ±1 fine, <span class="font-mono text-[var(--foreground)]">K/N</span> ±10/oct/bar coarse; <span class="font-mono text-[var(--foreground)]">6:PROP</span> cycles <span class="font-mono text-[var(--foreground)]">GATE → VEL → PITCH → MICRO</span>).
             </p>
           </div>
         </article>
@@ -282,9 +283,9 @@
         <article class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] p-3.5 flex gap-3">
           <div class="text-2xl font-bold font-mono badge-ctrl leading-none pt-0.5">2</div>
           <div class="space-y-1 text-xs">
-            <h3 class="font-semibold text-sm">1 / 2 picks the track; &lt;3 / 9&gt; turns the page</h3>
+            <h3 class="font-semibold text-sm">1/2 picks track; &lt;3/9&gt; turns page; letters jump</h3>
             <p class="text-[var(--muted-foreground)]">
-              <span class="font-mono text-[var(--foreground)]">1 / 2</span> steps tracks <span class="font-mono text-[var(--foreground)]">T-01..32</span> while staying on your active screen. Corner keys <span class="font-mono text-[var(--foreground)]">&lt;3 / 9&gt;</span> step horizontal bars in SEQ/AUTO, 8-track banks in MIXER, or parameter pages in CFG.
+              <span class="font-mono text-[var(--foreground)]">1/2</span> steps tracks <span class="font-mono text-[var(--foreground)]">T-01..32</span>. <span class="font-mono text-[var(--foreground)]">&lt;3/9&gt;</span> always steps horizontal Bars, 8-Track Banks, or Pages. Unused bare letters jump in 1 key: <span class="font-mono text-[var(--foreground)]">P Q A E R L</span> (Ribbon) &amp; <span class="font-mono text-[var(--foreground)]">T I S W O U</span> (Global/Time).
             </p>
           </div>
         </article>
@@ -292,9 +293,9 @@
         <article class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] p-3.5 flex gap-3">
           <div class="text-2xl font-bold font-mono badge-cyan leading-none pt-0.5">3</div>
           <div class="space-y-1 text-xs">
-            <h3 class="font-semibold text-sm">Esc goes out; ↵ OK commits; Tab hops panes</h3>
+            <h3 class="font-semibold text-sm">Esc out (hold = Panic); ↵ OK commits; Tab hops</h3>
             <p class="text-[var(--muted-foreground)]">
-              <span class="font-mono text-[var(--foreground)]">Esc</span> always peels back locks, selections, and modals up to <span class="font-mono text-[var(--foreground)]">SEQ → TRACKS</span>. <span class="font-mono text-[var(--foreground)]">↵ OK</span> toggles or confirms <span class="font-mono text-[var(--foreground)]">DO IT</span>. <span class="font-mono text-[var(--foreground)]">Tab</span> cycles split panes and focuses the top ribbon.
+              <span class="font-mono text-[var(--foreground)]">Esc</span> peels off locks/selection/drawers → <span class="font-mono text-[var(--foreground)]">SEQ</span> → <span class="font-mono text-[var(--foreground)]">TRACKS</span>. Long-press <span class="font-mono text-[var(--foreground)]">Esc</span> (or <span class="font-mono text-[var(--foreground)]">Alt+Esc</span>) fires All-Notes-Off Panic. <span class="font-mono text-[var(--foreground)]">↵ OK</span> commits <span class="font-mono text-[var(--foreground)]">DO IT</span>; <span class="font-mono text-[var(--foreground)]">Tab</span> cycles split panes &amp; top ribbon.
             </p>
           </div>
         </article>
@@ -302,9 +303,9 @@
         <article class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] p-3.5 flex gap-3">
           <div class="text-2xl font-bold font-mono badge-rec leading-none pt-0.5">4</div>
           <div class="space-y-1 text-xs">
-            <h3 class="font-semibold text-sm">G goes anywhere—by eye or by key</h3>
+            <h3 class="font-semibold text-sm">G takes numbers &amp; G G returns to last place</h3>
             <p class="text-[var(--muted-foreground)]">
-              Tap <span class="font-mono text-[var(--foreground)]">G</span> and softkeys <span class="font-mono text-[var(--foreground)]">4–8</span> flip into visual Ribbon screen buttons (<span class="font-mono text-[var(--foreground)]">G G</span> shows Global). Or type a fast noun jump (<span class="font-mono text-[var(--foreground)]">5</span>, <span class="font-mono text-[var(--foreground)]">p4</span>, <span class="font-mono text-[var(--foreground)]">12x</span>, <span class="font-mono text-[var(--foreground)]">m</span>, <span class="font-mono text-[var(--foreground)]">s</span>); <span class="font-mono text-[var(--foreground)]">Ctrl+3/9</span> slides along the ribbon.
+              <span class="font-mono text-[var(--foreground)]">G</span> accepts strictly Numbers &amp; Places (<span class="font-mono text-[var(--foreground)]">G 12</span>, <span class="font-mono text-[var(--foreground)]">G 3p1</span>, <span class="font-mono text-[var(--foreground)]">G 12r</span>, <span class="font-mono text-[var(--foreground)]">G p4 ↵</span> live launch). <span class="font-mono text-[var(--foreground)]">G G</span> jumps back to your previous screen; <span class="font-mono text-[var(--foreground)]">G + &lt;3/9&gt;</span> flips <span class="font-mono text-[var(--foreground)]">4–8</span> between Ribbon and Global places.
             </p>
           </div>
         </article>
@@ -312,9 +313,9 @@
         <article class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] p-3.5 flex gap-3">
           <div class="text-2xl font-bold font-mono badge-fn leading-none pt-0.5">5</div>
           <div class="space-y-1 text-xs">
-            <h3 class="font-semibold text-sm">V grows the scope; verbs stay the same</h3>
+            <h3 class="font-semibold text-sm">V + plain arrows selects; Ctrl owns Project &amp; Undo</h3>
             <p class="text-[var(--muted-foreground)]">
-              Tap <span class="font-mono text-[var(--foreground)]">V</span> (Beat) → <span class="font-mono text-[var(--foreground)]">VV</span> (Bar) → <span class="font-mono text-[var(--foreground)]">VVV</span> (Pattern), or hold <span class="font-mono text-[var(--foreground)]">Shift+F/Z/X/C</span> for a box. One verb set (<span class="font-mono text-[var(--foreground)]">⌫</span> Clear, <span class="font-mono text-[var(--foreground)]">D</span> Dup, <span class="font-mono text-[var(--foreground)]">Ctrl+C</span> Copy, Quantize, Transpose) acts on that scope.
+              Tap <span class="font-mono text-[var(--foreground)]">V</span> (Beat) → <span class="font-mono text-[var(--foreground)]">VV</span> (Bar) → <span class="font-mono text-[var(--foreground)]">VVV</span> (Pattern), then plain <span class="font-mono text-[var(--foreground)]">F/Z/X/C</span> adjusts the box. <span class="font-mono text-[var(--foreground)]">Ctrl</span> does zero navigation: strictly Project, Clipboard, WAV, and <span class="font-mono text-[var(--foreground)]">Ctrl+Z/Y</span> (including live moves &amp; mutes).
             </p>
           </div>
         </article>
@@ -322,9 +323,9 @@
         <article class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] p-3.5 flex gap-3">
           <div class="text-2xl font-bold font-mono badge-alt leading-none pt-0.5">6</div>
           <div class="space-y-1 text-xs">
-            <h3 class="font-semibold text-sm">Hold or double-tap = an instrument surface</h3>
+            <h3 class="font-semibold text-sm">Shift = Music only; Alt = Live Console + Snapshots</h3>
             <p class="text-[var(--muted-foreground)]">
-              Purple <span class="font-mono text-[var(--foreground)]">Shift</span> locks <span class="font-mono text-[var(--foreground)]">[🎹 KEYB]</span>, Mint <span class="font-mono text-[var(--foreground)]">Alt</span> locks <span class="font-mono text-[var(--foreground)]">[🎛 PERF]</span>, and <span class="font-mono text-[var(--foreground)]">0</span> arms MPC <span class="font-mono text-[var(--foreground)]">●DUB</span> (long-press <span class="font-mono text-[var(--foreground)]">●TAKE</span>). Musical keys act immediately on press; <span class="font-mono text-[var(--foreground)]">Space</span> always plays/stops.
+              Purple <span class="font-mono text-[var(--foreground)]">Shift</span> locks <span class="font-mono text-[var(--foreground)]">[🎹 KEYB]</span> (unified 16 pads/notes). Mint <span class="font-mono text-[var(--foreground)]">Alt</span> locks <span class="font-mono text-[var(--foreground)]">[🎛 PERF]</span> (1–8 mutes + <span class="font-mono text-[var(--foreground)]">Z–V</span> banks, matching 16 Drum Mutes or 8 <span class="font-mono text-[var(--foreground)]">Q/A..I/K</span> Synth Macros, <span class="font-mono text-[var(--foreground)]">B/N/M</span> BPM/Tap, <span class="font-mono text-[var(--foreground)]">Alt+↵/⌫</span> Snap/Back).
             </p>
           </div>
         </article>
@@ -332,180 +333,190 @@
     </section>
 
     <footer class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-[var(--muted-foreground)] px-1 pb-2">
-      <span>ZeroAcid · Cardputer Zero Control Architecture Proposal (Zero repo files modified)</span>
-      <span class="font-mono">320×170 · 5 Softkeys (4–8) · 2 Lock Layers (Shift / Alt) · MPC 0-REC</span>
+      <span>ZeroAcid · Cardputer Zero Control Architecture v2 (Zero repository files modified)</span>
+      <span class="font-mono">320×170 · 5 Softkeys (4–8) · Shift=Music · Alt=Perf+Snap · W=Time · 0=MPC REC</span>
     </footer>
   </div>
 
   <script>
     const LAYERS = [
-      { id: 'base',  label: 'Base (Edit & Steer)',        pillClass: 'border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]', summary: 'Base Layer · Left D-Pad (F/Z/X/C) + Right M8 Value (K/B N M)' },
-      { id: 'shift', label: 'Shift Lock [🎹 KEYB]',       pillClass: 'tone-shift badge-shift', summary: 'Purple Shift Lock · 19-Key Musical Entry (incl. F) + Z/C Step + X Accent + N Stack + M Tie' },
-      { id: 'alt',   label: 'Alt Lock [🎛 PERF]',         pillClass: 'tone-alt badge-alt', summary: 'Mint Alt Lock · 1–8 Track Mutes (9/0 Bank) + Q–I Drum Mutes + 8 Vertical Macros' },
-      { id: 'go',    label: 'G Leader [GO: Ribbon]',      pillClass: 'tone-ctrl badge-ctrl', summary: 'Yellow G Leader · 4–8 Flip to Ribbon Switcher (tap G again for Global) or type 5 / p4 / 12x' },
-      { id: 'go2',   label: 'G G Leader [GO: Global]',    pillClass: 'tone-ctrl badge-ctrl', summary: 'Double G · 4–8 Flip to Global Screens (TRKS / MIXR / SONG / FILE / SET)' },
-      { id: 'scope', label: 'Scope V / VV / VVV',         pillClass: 'tone-fn badge-fn', summary: 'Progressive Scope · V=Beat → VV=Bar → VVV=Pattern · Verbs act on selected region' }
+      { id: 'base',      label: 'Base (1-Key Jumps & Edit)',   pillClass: 'border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]', summary: 'Base Layer · F/Z/X/C Steer + K/B N M Edit [PROP] + 1-Key Jumps' },
+      { id: 'shift',     label: 'Shift [🎹 KEYB] (Music)',     pillClass: 'tone-shift badge-shift', summary: 'Purple Shift (Music Only) · A..K (1–8) & Q..I (9–16) Notes/Pads · Z/C Step · X Acc · N Stack · M Tie' },
+      { id: 'alt_syn',   label: 'Alt [🎛 PERF · Synth]',       pillClass: 'tone-alt badge-alt', summary: 'Mint Alt (Synth) · 1–8 Track Mutes (Z–V Banks) · Q/A..I/K 8 Macros · B/N/M BPM/Tap · Alt+↵/⌫ Snap/Back' },
+      { id: 'alt_drm',   label: 'Alt [🎛 PERF · Drums]',       pillClass: 'tone-alt badge-alt', summary: 'Mint Alt (Drums) · A..K & Q..I Mute Exact Playable Pads 1–16 · O=Kit Macros · P=Live Pat Queue' },
+      { id: 'go',        label: 'G Leader [GO: Ribbon]',      pillClass: 'tone-ctrl badge-ctrl', summary: 'Yellow G · Numbers/Places Only (G 12, G 3p1, G 12r, G p4 ↵ Launch) · G G = Last Screen' },
+      { id: 'go_global', label: 'G + <3/9> [GO: Global]',     pillClass: 'tone-ctrl badge-ctrl', summary: 'G + <3/9> (or Hold G) · 4–8 Show Global Places (T/I/S/W/O) with 1-Key Reminders' },
+      { id: 'scope',     label: 'Scope V (+ Plain Arrows)',    pillClass: 'tone-fn badge-fn', summary: 'Scope V → VV → VVV (Beat/Bar/Pat) · Plain F/Z/X/C Adjusts Box · Shift Untouched' }
     ];
 
+    // Frequency-ordered Track Ribbon (PAT <-> SEQ <-> AUTO <-> ENG <-> FX <-> PLAY) + Global Axis B
     const SCREENS = [
-      // Axis A: Track Ribbon
       {
-        id: 'seq', axis: 'A', name: 'SEQ', subtitle: 'Track Sequencer', bootHome: true,
-        pager: '<3 BAR 2/8 9>', tabTarget: 'Bar / Grid ↔ Top Ribbon',
-        softkeys: ['4 PAT', '5 QNT', '6 LEN', '7 MOD', '8 TLS'],
+        id: 'pat', axis: 'A', keyBadge: 'P', name: 'PAT', subtitle: '8 Banks & Track Chain', bootHome: false,
+        pager: '<3 BNK A 9>', tabTarget: 'Pattern Grid ↔ Chain Repeats',
+        softkeys: ['4 NEW', '5 DUP', '6 ½/2×', '7 CHN', '8 CLR'],
         chain: [
-          { label: 'DRUM GRID', dashed: true, note: '16-pad named lanes + accent row' },
+          { label: 'PATTERN BANK (A–H)', dashed: false, note: 'Up to 32 patterns, 1–1024 steps' },
+          { label: 'TRACK CHAIN', dashed: false, note: 'Ordered pattern chain + repeat counts' }
+        ],
+        details: 'Sits right before SEQ [Q] on the ribbon. ↵ OK launches/queues pattern (respects IMM/BEAT/BAR); K/B N M edits length or repeats.'
+      },
+      {
+        id: 'seq', axis: 'A', keyBadge: 'Q', name: 'SEQ', subtitle: 'Track Sequencer', bootHome: true,
+        pager: '<3 BAR 2/8» 9>', tabTarget: 'Grid ↔ Top Ribbon',
+        softkeys: ['4 MOD', '5 QNT', '6 PROP', '7 FLW', '8 TLS'],
+        chain: [
+          { label: 'DRUM GRID', dashed: true, note: '16-lane named grid + accent row' },
           { label: '303 MONO GRID', dashed: true, note: 'Pitch + Slide + Accent' },
           { label: 'PIANO ROLL', dashed: true, note: 'Polyphonic notes, gate & velocity' }
         ],
-        details: 'Shift Lock enters notes/hits; Z/X/C/F steers; K/B N M adjusts pitch, gate, or velocity; ↵ OK toggles hit/step.'
+        details: 'K/B N M always edits the bracketed [PROP] pill (6:PROP cycles GATE/VEL/PITCH/MICRO). 7:FLW toggles Playhead Follow; Shift enters music.'
       },
       {
-        id: 'play', axis: 'A', name: 'PLAY', subtitle: 'Live Keys & Pads', bootHome: false,
-        pager: '<3 OCT 4 9>', tabTarget: 'Keys ↔ Scale/Chord Strip',
-        softkeys: ['4 SCL', '5 ROT', '6 HLD', '7 VEL', '8 MCR'],
+        id: 'auto', axis: 'A', keyBadge: 'A', name: 'AUTO', subtitle: 'Parameter & CC Lanes', bootHome: false,
+        pager: '<3 BAR 2/8» 9>', tabTarget: 'Param Strip ↔ Step Graph',
+        softkeys: ['4 PRM', '5 WRT', '6 LRP', '7 FLW', '8 CC'],
         chain: [
-          { label: 'SCALE / CHROMATIC KEYS', dashed: true, note: '2 octaves or 1+ oct chromatic' },
-          { label: '16-PAD DRUM MATRIX', dashed: true, note: 'Bare Q–P & A–L play live MIDI' }
-        ],
-        details: 'Bare Q–P and A–L always sound immediately on key-down. Tap 0 while playing for MPC ●DUB overdub.'
-      },
-      {
-        id: 'auto', axis: 'A', name: 'AUTO', subtitle: 'Parameter & CC Lanes', bootHome: false,
-        pager: '<3 BAR 2/8 9>', tabTarget: 'Param Strip ↔ Step Graph',
-        softkeys: ['4 PRM', '5 WRT', '6 LRP', '7 CLR', '8 CC'],
-        chain: [
-          { label: 'STEP BARS', dashed: false, note: 'Timed automation lane' },
+          { label: 'STEP BARS', dashed: false, note: 'Timed parameter automation' },
           { label: 'POINT LIST', dashed: false, note: 'Sub-step events & CC 0–119' }
         ],
-        details: 'F/Z/X/C moves step & parameter; K/B N M draws values (±1 / ±10%); ↵ OK adds/toggles point.'
+        details: 'Sits right after SEQ [Q] on the ribbon. 7:FLW toggles Playhead Follow; K/B N M shapes bar levels (±1 / ±10%).'
       },
       {
-        id: 'cfg', axis: 'A', name: 'CFG', subtitle: 'Engine, Voice & Routing', bootHome: false,
-        pager: '<3 PG 1/3 9>', tabTarget: 'Grid ↔ Header / Ribbon',
+        id: 'cfg', axis: 'A', keyBadge: 'E', name: 'ENG', subtitle: 'Engine, Voice & Routing', bootHome: false,
+        pager: '<3 PG 1/3 9>', tabTarget: '2×4 Grid ↔ Top Ribbon',
         softkeys: ['4 ENG', '5 VCE', '6 LRN', '7 INT', '8 RTE'],
         chain: [
           { label: 'SYNTH (Osc → Flt → Env)', dashed: true, note: 'AMY Juno / DX7 base sound' },
           { label: 'DRUM KIT (Bus → Voices)', dashed: true, note: '6W6 / 8W8 / 9W9 / 808' },
-          { label: 'LV2 (Bank → Assets)', dashed: true, note: 'Plugin params + embedded samples' },
+          { label: 'LV2 (Bank → Assets)', dashed: true, note: 'Plugin controls + embedded samples' },
           { label: 'EXT MIDI (Port/Ch/CC)', dashed: true, note: 'Out port, sync, PC, 4 CCs' }
         ],
-        details: 'Base 2×4 parameter cards navigated with F/Z/X/C; K/B N M adjusts parameter; Shift Lock auditions notes while tweaking!'
+        details: '1-key jump [E]. Base F/Z/X/C selects card; K/B N M turns parameter; Shift Lock auditions notes live while tweaking.'
       },
       {
-        id: 'fx', axis: 'A', name: 'FX', subtitle: '4-Slot Insert Chain', bootHome: false,
-        pager: '<3 SLT 2/4 9>', tabTarget: 'Slot List 1..4 ↔ FX Params',
+        id: 'fx', axis: 'A', keyBadge: 'R', name: 'FX', subtitle: 'Route & 4-Slot Insert Chain', bootHome: false,
+        pager: '<3 SLT 2/4 9>', tabTarget: 'Slots 1..4 ↔ FX Params',
         softkeys: ['4 BYP', '5 LOD', '6 MOV', '7 INT', '8 REM'],
         chain: [
           { label: 'SLOTS 1 → 4', dashed: false, note: 'Saturator / Chorus / Delay / Reverb / LV2' },
           { label: 'FX PARAMS', dashed: false, note: 'Selected slot controls' }
         ],
-        details: 'Tab hops cleanly between Slot stack (left) and Parameters (right); <3/9> steps slots without losing focus.'
+        details: '1-key jump [R] (Route/FX). Tab hops Slots ↔ FX Params; <3/9> steps slots; K/B N M tweaks selected FX slider.'
       },
       {
-        id: 'pat', axis: 'A', name: 'PAT', subtitle: '8 Banks & Pattern Chain', bootHome: false,
-        pager: '<3 BNK A 9>', tabTarget: 'Pattern Grid ↔ Chain Repeats',
-        softkeys: ['4 NEW', '5 DUP', '6 ½/2×', '7 CHN', '8 CLR'],
+        id: 'play', axis: 'A', keyBadge: 'L', name: 'PLAY', subtitle: 'Live Keys & 16-Pad Matrix', bootHome: false,
+        pager: '<3 OCT 4 9>', tabTarget: 'Keys ↔ Scale/Chord Strip',
+        softkeys: ['4 SCL', '5 ROT', '6 HLD', '7 VEL', '8 MCR'],
         chain: [
-          { label: 'PATTERN BANK (A–H)', dashed: false, note: 'Up to 32 patterns, 1–1024 steps' },
-          { label: 'TRACK CHAIN', dashed: false, note: 'Ordered entries + repeat counts' }
+          { label: 'SCALE / CHROMATIC KEYS', dashed: true, note: 'A..K lower oct, Q..I upper oct' },
+          { label: '16-PAD DRUM MATRIX', dashed: true, note: 'A..K pads 1–8, Q..I pads 9–16' }
         ],
-        details: '↵ OK selects/queues pattern launch; K/B N M adjusts length (±1 / ±16 steps) or chain repeats.'
+        details: '1-key jump [L] into PLAY. Bare Q–P/A–L sound immediately on press (Esc exits PLAY); tap 0 for MPC ●DUB live overdub.'
       },
-      // Axis B: Global Views
+      // Axis B: Global Views + Time Drawer
       {
-        id: 'tracks', axis: 'B', name: 'TRACKS', subtitle: '32-Track Overview', bootHome: false,
+        id: 'tracks', axis: 'B', keyBadge: 'T', name: 'TRACKS', subtitle: '32-Track Overview', bootHome: false,
         pager: '<3 PG 1/4 9>', tabTarget: 'Filter Strip ↔ Track Rows',
         softkeys: ['4 +ADD', '5 DUP', '6 MUT', '7 SLO', '8 ORD'],
         chain: [
-          { label: 'ALL · DRM · SYN · MNO · MID · PLG', dashed: false, note: 'Esc from SEQ lands here' }
+          { label: 'ALL · DRM · SYN · MNO · MID · PLG', dashed: false, note: 'Esc from SEQ [Q] lands here' }
         ],
-        details: 'F/X selects track; ↵ OK dives straight into that track’s SEQ. V/VV or Tab swaps filters.'
+        details: '1-key jump [T]. F/X selects track; ↵ OK dives straight into that track’s SEQ [Q].'
       },
       {
-        id: 'mixer', axis: 'B', name: 'MIXER', subtitle: '8-Channel Console', bootHome: false,
+        id: 'mixer', axis: 'B', keyBadge: 'I', name: 'MIXER', subtitle: '8-Channel Console', bootHome: false,
         pager: '<3 01-08 9>', tabTarget: 'Channel Strips ↔ Master',
         softkeys: ['4 MUT', '5 SLO', '6 PAN', '7 ALL', '8 WAV'],
         chain: [
           { label: 'LEVELS & MUTES', dashed: false, note: '4 banks × 8 tracks' },
           { label: 'PAN & MASTER', dashed: false, note: 'Stereo pan + Master WAV' }
         ],
-        details: 'Z/C selects strip; K/N jumps level ±10, B/M ±1; <3/9> flips 01-08 .. 25-32; Alt+1..8 mutes directly.'
+        details: '1-key jump [I] (mIxer). Z/C selects strip; K/N jumps level ±10, B/M ±1; <3/9> flips 01-08 .. 25-32.'
       },
       {
-        id: 'song', axis: 'B', name: 'SONG', subtitle: 'Polyrhythmic Arrangement', bootHome: false,
-        pager: '<3 TRK 1-8 9>', tabTarget: 'Sections ↔ Track Launch Rules',
-        softkeys: ['4 +SCT', '5 ASN', '6 MOD', '7 LOP', '8 WAV'],
+        id: 'song', axis: 'B', keyBadge: 'S', name: 'SONG', subtitle: 'Polyrhythmic Arrangement', bootHome: false,
+        pager: '<3 TRK 1-8 9>', tabTarget: 'Sections ↔ Launch Rules',
+        softkeys: ['4 +SCT', '5 ASN', '6 MODE', '7 LOP', '8 WAV'],
         chain: [
           { label: 'SONG SECTIONS', dashed: false, note: 'Stop · Restart Pat · Restart Chain · Continue' }
         ],
-        details: 'Coordinates independent odd-length patterns into full songs. ↵ OK starts playback from highlighted section.'
+        details: '1-key jump [S]. Softkey 6:MODE switches PAT ↔ SNG transport mode; ↵ OK launches playback from selected section.'
       },
       {
-        id: 'files', axis: 'B', name: 'FILES & SETUP', subtitle: 'Projects, Audio & MIDI I/O', bootHome: false,
+        id: 'time', axis: 'B', keyBadge: 'W', name: 'TIME', subtitle: 'Clock, Swing, Quantize & Metro', bootHome: false,
+        pager: '<3 PG 1/1 9>', tabTarget: 'Clock Fields ↔ Transport Rules',
+        softkeys: ['4 TAP', '5 MTR', '6 CNT', '7 QNT', '8 MODE'],
+        chain: [
+          { label: 'BPM & SWING', dashed: false, note: 'Tempo + Song/Track swing overrides' },
+          { label: 'METRO / COUNT-IN / LAUNCH Q', dashed: false, note: 'Click · 1–2 Bar Count · IMM / BEAT / BAR' }
+        ],
+        details: '1-key overlay [W] keeps Space 100% instant Play/Stop. Configure Count-In, Metronome, Swing, and IMM/BEAT/BAR mute/launch quantize.'
+      },
+      {
+        id: 'files', axis: 'B', keyBadge: 'O/U', name: 'FILES & SETUP', subtitle: 'Projects & Device I/O', bootHome: false,
         pager: '<3 PG 1/2 9>', tabTarget: 'List ↔ Actions',
         softkeys: ['4 LOD', '5 SAV', '6 TMP', '7 WAV', '8 DEV'],
         chain: [
-          { label: 'FILES (Ctrl+O)', dashed: false, note: '.ztrack · Templates · WAV' },
-          { label: 'SETUP (Ctrl+U)', dashed: false, note: 'Audio · MIDI Ports · 8Encoder' }
+          { label: 'FILES [O]', dashed: false, note: '.ztrack · Templates · WAV Recordings' },
+          { label: 'SETUP [U]', dashed: false, note: 'Audio · MIDI Ports · Grove 8Encoder' }
         ],
-        details: 'Accessible via G G + 7/8 or Ctrl+O / Ctrl+U. Esc always returns to the active workspace cleanly.'
+        details: '1-key jump [O] (Files) or [U] (Setup) — also Ctrl+O / Ctrl+U. Esc cleanly returns to your workspace.'
       }
     ];
 
-    // 11x4 key layout matching desktop_virtual_keypad.cpp order
     const MATRIX_ROWS = [
       [
-        { id: '1', base: 'Track −', zone: 'Fixed L', cls: 'tone-cyan', shift: 'Track −', alt: 'Mute Trk 1', go: 'Trk 1…', scope: 'Beat 1' },
-        { id: '2', base: 'Track +', zone: 'Fixed L', cls: 'tone-cyan', shift: 'Track +', alt: 'Mute Trk 2', go: 'Trk 2…', scope: 'Beat 2' },
-        { id: '3', base: '◀ Page/Bar', zone: 'Corner L', cls: 'tone-fn', shift: '◀ Bar', alt: 'Mute Trk 3', go: 'Ctrl+3 Rib◀', scope: '◀ Bar' },
-        { id: '4', base: 'Softkey 1', zone: 'Softkey', cls: '', shift: '4:SCALE', alt: 'Mute Trk 4', go: '4:PLAY / TRK', scope: '4:QUANT' },
-        { id: '5', base: 'Softkey 2', zone: 'Softkey', cls: '', shift: '5:ROOT', alt: 'Mute Trk 5', go: '5:AUTO / MXR', scope: '5:COPY' },
-        { id: '6', base: 'Softkey 3', zone: 'Softkey', cls: '', shift: '6:CHORD', alt: 'Mute Trk 6', go: '6:CFG / SNG', scope: '6:DUP' },
-        { id: '7', base: 'Softkey 4', zone: 'Softkey', cls: '', shift: '7:STEP+', alt: 'Mute Trk 7', go: '7:FX / FIL', scope: '7:ROTATE' },
-        { id: '8', base: 'Softkey 5', zone: 'Softkey', cls: '', shift: '8:VEL', alt: 'Mute Trk 8', go: '8:PAT / SET', scope: '8:CLEAR' },
-        { id: '9', base: 'Page/Bar ▶', zone: 'Corner R', cls: 'tone-fn', shift: 'Bar ▶', alt: 'Mute Bnk −', go: 'Ctrl+9 Rib▶', scope: 'Bar ▶' },
-        { id: '0', base: 'REC (●DUB/TAKE)', zone: 'Fixed R', cls: 'tone-rec', shift: '●DUB/TAKE', alt: 'Mute Bnk +', go: 'Trk 0', scope: '●DUB' },
-        { id: '⌫', base: 'Clear / Reset', zone: 'Right Edge', cls: '', shift: 'Clear Step', alt: 'Unmute All', go: 'Backspace', scope: 'Clear Scope' }
+        { id: '1', base: 'Track −', zone: 'Fixed L', cls: 'tone-cyan', shift: 'Track −', alt_syn: 'Mute Trk 1', alt_drm: 'Mute Trk 1', go: 'Trk 1…', go_global: 'Trk 1…', scope: 'Beat 1' },
+        { id: '2', base: 'Track +', zone: 'Fixed L', cls: 'tone-cyan', shift: 'Track +', alt_syn: 'Mute Trk 2', alt_drm: 'Mute Trk 2', go: 'Trk 2…', go_global: 'Trk 2…', scope: 'Beat 2' },
+        { id: '3', base: '◀ Page/Bar', zone: 'Corner L', cls: 'tone-fn', shift: '◀ Bar', alt_syn: 'Mute Trk 3', alt_drm: 'Mute Trk 3', go: 'Global 4–8', go_global: 'Ribbon 4–8', scope: '◀ Bar' },
+        { id: '4', base: 'Softkey 1', zone: 'Softkey', cls: '', shift: '4:SCALE', alt_syn: 'Mute Trk 4', alt_drm: 'Mute Trk 4', go: '4:PAT [P]', go_global: '4:TRKS [T]', scope: '4:QUANT' },
+        { id: '5', base: 'Softkey 2', zone: 'Softkey', cls: '', shift: '5:ROOT', alt_syn: 'Mute Trk 5', alt_drm: 'Mute Trk 5', go: '5:SEQ [Q]', go_global: '5:MIXR [I]', scope: '5:COPY' },
+        { id: '6', base: 'Softkey 3', zone: 'Softkey', cls: '', shift: '6:CHORD', alt_syn: 'Mute Trk 6', alt_drm: 'Mute Trk 6', go: '6:AUTO [A]', go_global: '6:SONG [S]', scope: '6:DUP' },
+        { id: '7', base: 'Softkey 4', zone: 'Softkey', cls: '', shift: '7:STEP+', alt_syn: 'Mute Trk 7', alt_drm: 'Mute Trk 7', go: '7:ENG [E]', go_global: '7:TIME [W]', scope: '7:ROTATE' },
+        { id: '8', base: 'Softkey 5', zone: 'Softkey', cls: '', shift: '8:VEL', alt_syn: 'Mute Trk 8', alt_drm: 'Mute Trk 8', go: '8:FX [R]', go_global: '8:FILE [O]', scope: '8:CLEAR' },
+        { id: '9', base: 'Page/Bar ▶', zone: 'Corner R', cls: 'tone-fn', shift: 'Bar ▶', alt_syn: 'Unmute All', alt_drm: 'Unmute All', go: 'Global 4–8', go_global: 'Ribbon 4–8', scope: 'Bar ▶' },
+        { id: '0', base: 'REC (●DUB/TAKE)', zone: 'Fixed R', cls: 'tone-rec', shift: '●DUB/TAKE', alt_syn: 'REC ●DUB', alt_drm: 'REC ●DUB', go: 'Trk 0…', go_global: 'Trk 0…', scope: '●DUB' },
+        { id: '⌫', base: 'Clear / Reset', zone: 'Right Edge', cls: '', shift: 'Clear Step', alt_syn: '↺ Snap-Back', alt_drm: '↺ Snap-Back', go: 'Backspace', go_global: 'Backspace', scope: 'Clear Scope' }
       ],
       [
-        { id: 'SYM', base: 'Text Sym', zone: 'Mod Col', cls: '', shift: '—', alt: '—', go: '—', scope: '—' },
-        { id: 'Q', base: '—', zone: 'Note Row 2', cls: '', shift: 'C# / Pad 9', alt: 'Mute Drum 1', go: 'Seq (Home)', scope: 'Quantize' },
-        { id: 'W', base: '—', zone: 'Note Row 2', cls: '', shift: 'D# / Pad 10', alt: 'Mute Drum 2', go: 'Write Auto', scope: '—' },
-        { id: 'E', base: '—', zone: 'Note Row 2', cls: '', shift: 'E / Pad 11', alt: 'Mute Drum 3', go: 'Engine/Cfg', scope: '—' },
-        { id: 'R', base: '—', zone: 'Note Row 2', cls: '', shift: 'F# / Pad 12', alt: 'Mute Drum 4', go: 'Route/Midi', scope: 'Rotate ▶' },
-        { id: 'T', base: '—', zone: 'Note Row 2', cls: '', shift: 'G# / Pad 13', alt: 'Mute Drum 5', go: 'Tracks List', scope: '—' },
-        { id: 'Y', base: '—', zone: 'Note Row 2', cls: '', shift: 'A# / Pad 14', alt: 'Mute Drum 6', go: 'Yank/Copy', scope: 'Yank Scope' },
-        { id: 'U', base: '—', zone: 'Note Row 2', cls: '', shift: 'B / Pad 15', alt: 'Mute Drum 7', go: 'Setup (U)', scope: '—' },
-        { id: 'I', base: '—', zone: 'Note Row 2', cls: '', shift: 'C+1 / Pad 16', alt: 'Mute Drum 8', go: 'Insert/LV2', scope: '—' },
-        { id: 'O', base: '—', zone: 'Note Row 2', cls: '', shift: 'C#+1 / —', alt: 'M8 ▲', go: 'Files (O)', scope: 'Double 2×' },
-        { id: 'P', base: '—', zone: 'Note Row 2', cls: '', shift: 'D#+1 / —', alt: 'M8 ▼', go: 'Patterns', scope: '—' }
+        { id: 'SYM', base: 'Text Sym', zone: 'Mod Col', cls: '', shift: '—', alt_syn: '—', alt_drm: '—', go: '—', go_global: '—', scope: '—' },
+        { id: 'Q', base: 'Go SEQ (Home)', zone: 'Place [Q]', cls: 'tone-home', shift: 'C# / Pad 9', alt_syn: 'M1 Cutoff ▲', alt_drm: 'Mute Pad 9', go: 'SEQ', go_global: 'SEQ', scope: 'Quantize' },
+        { id: 'W', base: 'Go TIME Drawer', zone: 'Place [W]', cls: 'tone-cyan', shift: 'D# / Pad 10', alt_syn: 'M2 Reso ▲', alt_drm: 'Mute Pad 10', go: 'TIME', go_global: 'TIME', scope: '—' },
+        { id: 'E', base: 'Go ENG (Sound)', zone: 'Place [E]', cls: 'tone-cyan', shift: 'E / Pad 11', alt_syn: 'M3 Env ▲', alt_drm: 'Mute Pad 11', go: 'ENGINE', go_global: 'ENGINE', scope: '—' },
+        { id: 'R', base: 'Go FX / Route', zone: 'Place [R]', cls: 'tone-cyan', shift: 'F# / Pad 12', alt_syn: 'M4 Decay ▲', alt_drm: 'Mute Pad 12', go: 'ROUTE / FX', go_global: 'ROUTE / FX', scope: 'Rotate ▶' },
+        { id: 'T', base: 'Go TRACKS', zone: 'Place [T]', cls: 'tone-cyan', shift: 'G# / Pad 13', alt_syn: 'M5 ▲', alt_drm: 'Mute Pad 13', go: 'TRACKS', go_global: 'TRACKS', scope: '—' },
+        { id: 'Y', base: 'Yank (Copy)', zone: 'Edit Verb', cls: '', shift: 'A# / Pad 14', alt_syn: 'M6 ▲', alt_drm: 'Mute Pad 14', go: '—', go_global: '—', scope: 'Yank Scope' },
+        { id: 'U', base: 'Go SETUP', zone: 'Place [U]', cls: 'tone-cyan', shift: 'B / Pad 15', alt_syn: 'M7 ▲', alt_drm: 'Mute Pad 15', go: 'SETUP', go_global: 'SETUP', scope: '—' },
+        { id: 'I', base: 'Go MIXER', zone: 'Place [I]', cls: 'tone-cyan', shift: 'C+1 / Pad 16', alt_syn: 'M8 ▲', alt_drm: 'Mute Pad 16', go: 'MIXER', go_global: 'MIXER', scope: '—' },
+        { id: 'O', base: 'Go FILES', zone: 'Place [O]', cls: 'tone-cyan', shift: 'C#+1 / —', alt_syn: 'Mute Mode', alt_drm: 'Kit Macros ⇄', go: 'FILES', go_global: 'FILES', scope: 'Double 2×' },
+        { id: 'P', base: 'Go PAT', zone: 'Place [P]', cls: 'tone-cyan', shift: 'D#+1 / —', alt_syn: '1–8 Pat Q', alt_drm: '1–8 Pat Q', go: 'PAT', go_global: 'PAT', scope: '—' }
       ],
       [
-        { id: 'SHF', base: 'KEYB Mod', zone: 'Mod Col', cls: 'tone-shift', shift: 'LOCKED ON', alt: 'Solo Mute', go: '—', scope: 'Box Select' },
-        { id: 'A', base: '—', zone: 'Note Row 1', cls: '', shift: 'C / Pad 1', alt: '—', go: 'Auto', scope: 'Select All' },
-        { id: 'S', base: '—', zone: 'Note Row 1', cls: '', shift: 'D / Pad 2', alt: '—', go: 'Song', scope: '—' },
-        { id: 'D', base: 'Duplicate', zone: 'Left/Center', cls: '', shift: 'E / Pad 3', alt: 'M1 Cutoff ▲', go: 'Drums', scope: 'Dup Scope' },
-        { id: 'F', base: '▲ Cursor Up', zone: 'Left D-Pad', cls: 'tone-cyan', shift: 'F / Pad 4 ✓', alt: 'M2 Reso ▲', go: 'Files', scope: 'Box ▲' },
-        { id: 'G', base: 'GO Leader', zone: 'Center', cls: 'tone-ctrl', shift: 'G / Pad 5', alt: 'M3 Env ▲', go: 'Global (GG)', scope: '—' },
-        { id: 'H', base: '—', zone: 'Right Hand', cls: '', shift: 'A / Pad 6', alt: 'M4 Decay ▲', go: 'Fn+H Help', scope: 'Half ½×' },
-        { id: 'J', base: '—', zone: 'Right Hand', cls: '', shift: 'B / Pad 7', alt: 'M5 ▲', go: '—', scope: '—' },
-        { id: 'K', base: '▲ Coarse +10', zone: 'M8 Val Pad', cls: 'tone-alt', shift: 'C+1 / Pad 8', alt: 'M6 ▲', go: '—', scope: 'Transp ▲' },
-        { id: 'L', base: '—', zone: 'Right Hand', cls: '', shift: 'D+1 / —', alt: 'M7 ▲', go: 'Play (Live)', scope: '—' },
-        { id: '↵OK', base: 'Act / DO IT', zone: 'Right Edge', cls: '', shift: 'Audition Step', alt: 'Snapshot', go: 'Jump Now', scope: 'Apply' }
+        { id: 'SHF', base: 'KEYB (Music)', zone: 'Mod Col', cls: 'tone-shift', shift: 'LOCKED ON', alt_syn: 'Solo Mute', alt_drm: 'Solo Lane', go: '—', go_global: '—', scope: '—' },
+        { id: 'A', base: 'Go AUTO', zone: 'Place [A]', cls: 'tone-cyan', shift: 'C / Pad 1', alt_syn: 'M1 Cutoff ▼', alt_drm: 'Mute Pad 1', go: 'AUTO', go_global: 'AUTO', scope: 'Select All' },
+        { id: 'S', base: 'Go SONG', zone: 'Place [S]', cls: 'tone-cyan', shift: 'D / Pad 2', alt_syn: 'M2 Reso ▼', alt_drm: 'Mute Pad 2', go: 'SONG', go_global: 'SONG', scope: '—' },
+        { id: 'D', base: 'Duplicate', zone: 'Edit Verb', cls: '', shift: 'E / Pad 3', alt_syn: 'M3 Env ▼', alt_drm: 'Mute Pad 3', go: '—', go_global: '—', scope: 'Dup Scope' },
+        { id: 'F', base: '▲ Cursor Up', zone: 'Left D-Pad', cls: 'tone-cyan', shift: 'F / Pad 4 ✓', alt_syn: 'M4 Decay ▼', alt_drm: 'Mute Pad 4', go: '—', go_global: '—', scope: 'Box ▲' },
+        { id: 'G', base: 'GO Leader', zone: 'Center', cls: 'tone-ctrl', shift: 'G / Pad 5', alt_syn: 'M5 ▼', alt_drm: 'Mute Pad 5', go: 'G G = Last', go_global: 'G G = Last', scope: '—' },
+        { id: 'H', base: '— (Fn+H Help)', zone: 'Right Hand', cls: '', shift: 'A / Pad 6', alt_syn: 'M6 ▼', alt_drm: 'Mute Pad 6', go: '—', go_global: '—', scope: 'Half ½×' },
+        { id: 'J', base: 'Paste', zone: 'Edit Verb', cls: '', shift: 'B / Pad 7', alt_syn: 'M7 ▼', alt_drm: 'Mute Pad 7', go: '—', go_global: '—', scope: 'Paste Scope' },
+        { id: 'K', base: '▲ Coarse +10', zone: 'M8 [PROP]', cls: 'tone-alt', shift: 'C+1 / Pad 8', alt_syn: 'M8 ▼', alt_drm: 'Mute Pad 8', go: '—', go_global: '—', scope: 'Transp ▲' },
+        { id: 'L', base: 'Go PLAY (Live)', zone: 'Place [L]', cls: 'tone-cyan', shift: 'D+1 / —', alt_syn: 'Launch Q Imm', alt_drm: 'Launch Q Imm', go: 'PLAY', go_global: 'PLAY', scope: '—' },
+        { id: '↵OK', base: 'Act / DO IT', zone: 'Right Edge', cls: '', shift: 'Audition Step', alt_syn: '◈ Capture Snap', alt_drm: '◈ Capture Snap', go: 'Jump / Queue', go_global: 'Jump Now', scope: 'Apply' }
       ],
       [
-        { id: 'FN', base: 'HW Legends', zone: 'Mod Col', cls: 'tone-fn', shift: 'HW Legends', alt: 'HW Legends', go: 'HW Legends', scope: 'HW Legends' },
-        { id: 'CTL', base: 'Project/Clip', zone: 'Mod Col', cls: 'tone-ctrl', shift: 'Ctrl+Chord', alt: 'Ctrl+Chord', go: 'Ribbon ◀/▶', scope: 'Ctrl+C/X/V' },
-        { id: 'ALT', base: 'PERF Mod', zone: 'Mod Col', cls: 'tone-alt', shift: 'PERF Layer', alt: 'LOCKED ON', go: '—', scope: 'Transp/Rot' },
-        { id: 'Z', base: '◀ Cursor L', zone: 'Left D-Pad', cls: 'tone-cyan', shift: '◀ Step Back', alt: 'M1 Cutoff ▼', go: 'Undo (Ctrl)', scope: 'Box ◀' },
-        { id: 'X', base: '▼ Cursor D', zone: 'Left D-Pad', cls: 'tone-cyan', shift: 'Accent Step', alt: 'M2 Reso ▼', go: 'FX (eX)', scope: 'Box ▼' },
-        { id: 'C', base: '▶ Cursor R', zone: 'Left D-Pad', cls: 'tone-cyan', shift: '▶ Step / Rest', alt: 'M3 Env ▼', go: 'Config', scope: 'Box ▶' },
-        { id: 'V', base: 'Scope V/VV/VVV', zone: 'Scope Key', cls: 'tone-fn', shift: 'Octave −', alt: 'M4 Decay ▼', go: '—', scope: 'Cycle Scope' },
-        { id: 'B', base: '◀ Fine −1', zone: 'M8 Val Pad', cls: 'tone-alt', shift: 'Octave +', alt: 'M5 ▼', go: '—', scope: 'Rot Left ◀' },
-        { id: 'N', base: '▼ Coarse −10', zone: 'M8 Val Pad', cls: 'tone-alt', shift: 'Chord Stack', alt: 'M6 ▼', go: '—', scope: 'Transp ▼' },
-        { id: 'M', base: '▶ Fine +1', zone: 'M8 Val Pad', cls: 'tone-alt', shift: 'Tie +1 Step', alt: 'M7 ▼', go: 'Mixer', scope: 'Rot Right ▶' },
-        { id: 'SPC', base: 'Play / Stop', zone: 'Right Edge', cls: 'tone-rec', shift: 'Play / Stop', alt: 'Play / Stop', go: 'Play / Stop', scope: 'Play / Stop' }
+        { id: 'FN', base: 'HW Legends', zone: 'Mod Col', cls: 'tone-fn', shift: 'HW Legends', alt_syn: 'HW Legends', alt_drm: 'HW Legends', go: 'HW Legends', go_global: 'HW Legends', scope: 'HW Legends' },
+        { id: 'CTL', base: 'Proj/Undo (NoNav)', zone: 'Mod Col', cls: 'tone-ctrl', shift: 'Ctrl+Chord', alt_syn: 'Ctrl+Z LiveUndo', alt_drm: 'Ctrl+Z LiveUndo', go: '—', go_global: '—', scope: 'Ctrl+C/X/V' },
+        { id: 'ALT', base: 'PERF Layer', zone: 'Mod Col', cls: 'tone-alt', shift: 'PERF Layer', alt_syn: 'LOCKED ON', alt_drm: 'LOCKED ON', go: '—', go_global: '—', scope: 'Transp/Rot' },
+        { id: 'Z', base: '◀ Cursor L', zone: 'Left D-Pad', cls: 'tone-cyan', shift: '◀ Step Back', alt_syn: 'Bank 1 (01–08)', alt_drm: 'Bank 1 (01–08)', go: '—', go_global: '—', scope: 'Box ◀' },
+        { id: 'X', base: '▼ Cursor D', zone: 'Left D-Pad', cls: 'tone-cyan', shift: 'Toggle Accent', alt_syn: 'Bank 2 (09–16)', alt_drm: 'Bank 2 (09–16)', go: '—', go_global: '—', scope: 'Box ▼' },
+        { id: 'C', base: '▶ Cursor R', zone: 'Left D-Pad', cls: 'tone-cyan', shift: '▶ Step / Rest', alt_syn: 'Bank 3 (17–24)', alt_drm: 'Bank 3 (17–24)', go: '—', go_global: '—', scope: 'Box ▶' },
+        { id: 'V', base: 'Scope V/VV/VVV', zone: 'Scope Key', cls: 'tone-fn', shift: 'Octave −', alt_syn: 'Bank 4 (25–32)', alt_drm: 'Bank 4 (25–32)', go: '—', go_global: '—', scope: 'Cycle Scope' },
+        { id: 'B', base: '◀ Fine −1', zone: 'M8 [PROP]', cls: 'tone-alt', shift: 'Octave +', alt_syn: 'BPM −', alt_drm: 'BPM −', go: '—', go_global: '—', scope: 'Rot Left ◀' },
+        { id: 'N', base: '▼ Coarse −10', zone: 'M8 [PROP]', cls: 'tone-alt', shift: 'Chord Stack', alt_drm: 'Tap Tempo', go: '—', go_global: '—', scope: 'Transp ▼' },
+        { id: 'M', base: '▶ Fine +1', zone: 'M8 [PROP]', cls: 'tone-alt', shift: 'Tie +1 Step', alt_syn: 'BPM +', alt_drm: 'BPM +', go: '—', go_global: '—', scope: 'Rot Right ▶' },
+        { id: 'SPC', base: 'Play / Stop', zone: 'Right Edge', cls: 'tone-rec', shift: 'Play / Stop', alt_syn: 'Play / Stop', alt_drm: 'Play / Stop', go: 'Play / Stop', go_global: 'Play / Stop', scope: 'Play / Stop' }
       ]
     ];
 
@@ -514,7 +525,7 @@
     let selectedKeyId = null;
 
     function getScreen(id) {
-      return SCREENS.find(s => s.id === id) || SCREENS[0];
+      return SCREENS.find(s => s.id === id) || SCREENS[1];
     }
 
     function renderLayerTabs() {
@@ -542,8 +553,12 @@
       const scr = getScreen(activeScreenId);
       const ribbonWrap = document.getElementById('sim-ribbon');
       const badge = document.getElementById('sim-badge');
+      const propBadge = document.getElementById('sim-prop');
       const pager = document.getElementById('sim-pager');
       const viewport = document.getElementById('sim-viewport');
+      const trackLabel = document.getElementById('sim-track');
+
+      trackLabel.textContent = activeLayer === 'alt_drm' ? 'T-01 TR-808 (DRM)' : 'T-03 JUNO-Z (SYN)';
 
       const ribbonScreens = SCREENS.filter(s => s.axis === 'A');
       ribbonWrap.innerHTML = '';
@@ -553,7 +568,7 @@
         span.className = active
           ? 'px-1.5 py-0.5 rounded border tone-home font-semibold text-[var(--foreground)]'
           : 'px-1 py-0.5 text-[var(--muted-foreground)]';
-        span.textContent = s.name;
+        span.textContent = `${s.name}[${s.keyBadge}]`;
         ribbonWrap.appendChild(span);
       });
       if (scr.axis === 'B') {
@@ -565,13 +580,26 @@
 
       pager.textContent = scr.pager;
 
-      // Badge & softkeys by layer
+      // Explicit [PROP] rule indicator
+      if (scr.id === 'seq') {
+        propBadge.classList.remove('hidden');
+        propBadge.textContent = activeLayer === 'alt_drm' ? '[PROP: VEL]' : '[PROP: GATE]';
+      } else if (scr.id === 'auto') {
+        propBadge.classList.remove('hidden');
+        propBadge.textContent = '[PROP: CUTOFF]';
+      } else if (scr.id === 'mixer') {
+        propBadge.classList.remove('hidden');
+        propBadge.textContent = '[PROP: LVL]';
+      } else {
+        propBadge.classList.add('hidden');
+      }
+
       let softkeys = scr.softkeys;
       badge.className = 'px-2 py-0.5 rounded border font-semibold text-xs';
       if (activeLayer === 'base') {
         badge.classList.add('hidden');
         viewport.innerHTML = `
-          <div><strong class="text-[var(--foreground)]">${scr.name} · ${scr.subtitle}</strong> — <span class="text-[var(--muted-foreground)]">${scr.details}</span></div>
+          <div><strong class="text-[var(--foreground)]">${scr.name} [${scr.keyBadge}] · ${scr.subtitle}</strong> — <span class="text-[var(--muted-foreground)]">${scr.details}</span></div>
           <div class="font-mono text-[var(--muted-foreground)] shrink-0">Tab: ${scr.tabTarget}</div>
         `;
       } else if (activeLayer === 'shift') {
@@ -579,39 +607,47 @@
         badge.textContent = '[🎹 KEYB LOCK]';
         softkeys = ['4 SCL', '5 ROT', '6 CHD', '7 STP', '8 VEL'];
         viewport.innerHTML = `
-          <div><strong class="badge-shift">Purple Shift Lock Active</strong> — <span class="text-[var(--muted-foreground)]">Q–P + A–L (all 19 keys incl. F) enter/audition notes. Z/C step, X Accent, V/B Oct, N Chord-Stack, M Tie, ↵OK Audition.</span></div>
+          <div><strong class="badge-shift">Purple Shift (Music Only)</strong> — <span class="text-[var(--muted-foreground)]">A..K (1–8) &amp; Q..I (9–16) play/enter notes or drum pads. Z/C step, X Accent, V/B Oct, N Chord-Stack, M Tie, ↵OK Audition.</span></div>
           <div class="font-mono badge-shift shrink-0">Esc exits KEYB</div>
         `;
-      } else if (activeLayer === 'alt') {
+      } else if (activeLayer === 'alt_syn') {
         badge.classList.add('tone-alt', 'badge-alt');
-        badge.textContent = '[🎛 PERF LOCK]';
-        softkeys = ['4 ALL', '5 SLO', '6 SNP', '7 FIL', '8 BNK'];
+        badge.textContent = '[🎛 PERF · SYN]';
+        softkeys = ['4 ALL', '5 SLO', '6 SNP', '7 BCK', '8 Q:BAR'];
         viewport.innerHTML = `
-          <div><strong class="badge-alt">Mint Alt Lock Active</strong> — <span class="text-[var(--muted-foreground)]">1–8 Track Mutes (9/0 Bank), Q–I Drum Lane Mutes, D/Z..O/P 8 vertical synth macros live from any screen.</span></div>
+          <div><strong class="badge-alt">Mint Alt (Synth)</strong> — <span class="text-[var(--muted-foreground)]">1–8 Track Mutes (Z–V Bank 1–4, 9 Unmute), Q/A..I/K 8 Vertical Macros, B/N/M BPM/Tap, Alt+↵ Snap, Alt+⌫ Snap-Back.</span></div>
           <div class="font-mono badge-alt shrink-0">Hold=Momentary</div>
+        `;
+      } else if (activeLayer === 'alt_drm') {
+        badge.classList.add('tone-alt', 'badge-alt');
+        badge.textContent = '[🎛 PERF · DRM]';
+        softkeys = ['4 ALL', '5 SLO', '6 SNP', '7 KIT', '8 Q:BAR'];
+        viewport.innerHTML = `
+          <div><strong class="badge-alt">Mint Alt (Drums)</strong> — <span class="text-[var(--muted-foreground)]">A..K &amp; Q..I mute the exact same 16 Drum Lanes you play! O flips to Kit Macros; P turns 1–8 into Live Pattern Queue.</span></div>
+          <div class="font-mono badge-alt shrink-0">Ctrl+Z undoes live</div>
         `;
       } else if (activeLayer === 'go') {
         badge.classList.add('tone-ctrl', 'badge-ctrl');
         badge.textContent = '[GO: _ ]';
-        softkeys = ['4 PLY', '5 AUT', '6 CFG', '7 FX', '8 PAT'];
+        softkeys = ['4 P:PAT', '5 Q:SEQ', '6 A:AUT', '7 E:ENG', '8 R:FX'];
         viewport.innerHTML = `
-          <div><strong class="badge-ctrl">Yellow G Leader (Track Ribbon)</strong> — <span class="text-[var(--muted-foreground)]">Tap 4–8 for 1-tap visual jump, press G again for Global screens, or type e.g. <code class="font-mono text-[var(--foreground)]">5</code> / <code class="font-mono text-[var(--foreground)]">p4</code> / <code class="font-mono text-[var(--foreground)]">12x</code>.</span></div>
-          <div class="font-mono badge-ctrl shrink-0">G again → Global</div>
+          <div><strong class="badge-ctrl">Yellow G Leader (Numbers &amp; Places Only)</strong> — <span class="text-[var(--muted-foreground)]">Type <code class="font-mono text-[var(--foreground)]">12</code> (Trk 12), <code class="font-mono text-[var(--foreground)]">3p1</code>, <code class="font-mono text-[var(--foreground)]">12r</code>, or <code class="font-mono text-[var(--foreground)]">p4 ↵</code> (live launch). Press <code class="font-mono text-[var(--foreground)]">G G</code> for Last Screen.</span></div>
+          <div class="font-mono badge-ctrl shrink-0">&lt;3/9&gt; → Global</div>
         `;
-      } else if (activeLayer === 'go2') {
+      } else if (activeLayer === 'go_global') {
         badge.classList.add('tone-ctrl', 'badge-ctrl');
         badge.textContent = '[GO GLOBAL: _ ]';
-        softkeys = ['4 TRK', '5 MXR', '6 SNG', '7 FIL', '8 SET'];
+        softkeys = ['4 T:TRK', '5 I:MXR', '6 S:SNG', '7 W:TIM', '8 O:FIL'];
         viewport.innerHTML = `
-          <div><strong class="badge-ctrl">Double-G (Global Switcher)</strong> — <span class="text-[var(--muted-foreground)]">4–8 jump straight to TRACKS, MIXER, SONG, FILES, or SETUP without memorizing letter shortcuts.</span></div>
-          <div class="font-mono badge-ctrl shrink-0">Esc cancels</div>
+          <div><strong class="badge-ctrl">G + &lt;3/9&gt; (Global Places)</strong> — <span class="text-[var(--muted-foreground)]">Visual softkeys 4–8 show Global 1-key destinations (T, I, S, W, O). &lt;3/9&gt; toggles back to Ribbon.</span></div>
+          <div class="font-mono badge-ctrl shrink-0">G G = Last Screen</div>
         `;
       } else if (activeLayer === 'scope') {
         badge.classList.add('tone-fn', 'badge-fn');
         badge.textContent = '[SCOPE: BAR (VV)]';
         softkeys = ['4 QNT', '5 CPY', '6 DUP', '7 ROT', '8 CLR'];
         viewport.innerHTML = `
-          <div><strong class="badge-fn">Progressive Scope (V → VV → VVV)</strong> — <span class="text-[var(--muted-foreground)]">V selects Beat, VV Bar, VVV Pattern (or Shift+F/Z/X/C box). Verbs act uniformly on selection.</span></div>
+          <div><strong class="badge-fn">Scope V → VV → VVV (+ Plain Arrows)</strong> — <span class="text-[var(--muted-foreground)]">V selects Beat, VV Bar, VVV Pattern. Plain <code class="font-mono text-[var(--foreground)]">F/Z/X/C</code> adjusts selection box; Shift stays music-only!</span></div>
           <div class="font-mono badge-fn shrink-0">Esc clears scope</div>
         `;
       }
@@ -621,11 +657,11 @@
         const el = document.getElementById(elId);
         el.textContent = softkeys[idx];
         el.className = 'col-span-1 text-center py-1 rounded border font-semibold truncate';
-        if (activeLayer === 'go' || activeLayer === 'go2') {
+        if (activeLayer === 'go' || activeLayer === 'go_global') {
           el.classList.add('tone-ctrl');
         } else if (activeLayer === 'shift') {
           el.classList.add('tone-shift');
-        } else if (activeLayer === 'alt') {
+        } else if (activeLayer === 'alt_syn' || activeLayer === 'alt_drm') {
           el.classList.add('tone-alt');
         } else if (activeLayer === 'scope') {
           el.classList.add('tone-fn');
@@ -634,23 +670,14 @@
         }
       });
 
-      // Shoulder labels
       document.getElementById('key-lbl-ESC').textContent =
-        activeLayer === 'base' ? (scr.id === 'seq' ? 'Up → TRACKS' : 'Cancel / → SEQ') : 'Exit Layer';
+        activeLayer === 'base' ? (scr.id === 'seq' ? '→ TRACKS · Hold Panic' : 'Cancel / → SEQ · Hold Panic') : 'Exit Layer · Hold Panic';
       document.getElementById('key-lbl-TAB').textContent =
         activeLayer === 'base' ? scr.tabTarget.split('↔')[0].trim() : 'Hop Pane';
       document.getElementById('layer-summary').textContent = LAYERS.find(l => l.id === activeLayer).summary;
     }
 
     function getLayerAction(keyObj, layerId) {
-      if (layerId === 'go2') {
-        if (keyObj.id === '4') return 'TRACKS';
-        if (keyObj.id === '5') return 'MIXER';
-        if (keyObj.id === '6') return 'SONG';
-        if (keyObj.id === '7') return 'FILES';
-        if (keyObj.id === '8') return 'SETUP';
-        return keyObj.go;
-      }
       if (layerId === 'base') {
         const scr = getScreen(activeScreenId);
         if (keyObj.id >= '4' && keyObj.id <= '8') {
@@ -664,23 +691,25 @@
     function getTileTone(keyObj, layerId) {
       if (layerId === 'shift') {
         if (keyObj.id === 'SHF') return 'tone-shift ring-2 ring-[var(--primary)]';
-        if ((keyObj.id >= 'Q' && keyObj.id <= 'P') || (keyObj.id >= 'A' && keyObj.id <= 'L')) return 'tone-shift';
+        if ((['Q','W','E','R','T','Y','U','I','O','P','A','S','D','F','G','H','J','K','L']).includes(keyObj.id)) return 'tone-shift';
         if (['Z','C','X','V','B','N','M','↵OK','⌫'].includes(keyObj.id)) return 'tone-cyan';
         return 'border-[var(--card-border)] bg-[var(--background)]';
       }
-      if (layerId === 'alt') {
+      if (layerId === 'alt_syn' || layerId === 'alt_drm') {
         if (keyObj.id === 'ALT') return 'tone-alt ring-2 ring-[var(--primary)]';
-        if (keyObj.alt && keyObj.alt !== '—') return 'tone-alt';
+        const val = keyObj[layerId];
+        if (val && val !== '—') return 'tone-alt';
         return 'border-[var(--card-border)] bg-[var(--background)]';
       }
-      if (layerId === 'go' || layerId === 'go2') {
+      if (layerId === 'go' || layerId === 'go_global') {
         if (keyObj.id === 'G') return 'tone-ctrl ring-2 ring-[var(--primary)]';
-        if (['4','5','6','7','8'].includes(keyObj.id)) return 'tone-ctrl';
-        if (keyObj.go && keyObj.go !== '—') return 'tone-cyan';
+        if (['4','5','6','7','8','3','9'].includes(keyObj.id)) return 'tone-ctrl';
+        if (keyObj[layerId] && keyObj[layerId] !== '—') return 'tone-cyan';
         return 'border-[var(--card-border)] bg-[var(--background)]';
       }
       if (layerId === 'scope') {
         if (keyObj.id === 'V') return 'tone-fn ring-2 ring-[var(--primary)]';
+        if (['F','Z','X','C'].includes(keyObj.id)) return 'tone-cyan';
         if (keyObj.scope && keyObj.scope !== '—') return 'tone-fn';
         return 'border-[var(--card-border)] bg-[var(--background)]';
       }
@@ -697,7 +726,7 @@
           btn.type = 'button';
           const actionText = getLayerAction(keyObj, activeLayer);
           const tone = getTileTone(keyObj, activeLayer);
-          const isMuted = actionText === '—';
+          const isMuted = actionText === '—' || actionText.startsWith('— ');
           const isSelected = selectedKeyId === keyObj.id;
 
           btn.className = `key-tile rounded-lg border p-1.5 text-left flex flex-col justify-between min-h-[58px] ${tone} ${
@@ -708,7 +737,7 @@
               <span class="font-mono font-bold text-xs text-[var(--foreground)]">${keyObj.id}</span>
               <span class="text-xs text-[var(--muted-foreground)] truncate">${keyObj.zone}</span>
             </div>
-            <div class="text-xs font-medium leading-tight truncate ${isMuted ? 'text-[var(--muted-foreground)] opacity-60' : 'text-[var(--foreground)]'}">${actionText}</div>
+            <div class="text-xs font-medium leading-tight truncate ${isMuted ? 'text-[var(--muted-foreground)] opacity-65' : 'text-[var(--foreground)]'}">${actionText}</div>
           `;
           btn.addEventListener('click', () => inspectKey(keyObj));
           btn.addEventListener('mouseenter', () => inspectKey(keyObj));
@@ -723,7 +752,8 @@
       document.getElementById('insp-body').innerHTML =
         `Base: <strong class="text-[var(--foreground)]">${keyObj.base}</strong> &nbsp;·&nbsp; ` +
         `<span class="badge-shift">Shift:</span> ${keyObj.shift} &nbsp;·&nbsp; ` +
-        `<span class="badge-alt">Alt:</span> ${keyObj.alt} &nbsp;·&nbsp; ` +
+        `<span class="badge-alt">Alt(Syn):</span> ${keyObj.alt_syn} &nbsp;·&nbsp; ` +
+        `<span class="badge-alt">Alt(Drm):</span> ${keyObj.alt_drm} &nbsp;·&nbsp; ` +
         `<span class="badge-ctrl">G:</span> ${keyObj.go} &nbsp;·&nbsp; ` +
         `<span class="badge-fn">Scope:</span> ${keyObj.scope}`;
       document.getElementById('insp-zone').textContent = `Active layer: ${LAYERS.find(l => l.id === activeLayer).label}`;
@@ -762,6 +792,7 @@
         card.innerHTML = `
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2">
+              <span class="px-1.5 py-0.5 rounded border tone-cyan font-mono text-xs font-bold text-[var(--foreground)]">${scr.keyBadge}</span>
               <span class="text-sm font-bold tracking-tight text-[var(--foreground)]">${scr.name}</span>
               <span class="text-xs text-[var(--muted-foreground)]">${scr.subtitle}</span>
             </div>
@@ -789,12 +820,23 @@
       });
     }
 
-    // Wire shoulder clicks too
     document.querySelector('[data-key="ESC"]').addEventListener('click', () => {
-      inspectKey({ id: 'ESC', zone: 'Upper-Left Shoulder', base: 'Cancel / Exit Lock / Out One Level', shift: 'Exit KEYB Lock', alt: 'Exit PERF Lock', go: 'Cancel GO', scope: 'Clear Scope' });
+      inspectKey({
+        id: 'ESC', zone: 'Upper-Left Shoulder',
+        base: 'Exit / Out One Level (Hold = MIDI & Audio Panic)',
+        shift: 'Exit KEYB Lock (Hold = Panic)',
+        alt_syn: 'Exit PERF / Alt+Esc = Instant Panic',
+        alt_drm: 'Exit PERF / Alt+Esc = Instant Panic',
+        go: 'Cancel GO', go_global: 'Cancel GO', scope: 'Clear Scope'
+      });
     });
     document.querySelector('[data-key="TAB"]').addEventListener('click', () => {
-      inspectKey({ id: 'TAB', zone: 'Upper-Right Shoulder', base: 'Hop Split Panes / Focus Top Ribbon', shift: 'Hop Pane', alt: 'Hop Pane', go: 'Focus Ribbon', scope: 'Hop Pane' });
+      inspectKey({
+        id: 'TAB', zone: 'Upper-Right Shoulder',
+        base: 'Hop Split Panes / Focus Top Ribbon',
+        shift: 'Hop Pane', alt_syn: 'Hop Pane', alt_drm: 'Hop Pane',
+        go: 'Focus Ribbon', go_global: 'Focus Ribbon', scope: 'Hop Pane'
+      });
     });
 
     function renderAll() {
