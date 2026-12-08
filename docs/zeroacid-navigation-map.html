@@ -184,7 +184,7 @@
               <span class="ml-2 text-xs font-mono font-normal text-[var(--muted-foreground)]">PAT [P] ↔ SEQ [Q] ↔ AUTO [A] ↔ ENG [E] ↔ FX [R] ↔ PLAY [L]</span>
             </h2>
             <p class="text-xs text-[var(--muted-foreground)]">
-              PAT and AUTO flank SEQ directly so linear walks (<span class="font-mono text-[var(--foreground)]">Fn+L/M</span> or <span class="font-mono text-[var(--foreground)]">Tab</span> to ribbon) take 1 step; bare 1-key letters jump instantly from anywhere except PLAY.
+              Row 1 always displays compact <strong>Ribbon Pips</strong> (<span class="font-mono text-[var(--foreground)]">·[Q]····</span>) for orientation, expanding full labels (<span class="font-mono text-[var(--foreground)]">P:PAT · Q:SEQ · A:AUTO · E:ENG · R:FX · L:PLAY</span>) in Row 2 when <span class="font-mono text-[var(--foreground)]">G</span> or <span class="font-mono text-[var(--foreground)]">Tab</span>-to-ribbon is active. PAT &amp; AUTO flank SEQ in 1 step; bare 1-key letters jump directly from anywhere except PLAY.
             </p>
           </div>
           <span class="text-xs font-mono px-2 py-1 rounded border tone-home self-start">SEQ [Q] = Boot Home</span>
@@ -366,11 +366,11 @@
         pager: '<3 BAR 2/8» 9>', tabTarget: 'Grid ↔ Top Ribbon',
         softkeys: ['4 MOD', '5 QNT', '6 PROP', '7 FLW', '8 TLS'],
         chain: [
-          { label: 'DRUM GRID', dashed: true, note: '16-lane named grid + accent row' },
-          { label: '303 MONO GRID', dashed: true, note: 'Pitch + Slide + Accent' },
-          { label: 'PIANO ROLL', dashed: true, note: 'Polyphonic notes, gate & velocity' }
+          { label: 'DRUM SEQ', dashed: true, note: '16-lane named grid + accent + odd loop wall' },
+          { label: 'MONO SEQ', dashed: true, note: '16-step Pitch, Octave, Slide & Accent for any mono synth/MIDI/LV2' },
+          { label: 'POLY SEQ', dashed: true, note: 'Polyphonic piano roll, micro-timing & chord durations' }
         ],
-        details: 'K/B N M always edits the bracketed [PROP] pill (6:PROP cycles GATE/VEL/PITCH/MICRO). 7:FLW toggles Playhead Follow; Shift enters music.'
+        details: 'Supports decoupled ▶Playing vs ED:Editing (edit ED:A2 silently while ▶A1 loops, then launch when ready). 4:MOD toggles POLY SEQ ↔ MONO SEQ; K/B N M edits [PROP]; 7:FLW toggles Follow; Shift enters music.'
       },
       {
         id: 'auto', axis: 'A', keyBadge: 'A', name: 'AUTO', subtitle: 'Parameter & CC Lanes', bootHome: false,
@@ -384,7 +384,7 @@
       },
       {
         id: 'cfg', axis: 'A', keyBadge: 'E', name: 'ENG', subtitle: 'Engine, Voice & Routing', bootHome: false,
-        pager: '<3 PG 1/3 9>', tabTarget: '2×4 Grid ↔ Top Ribbon',
+        pager: '<3 PG 1/3 9>', tabTarget: 'Voice/Group Scope ↔ 2×4 Grid',
         softkeys: ['4 ENG', '5 VCE', '6 LRN', '7 INT', '8 RTE'],
         chain: [
           { label: 'SYNTH (Osc → Flt → Env)', dashed: true, note: 'AMY Juno / DX7 base sound' },
@@ -392,17 +392,18 @@
           { label: 'LV2 (Bank → Assets)', dashed: true, note: 'Plugin controls + embedded samples' },
           { label: 'EXT MIDI (Port/Ch/CC)', dashed: true, note: 'Out port, sync, PC, 4 CCs' }
         ],
-        details: '1-key jump [E]. Base F/Z/X/C selects card; K/B N M turns parameter; Shift Lock auditions notes live while tweaking.'
+        details: '1-key jump [E]. Tab reaches top Voice/Port-Group Scope Strip (KIT · 01:KCK... for 72–101 param kits; LV2 port groups) while <3/9> pages within that scope. Base F/Z/X/C selects card; K/B N M adjusts; Shift Lock auditions notes live.'
       },
       {
         id: 'fx', axis: 'A', keyBadge: 'R', name: 'FX', subtitle: 'Route & 4-Slot Insert Chain', bootHome: false,
-        pager: '<3 SLT 2/4 9>', tabTarget: 'Slots 1..4 ↔ FX Params',
+        pager: '<3 PG 1/3 9>', tabTarget: 'Slots ↔ Params / Map',
         softkeys: ['4 BYP', '5 LOD', '6 MOV', '7 INT', '8 REM'],
         chain: [
-          { label: 'SLOTS 1 → 4', dashed: false, note: 'Saturator / Chorus / Delay / Reverb / LV2' },
-          { label: 'FX PARAMS', dashed: false, note: 'Selected slot controls' }
+          { label: '1: 4-SLOT FX CHAIN', dashed: false, note: 'Internal + LV2 insert FX, lazy/tail-gated' },
+          { label: '2: 8-MACRO / 8ENC MAP', dashed: false, note: 'Binds Alt Q/A..I/K & Grove 8Encoder to Engine/LV2/FX' },
+          { label: '3: MIDI & DRUM-MAP I/O', dashed: false, note: 'Recv/Send Ch, Thru, Sync, 16-Pad MIDI Note Map' }
         ],
-        details: '1-key jump [R] (Route/FX). Tab hops Slots ↔ FX Params; <3/9> steps slots; K/B N M tweaks selected FX slider.'
+        details: '1-key jump [R] (Route/FX). 3-page signal-path hub: <3/9> switches 4-Slot FX, 8-Macro Map, and MIDI I/O; Tab hops Slots ↔ FX Params.'
       },
       {
         id: 'play', axis: 'A', keyBadge: 'L', name: 'PLAY', subtitle: 'Live Keys & 16-Pad Matrix', bootHome: false,
@@ -432,7 +433,7 @@
           { label: 'LEVELS & MUTES', dashed: false, note: '4 banks × 8 tracks' },
           { label: 'PAN & MASTER', dashed: false, note: 'Stereo pan + Master WAV' }
         ],
-        details: '1-key jump [I] (mIxer). Z/C selects strip; K/N jumps level ±10, B/M ±1; <3/9> flips 01-08 .. 25-32.'
+        details: '1-key jump [I] (mIxer). Z/C selects strip 1–8; F/X (▲/▼) hops between the top PAN bar and main LEVEL fader (auto-switching [PROP:PAN] ↔ [PROP:LVL] for K/B N M); <3/9> flips 01-08 .. 25-32.'
       },
       {
         id: 'song', axis: 'B', keyBadge: 'S', name: 'SONG', subtitle: 'Polyrhythmic Arrangement', bootHome: false,
@@ -562,15 +563,28 @@
 
       const ribbonScreens = SCREENS.filter(s => s.axis === 'A');
       ribbonWrap.innerHTML = '';
-      ribbonScreens.forEach(s => {
-        const span = document.createElement('span');
-        const active = s.id === scr.id;
-        span.className = active
-          ? 'px-1.5 py-0.5 rounded border tone-home font-semibold text-[var(--foreground)]'
-          : 'px-1 py-0.5 text-[var(--muted-foreground)]';
-        span.textContent = `${s.name}[${s.keyBadge}]`;
-        ribbonWrap.appendChild(span);
-      });
+      if (activeLayer === 'go') {
+        ribbonScreens.forEach(s => {
+          const span = document.createElement('span');
+          const active = s.id === scr.id;
+          span.className = active
+            ? 'px-1.5 py-0.5 rounded border tone-ctrl font-semibold text-[var(--foreground)]'
+            : 'px-1 py-0.5 text-[var(--muted-foreground)]';
+          span.textContent = `${s.name}[${s.keyBadge}]`;
+          ribbonWrap.appendChild(span);
+        });
+      } else {
+        ribbonScreens.forEach(s => {
+          const span = document.createElement('span');
+          const active = s.id === scr.id;
+          span.className = active
+            ? 'px-1.5 py-0.5 rounded border tone-home font-semibold text-[var(--foreground)]'
+            : 'px-1 py-0.5 text-[var(--muted-foreground)]';
+          span.textContent = active ? `[${s.keyBadge}:${s.name}]` : '·';
+          span.title = `${s.name} [${s.keyBadge}]`;
+          ribbonWrap.appendChild(span);
+        });
+      }
       if (scr.axis === 'B') {
         const gSpan = document.createElement('span');
         gSpan.className = 'px-1.5 py-0.5 rounded border tone-cyan font-semibold text-[var(--foreground)] ml-1';
