@@ -105,7 +105,7 @@
         <!-- Top Status & Ribbon Bar -->
         <div class="px-3 py-2 border-b border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
           <div class="flex items-center gap-2 flex-wrap">
-            <span class="px-1.5 py-0.5 rounded border border-[var(--card-border)] text-[var(--muted-foreground)]">ESC Out · Hold Panic</span>
+            <span class="px-1.5 py-0.5 rounded border border-[var(--card-border)] text-[var(--muted-foreground)]">ESC Out · Hold Quit</span>
             <span id="sim-track" class="font-semibold text-[var(--foreground)]">T-03 JUNO-Z</span>
             <span class="text-[var(--muted-foreground)]">│</span>
             <div id="sim-ribbon" class="flex items-center gap-1 flex-wrap"></div>
@@ -145,7 +145,7 @@
           <div class="grid grid-cols-11 gap-1.5 items-stretch">
             <button type="button" data-key="ESC" class="key-tile col-span-2 text-left rounded-lg border p-2 flex items-center justify-between gap-2 bg-[var(--background)] border-[var(--border)]">
               <span class="font-mono font-bold text-xs">ESC</span>
-              <span id="key-lbl-ESC" class="text-xs font-medium text-right truncate">Out · Hold Panic</span>
+              <span id="key-lbl-ESC" class="text-xs font-medium text-right truncate">Out · Hold Quit</span>
             </button>
             <div class="col-span-7 rounded-lg border border-dashed border-[var(--card-border)] px-3 py-2 flex items-center justify-between text-xs text-[var(--muted-foreground)]">
               <span>◀ Left: Steer (F/Z/X/C) &amp; Modifiers</span>
@@ -239,7 +239,7 @@
                 <span class="badge-ctrl">CTRL (Yellow) · PROJECT &amp; UNDO</span>
                 <span class="font-mono text-[var(--muted-foreground)]">Chord Only (No Nav)</span>
               </div>
-              <p class="text-[var(--muted-foreground)] mt-1">Ctrl+S Save, Ctrl+O Files, Ctrl+N New, Ctrl+C/X/V Clipboard, Ctrl+R Master WAV, Ctrl+Z/Y Undo/Redo (includes live macro moves, snapshots &amp; mutes!).</p>
+              <p class="text-[var(--muted-foreground)] mt-1">Ctrl+Esc MIDI/Audio Panic, Ctrl+Q Quit, Ctrl+S Save, Ctrl+O Files, Ctrl+N New, Ctrl+C/X/V Clipboard, Ctrl+R Master WAV, Ctrl+Z/Y Undo/Redo (incl. live moves &amp; mutes).</p>
             </div>
 
             <div class="p-2.5 rounded-lg border tone-fn">
@@ -293,9 +293,9 @@
         <article class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] p-3.5 flex gap-3">
           <div class="text-2xl font-bold font-mono badge-cyan leading-none pt-0.5">3</div>
           <div class="space-y-1 text-xs">
-            <h3 class="font-semibold text-sm">Esc out (hold = Panic); ↵ OK commits; Tab hops</h3>
+            <h3 class="font-semibold text-sm">Esc out (hold = Quit); ↵ OK commits; Tab hops</h3>
             <p class="text-[var(--muted-foreground)]">
-              <span class="font-mono text-[var(--foreground)]">Esc</span> peels off locks/selection/drawers → <span class="font-mono text-[var(--foreground)]">SEQ</span> → <span class="font-mono text-[var(--foreground)]">TRACKS</span>. Long-press <span class="font-mono text-[var(--foreground)]">Esc</span> (or <span class="font-mono text-[var(--foreground)]">Alt+Esc</span>) fires All-Notes-Off Panic. <span class="font-mono text-[var(--foreground)]">↵ OK</span> commits <span class="font-mono text-[var(--foreground)]">DO IT</span>; <span class="font-mono text-[var(--foreground)]">Tab</span> cycles split panes &amp; top ribbon.
+              <span class="font-mono text-[var(--foreground)]">Esc</span> peels off locks/selection/drawers → <span class="font-mono text-[var(--foreground)]">SEQ</span> → <span class="font-mono text-[var(--foreground)]">TRACKS</span>; long-press <span class="font-mono text-[var(--foreground)]">Esc</span> quits to Home (prompts if dirty), and <span class="font-mono text-[var(--foreground)]">Ctrl+Esc</span> fires MIDI/Audio Panic. <span class="font-mono text-[var(--foreground)]">↵ OK</span> commits <span class="font-mono text-[var(--foreground)]">DO IT</span>; <span class="font-mono text-[var(--foreground)]">Tab</span> hops panes &amp; ribbon.
             </p>
           </div>
         </article>
@@ -507,14 +507,14 @@
       ],
       [
         { id: 'FN', base: 'HW Legends', zone: 'Mod Col', cls: 'tone-fn', shift: 'HW Legends', alt_syn: 'HW Legends', alt_drm: 'HW Legends', go: 'HW Legends', go_global: 'HW Legends', scope: 'HW Legends' },
-        { id: 'CTL', base: 'Proj/Undo (NoNav)', zone: 'Mod Col', cls: 'tone-ctrl', shift: 'Ctrl+Chord', alt_syn: 'Ctrl+Z LiveUndo', alt_drm: 'Ctrl+Z LiveUndo', go: '—', go_global: '—', scope: 'Ctrl+C/X/V' },
+        { id: 'CTL', base: 'Proj/Undo/Panic', zone: 'Mod Col', cls: 'tone-ctrl', shift: 'Ctrl+Esc Panic', alt_syn: 'Ctrl+Z LiveUndo', alt_drm: 'Ctrl+Z LiveUndo', go: '—', go_global: '—', scope: 'Ctrl+C/X/V' },
         { id: 'ALT', base: 'PERF Layer', zone: 'Mod Col', cls: 'tone-alt', shift: 'PERF Layer', alt_syn: 'LOCKED ON', alt_drm: 'LOCKED ON', go: '—', go_global: '—', scope: 'Transp/Rot' },
         { id: 'Z', base: '◀ Cursor L', zone: 'Left D-Pad', cls: 'tone-cyan', shift: '◀ Step Back', alt_syn: 'Bank 1 (01–08)', alt_drm: 'Bank 1 (01–08)', go: '—', go_global: '—', scope: 'Box ◀' },
         { id: 'X', base: '▼ Cursor D', zone: 'Left D-Pad', cls: 'tone-cyan', shift: 'Toggle Accent', alt_syn: 'Bank 2 (09–16)', alt_drm: 'Bank 2 (09–16)', go: '—', go_global: '—', scope: 'Box ▼' },
         { id: 'C', base: '▶ Cursor R', zone: 'Left D-Pad', cls: 'tone-cyan', shift: '▶ Step / Rest', alt_syn: 'Bank 3 (17–24)', alt_drm: 'Bank 3 (17–24)', go: '—', go_global: '—', scope: 'Box ▶' },
         { id: 'V', base: 'Scope V/VV/VVV', zone: 'Scope Key', cls: 'tone-fn', shift: 'Octave −', alt_syn: 'Bank 4 (25–32)', alt_drm: 'Bank 4 (25–32)', go: '—', go_global: '—', scope: 'Cycle Scope' },
         { id: 'B', base: '◀ Fine −1', zone: 'M8 [PROP]', cls: 'tone-alt', shift: 'Octave +', alt_syn: 'BPM −', alt_drm: 'BPM −', go: '—', go_global: '—', scope: 'Rot Left ◀' },
-        { id: 'N', base: '▼ Coarse −10', zone: 'M8 [PROP]', cls: 'tone-alt', shift: 'Chord Stack', alt_drm: 'Tap Tempo', go: '—', go_global: '—', scope: 'Transp ▼' },
+        { id: 'N', base: '▼ Coarse −10', zone: 'M8 [PROP]', cls: 'tone-alt', shift: 'Chord Stack', alt_syn: 'Tap Tempo', alt_drm: 'Tap Tempo', go: '—', go_global: '—', scope: 'Transp ▼' },
         { id: 'M', base: '▶ Fine +1', zone: 'M8 [PROP]', cls: 'tone-alt', shift: 'Tie +1 Step', alt_syn: 'BPM +', alt_drm: 'BPM +', go: '—', go_global: '—', scope: 'Rot Right ▶' },
         { id: 'SPC', base: 'Play / Stop', zone: 'Right Edge', cls: 'tone-rec', shift: 'Play / Stop', alt_syn: 'Play / Stop', alt_drm: 'Play / Stop', go: 'Play / Stop', go_global: 'Play / Stop', scope: 'Play / Stop' }
       ]
@@ -671,7 +671,7 @@
       });
 
       document.getElementById('key-lbl-ESC').textContent =
-        activeLayer === 'base' ? (scr.id === 'seq' ? '→ TRACKS · Hold Panic' : 'Cancel / → SEQ · Hold Panic') : 'Exit Layer · Hold Panic';
+        activeLayer === 'base' ? (scr.id === 'seq' ? '→ TRACKS · Hold Quit' : 'Cancel / → SEQ · Hold Quit') : 'Exit Layer · Ctrl+Esc Panic';
       document.getElementById('key-lbl-TAB').textContent =
         activeLayer === 'base' ? scr.tabTarget.split('↔')[0].trim() : 'Hop Pane';
       document.getElementById('layer-summary').textContent = LAYERS.find(l => l.id === activeLayer).summary;
@@ -823,10 +823,10 @@
     document.querySelector('[data-key="ESC"]').addEventListener('click', () => {
       inspectKey({
         id: 'ESC', zone: 'Upper-Left Shoulder',
-        base: 'Exit / Out One Level (Hold = MIDI & Audio Panic)',
-        shift: 'Exit KEYB Lock (Hold = Panic)',
-        alt_syn: 'Exit PERF / Alt+Esc = Instant Panic',
-        alt_drm: 'Exit PERF / Alt+Esc = Instant Panic',
+        base: 'Exit / Out One Level (Hold = Quit to Home · Ctrl+Esc = Panic)',
+        shift: 'Exit KEYB Lock (Ctrl+Esc = Panic)',
+        alt_syn: 'Exit PERF Lock (Ctrl+Esc = Panic)',
+        alt_drm: 'Exit PERF Lock (Ctrl+Esc = Panic)',
         go: 'Cancel GO', go_global: 'Cancel GO', scope: 'Clear Scope'
       });
     });
