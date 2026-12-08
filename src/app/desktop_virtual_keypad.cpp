@@ -371,34 +371,49 @@ void DesktopVirtualKeypad::read_cb(lv_indev_t* indev, lv_indev_data_t* data) {
     data->state = keypad->pending_pressed_ ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
+namespace {
+void keypad_event(uint32_t key, bool shift, bool ctrl, bool alt, bool released,
+                  bool repeat = false, platform::ModKey modifier = platform::ModKey::None) {
+    platform::KeyboardEvent event{key, shift, ctrl, alt, false, repeat, released};
+    event.timestamp_ms = SDL_GetTicks();
+    event.mod_key = modifier;
+    platform::dispatch_keyboard(event);
+}
+}
+
 bool DesktopVirtualKeypad::handle_pointer(int32_t x, int32_t y, bool pressed) {
     const auto hit = key_at(x, y);
     if (pressed) {
         pressed_key_ = hit;
-        held_key_ = 0;
-        activated_on_hold_ = false;
+        if (hit < 0) return false;
         repeat_at_ = SDL_GetTicks() + 400;
-        return hit >= 0;
+        handle_key(static_cast<uint8_t>(hit));
+        return true;
     }
 
-    const bool activated = pressed_key_ >= 0 && pressed_key_ == hit;
+    const bool was_pressed = pressed_key_ >= 0;
     pressed_key_ = -1;
-    if (held_key_) platform::dispatch_keyboard({held_key_, held_shift_, held_ctrl_, held_alt_, false, false, true});
+    if (alt_active_) {
+        alt_active_ = false;
+        keypad_event(0, mode_ == Mode::Shift, ctrl_active_, false, true, false, platform::ModKey::Alt);
+    }
+    if (held_key_) keypad_event(held_key_, held_shift_, held_ctrl_, held_alt_, true);
     held_key_ = 0;
-    if (activated && !activated_on_hold_) handle_key(static_cast<uint8_t>(hit));
-    return activated || hit >= 0;
+    return was_pressed || hit >= 0;
 }
 
 void DesktopVirtualKeypad::tick() {
     const uint32_t now = SDL_GetTicks();
-    if (pressed_key_ < 0 || !SDL_TICKS_PASSED(now, repeat_at_)) return;
-    if (!activated_on_hold_) {
-        activated_on_hold_ = true;
-        handle_key(static_cast<uint8_t>(pressed_key_));
-    } else if (held_key_) {
-        platform::dispatch_keyboard({held_key_, held_shift_, held_ctrl_, held_alt_, false, true});
-    }
+    if (pressed_key_ < 0 || !held_key_ || !SDL_TICKS_PASSED(now, repeat_at_)) return;
+    keypad_event(held_key_, held_shift_, held_ctrl_, held_alt_, false, true);
     repeat_at_ = now + 65;
+}
+
+void DesktopVirtualKeypad::reset() {
+    pressed_key_ = -1;
+    held_key_ = 0;
+    alt_active_ = ctrl_active_ = fn_active_ = false;
+    mode_ = Mode::Base;
 }
 
 void DesktopVirtualKeypad::handle_key(uint8_t key_index) {
@@ -449,6 +464,8 @@ void DesktopVirtualKeypad::handle_key(uint8_t key_index) {
     switch (key.kind) {
         case KeyKind::Shift:
             set_mode(mode_ == Mode::Shift ? Mode::Base : Mode::Shift);
+            keypad_event(0, mode_ == Mode::Shift, ctrl_active_, false, mode_ != Mode::Shift,
+                         false, platform::ModKey::Shift);
             log_modifiers();
             return;
         case KeyKind::Sym:
@@ -461,10 +478,13 @@ void DesktopVirtualKeypad::handle_key(uint8_t key_index) {
             return;
         case KeyKind::Ctrl:
             ctrl_active_ = !ctrl_active_;
+            keypad_event(0, mode_ == Mode::Shift, ctrl_active_, false, !ctrl_active_,
+                         false, platform::ModKey::Ctrl);
             log_modifiers();
             return;
         case KeyKind::Alt:
-            alt_active_ = !alt_active_;
+            alt_active_ = true;
+            keypad_event(0, mode_ == Mode::Shift, ctrl_active_, true, false, false, platform::ModKey::Alt);
             log_modifiers();
             return;
         case KeyKind::Backspace:
@@ -517,17 +537,15 @@ void DesktopVirtualKeypad::emit_key(uint32_t key) {
         return;
     }
 
-    if (activated_on_hold_) {
-        held_key_ = key;
-        held_shift_ = mode_ == Mode::Shift;
-        held_ctrl_ = ctrl_active_;
-        held_alt_ = alt_active_;
-    }
-    if (!platform::dispatch_keyboard({key, mode_ == Mode::Shift, ctrl_active_, alt_active_})) {
+    held_key_ = key;
+    held_shift_ = mode_ == Mode::Shift;
+    held_ctrl_ = ctrl_active_;
+    held_alt_ = alt_active_;
+    platform::KeyboardEvent event{key, held_shift_, held_ctrl_, held_alt_};
+    event.timestamp_ms = SDL_GetTicks();
+    if (!platform::dispatch_keyboard(event)) {
         emit_key_state(key, true);
         emit_key_state(key, false);
-    } else if (!activated_on_hold_) {
-        platform::dispatch_keyboard({key, mode_ == Mode::Shift, ctrl_active_, alt_active_, false, false, true});
     }
 }
 
@@ -549,12 +567,12 @@ void DesktopVirtualKeypad::set_mode(Mode mode) {
 }
 
 void DesktopVirtualKeypad::clear_one_shot_modifiers() {
-    if (mode_ != Mode::Base) {
-        mode_ = Mode::Base;
-    }
+    if (mode_ == Mode::Sym) mode_ = Mode::Base;
     fn_active_ = false;
-    ctrl_active_ = false;
-    alt_active_ = false;
+    if (ctrl_active_) {
+        ctrl_active_ = false;
+        keypad_event(0, mode_ == Mode::Shift, false, false, true, false, platform::ModKey::Ctrl);
+    }
 }
 
 void DesktopVirtualKeypad::render(SDL_Renderer* renderer) const {

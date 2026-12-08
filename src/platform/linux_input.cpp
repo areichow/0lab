@@ -283,6 +283,15 @@ uint32_t map_evdev_key(uint16_t code, bool shift, bool caps) {
 
 KeyboardEvent evdev_keyboard_event(const EvdevKeypad& keypad, uint16_t code, bool repeat) {
     KeyboardEvent event;
+    event.timestamp_ms = lv_tick_get();
+    event.physical_key = code;
+    switch (code) {
+        case KEY_LEFTSHIFT: case KEY_RIGHTSHIFT: event.mod_key = ModKey::Shift; break;
+        case KEY_LEFTALT: case KEY_RIGHTALT: event.mod_key = ModKey::Alt; break;
+        case KEY_LEFTCTRL: case KEY_RIGHTCTRL: event.mod_key = ModKey::Ctrl; break;
+        case 383: if (keypad.cardputer) event.mod_key = ModKey::Sym; break;
+        default: break;
+    }
     event.shift = keypad.held[KEY_LEFTSHIFT] || keypad.held[KEY_RIGHTSHIFT];
     event.ctrl = keypad.held[KEY_LEFTCTRL] || keypad.held[KEY_RIGHTCTRL];
     event.alt = keypad.held[KEY_LEFTALT] || keypad.held[KEY_RIGHTALT];
@@ -324,6 +333,7 @@ void evdev_read_cb(lv_indev_t* indev, lv_indev_data_t* data) {
             keypad->held.reset();
             KeyboardEvent reset{};
             reset.reset = true;
+            reset.timestamp_ms = lv_tick_get();
             dispatch_keyboard(reset);
             keypad->repeating = 0;
             continue;
@@ -339,6 +349,11 @@ void evdev_read_cb(lv_indev_t* indev, lv_indev_data_t* data) {
         if (input.value == 0 && input.code == keypad->repeating) keypad->repeating = 0;
 
         auto event = evdev_keyboard_event(*keypad, input.code, input.value == 2);
+        if (event.mod_key != ModKey::None) {
+            event.released = input.value == 0;
+            if (input.value != 2) dispatch_keyboard(event);
+            continue;
+        }
         if (!event.key) continue;
         if (keyboard_listener) {
             event.released = input.value == 0;
@@ -486,7 +501,7 @@ void clear_keyboard_listener(KeyboardListener listener, void* user_data) {
 }
 
 bool dispatch_keyboard(const KeyboardEvent& event) {
-    if ((!event.key && !event.reset) || !keyboard_listener) return false;
+    if ((!event.key && !event.reset && event.mod_key == ModKey::None) || !keyboard_listener) return false;
     keyboard_listener(event, keyboard_listener_data);
     return true;
 }

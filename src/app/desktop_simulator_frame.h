@@ -74,6 +74,7 @@ private:
     bool encoder_pressed_{false};
     bool dark_mode_{false};
     bool initialized_{false};
+    uint32_t text_physical_key_ = 0;
     uint16_t text_modifiers_ = 0;
     bool text_repeat_ = false;
 };

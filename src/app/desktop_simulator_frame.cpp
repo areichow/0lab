@@ -69,9 +69,23 @@ uint32_t map_control_key(SDL_Keycode key) {
     }
 }
 
-platform::KeyboardEvent keyboard_event(uint32_t key, uint16_t mods, bool repeat) {
-    return {key, bool(mods & KMOD_SHIFT), bool(mods & KMOD_CTRL),
-            bool(mods & KMOD_ALT), bool(mods & KMOD_GUI), repeat};
+platform::ModKey modifier_key(SDL_Keycode key) {
+    using platform::ModKey;
+    switch (key) {
+        case SDLK_LSHIFT: case SDLK_RSHIFT: return ModKey::Shift;
+        case SDLK_LALT: case SDLK_RALT: return ModKey::Alt;
+        case SDLK_LCTRL: case SDLK_RCTRL: return ModKey::Ctrl;
+        default: return ModKey::None;
+    }
+}
+
+platform::KeyboardEvent keyboard_event(uint32_t key, uint16_t mods, bool repeat,
+                                       uint32_t physical_key = 0) {
+    platform::KeyboardEvent event{key, bool(mods & KMOD_SHIFT), bool(mods & KMOD_CTRL),
+                                  bool(mods & KMOD_ALT), bool(mods & KMOD_GUI), repeat};
+    event.timestamp_ms = SDL_GetTicks();
+    event.physical_key = physical_key;
+    return event;
 }
 
 } // namespace
@@ -342,6 +356,8 @@ void DesktopSimulatorFrame::handle_event(const SDL_Event& event, bool& running) 
                 if (event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
                     platform::KeyboardEvent reset{};
                     reset.reset = true;
+                    reset.timestamp_ms = SDL_GetTicks();
+                    if (keypad_) keypad_->reset();
                     platform::dispatch_keyboard(reset);
                 }
             }
@@ -380,19 +396,30 @@ void DesktopSimulatorFrame::handle_event(const SDL_Event& event, bool& running) 
             const auto special = map_control_key(sym);
             text_repeat_ = event.key.repeat != 0;
             text_modifiers_ = mods;
+            text_physical_key_ = 0x10000U + event.key.keysym.scancode;
+            const auto modifier = modifier_key(sym);
+            if (modifier != platform::ModKey::None) {
+                auto key = keyboard_event(0, mods, text_repeat_);
+                key.mod_key = modifier;
+                if (!key.repeat) platform::dispatch_keyboard(key);
+                return;
+            }
             if (special) {
-                platform::dispatch_keyboard(keyboard_event(special, mods, text_repeat_));
+                platform::dispatch_keyboard(keyboard_event(special, mods, text_repeat_, text_physical_key_));
             } else if ((mods & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)) && !(mods & KMOD_MODE) &&
                        sym >= 32 && sym < 127) {
-                platform::dispatch_keyboard(keyboard_event(sym, mods, text_repeat_));
+                platform::dispatch_keyboard(keyboard_event(sym, mods, text_repeat_, text_physical_key_));
             }
             return;
         }
         case SDL_KEYUP: {
             const auto sym = event.key.keysym.sym;
             const auto special = map_control_key(sym);
-            if (special || (sym >= 32 && sym < 127)) {
-                auto key = keyboard_event(special ? special : sym, event.key.keysym.mod, false);
+            const auto modifier = modifier_key(sym);
+            if (modifier != platform::ModKey::None || special || (sym >= 32 && sym < 127)) {
+                auto key = keyboard_event(special ? special : sym, event.key.keysym.mod, false,
+                                          0x10000U + event.key.keysym.scancode);
+                key.mod_key = modifier;
                 key.released = true;
                 platform::dispatch_keyboard(key);
             }
@@ -406,7 +433,7 @@ void DesktopSimulatorFrame::handle_event(const SDL_Event& event, bool& running) 
             for (const unsigned char* key = reinterpret_cast<const unsigned char*>(event.text.text);
                  *key; ++key) {
                 if (*key > ' ' && *key < 127) {
-                    platform::dispatch_keyboard(keyboard_event(*key, text_modifiers_, text_repeat_));
+                    platform::dispatch_keyboard(keyboard_event(*key, text_modifiers_, text_repeat_, text_physical_key_));
                 }
             }
             return;

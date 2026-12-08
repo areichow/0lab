@@ -26,6 +26,7 @@ public:
 
     bool handle_pointer(int32_t x, int32_t y, bool pressed);
     void tick();
+    void reset();
     void emit_key(uint32_t key);
     void emit_key_state(uint32_t key, bool pressed);
     void render(SDL_Renderer* renderer) const;
@@ -53,7 +54,6 @@ private:
     int16_t pressed_key_{-1};
     uint32_t repeat_at_{0};
     uint32_t held_key_{0};
-    bool activated_on_hold_{false};
     bool held_shift_{false};
     bool held_ctrl_{false};
     bool held_alt_{false};
