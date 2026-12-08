@@ -1,0 +1,1586 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ZeroAcid · 320×170 Screen Layout Studio v2</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .pixel-canvas {
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+    .bezel-key {
+      transition: transform 90ms ease, background-color 120ms ease, border-color 120ms ease;
+    }
+    .bezel-key:active {
+      transform: translateY(1px);
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased p-4 md:p-6">
+  <div class="max-w-7xl mx-auto space-y-6">
+
+    <!-- 1. HEADER & V2 320x170 PIXEL BUDGET -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-4">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div class="space-y-1">
+          <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h1 class="text-2xl md:text-3xl font-bold tracking-tight">ZEROACID</h1>
+            <span class="text-2xl md:text-3xl font-bold tracking-tight text-[var(--primary)]">320×170 Screen Layout Studio</span>
+            <span class="text-xs font-mono px-2 py-0.5 rounded border border-[var(--primary)] text-[var(--primary)]">v2 · Engine-Aligned (16 Views + 6 Overlays)</span>
+          </div>
+          <p class="text-sm text-[var(--muted-foreground)]">
+            Moves the Track Ribbon into compact Row-1 pips (<span class="font-mono text-[var(--foreground)]">·[Q]····</span>) to reclaim all 320 px of Row 2 for musical state, voice scopes, odd-length loop walls, and LV2/MIDI routing.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <div class="flex items-center rounded-lg border border-[var(--border)] bg-[var(--background)] p-0.5" id="theme-toggle">
+            <button type="button" data-theme="auto" class="px-2.5 py-1 rounded font-medium">LCD: Auto</button>
+            <button type="button" data-theme="dark" class="px-2.5 py-1 rounded font-medium">Dark</button>
+            <button type="button" data-theme="light" class="px-2.5 py-1 rounded font-medium">Light</button>
+          </div>
+          <div class="flex items-center rounded-lg border border-[var(--border)] bg-[var(--background)] p-0.5" id="scale-toggle">
+            <button type="button" data-scale="2" class="px-2.5 py-1 rounded font-medium">2× (640×340)</button>
+            <button type="button" data-scale="1" class="px-2.5 py-1 rounded font-medium">1× (320×170)</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Universal 4-Band Pixel Budget -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 text-xs pt-2 border-t border-[var(--card-border)]">
+        <div class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] p-3 space-y-1">
+          <div class="flex items-center justify-between font-mono font-semibold">
+            <span>1. Header + Ribbon Pips</span>
+            <span class="text-[var(--primary)]">y = 0..17 (18 px)</span>
+          </div>
+          <p class="text-[var(--muted-foreground)]">Track stripe, ID, compact 6-pip Ribbon (<span class="font-mono text-[var(--foreground)]">P[Q]AERL</span>), <span class="font-mono text-[var(--foreground)]">0 ●DUB/TAKE</span>, <span class="font-mono text-[var(--foreground)]">PAT/SNG ▶124.0</span>, <span class="font-mono text-[var(--foreground)]">TAB</span>.</p>
+        </div>
+
+        <div class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] p-3 space-y-1">
+          <div class="flex items-center justify-between font-mono font-semibold">
+            <span>2. Reclaimed Sub-Header</span>
+            <span class="text-[var(--primary)]">y = 18..33 (16 px)</span>
+          </div>
+          <p class="text-[var(--muted-foreground)]">Screen context (<span class="font-mono text-[var(--foreground)]">▶A1 ED:A2 »A3</span>, Drum Voice Scope, LV2 status) + <span class="font-mono text-[var(--foreground)]">[PROP]</span> + <span class="font-mono text-[var(--foreground)]">&lt;3 n/N 9&gt;</span>. Expands ribbon on <span class="font-mono text-[var(--foreground)]">Tab/G</span>.</p>
+        </div>
+
+        <div class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] p-3 space-y-1">
+          <div class="flex items-center justify-between font-mono font-semibold">
+            <span>3. Main Canvas</span>
+            <span class="text-[var(--primary)]">y = 34..153 (120 px)</span>
+          </div>
+          <p class="text-[var(--muted-foreground)]">Odd-length loop walls, sub-step automation + <span class="font-mono text-[var(--foreground)]">OVR</span>, 101-param Drum Voices, LV2 assets, MIDI CCs, 2D Pan/Lvl Mixer.</p>
+        </div>
+
+        <div class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] p-3 space-y-1">
+          <div class="flex items-center justify-between font-mono font-semibold">
+            <span>4. Aligned Softkeys</span>
+            <span class="text-[var(--primary)]">y = 154..169 (16 px)</span>
+          </div>
+          <p class="text-[var(--muted-foreground)]"><span class="font-mono text-[var(--foreground)]">&lt;3</span> (<span class="font-mono">0..19</span>), 5 softkeys at exact <span class="font-mono text-[var(--foreground)]">57 px</span> pitch (<span class="font-mono">21..304</span> → keys <span class="font-mono text-[var(--foreground)]">4–8</span> ±0.5 px), <span class="font-mono text-[var(--foreground)]">9&gt;</span> (<span class="font-mono">306..319</span>).</p>
+        </div>
+      </div>
+    </header>
+
+    <!-- 2. INTERACTIVE CARDPUTER ZERO BEZEL & LIVE 320x170 SIMULATOR -->
+    <section class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+      <div class="xl:col-span-8 bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-4">
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Select Screen / Variant (16 Views)</span>
+            <span class="text-xs font-mono text-[var(--muted-foreground)]">Click bezel keys below LCD to test live interaction</span>
+          </div>
+          <div id="screen-buttons" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--card-border)]">
+          <span class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)] mr-1">Live Overlay:</span>
+          <div id="overlay-buttons" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
+        <!-- Proportional Zero Shell Bezel + 320x170 LCD + Aligned Number Row -->
+        <div class="rounded-xl border border-[var(--border)] bg-[var(--background)] p-4 overflow-x-auto">
+          <div id="bezel-container" class="mx-auto space-y-2.5">
+            <div class="flex items-stretch justify-center gap-3">
+              <!-- Left Shoulder Bezel (ESC) -->
+              <div class="hidden sm:flex flex-col justify-between items-center w-24 rounded-lg border border-[var(--card-border)] bg-[var(--card)] p-2 text-xs">
+                <div class="text-center space-y-0.5">
+                  <div class="font-bold tracking-tight">M5</div>
+                  <div class="font-mono text-[var(--muted-foreground)]">ZERO</div>
+                </div>
+                <button type="button" id="hw-esc" class="bezel-key w-full py-1.5 px-2 rounded border border-[var(--border)] bg-[var(--background)] font-mono font-bold text-center hover:border-[var(--primary)]">
+                  ESC
+                  <div class="font-normal text-[var(--muted-foreground)]">Out/Quit</div>
+                </button>
+              </div>
+
+              <!-- 320x170 LCD Frame -->
+              <div class="rounded-lg border-4 border-[#1e2430] shadow-lg overflow-hidden shrink-0 bg-black">
+                <canvas id="main-canvas" width="320" height="170" class="pixel-canvas block"></canvas>
+              </div>
+
+              <!-- Right Shoulder Bezel (TAB) -->
+              <div class="hidden sm:flex flex-col justify-between items-center w-24 rounded-lg border border-[var(--card-border)] bg-[var(--card)] p-2 text-xs">
+                <div class="text-center space-y-0.5">
+                  <div class="font-mono font-semibold text-[#35c99a]">USB C2</div>
+                  <div class="text-[var(--muted-foreground)]">44.1kHz</div>
+                </div>
+                <button type="button" id="hw-tab" class="bezel-key w-full py-1.5 px-2 rounded border border-[var(--border)] bg-[var(--background)] font-mono font-bold text-center hover:border-[var(--primary)]">
+                  TAB
+                  <div class="font-normal text-[var(--muted-foreground)]">HopPane</div>
+                </button>
+              </div>
+            </div>
+
+            <!-- Proportional Top Number Row (630-unit shell geometry: Screen spans x=155..475) -->
+            <div class="min-w-[600px] max-w-[780px] mx-auto space-y-1.5">
+              <div class="flex items-center justify-between text-xs font-mono text-[var(--muted-foreground)] px-1">
+                <span>◀ Left Bezel (1, 2)</span>
+                <span class="text-[var(--foreground)]">▲ Keys 4–8 align within ±0.5 px of the 57 px softkeys ▲</span>
+                <span>Right Bezel (0, ⌫) ▶</span>
+              </div>
+
+              <div class="relative w-full h-14 rounded-lg border border-[var(--card-border)] bg-[var(--card)] overflow-hidden" id="proportional-top-row">
+                <div class="absolute top-0 bottom-0 border-x border-dashed border-[var(--primary)] opacity-45 pointer-events-none" style="left: 24.603%; width: 50.794%;"></div>
+              </div>
+
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <button type="button" id="hw-space" class="bezel-key px-3 py-1 rounded border border-[var(--border)] bg-[var(--card)] font-mono font-semibold hover:border-[var(--primary)]">SPACE · ▶/■ Play/Stop</button>
+                  <button type="button" id="hw-enter" class="bezel-key px-3 py-1 rounded border border-[var(--border)] bg-[var(--card)] font-mono font-semibold hover:border-[var(--primary)]">↵ OK · Act / DO IT</button>
+                  <button type="button" id="hw-panic" class="bezel-key px-3 py-1 rounded border border-red-500/40 bg-red-500/10 font-mono font-semibold hover:border-red-500">Ctrl+ESC · Panic</button>
+                </div>
+                <span id="sim-status-line" class="font-mono text-[var(--muted-foreground)]">T-03 · PAT ▶ 124.0 BPM</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Active Screen Layout & Interaction Spec -->
+      <aside class="xl:col-span-4 bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-4">
+        <div class="border-b border-[var(--card-border)] pb-3 space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <h2 id="spec-title" class="text-base font-bold tracking-tight">SEQ · Piano Roll [Q]</h2>
+            <span id="spec-axis" class="text-xs font-mono px-2 py-0.5 rounded border border-[var(--border)] text-[var(--muted-foreground)]">Ribbon</span>
+          </div>
+          <p id="spec-desc" class="text-xs text-[var(--muted-foreground)]"></p>
+        </div>
+
+        <div class="space-y-3 text-xs">
+          <div class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] p-3 space-y-1.5">
+            <div class="font-semibold text-[var(--foreground)]">Canvas Regions &amp; Engine State</div>
+            <p id="spec-regions" class="text-[var(--muted-foreground)] leading-relaxed"></p>
+          </div>
+
+          <div class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] p-3 space-y-1.5">
+            <div class="font-semibold text-[var(--foreground)]">Steering &amp; Shaping Controls</div>
+            <ul id="spec-controls" class="space-y-1 text-[var(--muted-foreground)]"></ul>
+          </div>
+
+          <div class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] p-3 space-y-2">
+            <div class="font-semibold text-[var(--foreground)]">Aligned Softkeys (4–8) &amp; Corners (&lt;3 / 9&gt;)</div>
+            <div id="spec-softkeys" class="space-y-1.5"></div>
+          </div>
+        </div>
+      </aside>
+    </section>
+
+    <!-- 3. ALL-16-VIEWS CONTACT SHEET -->
+    <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-[var(--card-border)] pb-3">
+        <div>
+          <h2 class="text-base font-semibold tracking-tight">All-16-Views 320×170 Contact Sheet</h2>
+          <p class="text-xs text-[var(--muted-foreground)]">Click any miniature view below to inspect and interact with it in the main Zero bezel simulator above.</p>
+        </div>
+        <span class="text-xs font-mono text-[var(--muted-foreground)]">Native 320×170 framebuffer · Dark &amp; Light theme synced</span>
+      </div>
+
+      <div id="contact-sheet" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5"></div>
+    </section>
+
+  </div>
+
+  <script>
+    const PALETTES = {
+      dark: {
+        bg: '#0f131a',
+        panel: '#171d27',
+        card: '#1b2230',
+        cellOff: '#171e2b',
+        border: '#2e384b',
+        borderStrong: '#64748b',
+        text: '#eef2f7',
+        muted: '#8894a8',
+        peach: '#f4a27e',
+        peachDim: '#4a2e25',
+        cyan: '#22d3ee',
+        cyanDim: '#163946',
+        mint: '#35c99a',
+        mintDim: '#153b31',
+        purple: '#c084fc',
+        purpleDim: '#3b2454',
+        yellow: '#facc15',
+        yellowDim: '#423813',
+        red: '#ef4444',
+        redDim: '#4a1b1f',
+        blackKey: '#131822'
+      },
+      light: {
+        bg: '#ffffff',
+        panel: '#f1f5f9',
+        card: '#f8fafc',
+        cellOff: '#e2e8f0',
+        border: '#cbd5e1',
+        borderStrong: '#475569',
+        text: '#1f2225',
+        muted: '#64748b',
+        peach: '#c2410c',
+        peachDim: '#ffedd5',
+        cyan: '#0284c7',
+        cyanDim: '#e0f2fe',
+        mint: '#18a058',
+        mintDim: '#dcfce7',
+        purple: '#9333ea',
+        purpleDim: '#f3e8ff',
+        yellow: '#b45309',
+        yellowDim: '#fef3c7',
+        red: '#d03050',
+        redDim: '#ffe4e6',
+        blackKey: '#e2e8f0'
+      }
+    };
+
+    const TRACKS = [
+      { id: 1, tag: 'T-01', name: '8W8 KIT',   kind: 'DRM', colorKey: 'peach',  seq: 'seq_drum', eng: 'eng_drum' },
+      { id: 2, tag: 'T-02', name: 'ACID MONO', kind: 'MNO', colorKey: 'peach',  seq: 'seq_303',  eng: 'eng_synth' },
+      { id: 3, tag: 'T-03', name: 'JUNO-Z',    kind: 'SYN', colorKey: 'cyan',   seq: 'seq_piano',eng: 'eng_synth' },
+      { id: 4, tag: 'T-04', name: 'DX7 HW',    kind: 'MID', colorKey: 'purple', seq: 'seq_piano',eng: 'eng_midi' },
+      { id: 5, tag: 'T-05', name: 'SAMPLV1',   kind: 'PLG', colorKey: 'mint',   seq: 'seq_piano',eng: 'eng_lv2' }
+    ];
+
+    const SCREEN_DEFS = [
+      {
+        id: 'seq_piano', short: 'SEQ · POLY SEQ', key: 'Q', axis: 'Ribbon · Home', ribbonIdx: 1,
+        trackName: 'T-03 JUNO-Z', trackColor: 'cyan',
+        pagerBase: 'B', pagerCur: 2, pagerMax: 8,
+        props: ['G:3.5', 'V:96', 'P:E4', 'μ:+6%'],
+        softkeys: ['4 MOD', '5 QNT', '6 PRP', '7 FLW', '8 TLS'],
+        desc: 'Polyphonic piano roll supporting unquantized 96k-tpq timing, overlapping notes, and decoupled Playing (▶A1) vs Editing (ED:A2) patterns.',
+        regions: 'Row 2 shows ▶A1 ED:A2 »A3 and 128st FREE (unquantized vs Q16). Grid shows micro-offset note bars. Footer strip displays chord tone index and micro-timing: S21 E4(2/3) G:3.5 V:96 μ:+6%.',
+        controls: [
+          '<strong>F / Z X C</strong>: Steer pitch row (▲/▼) and step (◀/▶); <strong>Tab</strong>: Cycle chord tones on step or hop to Ribbon.',
+          '<strong>K / B N M</strong>: Edit <strong>[PROP]</strong> (K/N = ±Oct/Beat, B/M = ±1).',
+          '<strong>Shift Lock [🎹]</strong>: A..K & Q..I write pitches; N stacks chord; M ties +1; ↵ OK auditions.'
+        ],
+        softkeyHelp: [
+          ['<3 / 9>', 'Step Bar ◀ / ▶ (1..8) across 1–1024 steps'],
+          ['4 MOD', 'Toggle POLY SEQ ↔ MONO SEQ view'],
+          ['5 QNT', 'Open Quantize overlay (Grid, Strength, Swing, Ends)'],
+          ['6 PRP', 'Cycle [PROP]: G:Gate → V:Vel → P:Pitch → μ:Micro-offset'],
+          ['7 FLW', 'Toggle Playhead Follow (auto-scrolls when ED == ▶)'],
+          ['8 TLS', 'Tools: Clear Range, Half/Double, Rotate, Transpose']
+        ]
+      },
+      {
+        id: 'seq_drum', short: 'SEQ · DRUM SEQ (15st)', key: 'Q', axis: 'Ribbon · Drums', ribbonIdx: 1,
+        trackName: 'T-01 8W8 KIT', trackColor: 'peach',
+        pagerBase: 'B', pagerCur: 1, pagerMax: 1,
+        props: ['V:100', 'P:KCK', 'μ:+0%', 'ACC'],
+        softkeys: ['4 MOD', '5 QNT', '6 PRP', '7 FLW', '8 TLS'],
+        desc: '16-lane drum sequencer with clear visual End-of-Pattern loop walls (║) for odd polyrhythmic lengths like 15 steps.',
+        regions: 'Row 2 shows ▶A1 · LEN:015 (ODD) · Q16. Step 16 draws a hatched loop wall so odd lengths never look like a full 16-step bar; muted lanes dim and tag M.',
+        controls: [
+          '<strong>F / Z X C</strong>: Select drum lane (▲/▼) and step (◀/▶); <strong>↵ OK</strong>: Toggle hit.',
+          '<strong>Shift [🎹]</strong>: A..K (Pads 1–8) & Q..I (Pads 9–16) write hits.',
+          '<strong>Alt [🎛]</strong>: Exact same A..K & Q..I keys mute those 16 drum lanes!'
+        ],
+        softkeyHelp: [
+          ['<3 / 9>', 'Step Bar ◀ / ▶'],
+          ['4 MOD', 'Toggle Grid ↔ Lane Velocity View'],
+          ['5 QNT', 'Quantize / Bake Swing'],
+          ['6 PRP', 'Cycle [PROP]: V:Vel → P:Lane → μ:Micro → ACC'],
+          ['7 FLW', 'Toggle Playhead Follow'],
+          ['8 TLS', 'Copy Bar, Rotate, Half/Double, Clear Range']
+        ]
+      },
+      {
+        id: 'seq_303', short: 'SEQ · MONO SEQ', key: 'Q', axis: 'Ribbon · Mono Synth', ribbonIdx: 1,
+        trackName: 'T-02 ACID MONO', trackColor: 'peach',
+        pagerBase: 'B', pagerCur: 1, pagerMax: 4,
+        props: ['P:C2', 'OCT:+', 'SLD', 'ACC'],
+        softkeys: ['4 MOD', '5 QNT', '6 PRP', '7 FLW', '8 TLS'],
+        desc: 'Universal mono synth step column view (Pitch, Octave, Slide via gate overlap, Accent via vel ≥ 100) for AMY mono, LV2 mono, and External MIDI synths alike.',
+        regions: 'Row 2 shows ▶A1 ED:A1 · 64st Q16 · MONO. Upper 16 columns show Note, Octave, Slide tie, and Accent; lower 4 mini-bars display live CUT · RES · ENV · DEC.',
+        controls: [
+          '<strong>Z / C</strong>: Step ◀/▶; <strong>F / X</strong>: Step Grid ↔ Bottom Mono Macro strip.',
+          '<strong>K / N</strong>: Octave +/−; <strong>B / M</strong>: Semitone −/+.',
+          '<strong>Shift [🎹]</strong>: Step-enter pitches; X Accent; M Slide.'
+        ],
+        softkeyHelp: [
+          ['<3 / 9>', 'Step Bar ◀ / ▶'],
+          ['4 MOD', 'Flip between MONO SEQ & POLY SEQ'],
+          ['5 QNT', 'Open Quantize / Swing preset'],
+          ['6 PRP', 'Cycle [PROP]: P:Pitch → OCT → SLD → ACC'],
+          ['7 FLW', 'Toggle Playhead Follow'],
+          ['8 TLS', 'Randomize / Rotate / Clear']
+        ]
+      },
+      {
+        id: 'pat', short: 'PAT · Bank & Chain', key: 'P', axis: 'Ribbon · Left of SEQ', ribbonIdx: 0,
+        trackName: 'T-03 JUNO-Z', trackColor: 'cyan',
+        pagerBase: 'BNK', pagerCur: 1, pagerMax: 8,
+        props: ['LEN:64', 'REP:2', 'CAP:Q16'],
+        softkeys: ['4 NEW', '5 DUP', '6 ½/2×', '7 CHN', '8 CLR'],
+        desc: '8 banks (up to 32 patterns, 1–1024 steps) with capture timing flags (Q16 / FREE) and per-track Pattern Chain builder.',
+        regions: 'Row 2 shows [CHAIN ON] vs [PAT LOOP] + total chain steps. Upper 2×4 Bank Grid marks ▶ Playing, ED Editing, » Queued, step counts, and Q16/FREE. Lower Chain Strip shows [A1×2] → [A2×1] → [A5×4].',
+        controls: [
+          '<strong>Tab</strong>: Hop between Bank Grid and Track Chain.',
+          '<strong>↵ OK</strong>: Launch/Queue pattern (or toggle Chain mode).',
+          '<strong>K / B N M</strong>: Edit Pattern length (±16 / ±1) or Chain repeat count.'
+        ],
+        softkeyHelp: [
+          ['<3 / 9>', 'Flip Bank A..H'],
+          ['4 NEW', 'Create blank pattern'],
+          ['5 DUP', 'Duplicate pattern (notes + timed automation)'],
+          ['6 ½/2×', 'Halve / Double / Trim-to-cursor'],
+          ['7 CHN', 'Append / Replace pattern in Chain + toggle Chain Launch'],
+          ['8 CLR', 'Open Clear Range dialog (Notes / Auto / Both)']
+        ]
+      },
+      {
+        id: 'auto', short: 'AUTO · Timed & CC', key: 'A', axis: 'Ribbon · Right of SEQ', ribbonIdx: 2,
+        trackName: 'T-03 JUNO-Z', trackColor: 'cyan',
+        pagerBase: 'B', pagerCur: 2, pagerMax: 8,
+        props: ['VAL:68%', 'MOD:1/4'],
+        softkeys: ['4 PRM', '5 WRT', '6 LRP', '7 FLW', '8 CC'],
+        desc: 'Timed automation & MIDI CC 0–119 lanes showing active-lane dots (●), dashed Base sound line, live override (OVR), and sub-step points.',
+        regions: 'Row 2 shows [●CUTOFF] ●RESO ENV CC74 + BASE:52% OVR. Main Graph draws 16 step bars, dashed Base reference, and cyan interpolated sub-step curve points.',
+        controls: [
+          '<strong>Tab</strong>: Hop Parameter Selector ↔ Step Graph.',
+          '<strong>F / Z X C</strong>: Move step cursor or parameter; <strong>↵ OK</strong>: Add/remove point.',
+          '<strong>K / B N M</strong>: Edit value (±10% / ±1%).'
+        ],
+        softkeyHelp: [
+          ['<3 / 9>', 'Step Bar ◀ / ▶'],
+          ['4 PRM', 'Browse synth / kit / LV2 / CC 0–119 parameters'],
+          ['5 WRT', 'Arm live automation Write pass'],
+          ['6 LRP', 'Interpolate ramp between points'],
+          ['7 FLW', 'Toggle Playhead Follow'],
+          ['8 CC', 'Switch Bar Graph ↔ Sub-Step Event Point List']
+        ]
+      },
+      {
+        id: 'eng_synth', short: 'ENG · AMY Synth', key: 'E', axis: 'Ribbon · Engine (Synth)', ribbonIdx: 3,
+        trackName: 'T-03 JUNO-Z', trackColor: 'cyan',
+        pagerBase: 'PG', pagerCur: 1, pagerMax: 2,
+        props: ['1.42k', 'POLY:4'],
+        softkeys: ['4 ENG', '5 VCE', '6 LRN', '7 INT', '8 RTE'],
+        desc: 'AMY Juno/DX7 patch parameters showing stored Base value plus live/automated tick marker and global voice/oscillator budget.',
+        regions: 'Row 2 shows PATCH 014: JUNO BRASS · POLY 4 (14/32V 42/208O). 2×4 parameter cards render solid Base bar plus vertical tick for effective automated position.',
+        controls: [
+          '<strong>F / Z X C</strong>: Move 2D across 2×4 parameter cards.',
+          '<strong>K / B N M</strong>: Adjust Base value (±10% / ±1%).',
+          '<strong>Shift Lock [🎹]</strong>: Audition notes while sculpting sound!'
+        ],
+        softkeyHelp: [
+          ['<3 / 9>', 'Page parameter banks'],
+          ['4 ENG', 'Choose Patch / Track Type (Synth, Drum, LV2, MIDI)'],
+          ['5 VCE', 'Set Mono/Poly voice allocation & Capture mode'],
+          ['6 LRN', 'MIDI CC Learn for focused parameter'],
+          ['7 INT', 'Reset ROM Base sound (CANCEL / DO IT)'],
+          ['8 RTE', 'Jump to Route/FX [R] MIDI & Macro mapping']
+        ]
+      },
+      {
+        id: 'eng_drum', short: 'ENG · Drums (101p)', key: 'E', axis: 'Ribbon · Engine (Drums)', ribbonIdx: 3,
+        trackName: 'T-01 8W8 KIT', trackColor: 'peach',
+        pagerBase: 'PG', pagerCur: 1, pagerMax: 2,
+        props: ['DEC:72', 'IN:N36'],
+        softkeys: ['4 KIT', '5 VCE', '6 LRN', '7 INT', '8 RTE'],
+        desc: 'Tames Schwung 6W6/8W8/9W9 (72–101 controls) with a top Voice Scope Strip (KIT · 01:KCK · 02:SNR...) so you jump straight to any drum voice.',
+        regions: 'Row 2 is a focusable Voice Scope Strip (KIT · [01:KCK] · 02:SNR · 03:CH · 04:OH). 2×4 cards show KICK synthesis params + MIDI input note mapping (IN:N36).',
+        controls: [
+          '<strong>Tab</strong>: Hop between Voice Scope Strip and 2×4 Parameter Cards.',
+          '<strong>F / Z X C</strong>: Choose voice or control; <strong>K / B N M</strong>: Edit value.',
+          '<strong>Shift Lock [🎹]</strong>: Trigger drum pads while sculpting!'
+        ],
+        softkeyHelp: [
+          ['<3 / 9>', 'Page controls within selected voice / kit bus'],
+          ['4 KIT', 'Switch Drum Engine (6W6 / 8W8 / 9W9 / 808 / 909 / CR78)'],
+          ['5 VCE', 'Jump voice scope / Capture Quantize'],
+          ['6 LRN', 'MIDI CC Learn on focused voice control'],
+          ['7 INT', 'Restore kit factory DSP defaults'],
+          ['8 RTE', 'Jump to Drum MIDI Note Map & FX [R]']
+        ]
+      },
+      {
+        id: 'eng_lv2', short: 'ENG · LV2 + Asset', key: 'E', axis: 'Ribbon · Engine (LV2)', ribbonIdx: 3,
+        trackName: 'T-05 SAMPLV1', trackColor: 'mint',
+        pagerBase: 'BNK', pagerCur: 1, pagerMax: 6,
+        props: ['CUT:68', 'SMPL'],
+        softkeys: ['4 PLG', '5 VCE', '6 LRN', '7 SMP', '8 INT'],
+        desc: 'Hosts LV2 instruments (padthv1, samplv1, SO-404/kl5/666) with health status [OK/ERR], grouped banks, and embedded sample asset management.',
+        regions: 'Row 2 shows samplv1.lv2 [OK] · BNK 1/6: FLT/ENV. Bottom-right card surfaces embedded sample asset (amen.wav · 1.4/8MB) and state reset/retry if unresponsive.',
+        controls: [
+          '<strong>F / Z X C</strong>: Steer LV2 port cards; <strong>K / B N M</strong>: Edit float port value.',
+          '<strong><3 / 9></strong>: Flip LV2 parameter banks (grouped by port category).',
+          '<strong>Shift Lock [🎹]</strong>: Play LV2 instrument live while editing!'
+        ],
+        softkeyHelp: [
+          ['<3 / 9>', 'Flip LV2 control banks (1..6)'],
+          ['4 PLG', 'Browse installed /usr/lib/lv2 instruments'],
+          ['5 VCE', 'Mono/Poly policy + Capture Quantize'],
+          ['6 LRN', 'Learn MIDI CC for LV2 port symbol'],
+          ['7 SMP', 'Load & embed WAV asset via LV2 state path mapping'],
+          ['8 INT', 'Reset plugin state / Retry crashed subprocess']
+        ]
+      },
+      {
+        id: 'eng_midi', short: 'ENG · External MIDI', key: 'E', axis: 'Ribbon · Engine (MIDI)', ribbonIdx: 3,
+        trackName: 'T-04 DX7 HW', trackColor: 'purple',
+        pagerBase: 'PG', pagerCur: 1, pagerMax: 1,
+        props: ['CC74', 'CH:04'],
+        softkeys: ['4 PRT', '5 CHN', '6 CC#', '7 SNC', '8 RTE'],
+        desc: 'Dedicated External Hardware MIDI layout exposing Output Port, Send/Receive channels, Input Thru, Program Change, Sync, and 4 configurable CCs.',
+        regions: 'Row 2 shows OUT: CH345:0 → CH04 · IN:CH04 · THRU:OFF. Top row cards configure Port, Send Ch, Prog 012, Clock+Trp Sync; bottom row exposes 4 live CC sliders (CC74/71/91/93).',
+        controls: [
+          '<strong>F / Z X C</strong>: Select MIDI field or CC slider; <strong>K / B N M</strong>: Edit value.',
+          '<strong>↵ OK</strong>: Cycle Port / Thru / Sync or send Program Change.'
+        ],
+        softkeyHelp: [
+          ['<3 / 9>', 'Page MIDI settings if expanded'],
+          ['4 PRT', 'Cycle detected ALSA raw MIDI output ports'],
+          ['5 CHN', 'Toggle Receive / Send channel & Input Thru'],
+          ['6 CC#', 'Assign outgoing CC number (0–119) on focused slot'],
+          ['7 SNC', 'Cycle Sync: Off → Clock (24ppq) → Clock + Transport/SPP'],
+          ['8 RTE', 'Open Route/FX [R]']
+        ]
+      },
+      {
+        id: 'fx_slots', short: 'ROUTE/FX · Pg1 Slots', key: 'R', axis: 'Ribbon · Route/FX', ribbonIdx: 4,
+        trackName: 'T-03 JUNO-Z', trackColor: 'cyan',
+        pagerBase: 'PG', pagerCur: 1, pagerMax: 3,
+        props: ['DPT:64%', 'MIX:38%'],
+        softkeys: ['4 BYP', '5 LOD', '6 MOV', '7 INT', '8 REM'],
+        desc: 'Page 1 of Route/FX [R]: 4-slot insert FX chain with signal flow bar, slot bypass, and split-pane parameter sliders.',
+        regions: 'Row 2 shows IN → 1:SAT → [2:CHR] → 3:DLY → 4:RVB → MIX. Split body: Left = 4 FX slots; Right = parameter sliders for focused slot.',
+        controls: [
+          '<strong>Tab</strong>: Hop Slot List (left) ↔ FX Sliders (right).',
+          '<strong>&lt;3 / 9&gt;</strong>: Step Route/FX pages (1:FX Slots · 2:Macros/8Enc · 3:MIDI Map).',
+          '<strong>K / B N M</strong>: Edit active FX slider.'
+        ],
+        softkeyHelp: [
+          ['<3 / 9>', 'Flip Route/FX Pages (1:FX · 2:8-Macro Map · 3:MIDI I/O)'],
+          ['4 BYP', 'Toggle slot Active / Bypass'],
+          ['5 LOD', 'Load internal or LV2 FX into slot'],
+          ['6 MOV', 'Reorder slot in chain (F/X move, ↵ OK drops)'],
+          ['7 INT', 'Reset slot parameters'],
+          ['8 REM', 'Clear slot (CANCEL / DO IT)']
+        ]
+      },
+      {
+        id: 'fx_macros', short: 'ROUTE/FX · Pg2 Macros', key: 'R', axis: 'Ribbon · 8-Macro Map', ribbonIdx: 4,
+        trackName: 'T-03 JUNO-Z', trackColor: 'cyan',
+        pagerBase: 'PG', pagerCur: 2, pagerMax: 3,
+        props: ['M1:CUT', 'CC:74'],
+        softkeys: ['4 TGT', '5 LRN', '6 CLR', '7 8EN', '8 DEF'],
+        desc: 'Page 2 of Route/FX [R]: Binds the 8 Alt Performance Macros (Q/A..I/K) and Grove 8Encoder hardware knobs to any Synth, Drum, LV2, or FX parameter.',
+        regions: 'Row 2 shows 8-MACRO / 8ENCODER MAP · IN:CH03 · THRU:OFF. 2×4 cards show M1 (Q/A) through M8 (I/K) target parameter, live value bar, and bound MIDI CC.',
+        controls: [
+          '<strong>F / Z X C</strong>: Pick Macro M1..M8; <strong>↵ OK</strong>: Choose target parameter.',
+          '<strong>K / B N M</strong>: Preview macro level; <strong>5:LRN</strong>: Bind MIDI CC.'
+        ],
+        softkeyHelp: [
+          ['<3 / 9>', 'Flip Route/FX Pages (1:FX · 2:8-Macro Map · 3:MIDI I/O)'],
+          ['4 TGT', 'Assign Synth / Kit / LV2 / FX parameter to selected Macro'],
+          ['5 LRN', 'Learn MIDI CC for Macro & 8Encoder'],
+          ['6 CLR', 'Unbind selected Macro / CC'],
+          ['7 8EN', 'Cycle Grove 8Encoder bank mode'],
+          ['8 DEF', 'Restore default 8-Macro template for engine']
+        ]
+      },
+      {
+        id: 'play', short: 'PLAY · Live Keys', key: 'L', axis: 'Ribbon · Live Play', ribbonIdx: 5,
+        trackName: 'T-03 JUNO-Z', trackColor: 'cyan',
+        pagerBase: 'OCT', pagerCur: 4, pagerMax: 8,
+        props: ['C MIN', 'VEL:100'],
+        softkeys: ['4 SCL', '5 ROT', '6 HLD', '7 VEL', '8 MCR'],
+        desc: 'Dedicated live keys & 16-pad surface. Bare Q–P & A–L play live with zero latency; Esc returns to SEQ. Displays all 8 live macros across the top.',
+        regions: 'Row 2 shows SCALE: C MINOR · ROOT:C · VEL:100 · CHORD: C4·Eb4·G4. Top strip shows 8 live macro meters (M1..M8). Lower 2 rows render Q–P and A–L keys/pads.',
+        controls: [
+          '<strong>Q–P &amp; A–L (Bare)</strong>: Play notes / 16 drum pads immediately on press.',
+          '<strong>&lt;3 / 9&gt;</strong>: Octave −/+; <strong>0 (REC)</strong>: Tap while playing for MPC ●DUB!',
+          '<strong>Esc</strong>: Exit PLAY back to SEQ.'
+        ],
+        softkeyHelp: [
+          ['<3 / 9>', 'Shift Octave − / +'],
+          ['4 SCL', 'Cycle Chromatic / Minor / Major / Pentatonic / Dorian'],
+          ['5 ROT', 'Set Scale Root (C..B)'],
+          ['6 HLD', 'Toggle Chord / Note Latch Hold'],
+          ['7 VEL', 'Adjust fixed velocity / accent'],
+          ['8 MCR', 'Toggle 8-Macro strip vs Full Pad Labels']
+        ]
+      },
+      {
+        id: 'tracks', short: 'TRACKS · 32 Overview', key: 'T', axis: 'Global · Esc from SEQ', ribbonIdx: -1,
+        trackName: 'ALL 32 TRACKS', trackColor: 'mint',
+        pagerBase: 'PG', pagerCur: 1, pagerMax: 6,
+        props: ['TRK:03', '14/32V'],
+        softkeys: ['4 +ADD', '5 DUP', '6 MUT', '7 SLO', '8 ORD'],
+        desc: '32-track workspace showing engine type, resource/LV2 asset usage, and live polyrhythmic loop progress bars per track (e.g. 11/15 vs 48/64).',
+        regions: 'Row 2 shows [ALL 32] DRM SYN PLG MID + VCE 14/32 · LV2 2/32MB. Rows show Track #, Mute dot, Name, Type badge, Engine, live step/length progress bar, and step count.',
+        controls: [
+          '<strong>F / X</strong>: Select track row; <strong>Z / C</strong>: Switch type filter.',
+          '<strong>↵ OK</strong>: Open highlighted track’s SEQ [Q].',
+          '<strong>Tab</strong>: Hop Filter Strip ↔ Track Rows.'
+        ],
+        softkeyHelp: [
+          ['<3 / 9>', 'Page Track List (6 per page across 32 tracks)'],
+          ['4 +ADD', 'Add Synth, Drum, LV2 Plugin, or External MIDI track'],
+          ['5 DUP', 'Duplicate track (notes, state, assets, automation)'],
+          ['6 MUT', 'Toggle Track Mute'],
+          ['7 SLO', 'Toggle Track Solo'],
+          ['8 ORD', 'Move Track Up/Down or Delete (CANCEL / DO IT)']
+        ]
+      },
+      {
+        id: 'mixer', short: 'MIXER · 8-Ch Pan/Lvl', key: 'I', axis: 'Global · Mix Console', ribbonIdx: -1,
+        trackName: 'MIXER 01-08', trackColor: 'mint',
+        pagerBase: 'BNK', pagerCur: 1, pagerMax: 4,
+        props: ['LVL:90', 'PAN:C'],
+        softkeys: ['4 MUT', '5 SLO', '6 PAN', '7 ALL', '8 WAV'],
+        desc: '8-channel vertical console with integrated Pan indicator above each fader (F/X hops PAN ↔ LVL!), Master meter, clip counter, and WAV capture timer.',
+        regions: 'Row 2 shows [01-08] 09-16 17-24 25-32 + MST -1.2dB · CLIP:0 · ●WAV 01:24. Strips show Pan bar at top, level fader + peak tick, numeric value, and 1 ON / 4 MT / 6 SL.',
+        controls: [
+          '<strong>Z / C</strong>: Select strip 1..8; <strong>F / X</strong>: Hop strip Pan ↔ Level.',
+          '<strong>K / N</strong>: ±10; <strong>B / M</strong>: ±1 on active [PAN] or [LVL].',
+          '<strong>Alt + 1..8</strong>: Direct mutes; <strong>&lt;3 / 9&gt;</strong>: Flip 8-track bank.'
+        ],
+        softkeyHelp: [
+          ['<3 / 9>', 'Flip 8-Track Bank (01-08 .. 25-32)'],
+          ['4 MUT', 'Toggle Mute on focused channel'],
+          ['5 SLO', 'Toggle Solo on focused channel'],
+          ['6 PAN', 'Toggle [PROP] between LVL and PAN'],
+          ['7 ALL', 'Unmute / Unsolo all tracks'],
+          ['8 WAV', 'Start / Stop Master Stereo WAV capture (Ctrl+R)']
+        ]
+      },
+      {
+        id: 'song', short: 'SONG · Arrangement', key: 'S', axis: 'Global · Song Mode', ribbonIdx: -1,
+        trackName: 'SONG MODE', trackColor: 'yellow',
+        pagerBase: 'TRK', pagerCur: 1, pagerMax: 4,
+        props: ['REP:2', 'SEC:64'],
+        softkeys: ['4 +SCT', '5 ASN', '6 MOD', '7 LOP', '8 WAV'],
+        desc: 'Coordinates independent track loops across sections with explicit visual flags for Continue (───►) and silent-Continue warnings (»∅).',
+        regions: 'Row 2 shows MODE: SNG · LOOP: OFF · SEC 2/5 · T1–T8. Matrix shows Section length×repeats + per-track rule: A1 (Restart Pat), CH (Chain), » (Continue phase), »∅ (warn), · (Stop).',
+        controls: [
+          '<strong>F / Z X C</strong>: Steer Section × Track matrix.',
+          '<strong>↵ OK</strong>: Cycle launch rule or start playback from section.',
+          '<strong>K / B N M</strong>: Edit section duration or repeat count.'
+        ],
+        softkeyHelp: [
+          ['<3 / 9>', 'Page Track Columns (T1-8 .. T25-32)'],
+          ['4 +SCT', 'Add Song Section after cursor'],
+          ['5 ASN', 'Assign track’s Edit pattern to cell'],
+          ['6 MOD', 'Toggle Transport Mode: PAT ↔ SNG'],
+          ['7 LOP', 'Toggle Song Loop vs. Play Once (captures 1s tail)'],
+          ['8 WAV', 'Render / Record full song arrangement to WAV']
+        ]
+      },
+      {
+        id: 'files', short: 'FILES [O] & SETUP [U]', key: 'O / U', axis: 'Global · Project & I/O', ribbonIdx: -1,
+        trackName: 'FILES & SETUP', trackColor: 'purple',
+        pagerBase: 'PG', pagerCur: 1, pagerMax: 2,
+        props: ['32 TRK', 'USB-C2'],
+        softkeys: ['4 LOD', '5 SAV', '6 TMP', '7 WAV', '8 DEV'],
+        desc: 'Browse .ztrack projects, project templates, and recorded master WAV takes with audition, alongside Audio/MIDI/Grove 8Encoder hardware setup.',
+        regions: 'Row 2 shows [.ZTRACK] TEMPLATES · WAV AUDITION · SETUP[U]. Left list browses projects & WAV takes; right panel summarizes tracks, voices, LV2 assets, audio sink, MIDI ports, and CPU temp.',
+        controls: [
+          '<strong>F / X</strong>: Select entry; <strong>Z / C</strong> or <strong>&lt;3 / 9&gt;</strong>: Switch Files [O] ↔ Setup [U].',
+          '<strong>↵ OK</strong>: Open project / audition WAV / edit setting; <strong>Esc</strong>: Return.'
+        ],
+        softkeyHelp: [
+          ['<3 / 9>', 'Flip Files [O] ↔ Hardware Setup [U]'],
+          ['4 LOD', 'Load project (prompts CANCEL / DO IT if dirty)'],
+          ['5 SAV', 'Save / Save As (.ztrack)'],
+          ['6 TMP', 'Open Groove / 16-MIDI / 32-Mixed templates'],
+          ['7 WAV', 'Audition & inspect recorded master WAV takes'],
+          ['8 DEV', 'Jump directly to Audio / MIDI / 8Encoder setup']
+        ]
+      }
+    ];
+
+    const OVERLAY_DEFS = [
+      { id: 'none',     label: 'None (Clean Screen)' },
+      { id: 'time',     label: 'TIME Drawer [W]' },
+      { id: 'alt',      label: 'Alt [🎛 PERF] HUD' },
+      { id: 'shift',    label: 'Shift [🎹 KEYB] HUD' },
+      { id: 'go',       label: 'G [GO: 3p4_] + Ribbon' },
+      { id: 'quantize', label: 'Quantize Dialog' },
+      { id: 'confirm',  label: 'Confirm Modal (DO IT)' }
+    ];
+
+    let state = {
+      screenId: 'seq_piano',
+      overlayId: 'none',
+      themeMode: 'auto',
+      scale: 2,
+      playing: true,
+      recState: 0,
+      follow: true,
+      propIdx: 0,
+      trackIdx: 2,
+      pagerOffset: 0
+    };
+
+    function isHostDark() {
+      return !document.documentElement.classList.contains('light');
+    }
+
+    function getPal() {
+      const dark = state.themeMode === 'auto' ? isHostDark() : state.themeMode === 'dark';
+      return PALETTES[dark ? 'dark' : 'light'];
+    }
+
+    function rRect(ctx, x, y, w, h, color, fill = true, stroke = false) {
+      if (fill) {
+        ctx.fillStyle = color;
+        ctx.fillRect(Math.floor(x), Math.floor(y), Math.floor(w), Math.floor(h));
+      }
+      if (stroke) {
+        ctx.strokeStyle = stroke === true ? color : stroke;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(Math.floor(x) + 0.5, Math.floor(y) + 0.5, Math.floor(w) - 1, Math.floor(h) - 1);
+      }
+    }
+
+    function txt(ctx, str, x, y, color, size = 8, bold = false, align = 'left') {
+      ctx.fillStyle = color;
+      ctx.font = `${bold ? 'bold ' : ''}${size}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+      ctx.textBaseline = 'top';
+      ctx.textAlign = align;
+      ctx.fillText(str, Math.floor(x), Math.floor(y));
+    }
+
+    function drawFrame(ctx, scr, opts = {}) {
+      const p = getPal();
+      const follow = opts.follow !== undefined ? opts.follow : state.follow;
+      const propIdx = opts.propIdx !== undefined ? opts.propIdx : state.propIdx;
+      const playing = opts.playing !== undefined ? opts.playing : state.playing;
+      const recState = opts.recState !== undefined ? opts.recState : state.recState;
+      const overlay = opts.overlay !== undefined ? opts.overlay : 'none';
+      const pagerVal = Math.max(1, Math.min(scr.pagerMax, scr.pagerCur + (opts.pagerOffset || 0)));
+
+      rRect(ctx, 0, 0, 320, 170, p.bg);
+
+      // 1. HEADER BAR WITH COMPACT RIBBON PIPS (y = 0..17)
+      rRect(ctx, 0, 0, 320, 18, p.panel);
+      rRect(ctx, 0, 17, 320, 1, p.border);
+      rRect(ctx, 0, 2, 3, 14, p[scr.trackColor] || p.cyan);
+      txt(ctx, scr.trackName, 6, 4, p.text, 9, true);
+
+      // Compact JIANT-style 6-pip Track Ribbon in Row 1 (frees Row 2!)
+      const pipKeys = ['P','Q','A','E','R','L'];
+      let px = 86;
+      pipKeys.forEach((pk, idx) => {
+        const active = idx === scr.ribbonIdx;
+        if (active) {
+          rRect(ctx, px, 3, 12, 12, p.peachDim, true, p.peach);
+          txt(ctx, pk, px + 6, 5, p.peach, 8, true, 'center');
+          px += 14;
+        } else {
+          rRect(ctx, px, 7, 4, 4, scr.ribbonIdx >= 0 ? p.muted : p.border);
+          px += 6;
+        }
+      });
+
+      // Lock / Overlay Pill
+      if (overlay === 'shift') {
+        rRect(ctx, 136, 3, 36, 12, p.purpleDim, true, p.purple);
+        txt(ctx, 'KEYB', 154, 5, p.purple, 8, true, 'center');
+      } else if (overlay === 'alt') {
+        rRect(ctx, 136, 3, 36, 12, p.mintDim, true, p.mint);
+        txt(ctx, 'PERF', 154, 5, p.mint, 8, true, 'center');
+      } else if (overlay === 'go') {
+        rRect(ctx, 136, 3, 46, 12, p.yellowDim, true, p.yellow);
+        txt(ctx, 'GO:3p4_', 159, 5, p.yellow, 8, true, 'center');
+      } else if (scr.ribbonIdx < 0) {
+        rRect(ctx, 136, 3, 44, 12, p.card, true, p.border);
+        txt(ctx, 'GLOBAL', 158, 5, p.mint, 7, true, 'center');
+      }
+
+      // REC pill
+      if (recState === 1) {
+        rRect(ctx, 186, 3, 34, 12, p.redDim, true, p.red);
+        txt(ctx, '●DUB', 203, 5, p.red, 8, true, 'center');
+      } else if (recState === 2) {
+        rRect(ctx, 186, 3, 36, 12, p.red, true, p.red);
+        txt(ctx, '●TAK', 204, 5, '#ffffff', 8, true, 'center');
+      }
+
+      // Transport badge (PAT/SNG ▶ 124.0)
+      rRect(ctx, 224, 2, 70, 14, p.card, true, p.border);
+      const tMode = scr.id === 'song' ? 'SNG' : 'PAT';
+      txt(ctx, `${tMode} ${playing ? '▶' : '■'}124.0`, 259, 5, playing ? p.mint : p.muted, 8, true, 'center');
+      txt(ctx, 'TAB', 316, 5, p.muted, 8, false, 'right');
+
+      // 2. RECLAIMED SUB-HEADER (y = 18..33)
+      rRect(ctx, 0, 18, 320, 16, p.bg);
+      rRect(ctx, 0, 33, 320, 1, p.border);
+
+      if (overlay === 'go') {
+        // Expanded Track Ribbon when G or Tab-to-Ribbon is active
+        const rFull = ['P:PAT', 'Q:SEQ', 'A:AUT', 'E:ENG', 'R:FX', 'L:PLY'];
+        let rx = 4;
+        rFull.forEach((lbl, idx) => {
+          const w = 48;
+          const act = idx === scr.ribbonIdx;
+          rRect(ctx, rx, 20, w, 12, act ? p.yellowDim : p.card, true, act ? p.yellow : p.border);
+          txt(ctx, lbl, rx + 24, 22, act ? p.yellow : p.text, 7, act, 'center');
+          rx += 52;
+        });
+      } else {
+        drawSubHeader(ctx, scr, p);
+        const propLabel = scr.props[propIdx % scr.props.length];
+        rRect(ctx, 214, 20, 44, 12, p.cyanDim, true, p.cyan);
+        txt(ctx, `[${propLabel}]`, 236, 22, p.cyan, 7, true, 'center');
+
+        const flwMark = (scr.id.startsWith('seq') || scr.id === 'auto') && follow ? '»' : '';
+        const pagerStr = `${scr.pagerBase}${pagerVal}/${scr.pagerMax}${flwMark}`;
+        rRect(ctx, 261, 20, 55, 12, p.card, true, p.border);
+        txt(ctx, pagerStr, 288, 22, p.text, 7, true, 'center');
+      }
+
+      // 3. MAIN CANVAS (y = 34..153)
+      if (scr.id === 'seq_piano') drawSeqPiano(ctx, p, playing);
+      else if (scr.id === 'seq_drum') drawSeqDrum(ctx, p, playing);
+      else if (scr.id === 'seq_303') drawSeq303(ctx, p);
+      else if (scr.id === 'pat') drawPat(ctx, p);
+      else if (scr.id === 'auto') drawAuto(ctx, p);
+      else if (scr.id === 'eng_synth') drawEngSynth(ctx, p);
+      else if (scr.id === 'eng_drum') drawEngDrum(ctx, p);
+      else if (scr.id === 'eng_lv2') drawEngLv2(ctx, p);
+      else if (scr.id === 'eng_midi') drawEngMidi(ctx, p);
+      else if (scr.id === 'fx_slots') drawFxSlots(ctx, p);
+      else if (scr.id === 'fx_macros') drawFxMacros(ctx, p);
+      else if (scr.id === 'play') drawPlay(ctx, p);
+      else if (scr.id === 'tracks') drawTracks(ctx, p);
+      else if (scr.id === 'mixer') drawMixer(ctx, p);
+      else if (scr.id === 'song') drawSong(ctx, p);
+      else if (scr.id === 'files') drawFiles(ctx, p);
+
+      // OVERLAYS
+      let softkeys = scr.softkeys;
+      let softTone = 'base';
+      if (overlay === 'time') {
+        drawTimeDrawer(ctx, p);
+        softkeys = ['4 TAP', '5 MTR', '6 CNT', '7 QNT', '8 MOD'];
+        softTone = 'cyan';
+      } else if (overlay === 'alt') {
+        drawAltHud(ctx, p, scr);
+        softkeys = ['4 ALL', '5 SLO', '6 SNP', '7 BCK', '8 Q:B'];
+        softTone = 'mint';
+      } else if (overlay === 'shift') {
+        drawShiftHud(ctx, p);
+        softkeys = ['4 SCL', '5 ROT', '6 CHD', '7 STP', '8 VEL'];
+        softTone = 'purple';
+      } else if (overlay === 'go') {
+        drawGoOverlay(ctx, p);
+        softkeys = ['4 PAT', '5 SEQ', '6 AUT', '7 ENG', '8 FX'];
+        softTone = 'yellow';
+      } else if (overlay === 'quantize') {
+        drawQuantizeModal(ctx, p);
+      } else if (overlay === 'confirm') {
+        drawConfirmModal(ctx, p);
+      }
+
+      // 4. ALIGNED SOFTKEY BAR (y = 154..169)
+      rRect(ctx, 0, 154, 320, 16, p.panel);
+      rRect(ctx, 0, 154, 320, 1, p.border);
+      rRect(ctx, 1, 156, 18, 12, p.card, true, p.border);
+      txt(ctx, '<3', 10, 158, p.peach, 8, true, 'center');
+
+      const xs = [21, 78, 135, 192, 249];
+      const toneFill = softTone === 'mint' ? p.mintDim : softTone === 'purple' ? p.purpleDim : softTone === 'yellow' ? p.yellowDim : softTone === 'cyan' ? p.cyanDim : p.card;
+      const toneBdr  = softTone === 'mint' ? p.mint    : softTone === 'purple' ? p.purple    : softTone === 'yellow' ? p.yellow    : softTone === 'cyan' ? p.cyan    : p.border;
+      const toneTxt  = softTone === 'mint' ? p.mint    : softTone === 'purple' ? p.purple    : softTone === 'yellow' ? p.yellow    : softTone === 'cyan' ? p.cyan    : p.text;
+
+      xs.forEach((sx, i) => {
+        const isToggleActive = (softkeys[i] === '7 FLW' && follow) || (softkeys[i] === '6 PRP' && propIdx > 0);
+        rRect(ctx, sx, 156, 55, 12, isToggleActive ? p.cyanDim : toneFill, true, isToggleActive ? p.cyan : toneBdr);
+        txt(ctx, softkeys[i], sx + 27, 158, isToggleActive ? p.cyan : toneTxt, 8, true, 'center');
+      });
+
+      rRect(ctx, 306, 156, 13, 12, p.card, true, p.border);
+      txt(ctx, '9>', 312, 158, p.peach, 8, true, 'center');
+    }
+
+    function drawSubHeader(ctx, scr, p) {
+      if (scr.id === 'seq_piano') {
+        rRect(ctx, 4, 20, 32, 12, p.mintDim, true, p.mint);
+        txt(ctx, '▶A1', 20, 22, p.mint, 7, true, 'center');
+        rRect(ctx, 39, 20, 36, 12, p.peachDim, true, p.peach);
+        txt(ctx, 'ED:A2', 57, 22, p.peach, 7, true, 'center');
+        txt(ctx, '»A3 · 128st FREE', 80, 22, p.muted, 7, false);
+      } else if (scr.id === 'seq_drum') {
+        rRect(ctx, 4, 20, 32, 12, p.mintDim, true, p.mint);
+        txt(ctx, '▶A1', 20, 22, p.mint, 7, true, 'center');
+        txt(ctx, 'LEN:015 (ODD) · Q16', 41, 22, p.peach, 7, true);
+      } else if (scr.id === 'seq_303') {
+        txt(ctx, '▶A1 ED:A1 · 64st Q16 · MONO', 6, 22, p.peach, 7, true);
+      } else if (scr.id === 'pat') {
+        rRect(ctx, 4, 20, 62, 12, p.purpleDim, true, p.purple);
+        txt(ctx, 'CHAIN: ON', 35, 22, p.purple, 7, true, 'center');
+        txt(ctx, '▶A1 ED:A2 · 352st TOT', 71, 22, p.muted, 7, false);
+      } else if (scr.id === 'auto') {
+        txt(ctx, '[●CUT] ●RES ENV CC74', 5, 22, p.peach, 7, true);
+        rRect(ctx, 152, 20, 56, 12, p.yellowDim, true, p.yellow);
+        txt(ctx, 'B:52% OVR', 180, 22, p.yellow, 7, true, 'center');
+      } else if (scr.id === 'eng_synth') {
+        txt(ctx, 'P014: JUNO BRASS · 14/32V 42/208O', 6, 22, p.cyan, 7, true);
+      } else if (scr.id === 'eng_drum') {
+        const scopes = ['KIT', '01:KCK', '02:SNR', '03:CH'];
+        let sx = 4;
+        scopes.forEach((sc, i) => {
+          const w = sc.length * 5.2 + 7;
+          rRect(ctx, sx, 20, w, 12, i === 1 ? p.peachDim : p.card, true, i === 1 ? p.peach : p.border);
+          txt(ctx, sc, sx + w/2, 22, i === 1 ? p.peach : p.muted, 7, i === 1, 'center');
+          sx += w + 3;
+        });
+      } else if (scr.id === 'eng_lv2') {
+        txt(ctx, 'samplv1.lv2', 6, 22, p.text, 7, true);
+        rRect(ctx, 74, 20, 22, 12, p.mintDim, true, p.mint);
+        txt(ctx, 'OK', 85, 22, p.mint, 7, true, 'center');
+        txt(ctx, 'BNK 1/6: FLT/ENV', 101, 22, p.muted, 7, false);
+      } else if (scr.id === 'eng_midi') {
+        txt(ctx, 'CH345:0→CH04 · IN:CH04 · THRU:OFF', 6, 22, p.purple, 7, true);
+      } else if (scr.id === 'fx_slots') {
+        txt(ctx, 'IN→1:SAT→[2:CHR]→3:DLY→4:RVB', 6, 22, p.cyan, 7, true);
+      } else if (scr.id === 'fx_macros') {
+        txt(ctx, '8-MACRO / 8ENC MAP · IN:CH03', 6, 22, p.mint, 7, true);
+      } else if (scr.id === 'play') {
+        txt(ctx, 'C MINOR · ROOT:C · CHORD: C4·Eb4·G4', 6, 22, p.cyan, 7, true);
+      } else if (scr.id === 'tracks') {
+        const flt = ['ALL32','DRM','SYN','PLG','MID'];
+        let fx = 4;
+        flt.forEach((f, i) => {
+          const w = f.length * 5 + 6;
+          rRect(ctx, fx, 20, w, 12, i === 0 ? p.peachDim : p.card, true, i === 0 ? p.peach : p.border);
+          txt(ctx, f, fx + w/2, 22, i === 0 ? p.peach : p.muted, 7, i === 0, 'center');
+          fx += w + 2;
+        });
+        txt(ctx, '14/32V', 174, 22, p.mint, 7, true);
+      } else if (scr.id === 'mixer') {
+        txt(ctx, '[01-08] MST:-1.2dB CL:0 ●WAV 01:24', 6, 22, p.mint, 7, true);
+      } else if (scr.id === 'song') {
+        txt(ctx, 'MODE:SNG · LOOP:OFF · SEC 2/5', 6, 22, p.yellow, 7, true);
+      } else if (scr.id === 'files') {
+        txt(ctx, '[.ZTRACK]  TEMPLATES  WAV  SETUP[U]', 6, 22, p.purple, 7, true);
+      }
+    }
+
+    function drawSeqPiano(ctx, p, playing) {
+      const notes = ['B4','A#','A4','G#','G4','F#','F4','E4','D#','D4','C#','C4'];
+      const gx = 24, gw = 290, stepW = gw / 16;
+      for (let r = 0; r < 12; r++) {
+        const y = 36 + r * 8.5;
+        const isSharp = notes[r].includes('#');
+        rRect(ctx, gx, y, gw, 7.5, isSharp ? p.blackKey : p.cellOff);
+        txt(ctx, notes[r], 4, y, r === 7 ? p.peach : (isSharp ? p.muted : p.text), 7, r === 7);
+      }
+      for (let s = 0; s < 16; s++) {
+        const x = gx + s * stepW;
+        if (s % 4 === 0) rRect(ctx, x, 36, 1, 102, p.border);
+        if (playing && s === 5) rRect(ctx, x, 36, 1, 102, p.mint);
+      }
+      // Micro-timed unquantized bars (off-grid starts!)
+      const bars = [
+        { row: 11, s: 0.1, len: 5.5, c: p.peach },
+        { row: 7,  s: 2.2, len: 4.5, c: p.cyan },
+        { row: 7,  s: 4.15,len: 3.5, c: p.peach, sel: true },
+        { row: 4,  s: 4.0, len: 4.0, c: p.cyan },
+        { row: 11, s: 4.1, len: 3.8, c: p.cyan },
+        { row: 0,  s: 8.2, len: 4.2, c: p.cyan },
+        { row: 4,  s: 10.3,len: 4.5, c: p.peachDim, border: p.peach },
+        { row: 2,  s: 12.0,len: 3.2, c: p.peach }
+      ];
+      bars.forEach(b => {
+        const x = gx + b.s * stepW + 1;
+        const y = 36 + b.row * 8.5 + 1;
+        const w = b.len * stepW - 2;
+        rRect(ctx, x, y, w, 6, b.c, true, b.sel ? p.text : (b.border || false));
+      });
+      rRect(ctx, 4, 140, 312, 12, p.panel, true, p.border);
+      txt(ctx, 'S21 E4(2/3)  G:3.5  V:96', 8, 142, p.text, 8, true);
+      txt(ctx, 'μ:+6% (FREE)', 312, 142, p.yellow, 8, true, 'right');
+    }
+
+    function drawSeqDrum(ctx, p, playing) {
+      const lanes = ['KCK','SNR','CH ','OH ','TOM','RIM','CLP','CYM'];
+      txt(ctx, 'ACC', 4, 37, p.muted, 8, true);
+      const gx = 36, cw = 17;
+      for (let s = 0; s < 15; s++) {
+        const accOn = [0, 3, 4, 7, 10, 14].includes(s);
+        rRect(ctx, gx + s * cw + 6, 39, 4, 4, s === 4 ? p.cyan : (accOn ? p.peach : p.border));
+      }
+      // Odd-length loop wall at step 15 (16th slot disabled!)
+      rRect(ctx, gx + 15 * cw - 1, 37, 2, 113, p.yellow);
+      rRect(ctx, gx + 15 * cw + 2, 37, 15, 113, p.panel, true, p.border);
+      txt(ctx, '║', gx + 15 * cw + 9, 80, p.yellow, 9, true, 'center');
+      txt(ctx, '15', gx + 15 * cw + 9, 94, p.yellow, 7, true, 'center');
+
+      const hits = [
+        [0,3,6,8,12],
+        [4,12],
+        [0,2,4,6,8,10,12,14],
+        [3,7,11],
+        [6,9],
+        [2,10,13],
+        [4,12],
+        [0]
+      ];
+      for (let r = 0; r < 8; r++) {
+        const y = 49 + r * 12.5;
+        const muted = r === 4;
+        txt(ctx, lanes[r] + (muted ? 'M' : ''), 4, y + 1, r === 0 ? p.peach : (muted ? p.red : p.text), 8, r === 0);
+        for (let s = 0; s < 15; s++) {
+          const x = gx + s * cw;
+          const has = hits[r].includes(s);
+          const isCur = r === 0 && s === 0;
+          rRect(ctx, x, y, cw - 2, 10, has ? (muted ? p.peachDim : p.peach) : p.cellOff, true, isCur ? p.text : false);
+          if (has) rRect(ctx, x + 6, y + 4, 3, 2, p.bg);
+          if (playing && s === 10) rRect(ctx, x, y + 9, cw - 2, 2, p.mint);
+        }
+      }
+      rRect(ctx, 314, 49, 3, 100, p.border);
+      rRect(ctx, 314, 49, 3, 48, p.peach);
+    }
+
+    function drawSeq303(ctx, p) {
+      const notes = ['C2','C2','C3','G2','—','A#2','C2','C3','D#2','C2','—','G2','F2','C2','G#2','C3'];
+      const gx = 6, cw = 19.2;
+      for (let s = 0; s < 16; s++) {
+        const x = gx + s * cw;
+        const isRest = notes[s] === '—';
+        const isCur = s === 3;
+        const hasSld = [1, 5, 13].includes(s);
+        const hasAcc = [0, 2, 7, 15].includes(s);
+        rRect(ctx, x, 37, cw - 2, 82, isCur ? p.peachDim : p.card, true, isCur ? p.text : p.border);
+        txt(ctx, String(s + 1).padStart(2, '0'), x + 9, 40, p.muted, 7, false, 'center');
+        txt(ctx, isRest ? '·' : notes[s], x + 9, 54, isRest ? p.muted : p.text, 7, !isRest, 'center');
+        if (hasAcc) rRect(ctx, x + 5, 72, 7, 6, p.peach);
+        if (hasSld) rRect(ctx, x + 3, 86, 12, 3, p.cyan);
+        txt(ctx, hasSld ? 'SLD' : (hasAcc ? 'ACC' : ''), x + 9, 98, hasSld ? p.cyan : p.peach, 7, false, 'center');
+      }
+      const knobs = [['CUT', 0.68, p.peach], ['RES', 0.44, p.cyan], ['ENV', 0.72, p.cyan], ['DEC', 0.38, p.mint]];
+      knobs.forEach((k, i) => {
+        const x = 6 + i * 78;
+        rRect(ctx, x, 124, 74, 26, p.card, true, p.border);
+        txt(ctx, k[0], x + 5, 128, p.text, 8, true);
+        txt(ctx, Math.round(k[1] * 100) + '%', x + 69, 128, k[2], 8, true, 'right');
+        rRect(ctx, x + 5, 141, 64, 5, p.bg);
+        rRect(ctx, x + 5, 141, 64 * k[1], 5, k[2]);
+      });
+    }
+
+    function drawPat(ctx, p) {
+      const pats = [
+        ['A1 MAIN', '64st Q16', '▶'], ['A2 FILL', '16st FR', 'ED'], ['A3 BRK', '15st Q16', '»'], ['A4 DRP', '64st Q16', ''],
+        ['A5 BLD',  '32st FR', ''],  ['A6 END',  '128st Q', ''],   ['A7 —', '—', ''],            ['A8 —', '—', '']
+      ];
+      pats.forEach((pt, i) => {
+        const col = i % 4, row = Math.floor(i / 4);
+        const x = 6 + col * 78, y = 37 + row * 34;
+        const sel = i === 1;
+        const bCol = pt[2] === '▶' ? p.mint : (pt[2] === '»' ? p.yellow : (sel ? p.text : p.border));
+        rRect(ctx, x, y, 74, 30, sel ? p.peachDim : p.card, true, bCol);
+        txt(ctx, pt[0], x + 4, y + 4, pt[1] === '—' ? p.muted : p.text, 8, true);
+        txt(ctx, pt[1], x + 4, y + 17, p.muted, 7, false);
+        if (pt[2]) txt(ctx, pt[2], x + 69, y + 4, pt[2] === '▶' ? p.mint : (pt[2] === '»' ? p.yellow : p.peach), 7, true, 'right');
+      });
+      rRect(ctx, 6, 109, 308, 41, p.panel, true, p.border);
+      txt(ctx, 'TRACK CHAIN (Tab to edit · 352st)', 11, 113, p.muted, 8, true);
+      const chain = ['A1×2', 'A1×2', 'A2×1', 'A5×4', 'A6×1'];
+      chain.forEach((c, i) => {
+        const cx = 11 + i * 59;
+        rRect(ctx, cx, 126, 48, 18, i === 2 ? p.peachDim : p.card, true, i === 2 ? p.peach : p.border);
+        txt(ctx, c, cx + 24, 131, p.text, 8, true, 'center');
+        if (i < chain.length - 1) txt(ctx, '→', cx + 53, 131, p.muted, 8, false, 'center');
+      });
+    }
+
+    function drawAuto(ctx, p) {
+      rRect(ctx, 6, 37, 308, 98, p.card, true, p.border);
+      // Dashed Base Reference Line at 52%
+      for (let dx = 10; dx < 310; dx += 6) {
+        rRect(ctx, dx, 84, 3, 1, p.yellow);
+      }
+      txt(ctx, 'BASE', 10, 74, p.yellow, 7, true);
+
+      const vals = [22, 30, 42, 54, 68, 78, 88, 94, 82, 70, 58, 46, 38, 48, 60, 74];
+      const bw = 18.5;
+      ctx.beginPath();
+      vals.forEach((v, i) => {
+        const x = 12 + i * bw;
+        const h = (v / 100) * 86;
+        const y = 131 - h;
+        const sel = i === 4;
+        rRect(ctx, x, y, 14, h, sel ? p.peach : p.peachDim, true, sel ? p.text : false);
+        rRect(ctx, x, y, 14, 2, sel ? p.cyan : p.peach);
+        if (i === 0) ctx.moveTo(x + 7, y);
+        else ctx.lineTo(x + 7, y);
+      });
+      ctx.strokeStyle = p.cyan;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      // Sub-step point nodes
+      [1, 4, 7, 12, 15].forEach(i => {
+        const x = 12 + i * bw + 5;
+        const y = 131 - (vals[i] / 100) * 86 - 2;
+        rRect(ctx, x, y, 4, 4, p.cyan, true, p.bg);
+      });
+
+      txt(ctx, 'B2 S21: CUTOFF 68%  (LERP ON · ●WRT)', 8, 140, p.text, 8, true);
+      txt(ctx, 'OVR', 312, 140, p.yellow, 8, true, 'right');
+    }
+
+    function drawSliderGrid(ctx, p, items, focusIdx) {
+      items.forEach((pr, i) => {
+        const col = i % 2, row = Math.floor(i / 2);
+        const x = 6 + col * 156, y = 37 + row * 28.5;
+        const sel = i === focusIdx;
+        rRect(ctx, x, y, 152, 26, p.card, true, sel ? p.text : p.border);
+        txt(ctx, pr[0], x + 5, y + 4, sel ? p.peach : p.muted, 8, true);
+        txt(ctx, pr[1], x + 146, y + 4, p.text, 8, true, 'right');
+        rRect(ctx, x + 5, y + 17, 142, 5, p.bg);
+        rRect(ctx, x + 5, y + 17, 142 * pr[2], 5, pr[3]);
+        if (pr[4] !== undefined) {
+          rRect(ctx, x + 5 + 142 * pr[4], y + 15, 2, 9, p.text);
+        }
+      });
+    }
+
+    function drawEngSynth(ctx, p) {
+      drawSliderGrid(ctx, p, [
+        ['WAVE', 'SAW+SUB', 0.72, p.cyan],  ['ATTACK', '12 ms', 0.18, p.cyan],
+        ['CUTOFF', '1.42k', 0.64, p.peach, 0.72], ['DECAY', '420ms', 0.55, p.cyan],
+        ['RESO', '34%', 0.34, p.cyan, 0.45], ['MIDI CC', 'CC74', 0.58, p.purple],
+        ['CHORUS', 'MODE II', 0.65, p.mint], ['UNISON', '2x 18%', 0.24, p.cyan]
+      ], 2);
+    }
+
+    function drawEngDrum(ctx, p) {
+      drawSliderGrid(ctx, p, [
+        ['KCK TUNE', '52 Hz', 0.42, p.peach], ['KCK DECAY', '310ms', 0.72, p.peach],
+        ['SWEEP', '68%', 0.68, p.cyan],       ['PUNCH', '84%', 0.84, p.peach],
+        ['DRIVE', '28%', 0.28, p.yellow],     ['DLY SEND', '12%', 0.12, p.mint],
+        ['LEVEL', '94%', 0.94, p.peach],      ['MIDI IN', 'NOTE 36', 0.36, p.purple]
+      ], 1);
+    }
+
+    function drawEngLv2(ctx, p) {
+      drawSliderGrid(ctx, p, [
+        ['FLT CUT', '2.1kHz', 0.68, p.cyan],  ['FLT RESO', '42%', 0.42, p.cyan],
+        ['AMP ATK', '4 ms', 0.08, p.mint],    ['AMP REL', '380ms', 0.54, p.mint],
+        ['PITCH', '+0.0 st', 0.50, p.peach],  ['LOOP MOD', 'FWD', 0.65, p.purple],
+        ['POLY', '8 VCE', 0.75, p.cyan],      ['ASSET', 'amen.wav 1.4M', 0.88, p.mint]
+      ], 7);
+    }
+
+    function drawEngMidi(ctx, p) {
+      drawSliderGrid(ctx, p, [
+        ['OUT PORT', 'CH345:0', 1.0, p.purple], ['SEND CH', 'CH 04', 0.25, p.purple],
+        ['PROGRAM', 'PC 012', 0.12, p.cyan],    ['SYNC', 'CLK+TRP', 1.0, p.mint],
+        ['CC74 CUT', '88', 0.69, p.peach],      ['CC71 RES', '44', 0.35, p.cyan],
+        ['CC91 RVB', '52', 0.41, p.mint],       ['CC93 CHR', '64', 0.50, p.cyan]
+      ], 4);
+    }
+
+    function drawFxSlots(ctx, p) {
+      const slots = [['1 SATURATOR','LV2',1], ['2 JUNO CHR','INT',2], ['3 TAPE DLY','INT',1], ['4 HALL RVB','BYP',0]];
+      slots.forEach((s, i) => {
+        const y = 38 + i * 28;
+        rRect(ctx, 6, y, 124, 25, s[2] === 2 ? p.card : p.panel, true, s[2] === 2 ? p.text : p.border);
+        rRect(ctx, 10, y + 10, 5, 5, s[2] > 0 ? p.mint : p.muted);
+        txt(ctx, s[0], 19, y + 8, s[2] === 0 ? p.muted : p.text, 8, s[2] === 2);
+        txt(ctx, s[1], 125, y + 8, s[2] === 0 ? p.muted : p.peach, 7, false, 'right');
+      });
+      rRect(ctx, 134, 38, 180, 109, p.card, true, p.border);
+      txt(ctx, '2 · JUNO CHORUS', 140, 42, p.cyan, 8, true);
+      txt(ctx, 'ACTIVE', 308, 42, p.mint, 8, true, 'right');
+      const fxp = [['RATE','0.48Hz',0.38,p.cyan], ['DEPTH','64%',0.64,p.peach], ['MIX','38%',0.38,p.cyan]];
+      fxp.forEach((f, i) => {
+        const fy = 57 + i * 29;
+        const sel = i === 1;
+        rRect(ctx, 139, fy, 170, 25, p.bg, true, sel ? p.text : p.border);
+        txt(ctx, f[0], 144, fy + 4, sel ? p.peach : p.muted, 8, true);
+        txt(ctx, f[1], 303, fy + 4, p.text, 8, true, 'right');
+        rRect(ctx, 144, fy + 17, 160, 5, p.panel);
+        rRect(ctx, 144, fy + 17, 160 * f[2], 5, f[3]);
+      });
+    }
+
+    function drawFxMacros(ctx, p) {
+      drawSliderGrid(ctx, p, [
+        ['M1 Q/A', 'CUT CC74', 0.64, p.peach], ['M2 W/S', 'RES CC71', 0.34, p.cyan],
+        ['M3 E/D', 'ENV CC79', 0.72, p.cyan],  ['M4 R/F', 'DEC CC75', 0.48, p.mint],
+        ['M5 T/G', 'CHR MIX', 0.38, p.cyan],   ['M6 Y/H', 'DLY FDBK', 0.55, p.purple],
+        ['M7 U/J', 'SAT DRV', 0.25, p.peach],  ['M8 I/K', 'TRK LVL', 0.90, p.mint]
+      ], 0);
+    }
+
+    function drawPlay(ctx, p) {
+      const mc = [
+        ['M1',0.64,p.peach], ['M2',0.35,p.cyan], ['M3',0.70,p.cyan], ['M4',0.42,p.mint],
+        ['M5',0.38,p.cyan],  ['M6',0.55,p.purple],['M7',0.25,p.peach],['M8',0.90,p.mint]
+      ];
+      mc.forEach((m, i) => {
+        const x = 6 + i * 39;
+        rRect(ctx, x, 37, 36, 20, p.card, true, p.border);
+        txt(ctx, m[0], x + 4, 39, p.muted, 7, true);
+        rRect(ctx, x + 4, 49, 28, 4, p.bg);
+        rRect(ctx, x + 4, 49, 28 * m[1], 4, m[2]);
+      });
+      const rowQ = ['Q','W','E','R','T','Y','U','I','O','P'];
+      const rowA = ['A','S','D','F','G','H','J','K','L'];
+      rowQ.forEach((k, i) => {
+        const x = 6 + i * 31;
+        const on = [2, 6].includes(i);
+        rRect(ctx, x, 64, 29, 39, on ? p.cyanDim : p.card, true, on ? p.cyan : p.border);
+        txt(ctx, k, x + 14, 69, on ? p.cyan : p.text, 9, true, 'center');
+        txt(ctx, ['C#','D#','E','F#','G#','A#','B','C5','C#','D#'][i], x + 14, 86, p.muted, 7, false, 'center');
+      });
+      rowA.forEach((k, i) => {
+        const x = 21 + i * 31;
+        const on = [0, 4].includes(i);
+        rRect(ctx, x, 108, 29, 41, on ? p.peachDim : p.card, true, on ? p.peach : p.border);
+        txt(ctx, k, x + 14, 113, on ? p.peach : p.text, 9, true, 'center');
+        txt(ctx, ['C4','D4','Eb','F4','G4','A4','B4','C5','D5'][i], x + 14, 130, p.muted, 7, false, 'center');
+      });
+    }
+
+    function drawTracks(ctx, p) {
+      const rows = [
+        ['01', '8W8 KIT',   'DRM', '8W8',    p.peach, true,  11, 15],
+        ['02', 'ACID BASS', 'MNO', 'TB-303', p.peach, true,  48, 64],
+        ['03', 'JUNO CHRD', 'SYN', 'JUNO-Z', p.cyan,  true,  21, 128],
+        ['04', 'DX7 HW',    'MID', 'CH 04',  p.purple,false, 0,  256],
+        ['05', 'SAMPLV1',   'PLG', 'LV2',    p.mint,  true,  96, 128],
+        ['06', 'PADTHV1',   'PLG', 'LV2',    p.mint,  true,  16, 32]
+      ];
+      rows.forEach((r, i) => {
+        const y = 37 + i * 19;
+        const sel = i === 2;
+        rRect(ctx, 4, y, 312, 17, sel ? p.card : p.bg, true, sel ? p.text : p.border);
+        txt(ctx, r[0], 7, y + 4, sel ? p.peach : p.muted, 8, sel);
+        rRect(ctx, 22, y + 6, 5, 5, r[5] ? p.mint : p.red);
+        txt(ctx, r[1], 31, y + 4, p.text, 8, sel);
+        rRect(ctx, 108, y + 3, 25, 11, p.panel, true, r[4]);
+        txt(ctx, r[2], 120, y + 5, r[4], 7, true, 'center');
+        txt(ctx, r[3], 139, y + 4, p.muted, 8, false);
+        // Live polyrhythmic progress bar
+        rRect(ctx, 198, y + 5, 56, 6, p.bg);
+        rRect(ctx, 198, y + 5, Math.round(56 * (r[6] / r[7])), 6, r[4]);
+        txt(ctx, `${String(r[6]).padStart(2,'0')}/${r[7]}`, 312, y + 4, sel ? p.peach : p.muted, 8, sel, 'right');
+      });
+    }
+
+    function drawMixer(ctx, p) {
+      const chs = [
+        ['01 KCK', 0.84, 0.50, 'ON', p.peach], ['02 ACD', 0.72, 0.45, 'ON', p.peach],
+        ['03 JNO', 0.90, 0.35, 'ON', p.cyan],  ['04 DX7', 0.65, 0.70, 'MT', p.muted],
+        ['05 SMP', 0.68, 0.50, 'ON', p.mint],  ['06 PAD', 0.78, 0.62, 'SL', p.cyan],
+        ['07 PER', 0.54, 0.25, 'ON', p.peach], ['08 SUB', 0.80, 0.50, 'ON', p.peach]
+      ];
+      chs.forEach((c, i) => {
+        const x = 4 + i * 39;
+        const sel = i === 2;
+        rRect(ctx, x, 37, 37, 113, p.card, true, sel ? p.text : p.border);
+        txt(ctx, c[0], x + 18, 40, sel ? p.peach : p.muted, 7, sel, 'center');
+        // Pan Bar at top of strip!
+        rRect(ctx, x + 5, 52, 27, 4, p.bg);
+        rRect(ctx, x + 18, 51, 1, 6, p.border);
+        rRect(ctx, x + 5 + Math.round(23 * c[2]), 51, 4, 6, p.cyan);
+        // Level Fader
+        rRect(ctx, x + 13, 61, 11, 58, p.bg);
+        const h = Math.round(c[1] * 56);
+        rRect(ctx, x + 14, 118 - h, 9, h, c[4]);
+        rRect(ctx, x + 14, 118 - h - 2, 9, 2, p.text);
+        txt(ctx, String(Math.round(c[1] * 100)), x + 18, 122, p.text, 8, sel, 'center');
+        const stCol = c[3] === 'MT' ? p.red : (c[3] === 'SL' ? p.cyan : p.mint);
+        const stBg  = c[3] === 'MT' ? p.redDim : (c[3] === 'SL' ? p.cyanDim : p.mintDim);
+        rRect(ctx, x + 4, 134, 29, 12, stBg, true, stCol);
+        txt(ctx, `${i + 1} ${c[3]}`, x + 18, 136, stCol, 7, true, 'center');
+      });
+    }
+
+    function drawSong(ctx, p) {
+      rRect(ctx, 6, 36, 308, 13, p.panel, true, p.border);
+      txt(ctx, 'SECTION (LEN×REP)', 10, 38, p.muted, 7, true);
+      for (let t = 0; t < 8; t++) {
+        txt(ctx, `T${t + 1}`, 124 + t * 24, 38, t === 2 ? p.cyan : p.muted, 7, t === 2, 'center');
+      }
+      const secs = [
+        ['1 INTRO  64×1', ['A1','A1','A1','·','·','·','·','·'], false],
+        ['2 ▶MAIN  64×2', ['A1','A2','CH','A1','»','A1','·','·'], true],
+        ['3 BREAK  65×1', ['A3','·','»','A2','»∅','·','A1','·'], false],
+        ['4 BUILD  32×2', ['A4','A3','A4','CH','A2','A2','A2','A1'], false],
+        ['5 OUTRO  64×1', ['A5','A4','A5','·','·','·','·','·'], false]
+      ];
+      secs.forEach((s, r) => {
+        const y = 52 + r * 19;
+        rRect(ctx, 6, y, 102, 17, s[2] ? p.mintDim : p.card, true, s[2] ? p.mint : p.border);
+        txt(ctx, s[0], 10, y + 4, s[2] ? p.mint : p.text, 8, s[2]);
+        s[1].forEach((cell, c) => {
+          const cx = 112 + c * 25;
+          const isCur = r === 1 && c === 2;
+          const cCol = cell === '·' ? p.muted : (cell.startsWith('»') ? p.yellow : (cell === 'CH' ? p.purple : p.cyan));
+          rRect(ctx, cx, y, 23, 17, isCur ? p.cyanDim : p.card, true, isCur ? p.text : p.border);
+          txt(ctx, cell, cx + 11, y + 4, cCol, 8, cell !== '·', 'center');
+        });
+      });
+    }
+
+    function drawFiles(ctx, p) {
+      const files = [
+        '▶ ACID_JAM_04.ztrack',
+        '  LIVE_SET_128.ztrack',
+        '  MINIMAL_8W8.ztrack',
+        '  [WAV] REC_179651 ▶',
+        '  [TMP] 32-MIXED-SONG',
+        '  [SET] AUDIO / MIDI'
+      ];
+      rRect(ctx, 6, 36, 174, 114, p.card, true, p.border);
+      files.forEach((f, i) => {
+        const y = 40 + i * 18;
+        if (i === 0) rRect(ctx, 9, y - 1, 168, 15, p.cyanDim, true, p.cyan);
+        txt(ctx, f, 12, y + 2, i === 0 ? p.cyan : (i >= 3 ? p.peach : p.text), 8, i === 0);
+      });
+      rRect(ctx, 184, 36, 130, 114, p.panel, true, p.border);
+      txt(ctx, 'SYSTEM & I/O', 190, 41, p.peach, 8, true);
+      txt(ctx, 'Tracks:  14 / 32', 190, 56, p.text, 8);
+      txt(ctx, 'Voices:  14 / 32', 190, 70, p.text, 8);
+      txt(ctx, 'LV2 Ass: 2.4 MiB', 190, 84, p.mint, 8);
+      txt(ctx, 'Audio:   USB-C2', 190, 102, p.cyan, 8, true);
+      txt(ctx, 'MIDI:    CH345:0', 190, 116, p.purple, 8, true);
+      txt(ctx, '8Enc:    I2C · 51°C', 190, 130, p.muted, 8);
+    }
+
+    // Overlays
+    function drawTimeDrawer(ctx, p) {
+      rRect(ctx, 2, 74, 316, 79, p.panel, true, p.cyan);
+      txt(ctx, 'TIME & TRANSPORT DRAWER [W]', 8, 78, p.cyan, 8, true);
+      txt(ctx, 'ESC Close', 312, 78, p.muted, 8, false, 'right');
+      const items = [
+        ['BPM', '124.0', true],  ['SNG SWG', '54%', false], ['TRK SWG', 'INH', false],
+        ['METRO', 'REC', false], ['CNT-IN', '1 BAR', false], ['LAUNCH Q', '1 BAR', false]
+      ];
+      items.forEach((it, i) => {
+        const col = i % 3, row = Math.floor(i / 3);
+        const x = 8 + col * 102, y = 94 + row * 28;
+        rRect(ctx, x, y, 98, 24, p.card, true, it[2] ? p.text : p.border);
+        txt(ctx, it[0], x + 5, y + 4, p.muted, 7, true);
+        txt(ctx, it[1], x + 93, y + 11, it[2] ? p.peach : p.text, 8, true, 'right');
+      });
+    }
+
+    function drawAltHud(ctx, p, scr) {
+      rRect(ctx, 2, 114, 316, 39, p.panel, true, p.mint);
+      const isDrm = scr.id === 'seq_drum' || scr.id === 'eng_drum';
+      txt(ctx, isDrm ? 'ALT PERF · A..K/Q..I=MUTE 16 PADS · Z-V=BNK · B/M=BPM' : 'ALT PERF · Q/A..I/K=8 MACROS · 1-8=MUTE (Z-V BNK) · B/N/M=BPM', 8, 118, p.mint, 7, true);
+      txt(ctx, '1–8: [1·] [2·] [3·] [4X] [5·] [6·] [7·] [8·]   Alt+↵:◈SNAP  Alt+⌫:↺BACK', 8, 134, p.text, 8, true);
+    }
+
+    function drawShiftHud(ctx, p) {
+      rRect(ctx, 2, 120, 316, 33, p.panel, true, p.purple);
+      txt(ctx, 'SHIFT [🎹 KEYB] · A..K & Q..I Enter Notes/Pads (incl. F!)', 8, 124, p.purple, 8, true);
+      txt(ctx, 'Z/C:Step  X:Accent  V/B:Oct(4)  N:ChordStack  M:Tie+1  ↵:Audition', 8, 138, p.text, 8, false);
+    }
+
+    function drawGoOverlay(ctx, p) {
+      rRect(ctx, 2, 118, 316, 35, p.panel, true, p.yellow);
+      txt(ctx, 'GO: [ 3p4_ ]   ↵ OK = Queue/Launch P4 on T-03   G G = Last Screen', 8, 123, p.yellow, 8, true);
+      txt(ctx, 'Places: P:PAT  Q:SEQ  A:AUTO  E:ENG  R:FX  L:PLAY  T:TRK  I:MXR  S:SNG  W:TIME', 8, 138, p.muted, 7, false);
+    }
+
+    function drawQuantizeModal(ctx, p) {
+      rRect(ctx, 24, 38, 272, 110, p.panel, true, p.cyan);
+      rRect(ctx, 24, 38, 272, 15, p.cyanDim, true, p.cyan);
+      txt(ctx, 'QUANTIZE · T-03 / P-13 (128st)', 32, 41, p.cyan, 8, true);
+      const qRows = [
+        ['GRID', '1/16 TRIPLET', true],
+        ['STRENGTH', '85%', false],
+        ['SWING', 'TRACK (54%)', false],
+        ['NOTE ENDS', 'OFF (KEEP GATE)', false]
+      ];
+      qRows.forEach((qr, i) => {
+        const y = 57 + i * 16;
+        rRect(ctx, 32, y, 256, 14, p.card, true, qr[2] ? p.text : p.border);
+        txt(ctx, qr[0], 38, y + 3, p.muted, 8, true);
+        txt(ctx, qr[1], 282, y + 3, qr[2] ? p.peach : p.text, 8, true, 'right');
+      });
+      rRect(ctx, 32, 125, 120, 17, p.card, true, p.border);
+      txt(ctx, 'ESC · CANCEL', 92, 129, p.text, 8, true, 'center');
+      rRect(ctx, 168, 125, 120, 17, p.cyanDim, true, p.cyan);
+      txt(ctx, '↵ OK · DO IT', 228, 129, p.cyan, 8, true, 'center');
+    }
+
+    function drawConfirmModal(ctx, p) {
+      rRect(ctx, 28, 44, 264, 98, p.panel, true, p.red);
+      rRect(ctx, 28, 44, 264, 16, p.redDim, true, p.red);
+      txt(ctx, 'CONFIRM · CLEAR PATTERN RANGE', 36, 48, p.red, 8, true);
+      txt(ctx, 'TARGET:  T-03 JUNO-Z / P-13', 38, 66, p.text, 8, true);
+      txt(ctx, 'SCOPE:   BAR 2 (STEPS 017–032)', 38, 79, p.text, 8, false);
+      txt(ctx, 'LOSS:    14 NOTES + 6 AUTO POINTS', 38, 92, p.peach, 8, true);
+      rRect(ctx, 38, 114, 112, 18, p.card, true, p.border);
+      txt(ctx, 'ESC · CANCEL', 94, 119, p.text, 8, true, 'center');
+      rRect(ctx, 170, 114, 112, 18, p.redDim, true, p.red);
+      txt(ctx, '↵ OK · DO IT', 226, 119, p.red, 8, true, 'center');
+    }
+
+    function getActiveScreen() {
+      return SCREEN_DEFS.find(s => s.id === state.screenId) || SCREEN_DEFS[0];
+    }
+
+    function renderSelectors() {
+      const sWrap = document.getElementById('screen-buttons');
+      sWrap.innerHTML = '';
+      SCREEN_DEFS.forEach(s => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        const active = s.id === state.screenId;
+        btn.className = `px-2.5 py-1 rounded-lg border text-xs font-medium transition ${
+          active
+            ? 'border-[var(--primary)] bg-[var(--background)] text-[var(--foreground)] ring-1 ring-[var(--primary)] font-semibold'
+            : 'border-[var(--card-border)] bg-[var(--background)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+        }`;
+        btn.textContent = `${s.short} [${s.key}]`;
+        btn.addEventListener('click', () => {
+          state.screenId = s.id;
+          state.pagerOffset = 0;
+          state.propIdx = 0;
+          renderAll();
+        });
+        sWrap.appendChild(btn);
+      });
+
+      const oWrap = document.getElementById('overlay-buttons');
+      oWrap.innerHTML = '';
+      OVERLAY_DEFS.forEach(o => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        const active = o.id === state.overlayId;
+        btn.className = `px-2.5 py-1 rounded-lg border text-xs font-medium transition ${
+          active
+            ? 'border-[var(--primary)] bg-[var(--background)] text-[var(--foreground)] ring-1 ring-[var(--primary)] font-semibold'
+            : 'border-[var(--card-border)] bg-[var(--background)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+        }`;
+        btn.textContent = o.label;
+        btn.addEventListener('click', () => {
+          state.overlayId = o.id;
+          renderAll();
+        });
+        oWrap.appendChild(btn);
+      });
+
+      document.querySelectorAll('#theme-toggle button').forEach(b => {
+        const active = b.dataset.theme === state.themeMode;
+        b.className = `px-2.5 py-1 rounded text-xs font-medium ${active ? 'bg-[var(--card)] text-[var(--foreground)] shadow-sm' : 'text-[var(--muted-foreground)]'}`;
+      });
+      document.querySelectorAll('#scale-toggle button').forEach(b => {
+        const active = Number(b.dataset.scale) === state.scale;
+        b.className = `px-2.5 py-1 rounded text-xs font-medium ${active ? 'bg-[var(--card)] text-[var(--foreground)] shadow-sm' : 'text-[var(--muted-foreground)]'}`;
+      });
+    }
+
+    function renderProportionalTopRow(scr) {
+      const row = document.getElementById('proportional-top-row');
+      row.querySelectorAll('button').forEach(el => el.remove());
+
+      const labels = [
+        { k: '1', sub: 'T−' },
+        { k: '2', sub: 'T+' },
+        { k: '3', sub: '<3' },
+        { k: '4', sub: scr.softkeys[0].slice(2) },
+        { k: '5', sub: scr.softkeys[1].slice(2) },
+        { k: '6', sub: scr.softkeys[2].slice(2) },
+        { k: '7', sub: scr.softkeys[3].slice(2) },
+        { k: '8', sub: scr.softkeys[4].slice(2) },
+        { k: '9', sub: '9>' },
+        { k: '0', sub: '●' },
+        { k: '⌫', sub: 'CLR' }
+      ];
+
+      labels.forEach((item, col) => {
+        const leftPct = ((8 + col * 57) / 630) * 100;
+        const widthPct = (50 / 630) * 100;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        const isSoft = col >= 3 && col <= 7;
+        const isCorner = col === 2 || col === 8;
+        const isRec = col === 9;
+        btn.className = `bezel-key absolute top-1 bottom-1 rounded border text-xs font-mono flex flex-col items-center justify-center leading-none px-0.5 ${
+          isSoft
+            ? 'border-[var(--primary)] bg-[var(--background)] text-[var(--foreground)] font-semibold'
+            : isCorner
+              ? 'border-[#ff6542]/70 bg-[#ff6542]/10 text-[var(--foreground)]'
+              : isRec
+                ? 'border-red-500/70 bg-red-500/10 text-[var(--foreground)]'
+                : 'border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)]'
+        }`;
+        btn.style.left = `${leftPct.toFixed(3)}%`;
+        btn.style.width = `${widthPct.toFixed(3)}%`;
+        btn.innerHTML = `<span class="font-bold">${item.k}</span><span class="truncate max-w-full opacity-80">${item.sub}</span>`;
+        btn.addEventListener('click', () => handleBezelKey(item.k));
+        row.appendChild(btn);
+      });
+    }
+
+    function handleBezelKey(k) {
+      const scr = getActiveScreen();
+      if (k === '1') {
+        state.trackIdx = (state.trackIdx + TRACKS.length - 1) % TRACKS.length;
+        if (state.screenId.startsWith('seq')) state.screenId = TRACKS[state.trackIdx].seq;
+        else if (state.screenId.startsWith('eng')) state.screenId = TRACKS[state.trackIdx].eng;
+      } else if (k === '2') {
+        state.trackIdx = (state.trackIdx + 1) % TRACKS.length;
+        if (state.screenId.startsWith('seq')) state.screenId = TRACKS[state.trackIdx].seq;
+        else if (state.screenId.startsWith('eng')) state.screenId = TRACKS[state.trackIdx].eng;
+      } else if (k === '3') {
+        if (state.screenId === 'fx_macros') state.screenId = 'fx_slots';
+        else state.pagerOffset = Math.max(1 - scr.pagerCur, state.pagerOffset - 1);
+      } else if (k === '9') {
+        if (state.screenId === 'fx_slots') state.screenId = 'fx_macros';
+        else state.pagerOffset = Math.min(scr.pagerMax - scr.pagerCur, state.pagerOffset + 1);
+      } else if (k === '4' && state.screenId === 'seq_piano') {
+        state.screenId = 'seq_303';
+      } else if (k === '4' && state.screenId === 'seq_303') {
+        state.screenId = 'seq_piano';
+      } else if (k === '5' && scr.id.startsWith('seq')) {
+        state.overlayId = state.overlayId === 'quantize' ? 'none' : 'quantize';
+      } else if (k === '6' && (scr.id.startsWith('seq') || scr.id === 'mixer')) {
+        state.propIdx = (state.propIdx + 1) % scr.props.length;
+      } else if (k === '7' && (scr.id.startsWith('seq') || scr.id === 'auto')) {
+        state.follow = !state.follow;
+      } else if (k === '0') {
+        state.recState = (state.recState + 1) % 3;
+      }
+      renderAll();
+    }
+
+    function renderMainCanvas() {
+      const scr = getActiveScreen();
+      const canvas = document.getElementById('main-canvas');
+      canvas.style.width = `${320 * state.scale}px`;
+      canvas.style.height = `${170 * state.scale}px`;
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+      drawFrame(ctx, scr, { overlay: state.overlayId });
+
+      const pagerVal = Math.max(1, Math.min(scr.pagerMax, scr.pagerCur + state.pagerOffset));
+      const recStr = state.recState === 1 ? '●DUB' : state.recState === 2 ? '●TAKE' : 'REC OFF';
+      document.getElementById('sim-status-line').textContent =
+        `${scr.trackName} · ${state.playing ? '▶ PLAY' : '■ STOP'} 124.0 BPM · ${scr.pagerBase}${pagerVal}/${scr.pagerMax} · ${recStr}`;
+    }
+
+    function renderSpecPanel() {
+      const scr = getActiveScreen();
+      document.getElementById('spec-title').textContent = `${scr.short} [${scr.key}]`;
+      document.getElementById('spec-axis').textContent = scr.axis;
+      document.getElementById('spec-desc').textContent = scr.desc;
+      document.getElementById('spec-regions').textContent = scr.regions;
+
+      document.getElementById('spec-controls').innerHTML = scr.controls.map(c => `<li>• ${c}</li>`).join('');
+      document.getElementById('spec-softkeys').innerHTML = scr.softkeyHelp.map(([k, desc]) => `
+        <div class="flex items-start gap-2">
+          <span class="font-mono font-bold px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--card)] shrink-0">${k}</span>
+          <span class="text-[var(--muted-foreground)]">${desc}</span>
+        </div>
+      `).join('');
+    }
+
+    function renderContactSheet() {
+      const sheet = document.getElementById('contact-sheet');
+      sheet.innerHTML = '';
+      SCREEN_DEFS.forEach(scr => {
+        const card = document.createElement('button');
+        card.type = 'button';
+        const active = scr.id === state.screenId;
+        card.className = `text-left rounded-xl border p-2.5 space-y-2 transition ${
+          active
+            ? 'border-[var(--primary)] bg-[var(--background)] ring-2 ring-[var(--primary)]'
+            : 'border-[var(--card-border)] bg-[var(--background)] hover:border-[var(--border)]'
+        }`;
+        card.innerHTML = `
+          <div class="flex items-center justify-between gap-2 text-xs">
+            <span class="font-semibold text-[var(--foreground)] truncate">${scr.short} <span class="font-mono text-[var(--primary)]">[${scr.key}]</span></span>
+            <span class="font-mono text-[var(--muted-foreground)] shrink-0">${scr.axis.split('·')[0].trim()}</span>
+          </div>
+          <div class="rounded border border-[var(--border)] overflow-hidden bg-black flex justify-center">
+            <canvas width="320" height="170" class="pixel-canvas w-full h-auto block"></canvas>
+          </div>
+        `;
+        const miniCanvas = card.querySelector('canvas');
+        const mctx = miniCanvas.getContext('2d');
+        mctx.imageSmoothingEnabled = false;
+        drawFrame(mctx, scr, { overlay: 'none', follow: true, propIdx: 0, pagerOffset: 0, recState: 0, playing: true });
+
+        card.addEventListener('click', () => {
+          state.screenId = scr.id;
+          state.pagerOffset = 0;
+          state.propIdx = 0;
+          renderAll();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+        sheet.appendChild(card);
+      });
+    }
+
+    function renderAll() {
+      renderSelectors();
+      const scr = getActiveScreen();
+      renderProportionalTopRow(scr);
+      renderMainCanvas();
+      renderSpecPanel();
+      renderContactSheet();
+    }
+
+    document.querySelectorAll('#theme-toggle button').forEach(btn => {
+      btn.addEventListener('click', () => { state.themeMode = btn.dataset.theme; renderAll(); });
+    });
+    document.querySelectorAll('#scale-toggle button').forEach(btn => {
+      btn.addEventListener('click', () => { state.scale = Number(btn.dataset.scale); renderAll(); });
+    });
+    document.getElementById('hw-space').addEventListener('click', () => { state.playing = !state.playing; renderAll(); });
+    document.getElementById('hw-esc').addEventListener('click', () => {
+      if (state.overlayId !== 'none') state.overlayId = 'none';
+      else if (state.screenId.startsWith('seq')) state.screenId = 'tracks';
+      else state.screenId = 'seq_piano';
+      renderAll();
+    });
+    document.getElementById('hw-panic').addEventListener('click', () => {
+      state.recState = 0;
+      state.overlayId = 'none';
+      renderAll();
+    });
+    document.getElementById('hw-tab').addEventListener('click', () => {
+      const scr = getActiveScreen();
+      if (scr.id.startsWith('seq') || scr.id === 'mixer') state.propIdx = (state.propIdx + 1) % scr.props.length;
+      else if (scr.id === 'fx_slots') state.screenId = 'fx_macros';
+      else if (scr.id === 'fx_macros') state.screenId = 'fx_slots';
+      renderAll();
+    });
+    document.getElementById('hw-enter').addEventListener('click', () => {
+      if (['confirm', 'go', 'quantize'].includes(state.overlayId)) state.overlayId = 'none';
+      else if (state.screenId === 'tracks') state.screenId = 'seq_piano';
+      renderAll();
+    });
+
+    window.addEventListener('themechange', renderAll);
+    renderAll();
+  </script>
+</body>
+</html>
