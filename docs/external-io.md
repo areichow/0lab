@@ -10,7 +10,7 @@ The factory file is `/etc/zeroacid.conf`. On first launch ZeroAcid copies `$XDG_
 
 The canonical v2 key scheme is documented in [docs/zeroacid-navigation-map.html](zeroacid-navigation-map.html) and [HOTKEYS.md](HOTKEYS.md). Physical system control keys (`Fn+A/S/D/U/I`) remain reserved globally and honor `global.system_*` configuration aliases in `~/.zeroacid.conf`.
 
-## Track Workspace External MIDI Behavior
+## External MIDI Behavior
 
 - External tracks (`TrackType::Midi`) select a per-track output port, send channel (`1–16`), optional Program Change (`1–128` sends MIDI `PC 0–127`), receive channel (for recording & CC learn), **Input Thru** (`Off` still records MIDI in; self-port echo is suppressed), and **Sync** (`Off`, `Clock`, `Clock + Transport`).
 - Outgoing notes emit at the rendered 256-frame audio block (`5.805 ms` at 44.1 kHz). Sequence, live `[🎹 KEYB]` / `PLAY [L]`, MIDI monitoring, and sustain (`CC 64`) share note ownership per destination pitch so releasing one source never cuts another held owner.
@@ -25,20 +25,6 @@ The canonical v2 key scheme is documented in [docs/zeroacid-navigation-map.html]
 | Velocity | `1–99` normal, `100–127` accent | `85` normal, `115` / `127` accent |
 | Sustain | CC 64 (`>=64` hold) | Mirrors held sustain on external tracks |
 | Panic (`Ctrl+Esc`) | CC 120 (All Sound Off) / CC 123 (All Notes Off) | Sends All Notes Off + tracked note releases across active channels/endpoints |
-
-### Legacy Compatibility Mode CC Map (for imported `.adv`/`.json` scenes)
-
-| CC | 303 Parameter | Mapping |
-| --- | --- | --- |
-| 74 | Cutoff | Linear full range |
-| 71 | Resonance | Linear full range |
-| 79 | Envelope amount | Linear full range |
-| 75 | Envelope decay | Linear full range |
-| 70 | Oscillator | `0–12` saw, `13–38` sqr, `39–63` supr, `64–88` juno, `89–114` analog, `115–127` pwm |
-| 72 | Filter | `0–21` LP, `22–63` BP, `64–105` HP, `106–127` AJR LP |
-| 7 | Voice level | Linear full range |
-| 91 | Voice delay | `0–63` off, `64–127` on |
-| 92 | Voice drive | `0–63` off, `64–127` on |
 
 ### Default GM-Style 8-Lane & Schwung Drum Note Map
 

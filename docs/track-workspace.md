@@ -6,7 +6,7 @@ ZeroAcid launches directly into **SEQ `[Q]`** with an independent 32-track proje
 - [320×170 Screen Layout Studio v2](zeroacid-screen-layouts.html)
 - [v2 Architecture & Phased Implementation Spec](v2-implementation-plan.md)
 
-Legacy MiniAcid scenes (`.adv` / `.json`) and `.zpoly` projects remain loadable for compatibility via **FILES `[O]`** (`Ctrl+O`), while native Track Workspace saves use `.ztrack` under `$XDG_DATA_HOME/zeroacid/tracks/` (default `~/.local/share/zeroacid/tracks/`).
+ZeroAcid v2 is a clean-slate replacement of V1: it boots exclusively into the Track Workspace (`SEQ [Q]`), with no Legacy MiniAcid or v5 card-ring compatibility mode. Project saves use `.ztrack` under `$XDG_DATA_HOME/zeroacid/tracks/` (default `~/.local/share/zeroacid/tracks/`).
 
 ---
 
