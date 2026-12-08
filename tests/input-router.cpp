@@ -110,10 +110,11 @@ int main() {
         f.key(27, 1502); f.key(27, 1503, true);
         assert(f.router.alt_mode() == AltMode::Off);
         f.mod(ModKey::Alt, 1600); f.key('2', 1610); f.expect(A::TrackMute, 1);
-        f.key('2', 1959, true); f.mod(ModKey::Alt, 1960, true); f.idle();
+        f.key('2', 1959, true); assert(f.expect(A::TrackMute, 1).mute_phase == MutePhase::Finish);
+        f.mod(ModKey::Alt, 1960, true); f.idle();
         f.context.drums = true;
         f.mod(ModKey::Alt, 2000); f.key('i', 2010); f.expect(A::PadMute, 15);
-        f.mod(ModKey::Alt, 2360, true); f.expect(A::PadMute, 15);
+        f.mod(ModKey::Alt, 2360, true); assert(f.expect(A::PadMute, 15).mute_phase == MutePhase::Restore);
         f.key('i', 2400, true); f.idle();
         f.mod(ModKey::Alt, 3000); f.key('p', 3010); f.key('8', 3020);
         f.expect(A::PatternQueue, 8);
@@ -152,6 +153,31 @@ int main() {
         f.router.route(reset);
         f.expect(A::ScopeChanged); f.expect(A::Reset);
         assert(f.router.alt_mode() == AltMode::Off && f.router.scope() == Scope::None);
+        f.idle();
+    }
+    {
+        Fixture f;
+        f.context.confirming = true;
+        f.mod(ModKey::Fn, 1);
+        f.key('i', 2); f.expect(A::System, kKeyBrightnessUp);
+        f.mod(ModKey::Fn, 3, true);
+        f.key('i', 4); f.idle();
+        f.context.confirming = false;
+        f.context.overlay = true;
+        f.key(27, 10); f.key(27, 50, true); f.expect(A::Unwind);
+        f.context.overlay = false;
+        f.key('g'); f.key(kKeyPageDown); f.key('5');
+        assert(f.expect(A::Screen).screen == Screen::Mixer);
+        f.mod(ModKey::Alt, 100); f.key('v', 101);
+        f.key('1', 102); assert(f.expect(A::TrackMute, 24).mute_phase == MutePhase::Begin);
+        f.key('1', 451, false, true); f.idle();
+        f.key('1', 452, true); assert(f.expect(A::TrackMute, 24).mute_phase == MutePhase::Restore);
+        f.mod(ModKey::Alt, 453, true);
+        assert(f.router.alt_mode() == AltMode::Off);
+        f.context.playing_keys = true;
+        f.key('2'); f.expect(A::TrackStep, 1);
+        f.key('4'); f.expect(A::Softkey, 4);
+        f.key(' '); f.expect(A::Transport);
         f.idle();
     }
     std::cout << "Input router transitions passed\n";

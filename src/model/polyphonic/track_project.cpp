@@ -108,7 +108,7 @@ PatternCounts pattern_counts(const TrackPattern& pattern, PatternRange range) {
     if (!range.end) range.end = pattern.duration();
     return {
         range.notes ? size_t(std::count_if(pattern.notes.begin(), pattern.notes.end(),
-            [&](auto n) { return range.contains(n.start); })) : 0,
+            [&](auto n) { return range.contains(n); })) : 0,
         range.automation ? size_t(std::count_if(pattern.points.begin(), pattern.points.end(),
             [&](auto p) { return range.contains(p.tick); })) : 0
     };
@@ -122,7 +122,7 @@ const char* edit_pattern(TrackPattern& pattern, PatternAction action, size_t roo
         if (!range.end) range.end = end;
         if (range.first >= range.end || range.end > end) return "Invalid clear range";
         if (range.notes) pattern.notes.erase(std::remove_if(pattern.notes.begin(), pattern.notes.end(),
-            [&](auto note) { return range.contains(note.start); }), pattern.notes.end());
+            [&](auto note) { return range.contains(note); }), pattern.notes.end());
         if (range.automation) pattern.points.erase(std::remove_if(pattern.points.begin(), pattern.points.end(),
             [&](auto point) { return range.contains(point.tick); }), pattern.points.end());
         break;
@@ -155,10 +155,12 @@ const char* edit_pattern(TrackPattern& pattern, PatternAction action, size_t roo
             options.swing < 50 || options.swing > 75) return "Invalid quantize settings";
         if (!options.strength) return nullptr;
         const int previous = pattern.straight_time ? 50 : track_swing;
-        const bool bake = options.mode != QuantizeSwing::Track;
+        const bool partial = range.first || (range.end && range.end < end) ||
+                             range.low_pitch || range.high_pitch < 127 || !range.notes || !range.automation;
+        const bool bake = !partial && options.mode != QuantizeSwing::Track;
         const int target_swing = options.mode == QuantizeSwing::Explicit ? options.swing :
-                                 bake ? 50 : track_swing;
-        const int output_swing = bake ? 50 : track_swing;
+                                 options.mode == QuantizeSwing::Straight ? 50 : track_swing;
+        const int output_swing = partial ? previous : bake ? 50 : track_swing;
         const double last = phrase_warp(end, output_swing);
         const double strength = options.strength / 100.0;
         const auto move = [&](double audible, bool endpoint) {
@@ -179,7 +181,9 @@ const char* edit_pattern(TrackPattern& pattern, PatternAction action, size_t roo
             return uint32_t(std::clamp(std::llround(phrase_unwarp(std::clamp(audible, 0.0, last), output_swing)),
                 0LL, static_cast<long long>(limit)));
         };
+        if (!range.end) range.end = end;
         for (auto& note : pattern.notes) {
+            if (!range.notes || !range.contains(note)) continue;
             const auto first = phrase_warp(note.start, previous);
             const auto stop = phrase_warp(std::min(end, note.start + note.duration), previous);
             const auto start = move(first, false);
@@ -188,8 +192,9 @@ const char* edit_pattern(TrackPattern& pattern, PatternAction action, size_t roo
             note.duration = std::max(note.start + 1, finish) - note.start;
         }
         for (auto& point : pattern.points)
-            point.tick = store(move(phrase_warp(point.tick, previous), false), end - 1);
-        pattern.straight_time = bake;
+            if (range.automation && range.contains(point.tick))
+                point.tick = store(move(phrase_warp(point.tick, previous), false), end - 1);
+        if (!partial) pattern.straight_time = bake;
         break;
     }
     }
@@ -211,11 +216,6 @@ const TrackPart* TrackProject::find(TrackId id) const { return const_cast<TrackP
 
 TrackType track_type(const LabTrack& t) {
     return t.kind == TRACK_DRUM ? TrackType::Drums : t.engine == ENGINE_MIDI ? TrackType::Midi : TrackType::Synth;
-}
-std::vector<TrackPage> track_pages(const TrackPart& part) {
-    const auto settings = part.engine.type == TrackType::Midi ? TrackPage::Routing :
-                          part.engine.type == TrackType::Plugin ? TrackPage::Plugin : TrackPage::Instrument;
-    return {TrackPage::Sequencer, TrackPage::Patterns, TrackPage::Chain, settings, TrackPage::Controls, TrackPage::Mixer, TrackPage::Song, TrackPage::Files, TrackPage::Automation};
 }
 void TrackProject::add(int slot, const LabTrack& track) {
     if (slot < 0 || slot >= LAB_TRACKS || !track.id) return;

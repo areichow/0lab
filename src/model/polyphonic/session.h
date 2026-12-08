@@ -48,6 +48,7 @@ public:
     std::string control_name(int, int) const;
     std::string control_text(int, int, float) const;
     bool set_control(int, int, float);
+    void refresh_performance_controls(int track);
     bool pattern_control(int, PatternId, int step, int index, std::optional<float>);
     bool track_mode() const { return bool(tracks); }
     bool start_entry(int);

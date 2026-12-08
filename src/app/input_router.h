@@ -2,6 +2,7 @@
 #pragma once
 
 #include "../platform/keyboard_event.h"
+#include "../model/polyphonic/track_screen.h"
 #include <array>
 #include <functional>
 #include <optional>
@@ -9,7 +10,7 @@
 
 namespace app {
 
-enum class Screen { Pat, Seq, Auto, Eng, RouteFx, Play, Tracks, Mixer, Song, TimeDrawer, Files, Setup };
+using model::Screen;
 enum class AltMode { Off, Held, OneShot, Locked };
 enum class Scope { None, Beat, Bar, Pattern };
 
@@ -22,12 +23,16 @@ enum class InputAction {
     Tempo, TapTempo, CaptureSnapshot, RecallSnapshot
 };
 
+enum class MutePhase { Toggle, Begin, Finish, Restore };
+
 struct InputCommand {
     InputAction action;
     int value = 0;
     int argument = 0;
     Screen screen = Screen::Seq;
     int pattern = 0;
+    int token = 0;
+    MutePhase mute_phase = MutePhase::Toggle;
 };
 
 struct InputContext {
@@ -48,7 +53,10 @@ public:
     Scope scope() const { return scope_; }
     bool shift_suppressed() const { return shift_suppressed_until_release_; }
     bool go_active() const { return go_active_; }
-    bool global_places() const { return global_places_; }
+    bool global_places() const {
+        return global_places_ != (go_active_ && (go_buffer_ == "3" || go_buffer_ == "9"));
+    }
+    bool shift_active() const { return shift_down_ && !shift_suppressed_until_release_; }
     const std::string& go_buffer() const { return go_buffer_; }
 
 private:
@@ -69,9 +77,9 @@ private:
     std::optional<uint32_t> esc_down_ms_, rec_down_ms_, alt_down_ms_;
     uint32_t go_changed_ms_ = 0;
     bool esc_can_quit_ = false, esc_quit_fired_ = false, rec_fired_ = false;
-    bool shift_down_ = false, shift_suppressed_until_release_ = false, sym_down_ = false;
+    bool shift_down_ = false, shift_suppressed_until_release_ = false, sym_down_ = false, fn_down_ = false;
     bool alt_used_ = false, alt_unlock_on_release_ = false, alt_pressed_ = false;
-    bool go_active_ = false, global_places_ = false;
+    bool go_active_ = false, global_places_ = false, go_places_ = false;
     bool pattern_queue_ = false, kit_macros_ = false, solo_ = false, momentary_ = false;
     int mute_bank_ = 0;
     std::string go_buffer_;

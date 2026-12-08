@@ -807,6 +807,12 @@ void PolyphonicSession::update_player_point(int t, PatternId id, uint32_t tick, 
     ++seq.revision;
     if (track_transport.cursor(t).active == id) track_transport.refresh(*tracks, seq.project, t, false);
 }
+void PolyphonicSession::refresh_performance_controls(int track) {
+    track_overrides_[track].set.reset();
+    track_transport.cursor(track).automation_dirty = true;
+    parameters_[track].step = -2;
+}
+
 bool PolyphonicSession::set_control(int t, int index, float value) {
     if (!control_available(t, index) || !std::isfinite(value)) return false;
     if (!tracks) return set_parameter(t, index, int(value));

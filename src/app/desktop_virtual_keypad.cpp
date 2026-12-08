@@ -464,8 +464,6 @@ void DesktopVirtualKeypad::handle_key(uint8_t key_index) {
     switch (key.kind) {
         case KeyKind::Shift:
             set_mode(mode_ == Mode::Shift ? Mode::Base : Mode::Shift);
-            keypad_event(0, mode_ == Mode::Shift, ctrl_active_, false, mode_ != Mode::Shift,
-                         false, platform::ModKey::Shift);
             log_modifiers();
             return;
         case KeyKind::Sym:
@@ -563,11 +561,18 @@ void DesktopVirtualKeypad::emit_key_state(uint32_t key, bool pressed) {
 }
 
 void DesktopVirtualKeypad::set_mode(Mode mode) {
+    const auto previous = mode_;
     mode_ = mode;
+    if ((previous == Mode::Sym) != (mode == Mode::Sym))
+        keypad_event(0, mode == Mode::Shift, ctrl_active_, false, mode != Mode::Sym,
+                     false, platform::ModKey::Sym);
+    if ((previous == Mode::Shift) != (mode == Mode::Shift))
+        keypad_event(0, mode == Mode::Shift, ctrl_active_, false, mode != Mode::Shift,
+                     false, platform::ModKey::Shift);
 }
 
 void DesktopVirtualKeypad::clear_one_shot_modifiers() {
-    if (mode_ == Mode::Sym) mode_ = Mode::Base;
+    if (mode_ == Mode::Sym) set_mode(Mode::Base);
     fn_active_ = false;
     if (ctrl_active_) {
         ctrl_active_ = false;

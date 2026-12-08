@@ -2,6 +2,7 @@
 #pragma once
 #include "base_viewmodel.h"
 #include "confirmation.h"
+#include "../app/input_router.h"
 #include "polyphonic/track_file.h"
 #include <string_view>
 #include <functional>
@@ -21,7 +22,6 @@ public:
     bool browsing() const { return browser_ != Browser::None; }
     bool mode();
     void discard_or(std::string operation, std::function<void()>);
-    bool pattern_page() const { return page_ == model::TrackPage::Patterns && !browsing(); }
     bool confirming() const { return bool(dialog_.accept); }
     void confirm_key(std::string_view);
     const std::string& copy_text();
@@ -29,7 +29,14 @@ public:
     bool naming() const { return prompt_ != Prompt::None; }
     void name_key(int);
     void action(std::string_view, bool shift = false);
-    bool accepts_note(int key) const { return page_ == model::TrackPage::Sequencer && (live_ || key != 'j'); }
+    app::InputContext input_context();
+    void input(app::InputCommand);
+    model::PatternId playing_pattern();
+    model::PatternId editing_pattern();
+    model::Screen screen() const { return page_; }
+    model::SeqViewMode seq_view_mode();
+    model::PropTarget prop_target() const { return page_ == model::Screen::Mixer ? mixer_prop_ : prop_target_; }
+    model::LaunchQuantize launch_quantize() const { return launch_quantize_; }
     void note(int key, int offset);
     void release(int key);
     void release_all();
@@ -50,10 +57,48 @@ private:
     BaseViewModel& app_;
     std::filesystem::path folder_;
     model::TrackId selected_ = 1;
-    model::TrackPage page_ = model::TrackPage::Sequencer;
+    void show(model::Screen screen);
+    void select_pattern(int track, int pattern, bool queue);
+    void scope_edit(int key);
+    void performance(app::InputCommand);
+    void softkey(int key);
+    void steer(int key);
+    void property(int key);
+    void music(int key);
+
+    model::Screen page_ = model::Screen::Seq, previous_screen_ = model::Screen::Tracks;
+    model::PropTarget prop_target_ = model::PropTarget::Gate, mixer_prop_ = model::PropTarget::Level;
+    model::LaunchQuantize launch_quantize_ = model::LaunchQuantize::Bar;
+    model::LaunchQuantize last_quantized_ = model::LaunchQuantize::Bar;
+    bool metronome_ = false, count_in_ = false;
+    bool overdub_ = false, accent_ = false, chord_stack_ = false, follow_ = false, second_pane_ = false;
+    int cursor_pitch_ = 60, micro_ = 0;
+    size_t text_cursor_ = std::string::npos;
+    std::optional<uint32_t> tap_ms_;
+    app::Scope scope_ = app::Scope::None;
+    model::PatternRange range_;
+    struct RangeClipboard {
+        std::vector<model::TrackNote> notes;
+        std::vector<model::TrackPoint> points;
+        uint32_t duration = 0;
+    } range_clipboard_;
+    struct MuteGesture {
+        int token = 0;
+        model::TrackId track = 0;
+        int lane = -1;
+        bool solo = false, original = false;
+    };
+    std::array<MuteGesture, 24> mute_gestures_{};
+    struct PerformanceSnapshot {
+        LabProject settings;
+        std::array<std::vector<model::PluginControl>, LAB_TRACKS> controls;
+        std::array<model::PatternId, LAB_TRACKS> playing{};
+        std::array<std::string, LAB_TRACKS> plugins;
+    };
+    std::optional<PerformanceSnapshot> performance_snapshot_;
     int step_ = 0, chain_ = 0, section_ = 0, parameter_ = 0, lane_ = 0, field_ = 0;
     int octave_ = 3, velocity_ = 95, length_ = LAB_STEP;
-    bool live_ = false, help_ = false, confirmed_ = false, new_quantized_ = false;
+    bool help_ = false, confirmed_ = false, new_quantized_ = false;
     unsigned take_serial_ = 0;
     struct Dialog : Confirmation {
         std::optional<model::PatternAction> action;

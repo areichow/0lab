@@ -119,7 +119,7 @@ void TrackTransport::enter(const TrackProject& p, int t, PatternId id, uint64_t 
     cursor.step = id ? 0 : -1;
     cursor.has_automation.reset();
     cursor.automation_dirty = true;
-    if (take_armed_ && take_slot_ == t && take_pattern_ == id) {
+    if (take_armed_ && take_slot_ == t && take_pattern_ == id && origin >= take_not_before_) {
         take_armed_ = false;
         take_origin_ = origin;
     }
@@ -140,6 +140,7 @@ bool TrackTransport::start(const TrackProject& p, const LabProject& settings, in
     }
     for (int t = 0; t < LAB_TRACKS; ++t) {
         cursors_[t].queued = 0;
+        cursors_[t].launch_at.reset();
         cursors_[t].chain = -1;
         cursors_[t].swing_pair = UINT64_MAX;
     }
@@ -189,6 +190,7 @@ void TrackTransport::assign(const TrackProject& p, bool first) {
         cursor.chain = mode == SectionMode::Chain && !part.chain.empty() ? 0 : -1;
         cursor.repeat = 0;
         cursor.queued = 0;
+        cursor.launch_at.reset();
         if (cursor.chain >= 0) id = part.chain.front().pattern;
         if (mode == SectionMode::Stop || mode == SectionMode::Continue) id = 0;
         if (first && take_armed_ && t == take_slot_) { id = take_pattern_; cursor.chain = -1; }
@@ -200,9 +202,23 @@ void TrackTransport::assign(const TrackProject& p, bool first) {
     }
 }
 
-bool TrackTransport::queue(const TrackProject& p, int t, PatternId id) {
-    if (!playing_ || !cursors_[t].pattern || (id && !p.parts[t].find(id))) return false;
-    cursors_[t].queued = id;
+bool TrackTransport::queue(const TrackProject& p, int t, PatternId id,
+                           std::optional<LaunchQuantize> quantize) {
+    if (t < 0 || t >= LAB_TRACKS || !playing_ || !cursors_[t].pattern ||
+        (id && !p.parts[t].find(id)) || (quantize && take_slot_ == t)) return false;
+    auto& cursor = cursors_[t];
+    cursor.queued = id;
+    cursor.launch_at.reset();
+    if (!id || !quantize) return true;
+    if (*quantize == LaunchQuantize::Imm) {
+        cursor.queued = 0;
+        cursor.chain = -1;
+        enter(p, t, id, uint64_t(now_));
+        send_(context_, LAB_PARAMETERS, t, 0, 0);
+    } else {
+        const unsigned unit = *quantize == LaunchQuantize::Beat ? PHRASE_BEAT : LAB_BAR;
+        cursor.launch_at = (uint64_t(now_) / unit + 1) * unit;
+    }
     return true;
 }
 
@@ -225,8 +241,10 @@ void TrackTransport::track_until(TrackProject& p, const LabProject& settings, in
             const double warped = phrase_warp(double(tick), swing);
             return inclusive ? warped <= ticks : warped < ticks;
         };
+        const bool queued_boundary = c.queued && c.launch_at && *c.launch_at <= c.origin + pattern.duration();
         while (c.event < pattern.events.size()) {
             const auto& e = pattern.events[c.event];
+            if (queued_boundary && c.origin + e.tick >= *c.launch_at) break;
             if (!due(c.origin + e.tick)) break;
             ++c.event;
             if (e.kind == TrackEvent::Point && e.item >= track_cc_base) {
@@ -257,16 +275,17 @@ void TrackTransport::track_until(TrackProject& p, const LabProject& settings, in
                 }
             } else if (e.kind == TrackEvent::Attack && audible) send_(context_, LAB_ATTACK, t, e.item, int(e.value));
         }
-        const uint64_t next = c.origin + pattern.duration();
+        const uint64_t next = queued_boundary ? *c.launch_at : c.origin + pattern.duration();
         if (!due(next)) {
             c.step = std::clamp(int((phrase_unwarp(ticks, swing) - c.origin) / LAB_STEP), 0, pattern.steps - 1);
             break;
         }
         if (take_slot_ == t && !take_armed_) finish_take();
         auto id = pattern.id;
-        if (c.queued) {
+        if (queued_boundary || (c.queued && !c.launch_at)) {
             id = c.queued;
             c.queued = 0;
+            c.launch_at.reset();
             c.chain = -1;
         } else if (c.chain >= 0) {
             const auto& chain = p.parts[t].chain;
@@ -276,7 +295,7 @@ void TrackTransport::track_until(TrackProject& p, const LabProject& settings, in
             }
             id = chain[c.chain].pattern;
         }
-        if (take_armed_ && take_slot_ == t) { id = take_pattern_; c.chain = -1; }
+        if (take_armed_ && take_slot_ == t && next >= take_not_before_) { id = take_pattern_; c.chain = -1; }
         if (staged_take_ && id == take_pattern_) publish_take(*p.parts[t].find(id));
         enter(p, t, id, next);
         send_(context_, LAB_PARAMETERS, t, 0, 0);
@@ -313,6 +332,7 @@ void TrackTransport::stop(const TrackProject& p, bool cancel_take) {
     for (int t = 0; t < LAB_TRACKS; ++t) {
         if (p.parts[t].owner) enter(p, t, 0, 0);
         cursors_[t].queued = 0;
+        cursors_[t].launch_at.reset();
     }
     if (cancel_take) { take_slot_ = -1; take_armed_ = false; }
     playing_ = false;
@@ -324,7 +344,7 @@ void TrackTransport::cancel_take() {
     take_armed_ = take_ready_ = staged_take_ = false;
 }
 
-bool TrackTransport::arm(const TrackProject& p, int slot, PatternId id) {
+bool TrackTransport::arm(const TrackProject& p, int slot, PatternId id, unsigned count_in_ticks) {
     if (take_slot_ >= 0 || pending_take()) {
         cancel_take();
         return true;
@@ -343,6 +363,7 @@ bool TrackTransport::arm(const TrackProject& p, int slot, PatternId id) {
     take_full_ = false;
     take_pattern_ = id;
     take_length_ = pattern->duration();
+    take_not_before_ = (playing_ ? uint64_t(now_) : 0) + count_in_ticks;
     return true;
 }
 uint32_t TrackTransport::take_tick(bool endpoint) const {

@@ -12,6 +12,7 @@ public:
     struct Cursor {
         PatternId active = 0, queued = 0;
         uint64_t origin = 0;
+        std::optional<uint64_t> launch_at;
         size_t event = 0;
         int chain = -1, repeat = 0, step = -1;
         int swing = 50;
@@ -29,7 +30,7 @@ public:
     void stop(const TrackProject&, bool cancel_take = true);
     void panic(const TrackProject&);
     void silence(const TrackProject&, int slot);
-    bool queue(const TrackProject&, int slot, PatternId);
+    bool queue(const TrackProject&, int slot, PatternId, std::optional<LaunchQuantize> = {});
     void live(const TrackProject&, int slot, Source, int pitch, int velocity, bool monitor = true);
     void record_cc(int slot, int cc, int value);
     bool record_point(int slot, int parameter, float value);
@@ -38,7 +39,7 @@ public:
     void pedal(const TrackProject&, int slot, bool down);
     void release(const TrackProject&, Source);
     void release_track_source(const TrackProject& p, int t, Source source) { clear(p, t, source); }
-    bool arm(const TrackProject&, int slot, PatternId);
+    bool arm(const TrackProject&, int slot, PatternId, unsigned count_in_ticks = 0);
     bool commit_take(TrackProject&);
     void cancel_take();
     bool taking() const { return take_slot_ >= 0; }
@@ -83,7 +84,7 @@ private:
     int take_slot_ = -1;
     PatternId take_pattern_ = 0;
     bool take_armed_ = false, take_ready_ = false, take_full_ = false;
-    uint64_t take_origin_ = 0;
+    uint64_t take_origin_ = 0, take_not_before_ = 0;
     uint32_t take_length_ = 0;
     int take_swing_ = 50;
     bool take_quantized_ = false;

@@ -38,57 +38,17 @@ void EditorScreen::build_content(lv_obj_t* content) {
     }, 33, this);
 }
 
-void EditorScreen::open_legacy() {
-    if (editor_) return;
-    editor_ = view_model().with_engine([&](MiniAcid& engine) {
-        return std::make_unique<MiniAcidDisplay>(*gfx_, engine);
-    });
-    editor_->setRecordingIndicator([this] { return view_model().recording_active(); });
-}
-
 void EditorScreen::draw() {
 #ifdef ZEROACID_PERF_TRACE
     performance_trace::Scope draw_time(performance_trace::UiDraw);
 #endif
-    if (overlay_) {
-        overlay_(*gfx_);
-        gfx_->endWrite();
-        return;
-    }
-    if (!editor_) return;
-    // Upstream pages read the engine directly, including their waveform and
-    // automation pointers. Keep the entire frame on one side of a render block.
-    using Clock = std::chrono::steady_clock;
-    unsigned elapsed = 0;
-    view_model().with_engine([&](MiniAcid& engine) {
-        if (!measure_draw_ || !engine.isPlaying()) {
-            editor_->update();
-            return;
-        }
-        const auto start = Clock::now();
-        editor_->update();
-        elapsed = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count();
-    });
-    if (elapsed && draws_us_.size() < draws_us_.capacity()) draws_us_.push_back(elapsed);
-}
-
-std::string EditorScreen::hotkey_context() const {
-    return editor_->hotkeyContext();
-}
-
-bool EditorScreen::handle_event(UIEvent event) {
-    bool handled;
-    model::SynthControls before{}, after{};
-    const bool playing = view_model().with_engine([&](MiniAcid& engine) {
-        editor_->dismissSplash();
-        before = model::synth_controls(engine);
-        handled = editor_->handleEvent(event);
-        after = model::synth_controls(engine);
-        return engine.isPlaying();
-    });
-    view_model().publish_controls(before, after);
-    view_model().set_playing(playing);
-    return handled;
+    if (!overlay_) return;
+    const auto start = std::chrono::steady_clock::now();
+    overlay_(*gfx_);
+    gfx_->endWrite();
+    if (measure_draw_ && view_model().is_playing() && draws_us_.size() < draws_us_.capacity())
+        draws_us_.push_back(std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now() - start).count());
 }
 
 } // namespace screen

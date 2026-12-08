@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "track_viewmodel.h"
 #include "data_home.h"
-#include "../../third_party/miniacid/src/ui/zero_keys.h"
 #include "polyphonic/project_file.h"
 #include <algorithm>
 #include <cctype>
@@ -11,21 +10,11 @@
 namespace viewmodel {
 using namespace model;
 namespace {
-const char* page_name(TrackPage page) {
-    switch (page) {
-        case TrackPage::Sequencer: return "Steps";
-        case TrackPage::Automation: return "Automation";
-        case TrackPage::Patterns: return "Patterns";
-        case TrackPage::Chain: return "Chain";
-        case TrackPage::Instrument: return "Instrument";
-        case TrackPage::Routing: return "Routing";
-        case TrackPage::Plugin: return "Plugin";
-        case TrackPage::Controls: return "Controls";
-        case TrackPage::Mixer: return "Mixer";
-        case TrackPage::Song: return "Song";
-        case TrackPage::Files: return "Files";
-    }
-    return "";
+const char* page_name(Screen page) {
+    constexpr const char* names[] = {"PAT [P]", "SEQ [Q]", "AUTO [A]", "ENG [E]", "ROUTE/FX [R]",
+                                    "PLAY [L]", "TRACKS [T]", "MIXER [I]", "SONG [S]", "TIME [W]",
+                                    "FILES [O]", "SETUP [U]"};
+    return names[static_cast<unsigned>(page)];
 }
 int wrap(int value, int count) { return (value % count + count) % count; }
 const char* assignment_name(SectionMode mode) {
@@ -126,10 +115,13 @@ void TrackViewModel::confirm_key(std::string_view key) {
         if (!confirming()) dialog_ = {};
         return;
     }
-    const int delta = key == "8" ? 1 : key == "7" ? -1 : 0;
+    const int delta = key == "n" ? 10 : key == "k" ? -10 :
+        (key == "c" || key == "m" || key == "8") ? 1 :
+        (key == "z" || key == "b" || key == "7") ? -1 : 0;
+    const int field = key == "f" ? -1 : key == "x" ? 1 : 0;
     auto& d = dialog_;
     if (d.action == PatternAction::Clear) {
-        if (key == "f") d.field = (d.field + 1) % 4;
+        if (field) d.field = wrap(d.field + field, 4);
         if (key == "g") d.unit = (d.unit + 1) % 3;
         if (!delta) return;
         if (d.field == 0) d.range.notes = !d.range.notes;
@@ -138,7 +130,7 @@ void TrackViewModel::confirm_key(std::string_view key) {
         if (d.field == 2) d.range.first = std::clamp<int>(int(d.range.first) + delta * units[d.unit], 0, d.range.end - LAB_STEP / 2);
         if (d.field == 3) d.range.end = std::clamp<int>(int(d.range.end) + delta * units[d.unit], d.range.first + LAB_STEP / 2, d.end);
     } else if (d.action == PatternAction::Quantize) {
-        if (key == "f") d.field = (d.field + 1) % 5;
+        if (field) d.field = wrap(d.field + field, 5);
         if (!delta) return;
         if (d.field == 0) {
             d.grid = wrap(d.grid + delta, std::size(grids));
@@ -176,7 +168,7 @@ void TrackViewModel::dialog_view(TrackView& v) const {
                             std::to_string(count.automation) + " points";
             }
         });
-        v.rows[6] = "F field  7/8 change  G unit (" + std::string(range_units[d.unit]) + ")";
+        v.rows[6] = "F/X field  Z/C edit  G unit (" + std::string(range_units[d.unit]) + ")";
     } else if (d.action == PatternAction::Quantize) {
         const auto& q = d.quantize;
         auto field = [&](int n) { return std::string(d.field == n ? "> " : "  "); };
@@ -186,8 +178,8 @@ void TrackViewModel::dialog_view(TrackView& v) const {
             q.mode == QuantizeSwing::Straight ? "Straight grid" : "Selected swing");
         v.rows[4] = field(3) + "Selected swing " + std::to_string(q.swing) + "%";
         v.rows[5] = field(4) + (q.ends ? "Move starts and ends" : "Move starts, keep durations");
-        v.rows[6] = q.mode == QuantizeSwing::Track ? "F field  7/8 edit  Follows track swing" :
-            "F field  7/8 edit  Grid replaces playback swing";
+        v.rows[6] = q.mode == QuantizeSwing::Track ? "F/X field  Z/C edit  Follows track swing" :
+            "F/X field  Z/C edit  Grid replaces playback swing";
     }
 }
 
@@ -200,15 +192,22 @@ void TrackViewModel::paste_text(std::string_view text) {
 void TrackViewModel::select(const LabProject& p, int slot) {
     selected_ = p.tracks[slot].id;
     step_ = chain_ = parameter_ = lane_ = field_ = 0;
+    range_ = {};
 
 }
 void TrackViewModel::install(LabProject& settings, TrackProject p, std::string name, bool clean) {
     release_all();
     if (!app_.install_track_project(settings, std::move(p))) { status_ = "Cannot prepare track project"; return; }
     selected_ = settings.tracks[settings.order[0]].id;
-    page_ = TrackPage::Sequencer;
+    page_ = Screen::Seq;
+    previous_screen_ = Screen::Tracks;
+    overdub_ = second_pane_ = false;
+    performance_snapshot_.reset();
+    mute_gestures_ = {};
+    range_ = {};
+    scope_ = app::Scope::None;
     step_ = chain_ = section_ = parameter_ = lane_ = field_ = 0;
-    live_ = help_ = false;
+    help_ = false;
     dialog_ = {};
     browser_ = Browser::None;
     name_ = std::move(name);
@@ -329,7 +328,7 @@ void TrackViewModel::browser_action(std::string_view key, bool discard) {
         } else s.history.describe("Assign LV2 instrument");
         select(s.seq.project, slot);
         s.select_encoder_track(slot);
-        page_ = TrackPage::Plugin;
+        page_ = Screen::Eng;
         browser_ = Browser::None;
         status_ = choice.name;
     });
@@ -374,18 +373,23 @@ void TrackViewModel::name_key(int key) {
         new_quantized_ = !new_quantized_;
         return;
     }
-    if (key == 27) { prompt_ = Prompt::None; return; }
-    if (key == '\b') { if (!typed_.empty()) typed_.pop_back(); return; }
+    text_cursor_ = std::min(text_cursor_, typed_.size());
+    if (key == 27) { prompt_ = Prompt::None; text_cursor_ = std::string::npos; return; }
+    if (key == LV_KEY_LEFT) { if (text_cursor_) --text_cursor_; return; }
+    if (key == LV_KEY_RIGHT) { if (text_cursor_ < typed_.size()) ++text_cursor_; return; }
+    if (key == '\b') { if (text_cursor_) typed_.erase(--text_cursor_, 1); return; }
+    if (key == LV_KEY_DEL) { if (text_cursor_ < typed_.size()) typed_.erase(text_cursor_, 1); return; }
     if (key != '\n') {
         if (prompt_ == Prompt::Sample) {
-            if (key >= 32 && key < 127 && typed_.size() < 4095) typed_ += char(key);
+            if (key >= 32 && key < 127 && typed_.size() < 4095) typed_.insert(text_cursor_++, 1, char(key));
             return;
         }
         if (key > 0 && key < 128 && typed_.size() < 12 &&
             (std::isalnum(key) || key == ' ' || key == '_' || key == '-'))
-            typed_ += static_cast<char>(key);
+            typed_.insert(text_cursor_++, 1, static_cast<char>(key));
         return;
     }
+    text_cursor_ = std::string::npos;
     if (prompt_ == Prompt::Sample) {
         app_.with_polyphonic([&](auto& s) {
             const int slot = lab_track_find(&s.seq.project, selected_);
@@ -430,7 +434,7 @@ void TrackViewModel::name_key(int key) {
             s.history.describe("Create track");
             select(s.seq.project, added);
             s.select_encoder_track(added);
-            page_ = track_pages(p.parts[added])[3];
+            show(Screen::Eng);
         }
         ++s.seq.revision;
         prompt_ = Prompt::None;
@@ -443,19 +447,19 @@ void TrackViewModel::action(std::string_view key, bool shift) {
     if (browsing()) { browser_action(key, false); return; }
     if (key == "help") { help_ = !help_; return; }
     if (help_) return;
-    if (key == "files") { page_ = TrackPage::Files; return; }
-    if (key == "automation") { page_ = TrackPage::Automation; return; }
-    if (key == "sequencer") { page_ = TrackPage::Sequencer; return; }
-    if (key == "controls") { page_ = TrackPage::Controls; return; }
-    if (key == "mixer") { page_ = TrackPage::Mixer; field_ = 0; return; }
-    if (key == "patterns") { page_ = TrackPage::Patterns; return; }
-    if (key == "song") { page_ = TrackPage::Song; return; }
+    if (key == "files") { page_ = Screen::Files; return; }
+    if (key == "automation") { page_ = Screen::Auto; return; }
+    if (key == "sequencer") { page_ = Screen::Seq; return; }
+    if (key == "controls") { page_ = Screen::RouteFx; return; }
+    if (key == "mixer") { page_ = Screen::Mixer; field_ = 0; return; }
+    if (key == "patterns") { page_ = Screen::Pat; return; }
+    if (key == "song") { page_ = Screen::Song; return; }
     if (key == "save") {
         if (name_.empty()) { prompt_ = Prompt::Save; typed_.clear(); } else save(name_, true);
         return;
     }
     if (key == "play") { app_.toggle_playback(); return; }
-    if (page_ == TrackPage::Files) {
+    if (page_ == Screen::Files) {
         if (key == "3") { discard_or("Open project", [this] { typed_.clear(); prompt_ = Prompt::Open; }); return; }
         if (key == "2") { typed_.clear(); prompt_ = Prompt::Save; return; }
         if (key == "v") { discard_or("Open mixed example", [this] { mixed_example(); }); return; }
@@ -464,7 +468,7 @@ void TrackViewModel::action(std::string_view key, bool shift) {
             return;
         }
     }
-    if (key == "enter" && page_ == TrackPage::Song) {
+    if (key == "enter" && page_ == Screen::Song) {
         if (!app_.start_polyphonic_entry(section_)) status_ = "Stop and enable Song mode";
         return;
     }
@@ -480,16 +484,13 @@ void TrackViewModel::action(std::string_view key, bool shift) {
                 select(s.seq.project, next);
                 s.select_encoder_track(next);
                 section_ = 0;
-                const auto pages = track_pages(s.tracks->parts[next]);
-                if (std::find(pages.begin(), pages.end(), page_) == pages.end()) page_ = pages[3];
             }
             return;
         }
-        const bool selection = page_ == TrackPage::Sequencer || page_ == TrackPage::Mixer;
-        const bool configuration = page_ == TrackPage::Instrument || page_ == TrackPage::Plugin ||
-                                   page_ == TrackPage::Routing || page_ == TrackPage::Controls;
+        const bool selection = page_ == Screen::Seq || page_ == Screen::Mixer || page_ == Screen::Tracks;
+        const bool configuration = page_ == Screen::Eng || page_ == Screen::RouteFx;
         if (key == "copy") {
-            if (selection || configuration || page_ == TrackPage::Patterns)
+            if (selection || configuration || page_ == Screen::Pat)
                 typed_clipboard_.copy(s, slot, selection ? ClipboardKind::Track :
                     configuration ? ClipboardKind::Configuration : ClipboardKind::Pattern, status_);
             else status_ = "Copy from Steps, Patterns or track settings";
@@ -498,7 +499,7 @@ void TrackViewModel::action(std::string_view key, bool shift) {
         if (key == "paste") {
             const bool pattern_clip = typed_clipboard_.kind() == ClipboardKind::Pattern;
             if (typed_clipboard_.kind() != ClipboardKind::Empty &&
-                !(pattern_clip ? page_ == TrackPage::Patterns : selection)) {
+                !(pattern_clip ? page_ == Screen::Pat : selection)) {
                 status_ = pattern_clip ? "Paste Pattern on Patterns" : "Paste Track or Configuration on Steps";
                 return;
             }
@@ -512,18 +513,13 @@ void TrackViewModel::action(std::string_view key, bool shift) {
         auto& track = settings.tracks[slot];
         auto& part = p.parts[slot];
         s.select_encoder_track(slot);
-        const auto pages = track_pages(part);
-        if (key == "instrument") { page_ = pages[3]; field_ = 0; return; }
         if (key == "write_automation") { s.set_write(!s.writing()); status_ = s.parameter_status(); return; }
         if (key == "resume_automation") { s.resume_automation(); status_ = s.parameter_status(); return; }
         auto& pattern = *part.find(part.selected);
         if (key == "audition_at") {
-            if (page_ == TrackPage::Sequencer) {
-                if (s.start_track_at(slot, pattern.id, step_)) {
-                    status_ = "Audition from step " + std::to_string(step_ + 1);
-                    std::fprintf(stderr, "Audition track %d at step %d\n", lab_track_position(&settings, slot) + 1, step_ + 1);
-                } else status_ = "Stop in Pattern mode with MIDI sync off";
-            }
+            if (s.start_track_at(slot, pattern.id, step_))
+                status_ = "Audition from step " + std::to_string(step_ + 1);
+            else status_ = "Stop in Pattern mode with MIDI sync off";
             return;
         }
         const int delta = key == "8" ? 1 : key == "7" ? -1 : 0;
@@ -560,7 +556,7 @@ void TrackViewModel::action(std::string_view key, bool shift) {
             "/" + std::to_string(parameter_) + "/" + std::to_string(chain_) + "/" + std::to_string(section_) : "";
         s.history.describe(delta ? "Adjust " + category : "Edit " + category, gesture);
         if (key == "capture_mode") {
-            const auto id = page_ == TrackPage::Patterns && !shift ? pattern.id : 0;
+            const auto id = page_ == Screen::Pat && !shift ? pattern.id : 0;
             if (s.capture_mode(selected_, id, !(id ? pattern.quantized : part.quantized)))
                 status_ = (id ? pattern.quantized : part.quantized) ? "Quantized capture" : "Unquantized capture";
             return;
@@ -585,29 +581,20 @@ void TrackViewModel::action(std::string_view key, bool shift) {
                 const int target = settings.order[position];
                 select(settings, target);
                 s.select_encoder_track(target);
-                if (page_ == TrackPage::Instrument || page_ == TrackPage::Plugin || page_ == TrackPage::Routing)
-                    page_ = track_pages(p.parts[target])[3];
             }
-            return;
-        }
-        if (key == "up_page" || key == "down_page") {
-            const int index = int(std::find(pages.begin(), pages.end(), page_) - pages.begin());
-            page_ = pages[wrap(index + (key == "up_page" ? -1 : 1), pages.size())];
-            field_ = 0;
             return;
         }
         if (key == "tempo_up" || key == "tempo_down") {
             lab_tempo(&s.seq, lab_clamp(settings.bpm + (key == "tempo_up" ? 1 : -1) * (shift ? 10 : 1), 40, 240));
             return;
         }
-        if (key == "5") {
+        if (key == "take") {
             if (p.song && !s.track_transport.taking()) { status_ = "Use Pattern mode for a replacement take"; return; }
             if (!s.track_transport.taking() && !s.track_transport.pending_take() &&
                 (!pattern.notes.empty() || !pattern.points.empty()) &&
                 !destructive("Record replacement take", pattern.name, "Captured notes and written lanes replace old data")) return;
-            if (s.track_transport.arm(p, slot, part.selected)) {
-                if (s.track_transport.taking()) live_ = true;
-                status_ = s.track_transport.taking() ? "Armed until pattern boundary" : "Take cancelled";
+            if (s.track_transport.arm(p, slot, part.selected, count_in_ ? unsigned(LAB_BAR) : 0U)) {
+                status_ = s.track_transport.taking() ? (count_in_ ? "TAKE armed with count-in" : "TAKE armed") : "Take cancelled";
             }
             return;
         }
@@ -619,15 +606,14 @@ void TrackViewModel::action(std::string_view key, bool shift) {
             dirty();
             return;
         }
-        if (page_ == TrackPage::Sequencer || page_ == TrackPage::Automation) {
+        if (page_ == Screen::Seq || page_ == Screen::Auto) {
             if (direction || key == "s" || key == "home" || key == "end" || key == "jump_back" || key == "jump_forward") {
                 const int move = key == "s" ? (shift ? -16 : 16) : key == "jump_back" ? -128 :
                     key == "jump_forward" ? 128 : key == "home" ? -1024 : key == "end" ? 1024 : direction;
                 step_ = lab_clamp(step_ + move, 0, pattern.steps - 1);
                 return;
             }
-            if (page_ == TrackPage::Sequencer) {
-                if (key == "enter") { live_ = !live_; return; }
+            if (page_ == Screen::Seq) {
                 if (key == "3" || key == "4") { octave_ = lab_clamp(octave_ + (key == "3" ? -1 : 1), 0, 8); return; }
                 if (key == "f") { field_ = (field_ + 1) % 2; return; }
                 if (delta) {
@@ -691,7 +677,7 @@ void TrackViewModel::action(std::string_view key, bool shift) {
             }
             return;
         }
-        if (page_ == TrackPage::Patterns) {
+        if (page_ == Screen::Pat && !second_pane_) {
             if (key == "clear" || key == "clear_notes" || key == "clear_automation" || key == "quantize") {
                 confirm_pattern(selected_, pattern, key == "quantize" ? PatternAction::Quantize : PatternAction::Clear,
                                 key == "clear_notes" ? 1 : key == "clear_automation" ? 2 : 0);
@@ -736,7 +722,7 @@ void TrackViewModel::action(std::string_view key, bool shift) {
             }
             return;
         }
-        if (page_ == TrackPage::Chain) {
+        if (page_ == Screen::Pat && second_pane_) {
             if (!part.chain.empty() && direction) chain_ = wrap(chain_ + direction, part.chain.size());
             if (direction) return;
             if (!editing) { status_ = "Stop before editing chains"; return; }
@@ -775,10 +761,10 @@ void TrackViewModel::action(std::string_view key, bool shift) {
             }
             return;
         }
-        if (!editing && page_ != TrackPage::Controls && page_ != TrackPage::Mixer) {
+        if (!editing && page_ != Screen::RouteFx && page_ != Screen::Mixer) {
             status_ = "Stop before editing settings"; return;
         }
-        if (page_ == TrackPage::Song) {
+        if (page_ == Screen::Song) {
             if (key == "p") { p.song = !p.song; dirty(); }
             else if (key == "y") { p.loop = !p.loop; dirty(); }
             else if (key == "h" && p.sections.size() < LAB_ENTRIES) {
@@ -825,7 +811,7 @@ void TrackViewModel::action(std::string_view key, bool shift) {
             }
             return;
         }
-        if (page_ == TrackPage::Controls) {
+        if (page_ == Screen::RouteFx && !second_pane_) {
             const auto count = s.control_count(slot);
             if (!count) return;
             if (direction) {
@@ -851,7 +837,7 @@ void TrackViewModel::action(std::string_view key, bool shift) {
                 s.control_value(slot, parameter_), delta * (shift ? 10 : 1)));
             return;
         }
-        if (page_ == TrackPage::Mixer) {
+        if (page_ == Screen::Mixer) {
             if (key == "f") field_ = (field_ + 1) % 3;
             if (delta && field_ == 0) lab_level(&s.seq, slot, lab_clamp(track.level + delta * 5, 0, 100));
             if (delta && field_ == 1) { track.pan = lab_clamp(track.pan + delta * 5, -50, 50); dirty(); }
@@ -862,7 +848,7 @@ void TrackViewModel::action(std::string_view key, bool shift) {
             }
             return;
         }
-        if (page_ != TrackPage::Instrument && page_ != TrackPage::Routing && page_ != TrackPage::Plugin) return;
+        if (page_ != Screen::Eng && page_ != Screen::Tracks && page_ != Screen::RouteFx) return;
         if (key == "p" || key == "b") {
             if (!editing || s.track_transport.pending_take()) { status_ = "Stop before changing instruments"; return; }
             browser_ = key == "p" ? Browser::Add : Browser::Assign;
@@ -896,7 +882,7 @@ void TrackViewModel::action(std::string_view key, bool shift) {
                 s.history.describe("Delete track");
                 const int next = settings.order[std::min(position, int(settings.track_count) - 1)];
                 select(settings, next);
-                page_ = track_pages(s.tracks->parts[next])[3];
+                show(Screen::Tracks);
             }
         } else if (key == "v" && track.kind != TRACK_DRUM) {
             s.set_voice_mode(selected_, part.voice == VoiceMode::Mono ? VoiceMode::Poly : VoiceMode::Mono);
@@ -907,13 +893,12 @@ void TrackViewModel::action(std::string_view key, bool shift) {
                 "LV2 state and incompatible automation removed")) return;
             if (s.change_track_type(slot, next, confirmed_)) {
                 field_ = 0;
-                page_ = next == ENGINE_MIDI ? TrackPage::Routing : TrackPage::Instrument;
                 status_ = "Track type changed";
             } else {
                 if (!confirmed_) destructive("Replace track instrument", track.name, "Incompatible notes or points removed");
                 else status_ = "Track type change unavailable";
             }
-        } else if (key == "f") field_ = (field_ + 1) % (s.is_plugin(slot) ? 1 : track.engine == ENGINE_MIDI ? 9 : 5);
+        } else if (key == "f" || key == "previous_field") field_ = wrap(field_ + (key == "f" ? 1 : -1), s.is_plugin(slot) ? 1 : track.engine == ENGINE_MIDI ? 9 : 5);
         else if (delta) {
             if (s.is_plugin(slot)) { receive(); }
             else if (track.engine == ENGINE_MIDI) {
@@ -959,29 +944,44 @@ void TrackViewModel::action(std::string_view key, bool shift) {
 }
 
 void TrackViewModel::note(int key, int offset) {
-    if (page_ != TrackPage::Sequencer || help_ || browsing() || confirming()) return;
+    if (help_ || browsing() || confirming() || naming()) return;
     app_.with_polyphonic([&](auto& s) {
         const int slot = lab_track_find(&s.seq.project, selected_);
         if (slot < 0) return;
         const auto& d = s.descriptor(slot);
         if (d.kind == TRACK_DRUM && unsigned(offset) >= d.voice_count) return;
-        const int pitch = d.kind == TRACK_DRUM ? d.voices[offset].note : 12 * (octave_ + 1) + offset;
+        const int semitones = offset < 8 ? offset : 12 + offset - 8;
+        const int pitch = d.kind == TRACK_DRUM ? d.voices[offset].note : 12 * (octave_ + 1) + semitones;
         if (pitch > 127) return;
-        if (live_) {
-            const auto h = std::find_if(held_.begin(), held_.end(), [](auto v) { return !v.key; });
-            if (h == held_.end()) return;
-            *h = {key, pitch, selected_};
-            s.keys_for_track(selected_, pitch, velocity_);
-        } else if (!s.playing() && !s.track_transport.taking()) {
-            auto& part = s.tracks->parts[slot];
-            auto& pattern = *part.find(part.selected);
-            if (!s.tracks->content_room() && std::none_of(pattern.notes.begin(), pattern.notes.end(), [&](auto n) {
-                return n.pitch == pitch && n.start / LAB_STEP == unsigned(step_);
-            })) { status_ = "Project content capacity reached"; return; }
-            s.history.describe("Edit notes");
-            if (pattern.toggle(step_, pitch, velocity_, d.kind == TRACK_DRUM ? 1 : length_)) ++s.seq.revision;
-            else status_ = "Note capacity reached";
+        const int velocity = accent_ ? std::max(velocity_, 100) : velocity_;
+        auto& part = s.tracks->parts[slot];
+        auto& pattern = *part.find(part.selected);
+        const bool transport = s.playing();
+        const auto h = std::find_if(held_.begin(), held_.end(), [](auto v) { return !v.key; });
+        if (h == held_.end()) return;
+        *h = {key, pitch, selected_};
+        s.keys_for_track(selected_, pitch, velocity);
+        if (s.track_transport.taking() || (transport && !overdub_) || (!transport && page_ == Screen::Play)) return;
+        const auto& cursor = s.track_transport.cursor(slot);
+        if (transport && cursor.active != part.selected) { status_ = "DUB needs the edit pattern playing"; return; }
+        if (!s.tracks->content_room()) { status_ = "Project content capacity reached"; return; }
+        const int step = transport ? int(s.track_transport.capture_tick(slot) / LAB_STEP) : step_;
+        cursor_pitch_ = pitch;
+        const int duration = d.kind == TRACK_DRUM ? 1 : length_;
+        s.history.describe(transport ? "Overdub note" : "Edit notes");
+        if (transport) {
+            const auto start = s.track_transport.capture_tick(slot);
+            if (pattern.notes.size() >= track_notes_max) return;
+            pattern.notes.push_back({start, std::min(uint32_t(duration), pattern.duration() - start),
+                                     uint8_t(pitch), uint8_t(velocity)});
+            pattern.prepare();
+            s.track_transport.refresh(*s.tracks, s.seq.project, slot, false);
+        } else if (!pattern.toggle(step, pitch, velocity, duration)) {
+            status_ = "Note capacity reached";
+            return;
         }
+        ++s.seq.revision;
+        if (!transport && !chord_stack_) step_ = std::min(step_ + 1, pattern.steps - 1);
     });
 }
 void TrackViewModel::release(int key) {
@@ -998,6 +998,11 @@ void TrackViewModel::release_all() {
 TrackView TrackViewModel::snapshot() {
     TrackView v;
     v.status = status_;
+    if (scope_ != app::Scope::None) {
+        constexpr const char* scopes[] = {"", "Beat", "Bar", "Pattern"};
+        v.status = std::string("Scope: ") + scopes[static_cast<unsigned>(scope_)];
+        if (range_.end) v.status += " " + musical_position(range_.first) + " - " + musical_position(range_.end);
+    }
     if (confirming()) { dialog_view(v); return v; }
     if (browsing()) {
         const auto& list = instrument::lv2_catalog();
@@ -1034,11 +1039,8 @@ TrackView TrackViewModel::snapshot() {
         const auto& track = settings.tracks[slot];
         const auto& pattern = *part.find(part.selected);
         const auto& cursor = s.track_transport.cursor(slot);
-        const auto pages = track_pages(part);
-        const int page = std::find(pages.begin(), pages.end(), page_) - pages.begin();
         v.title = std::to_string(lab_track_position(&settings, slot) + 1) + "/" +
-                  std::to_string(settings.track_count) + " " + track.name + "  " + page_name(page_) +
-                  " " + std::to_string(page + 1) + "/" + std::to_string(pages.size());
+                  std::to_string(settings.track_count) + " " + track.name + "  " + page_name(page_);
         v.rows[0] = "Edit " + pattern.name + " (" + std::to_string(pattern.steps) + ")  " +
                     (s.playing() ? "PLAY" : "STOP") + (s.history.dirty() || s.sample_pending() ? " *" : "");
         v.rows[1] = "Play " + (cursor.pattern ? cursor.pattern->name + " @" + std::to_string(cursor.step + 1) : "-") +
@@ -1046,32 +1048,32 @@ TrackView TrackViewModel::snapshot() {
                     (s.track_transport.taking() ? " REC" : s.track_transport.pending_take() ? " TAKE QUEUED" : "");
         if (naming()) {
             v.rows[2] = prompt_ == Prompt::Sample ? "Sample file path" : "Enter name";
-            v.rows[3] = typed_.substr(typed_.size() > 40 ? typed_.size() - 40 : 0) + "_";
+            auto text = typed_;
+            const auto caret = std::min(text_cursor_, text.size());
+            text.insert(caret, 1, '_');
+            v.rows[3] = text.substr(caret > 38 ? caret - 38 : 0, 40);
             v.rows[4] = "Enter accepts   Esc cancels";
             if (prompt_ == Prompt::Synth || prompt_ == Prompt::Drum || prompt_ == Prompt::Midi)
                 v.rows[5] = std::string("Tab capture  ") + (new_quantized_ ? "Quantized" : "Unquantized");
             return;
         }
         if (help_) {
-            v.rows = {
-                zero_keys::label("tracks.undo", "Ctrl+Z") + " Undo  " + s.history.label(false),
-                zero_keys::label("tracks.redo", "Ctrl+Y") + " Redo  " + s.history.label(true),
-                zero_keys::label("tracks.copy", "Ctrl+C") + " Copy  " + zero_keys::label("tracks.paste", "Ctrl+V") +
-                    " Paste   " + typed_clipboard_.label(),
-                "Ctrl+B Patterns  Q quantize  C clear",
-                "Patterns: U notes, W automation, O/I size",
-                "Ctrl+I instrument  Ctrl+L controls",
-                "Ctrl+Shift+Y mixer  Ctrl+U setup"};
+            v.rows = {"P Q A E R L    Track ribbon", "T I S W O U    Global views",
+                      "F Z X C steer    K B N M adjust", "G GO   V scope   0 DUB / TAKE",
+                      "Shift KEYB    Alt PERF", "Ctrl+Esc panic    Hold Esc to quit", "Esc returns"};
             return;
         }
         switch (page_) {
-            case TrackPage::Sequencer: {
+            case Screen::Seq: {
+                if (follow_ && cursor.active == pattern.id && cursor.step >= 0) step_ = cursor.step;
                 v.rows[2] = "Step " + std::to_string(step_ + 1) + "  Bar " + std::to_string(step_ / 16 + 1) +
                             "  " + std::to_string(settings.bpm) + " BPM";
-                v.rows[4] = live_ ? "LIVE: Z..P plays  Enter edits" : "Z..P notes | H copy J paste | Enter live";
-                v.rows[5] = "A/D step  S bar  Ctrl+Enter audition here";
-                v.rows[6] = std::string(field_ ? "F Duration " : "F Velocity ") +
-                            std::to_string(field_ ? length_ / (LAB_STEP / 4) : velocity_) + "   7/8 adjust";
+                v.rows[4] = part.engine.type == TrackType::Drums ? "DRUM SEQ" :
+                    part.voice == VoiceMode::Mono ? "MONO SEQ" : "POLY SEQ";
+                constexpr const char* properties[] = {"GATE", "VEL", "PITCH", "MICRO", "LEN", "REP", "VAL", "PAN", "LVL"};
+                v.rows[5] = std::string("[") + properties[static_cast<int>(prop_target_)] + "]  " +
+                            (overdub_ ? "DUB " : "") + (accent_ ? "ACC " : "") + (chord_stack_ ? "STACK" : "");
+                v.rows[6] = "4 MOD   5 QNT   6 PRP   7 FLW   8 TLS";
                 v.grid = true;
                 const auto base = unsigned(step_ / 16) * LAB_BAR;
                 auto event = std::lower_bound(pattern.events.begin(), pattern.events.end(), base,
@@ -1083,7 +1085,7 @@ TrackView TrackViewModel::snapshot() {
                     v.sounding = cursor.step % 16;
                 break;
             }
-            case TrackPage::Automation: {
+            case Screen::Auto: {
                 const auto count = s.control_count(slot);
                 if (!count) { v.rows[2] = "No controls"; break; }
                 parameter_ = std::min(parameter_, int(count) - 1);
@@ -1091,12 +1093,12 @@ TrackView TrackViewModel::snapshot() {
                 v.rows[3] = s.control_available(slot, parameter_) ? "No point" : "Control unavailable";
                 for (auto point : pattern.points) if (point.tick / LAB_STEP == unsigned(step_) && point.parameter == parameter_)
                     v.rows[3] = s.control_available(slot, parameter_) ? s.control_text(slot, parameter_, point.value) : std::to_string(point.value);
-                v.rows[4] = "A/D step  S bar  Alt+A/D jump 128";
-                v.rows[5] = "G parameter  H add  7/8 value";
-                v.rows[6] = "Backspace removes  Ctrl+W live write";
+                v.rows[4] = "Z/C step  3/9 bar";
+                v.rows[5] = "F/X parameter  K/B/N/M value";
+                v.rows[6] = "5 WRT  6 LRP  Backspace removes";
                 break;
             }
-            case TrackPage::Controls: {
+            case Screen::RouteFx: {
                 const auto count = s.control_count(slot);
                 if (!count) { v.rows[2] = "No controls"; break; }
                 parameter_ = std::min(parameter_, int(count) - 1);
@@ -1107,39 +1109,30 @@ TrackView TrackViewModel::snapshot() {
                 v.rows[4] = "Bank " + std::to_string(s.bank(slot) + 1) +
                     (s.control_cc(slot, parameter_) ? "  CC " + std::to_string(s.control_cc(slot, parameter_) - 1) : "  CC unassigned") +
                     (s.writing() ? "  WRITE" : "");
-                v.rows[5] = "A/D control K/L bank 7/8 value";
-                v.rows[6] = "H learn Backspace clear R reset";
+                v.rows[5] = "Z/C control  K/B/N/M value";
+                v.rows[6] = "Tab controls / routing";
                 if (*s.parameter_status()) v.status = s.parameter_status();
                 break;
             }
-            case TrackPage::Mixer:
-                v.rows[2] = std::string(field_ == 0 ? "> " : "  ") + "Level " + std::to_string(track.level);
-                v.rows[3] = std::string(field_ == 1 ? "> " : "  ") + "Pan " + std::to_string(track.pan);
+            case Screen::Mixer:
+                v.rows[2] = std::string(mixer_prop_ == PropTarget::Level ? "> " : "  ") + "Level " + std::to_string(track.level);
+                v.rows[3] = std::string(mixer_prop_ == PropTarget::Pan ? "> " : "  ") + "Pan " + std::to_string(track.pan);
                 v.rows[4] = std::string(field_ == 2 ? "> " : "  ") + "Swing " + std::to_string(track.swing ? track.swing : settings.swing);
-                v.rows[5] = "F field 7/8 value Ctrl+G/H mute/solo";
+                v.rows[5] = "F/X PAN/LVL  4 Mute  5 Solo";
                 break;
-            case TrackPage::Patterns:
+            case Screen::Pat:
+                if (second_pane_) {
+                    v.rows[2] = "Chain entries " + std::to_string(part.chain.size());
+                    v.rows[3] = part.use_chain ? "Launch: Chain" : "Launch: Single pattern";
+                    break;
+                }
                 v.rows[2] = std::string(pattern.quantized ? "Quantized" : "Unquantized") +
                     (pattern.straight_time ? " capture  Fixed timing" : " capture  Track swing");
-                v.rows[3] = "A/D select    Enter launch/queue";
-                v.rows[4] = "N new J copy R rename K/L move";
-                v.rows[5] = "Q quantize C clear U notes W auto/CC";
-                v.rows[6] = "O double I halve B trim Del  T capture";
+                v.rows[3] = "Z/C select    Enter launch/queue";
+                v.rows[4] = "4 NEW  5 DUP  6 HALVE";
+                v.rows[5] = "7 CHN  8 CLR";
                 break;
-            case TrackPage::Chain:
-                if (part.chain.empty()) v.rows[2] = "Empty chain";
-                else {
-                    const int n = std::min(chain_, int(part.chain.size()) - 1);
-                    const auto& entry = part.chain[n];
-                    v.rows[2] = std::to_string(n + 1) + "/" + std::to_string(part.chain.size()) + " " +
-                                part.find(entry.pattern)->name + " x" + std::to_string(entry.repeats);
-                }
-                v.rows[3] = part.use_chain ? "Launch: Chain" : "Launch: Single pattern";
-                v.rows[4] = "H append G replace with Edit pattern";
-                v.rows[5] = "A/D entry  7/8 repeats  K/L move";
-                v.rows[6] = "Enter toggle launch  Backspace delete";
-                break;
-            case TrackPage::Song:
+            case Screen::Song:
                 v.rows[2] = std::string(p.song ? "Song" : "Pattern") + " mode  " + (p.loop ? "Loop" : "Once") +
                             (s.track_transport.section() >= 0 ? "   Playing " + std::to_string(s.track_transport.section() + 1) : "");
                 if (!p.sections.empty()) {
@@ -1151,15 +1144,27 @@ TrackView TrackViewModel::snapshot() {
                         v.rows[4] = std::string("Track: ") + assignment_name(a.mode) +
                             (a.pattern ? " " + part.find(a.pattern)->name : "");
                 }
-                v.rows[5] = std::string("A/D H add G assign F ") + (field_ ? "repeats" : "length") + " 7/8";
-                v.rows[6] = "P mode Y loop Enter start Ctrl+R WAV";
+                v.rows[5] = std::string("Z/C section  F/X ") + (field_ ? "repeats" : "length") + " 7/8";
+                v.rows[6] = "6 MOD  7 LOOP  8 WAV";
                 break;
-            case TrackPage::Files:
+            case Screen::Play:
+                v.rows[2] = "A..K / Q..I notes or pads";
+                v.rows[3] = "Octave " + std::to_string(octave_) + "  Velocity " + std::to_string(velocity_);
+                break;
+            case Screen::TimeDrawer:
+                v.rows[2] = std::to_string(settings.bpm) + " BPM";
+                v.rows[3] = std::string("Metronome ") + (metronome_ ? "ON" : "OFF");
+                v.rows[4] = std::string("Count-in ") + (count_in_ ? "ON" : "OFF");
+                v.rows[5] = launch_quantize_ == LaunchQuantize::Imm ? "Launch IMM" :
+                    launch_quantize_ == LaunchQuantize::Beat ? "Launch Beat" : "Launch Bar";
+                v.rows[6] = "4 TAP  5 MTR  6 CNT  7 QNT";
+                break;
+            case Screen::Setup:
+                v.rows[2] = "4 Theme";
+                break;
+            case Screen::Files:
                 v.rows[2] = name_.empty() ? "Untitled track project" : name_;
-                v.rows[3] = "2 Save As   3 Open by name";
-                v.rows[4] = "G Odd song  D Dense  L Sparse 1024";
-                v.rows[5] = "N New  I MC-101  V Mixed LV2";
-                v.rows[6] = "Ctrl+Shift+T compatibility (v5)";
+                v.rows[3] = "4 Load   5 Save   6 New   7 WAV";
                 break;
             default: {
                 const auto& d = s.descriptor(slot);
@@ -1172,9 +1177,9 @@ TrackView TrackViewModel::snapshot() {
                     v.rows[3] = "RX " + std::to_string(track.channel) + (part.voice == VoiceMode::Mono ? "  Mono retrigger" : "  Poly") +
                         (s.plugin_error(slot).empty() ? "" : "  Unavailable");
                     if (!s.plugin_error(slot).empty()) v.status = s.plugin_error(slot);
-                    v.rows[4] = "7/8 RX   V Mono/Poly   Z reset/retry";
-                    v.rows[5] = "P add LV2   B assign   U sample file";
-                    v.rows[6] = "R rename K/L move X type";
+                    v.rows[4] = "K/B/N/M RX   5 Voice";
+                    v.rows[5] = "4 Assign   7 Sample file";
+                    v.rows[6] = "8 Routing";
                     break;
                 }
                 if (part.engine.type == TrackType::Midi) {
@@ -1190,9 +1195,9 @@ TrackView TrackViewModel::snapshot() {
                         "Pan " + std::to_string(track.pan), "Voices " + std::to_string(track.voices), patch ? patch->name : d.name};
                     v.rows[3] = info[field_ % 5];
                 }
-                v.rows[4] = "F field  7/8 value   V Mono/Poly";
+                v.rows[4] = "F/X field   K/B/N/M value";
                 v.rows[5] = "P add LV2  B assign LV2  X type";
-                v.rows[6] = "N synth D drum M MIDI R rename";
+                v.rows[6] = "Backspace deletes track";
                 break;
             }
         }

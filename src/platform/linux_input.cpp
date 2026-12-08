@@ -289,6 +289,7 @@ KeyboardEvent evdev_keyboard_event(const EvdevKeypad& keypad, uint16_t code, boo
         case KEY_LEFTSHIFT: case KEY_RIGHTSHIFT: event.mod_key = ModKey::Shift; break;
         case KEY_LEFTALT: case KEY_RIGHTALT: event.mod_key = ModKey::Alt; break;
         case KEY_LEFTCTRL: case KEY_RIGHTCTRL: event.mod_key = ModKey::Ctrl; break;
+        case KEY_FN: event.mod_key = ModKey::Fn; break;
         case 383: if (keypad.cardputer) event.mod_key = ModKey::Sym; break;
         default: break;
     }

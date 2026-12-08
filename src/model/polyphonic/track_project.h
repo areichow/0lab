@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "project.h"
+#include "track_screen.h"
 #include "../../instrument/lv2_host.h"
 #include <array>
 #include <optional>
@@ -22,7 +23,9 @@ constexpr int track_content_max = 262144;
 
 enum class TrackType { Synth, Drums, Midi, Plugin };
 enum class VoiceMode { Poly, Mono };
-enum class TrackPage { Sequencer, Automation, Patterns, Chain, Instrument, Routing, Plugin, Controls, Mixer, Song, Files };
+enum class SeqViewMode { Poly, Mono, Drum };
+enum class PropTarget { Gate, Velocity, Pitch, Micro, Length, Repeats, Value, Pan, Level };
+enum class LaunchQuantize { Imm, Beat, Bar };
 struct EngineAssignment {
     TrackType type = TrackType::Synth;
     std::string plugin_uri;
@@ -124,6 +127,10 @@ struct TrackProject {
 struct PatternRange {
     uint32_t first = 0, end = 0;
     bool notes = true, automation = true;
+    uint8_t low_pitch = 0, high_pitch = 127;
+    bool contains(const TrackNote& note) const {
+        return contains(note.start) && note.pitch >= low_pitch && note.pitch <= high_pitch;
+    }
     bool contains(uint32_t tick) const { return tick >= first && tick < end; }
 };
 struct PatternCounts { size_t notes = 0, automation = 0; };
@@ -140,7 +147,6 @@ PatternCounts pattern_counts(const TrackPattern&, PatternRange);
 const char* edit_pattern(TrackPattern&, PatternAction, size_t room, int track_swing,
                          PatternRange = {}, QuantizeOptions = {}, int length = 0);
 TrackType track_type(const LabTrack&);
-std::vector<TrackPage> track_pages(const TrackPart&);
 bool track_name_valid(const std::string&);
 TrackProject track_project_blank(const LabProject&);
 TrackProject track_project_example(LabProject&, bool dense = false, bool sparse_long = false);

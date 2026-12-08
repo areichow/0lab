@@ -58,6 +58,57 @@ int main(int argc, char** argv) {
         p = track_project_example(settings, true);
     }
 
+    // V2 launch quantization leaves the edit pattern selected and switches
+    // the transport at the next beat/bar, even inside a long pattern.
+    for (const auto quantize : {LaunchQuantize::Imm, LaunchQuantize::Beat, LaunchQuantize::Bar}) {
+        LabProject timing{};
+        lab_project_init(&timing);
+        timing.swing = 50;
+        auto project = track_project_blank(timing);
+        auto& part = project.parts[0];
+        const auto original = part.launch;
+        assert(part.find(original)->resize(64, false));
+        const auto destination = project.create(part.owner, "Next", 16);
+        part.selected = original;
+        std::vector<Hit> played;
+        TrackTransport transport(&played, output);
+        assert(transport.start(project, timing, 0));
+        transport.advance(project, timing, LAB_STEP);
+        assert(transport.queue(project, 0, destination, quantize));
+        if (quantize != LaunchQuantize::Imm) {
+            const auto boundary = quantize == LaunchQuantize::Beat ? unsigned(PHRASE_BEAT) : unsigned(LAB_BAR);
+            transport.advance(project, timing, boundary - 1);
+            assert(transport.cursor(0).active == original);
+            transport.advance(project, timing, boundary);
+            assert(transport.cursor(0).origin == unsigned(boundary));
+        }
+        assert(transport.cursor(0).active == destination);
+        assert(part.selected == original && part.launch == original);
+    }
+
+    {
+        LabProject timing{};
+        lab_project_init(&timing);
+        auto project = track_project_blank(timing);
+        auto& part = project.parts[0];
+        std::vector<Hit> played;
+        TrackTransport transport(&played, output);
+        assert(transport.arm(project, 0, part.selected, LAB_BAR));
+        assert(transport.start(project, timing, 0));
+        transport.advance(project, timing, LAB_STEP);
+        transport.live(project, 0, TrackTransport::Keyboard, 60, 90);
+        transport.live(project, 0, TrackTransport::Keyboard, 60, 0);
+        transport.advance(project, timing, LAB_BAR + LAB_STEP);
+        transport.live(project, 0, TrackTransport::Keyboard, 64, 90);
+        transport.live(project, 0, TrackTransport::Keyboard, 64, 0);
+        transport.advance(project, timing, 2 * LAB_BAR);
+        assert(transport.pending_take() && !transport.commit_take(project));
+        transport.advance(project, timing, 3 * LAB_BAR);
+        assert(transport.take_published());
+        assert(part.find(part.selected)->notes.size() == 1);
+        assert(part.find(part.selected)->notes.front().pitch == 64);
+    }
+
     // Expressive capture preserves both edges of overlapping attacks and the
     // insertion order of controller events delivered on the same render block.
     for (const int swing : {50, 65}) {

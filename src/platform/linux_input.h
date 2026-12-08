@@ -9,6 +9,11 @@
 namespace platform {
 
 constexpr size_t kNavKeyCount = 5;
+static_assert(kKeyUp == LV_KEY_UP && kKeyDown == LV_KEY_DOWN &&
+              kKeyLeft == LV_KEY_LEFT && kKeyRight == LV_KEY_RIGHT &&
+              kKeyEscape == LV_KEY_ESC && kKeyDelete == LV_KEY_DEL &&
+              kKeyBackspace == LV_KEY_BACKSPACE && kKeyEnter == LV_KEY_ENTER &&
+              kKeyTab == LV_KEY_NEXT && kKeyBackTab == LV_KEY_PREV);
 using KeyboardListener = void (*)(const KeyboardEvent& event, void* user_data);
 
 void set_keyboard_listener(KeyboardListener listener, void* user_data);
