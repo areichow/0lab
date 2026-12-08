@@ -271,7 +271,7 @@ def run(trial, master):
         trial.card(2)
         trial.keys("f", "8")  # Kit -> Kick tune.
         trial.card(1)
-        trial.keys("g", "h", *("8" for _ in range(10)), "d", "h", "backspace", "return", "h", *("7" for _ in range(5)))
+        trial.keys("g", "h", *("8" for _ in range(10)), "d", "h", "backspace", "h", *("7" for _ in range(5)))
         trial.keys("Ctrl+e", "space", "Ctrl+r")
         for engine in range(3):
             for i in range(32):
