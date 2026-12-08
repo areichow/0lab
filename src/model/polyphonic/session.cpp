@@ -99,6 +99,7 @@ void PolyphonicSession::track_output(void* context, LabSound event, int t, int i
             self.parameters(t, self.track_transport.cursor(t).step);
         if (event == LAB_ATTACK) self.activity_until_[t] = self.frame_ + 6615;
         if (event == LAB_ATTACK || event == LAB_RELEASE) plugin->note(item, velocity);
+        if (event == LAB_CC) plugin->cc(item, velocity);
         return;
     }
     if (event == LAB_ATTACK) {
@@ -363,9 +364,30 @@ void PolyphonicSession::prepare_realtime() {
     if (tracks) {
         for (unsigned i = 0; i < track_write_count_; ++i) {
             const auto point = track_writes_[i];
-            update_player_point(point.slot, point.pattern, point.step, point.index, point.value);
+            update_player_point(point.slot, point.pattern, point.tick, point.index, point.value);
         }
         track_write_count_ = 0;
+        track_transport.commit_take(*tracks);
+        if (track_transport.take_published()) {
+            history.describe("Recorded take");
+            ++take_serial;
+            ++seq.revision;
+        }
+        if (sample_pending() && std::chrono::steady_clock::now() >= sample_poll_) {
+            sample_poll_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
+            auto& state = tracks->parts[sample_slot_].plugin_state;
+            std::string error;
+            if (capture_plugin_state(sample_slot_, state, error)) {
+                sample_slot_ = -1;
+                parameter_status_ = "Sample ready";
+                history.describe("Load LV2 sample");
+                ++seq.revision;
+            } else if (error.find("pending") == std::string::npos && error.find("Isolated") == std::string::npos) {
+                sample_slot_ = -1;
+                parameter_status_ = "Could not capture LV2 sample state";
+            }
+        }
+        history.collect(*this);
         return;
     }
     if (!write_automation_) return;
@@ -628,7 +650,7 @@ bool PolyphonicSession::replace_plugin(int t, const std::string& uri, bool disca
 }
 
 bool PolyphonicSession::reset_plugin_state(int t, std::string& error) {
-    if (!is_plugin(t) || playing() || track_transport.pending_take() || track_transport.taking()) {
+    if (!is_plugin(t) || playing() || track_transport.pending_take() || track_transport.taking() || sample_pending()) {
         error = "Stop before resetting LV2 state";
         return false;
     }
@@ -651,16 +673,23 @@ bool PolyphonicSession::reset_plugin_state(int t, std::string& error) {
 
 bool PolyphonicSession::plugin_sample(int t, const std::filesystem::path& path, std::string& error) {
     if (!is_plugin(t) || !plugins_[t].instance) { error = "LV2 instrument unavailable"; return false; }
-    if (!plugins_[t].instance->sample(path, error)) return false;
-    ++seq.revision;
+    if (sample_pending()) { error = "Wait for the current sample load"; return false; }
+    auto& state = tracks->parts[t].plugin_state;
+    if (!capture_plugin_state(t, state, error) || !plugins_[t].instance->sample(path, error)) return false;
+    history.save_state(*this);
+    sample_slot_ = t;
+    sample_poll_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
     return true;
 }
 
+bool PolyphonicSession::capture_plugin_state(int t, instrument::Lv2State& state, std::string& error) {
+    auto& slot = plugins_[t];
+    return !slot.instance || slot.instance->failed() || slot.instance->save(state, error);
+}
+
 bool PolyphonicSession::save_plugin_states(TrackProject& copy, std::string& error) {
-    for (int t = 0; t < LAB_TRACKS; ++t) {
-        auto& slot = plugins_[t];
-        if (slot.instance && !slot.instance->failed() && !slot.instance->save(copy.parts[t].plugin_state, error)) return false;
-    }
+    for (int t = 0; t < LAB_TRACKS; ++t)
+        if (!capture_plugin_state(t, copy.parts[t].plugin_state, error)) return false;
     for (int t = 0; t < LAB_TRACKS; ++t) if (is_plugin(t))
         tracks->parts[t].plugin_state = copy.parts[t].plugin_state;
     return true;
@@ -754,40 +783,42 @@ bool PolyphonicSession::pattern_control(int t, PatternId id, int step, int index
             const auto& d = descriptor(t).parameters[index];
             *value = lab_clamp(int(*value), d.minimum, d.maximum);
         }
-        if (!tracks->content_room() && std::none_of(pattern->points.begin(), pattern->points.end(), [&](auto p) {
-            return p.step == step && p.parameter == index;
-        })) return false;
     }
-    if (!pattern->point(step, index, value)) return false;
+    if (step < 0 || step >= pattern->steps) return false;
+    uint32_t tick = unsigned(step) * LAB_STEP;
+    for (auto point : pattern->points)
+        if (point.tick / LAB_STEP == unsigned(step) && point.parameter == index) tick = std::max(tick, point.tick);
+    if (value && !tracks->content_room() && std::none_of(pattern->points.begin(), pattern->points.end(),
+        [&](auto point) { return point.tick == tick && point.parameter == index; })) return false;
+    if (!pattern->point_at(tick, index, value)) return false;
     ++seq.revision;
     return true;
 }
 
-void PolyphonicSession::update_player_point(int t, PatternId id, int step, int index, float value) {
-    if (!pattern_control(t, id, step, index, value)) {
+void PolyphonicSession::update_player_point(int t, PatternId id, uint32_t tick, int index, float value) {
+    auto* pattern = tracks->parts[t].find(id);
+    if (!pattern || track_transport.pending_take() ||
+        (!tracks->content_room() && std::none_of(pattern->points.begin(), pattern->points.end(), [&](auto p) {
+            return p.tick == tick && p.parameter == index;
+        })) || !pattern->point_at(tick, index, value)) {
         parameter_status_ = "Automation point could not be stored";
         return;
     }
-    auto& c = track_transport.cursor(t);
-    if (c.active != id || !c.pattern || c.step < step) return;
-    const auto& track = seq.project.tracks[t];
-    const double now = track_transport.position();
-    const int swing = track.swing ? track.swing : seq.project.swing;
-    const auto& events = c.pattern->events;
-    c.event = std::upper_bound(events.begin(), events.end(), now,
-        [&](double tick, const auto& e) { return tick < phrase_warp(c.origin + e.tick, swing); }) - events.begin();
-    if (c.step != step) return;
-    c.automation[index] = value;
-    c.has_automation.set(index);
-    c.automation_dirty = true;
+    ++seq.revision;
+    if (track_transport.cursor(t).active == id) track_transport.refresh(*tracks, seq.project, t, false);
 }
-
 bool PolyphonicSession::set_control(int t, int index, float value) {
     if (!control_available(t, index) || !std::isfinite(value)) return false;
     if (!tracks) return set_parameter(t, index, int(value));
     auto& cursor = track_transport.cursor(t);
     const auto* plugin = plugin_parameter(t, index);
     value = plugin ? plugin->clamp(value) : control_adjust(t, index, value, 0);
+    if (control_available(t, index, true) && track_transport.record_point(t, index, value)) {
+        cursor.automation[index] = value;
+        cursor.has_automation.set(index);
+        cursor.automation_dirty = true;
+        return true;
+    }
     if (write_automation_) {
         if (!playing() || !cursor.pattern) { parameter_status_ = "Play before writing"; return false; }
         if (!control_available(t, index, true)) { parameter_status_ = "Control cannot be automated"; return false; }
@@ -796,7 +827,7 @@ bool PolyphonicSession::set_control(int t, int index, float value) {
             parameter_status_ = "Automation write queue unavailable";
             return false;
         }
-        track_writes_[track_write_count_++] = {t, cursor.active, cursor.step, index, value};
+        track_writes_[track_write_count_++] = {t, cursor.active, track_transport.capture_tick(t), index, value};
         cursor.automation[index] = value;
         cursor.has_automation.set(index);
         cursor.automation_dirty = true;
@@ -821,29 +852,93 @@ bool PolyphonicSession::set_control(int t, int index, float value) {
 bool PolyphonicSession::install(const LabProject& settings) {
     if (!install_settings(settings)) return false;
     for (auto& plugin : plugins_) plugin = {};
+    sample_slot_ = -1;
+    history.reset(*this, true);
     return true;
 }
 
-bool PolyphonicSession::install_tracks(const LabProject& settings, TrackProject project, bool reuse, int required_plugin) {
+bool PolyphonicSession::install_tracks(const LabProject& settings, TrackProject project, bool reuse, int required_plugin,
+                                       bool restore_state) {
+    if (sample_pending() && reuse) return false;
     if (!project.valid(settings)) return false;
     std::array<PluginSlot, LAB_TRACKS> staged;
     std::bitset<LAB_TRACKS> retained;
     for (int t = 0; t < LAB_TRACKS; ++t) {
         auto& part = project.parts[t];
         if (part.engine.type != TrackType::Plugin) continue;
-        if (reuse && t != required_plugin && is_plugin(t) && tracks->parts[t].engine.plugin_uri == part.engine.plugin_uri) {
-            retained.set(t);
-            continue;
+        if (reuse && t != required_plugin && is_plugin(t) && tracks->parts[t].owner == part.owner &&
+            tracks->parts[t].engine.plugin_uri == part.engine.plugin_uri) {
+            const auto& old = tracks->parts[t].plugin_state;
+            if (!restore_state || old == part.plugin_state) {
+                retained.set(t);
+                continue;
+            }
         }
         staged[t] = prepare_plugin(part);
-        if (t == required_plugin && !staged[t].instance) return false;
+        if (!staged[t].instance) {
+            const auto* descriptor = instrument::lv2_plugin(part.engine.plugin_uri);
+            if (t == required_plugin || (restore_state && descriptor && descriptor->unavailable.empty())) return false;
+        }
     }
     project.prepare();
     auto prepared = std::make_unique<TrackProject>(std::move(project));
     if (!install_settings(settings)) return false;
     tracks = std::move(prepared);
+    sample_slot_ = -1;
     for (int t = 0; t < LAB_TRACKS; ++t) if (!retained[t]) plugins_[t] = std::move(staged[t]);
     for (auto& state : parameters_) state.step = -2;
+    return true;
+}
+
+bool PolyphonicSession::edit_track_pattern(TrackId owner, PatternId id, PatternAction action,
+                                           std::string& status, PatternRange range, QuantizeOptions options, int length) {
+    const int slot = lab_track_find(&seq.project, owner);
+    if (!tracks || slot < 0) return false;
+    auto* pattern = tracks->parts[slot].find(id);
+    if (!pattern || track_transport.taking() || track_transport.pending_take()) {
+        status = "Finish or cancel the take first"; return false;
+    }
+    if (playing() && action != PatternAction::Clear && action != PatternAction::Quantize) {
+        status = "Stop before resizing a pattern"; return false;
+    }
+    int swing = seq.project.tracks[slot].swing;
+    if (!swing) swing = seq.project.swing;
+    auto candidate = *pattern;
+    if (const auto* error = edit_pattern(candidate, action, tracks->content_room(), swing, range, options, length)) {
+        status = error; return false;
+    }
+    if (candidate.steps == pattern->steps && candidate.straight_time == pattern->straight_time &&
+        candidate.notes == pattern->notes && candidate.points == pattern->points) {
+        status = "Pattern unchanged";
+        return true;
+    }
+    *pattern = std::move(candidate);
+    switch (action) {
+    case PatternAction::Clear: status = "Clear pattern"; break;
+    case PatternAction::Double: status = "Double pattern"; break;
+    case PatternAction::Halve: status = "Halve pattern"; break;
+    case PatternAction::Trim: status = "Trim pattern"; break;
+    case PatternAction::Quantize: status = "Quantize pattern"; break;
+    }
+    history.describe(status);
+    ++seq.revision;
+    if (track_transport.cursor(slot).active == id) track_transport.refresh(*tracks, seq.project, slot, true);
+    return true;
+}
+
+bool PolyphonicSession::capture_mode(TrackId owner, PatternId id, bool quantized) {
+    auto* part = tracks ? tracks->find(owner) : nullptr;
+    if (!part || track_transport.taking() || track_transport.pending_take()) return false;
+    if (id) {
+        auto* pattern = part->find(id);
+        if (!pattern || pattern->quantized == quantized) return false;
+        pattern->quantized = quantized;
+    } else {
+        part->quantized = quantized;
+        for (auto& pattern : part->patterns) pattern.quantized = quantized;
+    }
+    history.describe(quantized ? "Quantized capture" : "Unquantized capture");
+    ++seq.revision;
     return true;
 }
 
@@ -871,7 +966,7 @@ bool PolyphonicSession::set_voice_mode(TrackId id, VoiceMode mode) {
 
 bool PolyphonicSession::change_track_type(int slot, EngineId engine, bool discard, const std::string& uri) {
     const auto* descriptor = instrument_descriptor(engine);
-    if (!tracks || playing() || track_transport.pending_take() || track_transport.taking() || !descriptor ||
+    if (!tracks || playing() || track_transport.pending_take() || track_transport.taking() || sample_pending() || !descriptor ||
         slot < 0 || slot >= LAB_TRACKS || !seq.project.tracks[slot].id) return false;
     if (seq.project.tracks[slot].engine == engine && !is_plugin(slot) && uri.empty()) return true;
     auto changed = *tracks;
@@ -960,8 +1055,7 @@ void PolyphonicSession::toggle_transport() {
     seq.playing = false;
     seq.entry = -1;
     transport_output(this, false, -1);
-    track_transport.commit_take(*tracks);
-    if (track_transport.take_published()) ++seq.revision;
+    prepare_realtime();
 }
 
 int PolyphonicSession::add_track(EngineId engine, const char* name, int source) {
@@ -1089,6 +1183,11 @@ void PolyphonicSession::track_midi_byte(uint8_t byte) {
         if (!track.id || track.channel != channel) continue;
         const bool monitor = is_plugin(t) || track.engine != ENGINE_MIDI || (track.monitor && track.output[0] &&
                              std::strcmp(track.output, midi_input_port_.data()));
+        if (kind == 0xb0) {
+            track_transport.record_cc(t, message.first, message.second);
+            if (monitor && message.first < 120 && message.first != 64)
+                track_output(this, LAB_CC, t, message.first, message.second);
+        }
         if (kind == 0x90 || kind == 0x80) {
             int pitch = message.first;
             if (track.kind == TRACK_DRUM) {
@@ -1287,6 +1386,7 @@ void PolyphonicSession::external_event(LabSound event, int t, int item, int velo
         }
         midi_output(track.output, track.id, frame_, 0xb0 | channel, 123, 0);
         break;
+    case LAB_CC: midi_output(track.output, track.id, frame_, 0xb0 | channel, item, velocity); break;
     case LAB_PARAMETERS: parameters(t, item); break;
     case LAB_FREE: output_notes_[t].reset(); reset_external_parameters(t); activity_until_[t] = 0; break;
     default: break;
@@ -1340,7 +1440,6 @@ bool PolyphonicSession::render(int16_t* output, size_t frames, unsigned channels
                     seq.position = seq.anchor + (frame_ - seq.anchor_frame) *
                         (PHRASE_BEAT / (44100.0 * 60)) * seq.project.bpm;
                     const bool ended = track_transport.advance(*tracks, seq.project, seq.position);
-                    if (track_transport.take_published()) ++seq.revision;
                     seq.entry = track_transport.section();
                     if (ended) {
                         seq.playing = false;

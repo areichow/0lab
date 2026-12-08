@@ -45,6 +45,17 @@ struct Lv2Asset {
 struct Lv2State {
     std::vector<Lv2Property> properties;
     std::vector<Lv2Asset> assets;
+    bool operator==(const Lv2State& rhs) const {
+        if (properties.size() != rhs.properties.size() || assets.size() != rhs.assets.size()) return false;
+        for (size_t i = 0; i < properties.size(); ++i) {
+            const auto& a = properties[i];
+            const auto& b = rhs.properties[i];
+            if (a.key != b.key || a.type != b.type || a.flags != b.flags || a.bytes != b.bytes) return false;
+        }
+        for (size_t i = 0; i < assets.size(); ++i)
+            if (assets[i].name != rhs.assets[i].name || assets[i].bytes != rhs.assets[i].bytes) return false;
+        return true;
+    }
 };
 
 struct Lv2Position {
@@ -60,6 +71,7 @@ public:
     const Lv2Plugin& plugin() const;
     void control(unsigned index, float value);
     void note(int pitch, int velocity);
+    void cc(int controller, int value);
     void all_notes_off();
     void run(float* left, float* right, const Lv2Position&);
     bool save(Lv2State&, std::string& error);

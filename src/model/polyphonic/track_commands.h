@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include "track_project.h"
+#include <chrono>
+#include <deque>
+
+namespace model {
+class PolyphonicSession;
+
+class TrackHistory {
+public:
+    void reset(const PolyphonicSession&, bool clean);
+    void collect(const PolyphonicSession&);
+    void describe(std::string label, std::string gesture = {});
+    void save_state(const PolyphonicSession&);
+    bool restore(PolyphonicSession&, bool redo, std::string& message);
+    bool dirty() const;
+    uint64_t token() const;
+    void mark_saved(uint64_t token);
+    std::string label(bool redo) const;
+private:
+    struct Entry {
+        LabProject settings;
+        TrackProject project;
+        std::string label;
+        uint64_t token;
+        size_t bytes;
+        Entry(const PolyphonicSession&, std::string, uint64_t);
+    };
+    void enforce_budget();
+    static constexpr size_t budget = 128 * 1024 * 1024;
+    static constexpr size_t levels = 32;
+    std::deque<Entry> entries_;
+    size_t cursor_ = 0, bytes_ = 0;
+    unsigned revision_ = 0;
+    uint64_t next_ = 1, saved_ = 0;
+    std::string pending_, gesture_, previous_gesture_;
+    std::chrono::steady_clock::time_point last_;
+};
+
+enum class ClipboardKind { Empty, Track, Configuration, Pattern };
+class TrackClipboard {
+public:
+    ClipboardKind kind() const { return kind_; }
+    const char* label() const;
+    bool copy(PolyphonicSession&, int slot, ClipboardKind, std::string& message);
+    bool paste(PolyphonicSession&, int slot, TrackId& selected, std::string& message) const;
+private:
+    ClipboardKind kind_ = ClipboardKind::Empty;
+    LabTrack track_{};
+    TrackPart part_;
+    std::array<uint8_t, AMY_PARAMS> synth_base_{};
+    LabControlBank synth_controls_{};
+    std::array<std::array<uint8_t, DRUM_CONTROLS>, DRUM_KITS> drum_base_{};
+    std::array<LabControlBank, DRUM_KITS> drum_controls_{};
+};
+}

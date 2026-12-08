@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "track_transport.h"
 #include <algorithm>
+#include <cmath>
 
 namespace model {
 void TrackTransport::reconcile(const TrackProject& p, int t, int pitch) {
@@ -10,7 +11,7 @@ void TrackTransport::reconcile(const TrackProject& p, int t, int pitch) {
         uint64_t newest = 0;
         for (const auto& source : gates.held) for (int key = 0; key < 128; ++key) {
             const auto& held = source[key];
-            if (held.count && held.order > newest) {
+            if ((held.count || (&source == &gates.held[Sequence] && gates.sequence_up[key])) && held.order > newest) {
                 newest = held.order;
                 next = key;
                 velocity = held.velocity;
@@ -22,7 +23,7 @@ void TrackTransport::reconcile(const TrackProject& p, int t, int pitch) {
         if (next >= 0) send_(context_, LAB_ATTACK, t, next, velocity);
         return;
     }
-    int velocity = 0;
+    int velocity = gates.sequence_up[pitch] ? gates.held[Sequence][pitch].velocity : 0;
     for (auto& source : gates.held)
         if (source[pitch].count) velocity = source[pitch].velocity;
     if (gates.sounding[pitch] == (velocity != 0)) return;
@@ -44,6 +45,14 @@ void TrackTransport::set(const TrackProject& p, int t, Source source, int pitch,
 void TrackTransport::clear(const TrackProject& p, int t, Source source) {
     auto& gates = gates_[t];
     if (source == Midi) { gates.pedal = false; gates.sustained.reset(); gates.midi_down.reset(); }
+    if (source == Sequence) {
+        if (gates.sequence_pedal) send_(context_, LAB_CC, t, 64, 0);
+        gates.sequence_pedal = false;
+        for (int pitch = 0; pitch < 128; ++pitch) if (gates.sequence_up[pitch]) {
+            gates.sequence_up.reset(pitch);
+            reconcile(p, t, pitch);
+        }
+    }
     auto& held = gates.held[source];
     if (p.parts[t].voice == VoiceMode::Mono) {
         for (auto& key : held) key.count = 0;
@@ -73,13 +82,7 @@ void TrackTransport::live(const TrackProject& p, int t, Source source, int pitch
         if (take_slot_ == t && !take_armed_ && source != Sequence) take_full_ = true;
         return;
     }
-    if (source == Midi && take_slot_ == t && !take_armed_ && p.parts[t].engine.type != TrackType::Drums) {
-        if (!velocity && gates_[t].pedal && take_held_[Midi - 1][pitch] >= 0) take_pedaled_.set(pitch);
-        else {
-            take_pedaled_.reset(pitch);
-            capture(p, t, source, pitch, velocity);
-        }
-    } else capture(p, t, source, pitch, velocity);
+    capture(p, t, source, pitch, velocity);
     if (!monitor) return;
     if (p.parts[t].engine.type == TrackType::Drums) {
         if (velocity) send_(context_, LAB_ATTACK, t, pitch, velocity);
@@ -98,11 +101,6 @@ void TrackTransport::pedal(const TrackProject& p, int t, bool down) {
     auto& gates = gates_[t];
     gates.pedal = down;
     if (down) return;
-    if (take_slot_ == t && !take_armed_) {
-        for (int pitch = 0; pitch < 128; ++pitch)
-            if (take_pedaled_[pitch]) capture(p, t, Midi, pitch, 0);
-        take_pedaled_.reset();
-    }
     for (int pitch = 0; pitch < 128; ++pitch) if (gates.sustained[pitch]) {
         gates.sustained[pitch] = false;
         if (!gates.midi_down[pitch]) gates.held[Midi][pitch].count = 0;
@@ -143,6 +141,7 @@ bool TrackTransport::start(const TrackProject& p, const LabProject& settings, in
     for (int t = 0; t < LAB_TRACKS; ++t) {
         cursors_[t].queued = 0;
         cursors_[t].chain = -1;
+        cursors_[t].swing_pair = UINT64_MAX;
     }
     assign(p, true);
     return true;
@@ -160,13 +159,13 @@ bool TrackTransport::start_at(const TrackProject& p, const LabProject& settings,
     c.step = step;
     for (; c.event < pattern->events.size() && pattern->events[c.event].tick < tick; ++c.event) {
         const auto& event = pattern->events[c.event];
-        if (event.kind == TrackEvent::Point) {
+        if (event.kind == TrackEvent::Point && event.item < track_cc_base) {
             c.automation[event.item] = event.value;
             c.has_automation.set(event.item);
         }
     }
     const auto& track = settings.tracks[slot];
-    now_ = phrase_warp(tick, track.swing ? track.swing : settings.swing);
+    now_ = phrase_warp(tick, pattern->straight_time ? 50 : track.swing ? track.swing : settings.swing);
     return true;
 }
 
@@ -210,28 +209,52 @@ bool TrackTransport::queue(const TrackProject& p, int t, PatternId id) {
 void TrackTransport::track_until(TrackProject& p, const LabProject& settings, int t, double ticks, bool inclusive) {
     auto& c = cursors_[t];
     const auto& track = settings.tracks[t];
-    const int swing = track.swing ? track.swing : settings.swing;
-    if (t == take_slot_) take_swing_ = swing;
+    const auto pair = uint64_t(ticks / (2 * LAB_STEP));
+    if (c.swing_pair != pair) {
+        c.swing_pair = pair;
+        c.swing = track.swing ? track.swing : settings.swing;
+    }
     const bool audible = lab_sequence_audible(&settings, t);
     const bool drums = p.parts[t].engine.type == TrackType::Drums;
-    const auto due = [&](uint64_t tick) {
-        const double warped = phrase_warp(double(tick), swing);
-        return inclusive ? warped <= ticks : warped < ticks;
-    };
+    auto& gates = gates_[t];
     while (c.pattern) {
         const auto& pattern = *c.pattern;
+        const int swing = pattern.straight_time ? 50 : c.swing;
+        if (t == take_slot_) take_swing_ = swing;
+        const auto due = [&](uint64_t tick) {
+            const double warped = phrase_warp(double(tick), swing);
+            return inclusive ? warped <= ticks : warped < ticks;
+        };
         while (c.event < pattern.events.size()) {
             const auto& e = pattern.events[c.event];
             if (!due(c.origin + e.tick)) break;
             ++c.event;
-            if (e.kind == TrackEvent::Point) {
+            if (e.kind == TrackEvent::Point && e.item >= track_cc_base) {
+                const int cc = e.item - track_cc_base;
+                if (!audible) continue;
+                if (cc == 64 && !drums) {
+                    gates.sequence_pedal = e.value >= 64;
+                    if (!gates.sequence_pedal) {
+                        for (int pitch = 0; pitch < 128; ++pitch) if (gates.sequence_up[pitch]) {
+                            gates.sequence_up.reset(pitch);
+                            reconcile(p, t, pitch);
+                        }
+                    }
+                }
+                send_(context_, LAB_CC, t, cc, int(e.value));
+            } else if (e.kind == TrackEvent::Point) {
                 c.automation[e.item] = e.value;
                 c.has_automation.set(e.item);
                 c.automation_dirty = true;
                 send_(context_, LAB_PARAMETERS, t, int(e.tick / LAB_STEP), 0);
             } else if (!drums) {
-                if (e.kind == TrackEvent::Release || audible)
+                if (e.kind == TrackEvent::Release && gates.sequence_pedal) {
+                    auto& hold = gates.held[Sequence][e.item];
+                    if (hold.count && !--hold.count) gates.sequence_up.set(e.item);
+                } else if (e.kind == TrackEvent::Release || audible) {
+                    gates.sequence_up.reset(e.item);
                     set(p, t, Sequence, e.item, int(e.value), true);
+                }
             } else if (e.kind == TrackEvent::Attack && audible) send_(context_, LAB_ATTACK, t, e.item, int(e.value));
         }
         const uint64_t next = c.origin + pattern.duration();
@@ -310,9 +333,11 @@ bool TrackTransport::arm(const TrackProject& p, int slot, PatternId id) {
     const auto* pattern = p.parts[slot].find(id);
     if (!pattern) return false;
     take_.clear();
-    take_pedaled_.reset();
     take_.reserve(track_notes_max);
-    for (auto& notes : take_held_) notes.fill(-1);
+    take_points_.clear();
+    take_points_.reserve(track_points_max);
+    take_held_ = {};
+    take_quantized_ = pattern->quantized;
     take_slot_ = slot;
     take_armed_ = true;
     take_full_ = false;
@@ -320,31 +345,123 @@ bool TrackTransport::arm(const TrackProject& p, int slot, PatternId id) {
     take_length_ = pattern->duration();
     return true;
 }
+uint32_t TrackTransport::take_tick(bool endpoint) const {
+    const auto elapsed = std::clamp(phrase_unwarp(now_, take_swing_) - take_origin_, 0.0, double(take_length_));
+    const auto limit = take_length_ - (endpoint ? 0 : take_quantized_ ? LAB_STEP : 1);
+    const auto tick = take_quantized_ ? std::llround(elapsed / LAB_STEP) * LAB_STEP : std::llround(elapsed);
+    return std::min(uint32_t(tick), limit);
+}
+
+uint32_t TrackTransport::capture_tick(int slot) const {
+    const auto& c = cursors_[slot];
+    const int swing = c.pattern->straight_time ? 50 : c.swing;
+    const double local = std::clamp(phrase_unwarp(now_, swing) - c.origin, 0.0, double(c.pattern->duration() - 1));
+    if (!c.pattern->quantized) return uint32_t(std::llround(local));
+    return std::min(uint32_t(std::llround(local / LAB_STEP)) * LAB_STEP, c.pattern->duration() - LAB_STEP);
+}
+
+bool TrackTransport::record_point(int slot, int parameter, float value) {
+    if (take_slot_ != slot || take_armed_ || !playing_) return false;
+    if (take_points_.size() == track_points_max) take_full_ = true;
+    else take_points_.push_back({take_tick(false), uint16_t(parameter), value});
+    return true;
+}
+
+void TrackTransport::record_cc(int slot, int cc, int value) {
+    if (cc >= 0 && cc < track_cc_end - track_cc_base) record_point(slot, track_cc_base + cc, float(value));
+}
+
 void TrackTransport::capture(const TrackProject& p, int slot, Source source, int pitch, int velocity) {
     if (take_slot_ != slot || take_armed_ || !playing_ || source == Sequence) return;
-    const auto elapsed = uint32_t(std::clamp(phrase_unwarp(now_, take_swing_) - take_origin_, 0.0, double(take_length_ - 1)));
     auto& open = take_held_[source - 1][pitch];
-    if (open >= 0) {
-        auto& n = take_[open];
-        n.duration = std::max(1u, elapsed - n.start);
-        open = -1;
+    if (!velocity) {
+        if (open.first < 0) return;
+        auto& note = take_[open.first];
+        open.first = take_next_[open.first];
+        if (open.first < 0) open.last = -1;
+        const uint32_t minimum = take_quantized_ ? LAB_STEP : 1;
+        note.duration = uint32_t(std::max(int64_t(minimum), int64_t(take_tick(true)) - note.start));
+        return;
     }
-    if (!velocity) return;
     if (take_.size() == track_notes_max) { take_full_ = true; return; }
     const bool drums = p.parts[slot].engine.type == TrackType::Drums;
-    if (!drums) open = int(take_.size());
-    take_.push_back({elapsed, drums ? 1u : 0u, uint8_t(pitch), uint8_t(velocity)});
+    if (!drums) {
+        const int next = int(take_.size());
+        take_next_[next] = -1;
+        if (open.last >= 0) take_next_[open.last] = next;
+        else open.first = next;
+        open.last = next;
+    }
+    take_.push_back({take_tick(false), drums ? 1u : 0u, uint8_t(pitch), uint8_t(velocity)});
 }
 void TrackTransport::finish_take() {
-    if (!take_full_ && !take_.empty()) {
+    if (!take_full_ && (!take_.empty() || !take_points_.empty())) {
         for (auto& n : take_) if (!n.duration) n.duration = take_length_ - n.start;
         take_ready_ = true;
     }
     take_slot_ = -1;
 }
+
+void TrackTransport::refresh(const TrackProject& p, const LabProject& settings, int slot, bool notes) {
+    auto& c = cursors_[slot];
+    if (!playing_ || !c.pattern) return;
+    const int swing = c.pattern->straight_time ? 50 : c.swing;
+    c.has_automation.reset();
+    c.automation_dirty = true;
+    c.event = 0;
+    const auto type = p.parts[slot].engine.type;
+    auto& gates = gates_[slot];
+    const bool rebuild = notes && type != TrackType::Drums;
+    const bool previous_pedal = gates.sequence_pedal;
+    if (rebuild) {
+        gates.sequence_up.reset();
+        gates.sequence_pedal = false;
+        for (auto& hold : gates.held[Sequence]) hold.count = 0;
+    }
+    std::array<int, track_cc_end - track_cc_base> cc;
+    if (notes) cc.fill(-1);
+    const bool audible = lab_sequence_audible(&settings, slot);
+    while (c.event < c.pattern->events.size() &&
+           phrase_warp(c.origin + c.pattern->events[c.event].tick, swing) <= now_) {
+        const auto& event = c.pattern->events[c.event++];
+        if (event.kind == TrackEvent::Point) {
+            if (event.item < track_cc_base) {
+                c.automation[event.item] = event.value;
+                c.has_automation.set(event.item);
+            } else if (notes && audible) {
+                const int index = event.item - track_cc_base;
+                cc[index] = int(event.value);
+                if (rebuild && index == 64) {
+                    gates.sequence_pedal = event.value >= 64;
+                    if (!gates.sequence_pedal) gates.sequence_up.reset();
+                }
+            }
+        } else if (rebuild && audible) {
+            auto& hold = gates.held[Sequence][event.item];
+            if (event.kind == TrackEvent::Attack) {
+                ++hold.count;
+                hold.order = ++order_;
+                hold.velocity = int(event.value);
+                gates.sequence_up.reset(event.item);
+            } else if (hold.count && !--hold.count && gates.sequence_pedal) {
+                gates.sequence_up.set(event.item);
+            }
+        }
+    }
+    if (notes) {
+        if (previous_pedal && cc[64] < 0) cc[64] = 0;
+        for (unsigned index = 0; index < cc.size(); ++index)
+            if (cc[index] >= 0) send_(context_, LAB_CC, slot, index, cc[index]);
+    }
+    if (rebuild) {
+        if (p.parts[slot].voice == VoiceMode::Mono) reconcile(p, slot, 0);
+        else for (int pitch = 0; pitch < 128; ++pitch) reconcile(p, slot, pitch);
+    }
+}
 void TrackTransport::publish_take(TrackPattern& pattern) {
     pattern.notes.swap(replacement_.notes);
     pattern.events.swap(replacement_.events);
+    pattern.points.swap(replacement_.points);
     staged_take_ = false;
     published_take_ = true;
 }
@@ -354,10 +471,17 @@ bool TrackTransport::commit_take(TrackProject& p) {
     for (auto& part : p.parts) if (auto* pattern = part.find(take_pattern_)) {
         if (take_ready_) {
             take_ready_ = false;
-            if (take_length_ != pattern->duration() ||
-                take_.size() > p.content_room() + pattern->notes.size()) return false;
+            if (take_length_ != pattern->duration()) return false;
             replacement_ = *pattern;
-            replacement_.notes.assign(take_.begin(), take_.end());
+            if (!take_.empty()) replacement_.notes = take_;
+            std::bitset<track_cc_end> written;
+            for (auto point : take_points_) written.set(point.parameter);
+            auto& points = replacement_.points;
+            points.erase(std::remove_if(points.begin(), points.end(),
+                [&](auto point) { return written[point.parameter]; }), points.end());
+            points.insert(points.end(), take_points_.begin(), take_points_.end());
+            if (points.size() > track_points_max || points.size() + replacement_.notes.size() >
+                p.content_room() + pattern->notes.size() + pattern->points.size()) return false;
             replacement_.prepare();
             staged_take_ = true;
         }

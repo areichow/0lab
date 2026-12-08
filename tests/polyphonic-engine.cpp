@@ -719,7 +719,68 @@ static void verify_large_project(const char* directory) {
     std::puts("32 interleaved tracks: capacity, oscillator rejection, high-track edit/copy/order/automation/save/render/MIDI/delete passed");
 }
 
+static void track_history_and_clipboard() {
+    using namespace model;
+    LabProject settings{};
+    lab_project_init(&settings);
+    PolyphonicSession session(std::make_unique<Probe>());
+    assert(session.prepare() && session.install_tracks(settings, track_project_blank(settings)));
+    session.history.reset(session, true);
+    const TrackId owner = settings.tracks[0].id;
+    const auto id = session.tracks->parts[0].selected;
+    std::string message;
+    auto edit = [&] {
+        auto& pattern = *session.tracks->parts[0].find(id);
+        assert(pattern.toggle(0, 60, 100, LAB_STEP));
+        ++session.seq.revision;
+        session.history.describe("Edit note");
+        session.prepare_realtime();
+    };
+    assert(!session.history.dirty());
+    edit();
+    assert(session.history.dirty());
+    session.history.mark_saved(session.history.token());
+    assert(!session.history.dirty());
+    assert(session.history.restore(session, false, message) && session.history.dirty());
+    assert(session.tracks->parts[0].find(id)->notes.empty());
+    assert(session.history.restore(session, true, message) && !session.history.dirty());
+    assert(session.tracks->parts[0].find(id)->notes.size() == 1);
+    const auto alt = session.tracks->create(owner, "Second", 5, id);
+    assert(alt && session.tracks->chain_entry(owner, 0, {alt, 2}));
+    session.tracks->sections.push_back({"Section 1", 16, 1, {{owner, SectionMode::Pattern, alt}}});
+    ++session.seq.revision;
+    session.history.describe("Create arrangement");
+    session.prepare_realtime();
+    TrackClipboard clip;
+    assert(clip.copy(session, 0, ClipboardKind::Track, message));
+    assert(session.tracks->remove(owner, alt));
+    ++session.seq.revision;
+    session.history.describe("Delete pattern");
+    session.prepare_realtime();
+    assert(session.tracks->parts[0].chain.empty() && session.tracks->sections[0].assignments.empty());
+    assert(session.history.restore(session, false, message));
+    assert(session.tracks->parts[0].chain.front().pattern == alt && session.tracks->sections[0].assignments[0].pattern == alt);
+    TrackId copied = 0;
+    assert(clip.paste(session, 0, copied, message) && copied != owner);
+    session.history.describe("Paste track");
+    session.prepare_realtime();
+    assert(session.history.label(true).empty());
+    auto& duplicate = *session.tracks->find(copied);
+    assert(duplicate.patterns.size() == 2 && duplicate.chain.front().pattern != alt &&
+           duplicate.find(duplicate.chain.front().pattern));
+    duplicate.patterns[0].notes.clear();
+    assert(session.tracks->parts[0].find(id)->notes.size() == 1);
+    assert(session.tracks->sections[0].assignments.size() == 1);
+    assert(clip.copy(session, 0, ClipboardKind::Configuration, message));
+    assert(session.delete_track(0));
+    session.prepare_realtime();
+    assert(clip.paste(session, 1, copied, message));
+    assert(session.tracks->find(copied)->patterns[0].notes.empty());
+    std::puts("Track history, save tokens, reference restoration and independent clipboard passed");
+}
+
 int main(int argc, char** argv) {
+    track_history_and_clipboard();
     for (const auto* name : {"large-groove", "external-16", "mixed-32"}) {
         LabProject example{};
         const char* error = poly_file_load("assets/projects", name, &example);

@@ -65,12 +65,12 @@ with keyboard:
         trial.keys("ctrl+t", "a", "ctrl+s", *"oddtrack", "return")
         trial.wait(lambda: "Tracks Saved ODDTRACK" in trial.log.read_text(), "v6 save")
         snapshot = project.read_bytes()
-        assert snapshot.startswith(b"ZEROACID TRACKS 7\n")
+        assert snapshot.startswith(b"ZEROACID TRACKS 8\n")
         assert b'"Bass 64"' in snapshot and b'"Chords 128"' in snapshot and b'"Drums 15"' in snapshot
         assert b'"BREAK"' in snapshot or b'"break"' in snapshot
         assert b"chain 4 2" in snapshot
         if options.dense or options.sparse:
-            assert b"point 900 " in snapshot and any(b"point %d " % step in snapshot for step in (256, 512))
+            assert b"point 21600000 " in snapshot and any(b"point %d " % (step * 24000) in snapshot for step in (256, 512))
         trial.keys("ctrl+r")
         started = time.monotonic()
         time.sleep(.7)
@@ -90,7 +90,7 @@ with keyboard:
             trial.wait(trial.recording_ready, "song WAV tail", timeout=24)
         print(f"Song and tail elapsed {time.monotonic() - started:.3f}s", flush=True)
         workflow.profile_rss(trial)
-        trial.keys("ctrl+q", "ctrl+q")
+        trial.keys("ctrl+q", "return")
     trial.capture(next(trial.wavs.glob("*.wav")))
     with trial.launch("track-reopen"):
         trial.enter()
@@ -100,7 +100,7 @@ with keyboard:
         trial.wait(lambda: "Tracks Saved ODDTRACK" in trial.log.read_text(), "v6 resave")
         assert project.read_bytes() == snapshot
         if not options.dense and not options.sparse and not options.midi_output:
-            trial.keys("ctrl+t", "p", "6", "ctrl+e", "ctrl+n", "a", "ctrl+e", "5", "space")
+            trial.keys("ctrl+t", "p", "6", "ctrl+e", "ctrl+n", "a", "ctrl+e", "5", "return", "space")
             if not options.physical_midi:
                 time.sleep(.25)
                 os.write(master, bytes((0x93, 36, 100, 0x83, 36, 0, 0x90, 55, 90, 0x80, 55, 0)))

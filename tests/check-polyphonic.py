@@ -30,6 +30,8 @@ EVENT = struct.Struct("@llHHi")
 
 
 class DesktopKeyboard:
+    repeat_alt = True
+
     def __init__(self, root, source):
         self.path = root / "sdl-input"
         self.library = root / "sdl-input.so"
@@ -54,7 +56,7 @@ class DesktopKeyboard:
             sym = ord(key) if len(key) == 1 else special[key]
             if modifiers == ["alt"]:
                 os.write(self.fd, struct.pack("=IHH", 0x400000e2, mod, 0))
-            for state in ((0, 2, 1) if modifiers == ["alt"] else (0, 1)):
+            for state in ((0, 2, 1) if modifiers == ["alt"] and self.repeat_alt else (0, 1)):
                 os.write(self.fd, struct.pack("=IHH", sym, mod, state))
             if modifiers == ["alt"]:
                 os.write(self.fd, struct.pack("=IHH", 0x400000e2, 0, 1))
@@ -269,7 +271,7 @@ def run(trial, master):
         trial.card(2)
         trial.keys("f", "8")  # Kit -> Kick tune.
         trial.card(1)
-        trial.keys("g", "h", *("8" for _ in range(10)), "d", "h", "backspace", "h", *("7" for _ in range(5)))
+        trial.keys("g", "h", *("8" for _ in range(10)), "d", "h", "backspace", "return", "h", *("7" for _ in range(5)))
         trial.keys("Ctrl+e", "space", "Ctrl+r")
         for engine in range(3):
             for i in range(32):

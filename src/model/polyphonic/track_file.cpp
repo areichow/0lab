@@ -12,7 +12,8 @@
 
 namespace model {
 namespace {
-constexpr char header[] = "ZEROACID TRACKS 7\n";
+constexpr char header[] = "ZEROACID TRACKS 8\n";
+constexpr char lv2_header[] = "ZEROACID TRACKS 7\n";
 constexpr char legacy_header[] = "ZEROACID TRACKS 6\n";
 
 class Reader {
@@ -87,7 +88,7 @@ bool read_plugin(Reader& r, TrackPart& part, size_t& combined_assets) {
     return true;
 }
 
-bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool legacy) {
+bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool legacy, bool expressive) {
     Reader r(file);
     int song, loop;
     if (!r.row("timeline") || !r.fields(p.next_pattern, song, loop) || song < 0 || song > 1 || loop < 0 || loop > 1) return false;
@@ -106,6 +107,7 @@ bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool le
         part.engine.type = static_cast<TrackType>(type);
         part.voice = static_cast<VoiceMode>(voice);
         part.use_chain = chain;
+        if (expressive && (!r.row("capture") || !r.fields(part.quantized))) return false;
         if (!r.row("drum_input") || !r.midi_map(part.drum_input)) return false;
         if (part.engine.type == TrackType::Plugin) {
             if (!legacy && !read_plugin(r, part, asset_bytes)) return false;
@@ -117,6 +119,7 @@ bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool le
             int notes, points;
             if (!r.row("pattern") || !r.fields(pattern.id, pattern.steps, notes, points, std::quoted(pattern.name)) ||
                 notes < 0 || notes > track_notes_max || points < 0 || points > track_points_max) return false;
+            if (expressive && (!r.row("timing") || !r.fields(pattern.quantized, pattern.straight_time))) return false;
             content += notes + points;
             if (content > track_content_max) return false;
             for (int n = 0; n < notes; ++n) {
@@ -129,11 +132,12 @@ bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool le
                 pattern.notes.push_back(note);
             }
             for (int n = 0; n < points; ++n) {
-                int step, parameter;
+                uint32_t tick;
+                int parameter;
                 float value;
-                if (!r.row("point") || !r.fields(step, parameter, value) || step < 0 || step >= track_steps_max ||
-                    parameter < 0 || parameter >= track_parameters_max || !std::isfinite(value)) return false;
-                pattern.points.push_back({uint16_t(step), uint16_t(parameter), value});
+                if (!r.row("point") || !r.fields(tick, parameter, value) || tick >= unsigned(track_steps_max) * (expressive ? LAB_STEP : 1) ||
+                    parameter < 0 || parameter >= (expressive ? track_cc_end : track_parameters_max) || !std::isfinite(value)) return false;
+                pattern.points.push_back({expressive ? tick : tick * LAB_STEP, uint16_t(parameter), value});
             }
             part.patterns.push_back(std::move(pattern));
         }
@@ -181,6 +185,7 @@ bool write_parts(FILE* file, const LabProject& settings, const TrackProject& p) 
         out << "part " << part.owner << ' ' << int(part.engine.type) << ' ' << int(part.voice) << ' '
             << part.selected << ' ' << part.launch << ' ' << part.use_chain << ' ' << part.patterns.size() << ' '
             << part.chain.size() << ' ' << std::quoted(part.engine.plugin_uri) << '\n';
+        out << "capture " << part.quantized << '\n';
         out << "drum_input";
         for (auto input : part.drum_input) out << ' ' << int(input);
         out << '\n';
@@ -204,10 +209,11 @@ bool write_parts(FILE* file, const LabProject& settings, const TrackProject& p) 
         for (const auto& pattern : part.patterns) {
             out << "pattern " << pattern.id << ' ' << pattern.steps << ' ' << pattern.notes.size() << ' '
                 << pattern.points.size() << ' ' << std::quoted(pattern.name) << '\n';
+            out << "timing " << pattern.quantized << ' ' << pattern.straight_time << '\n';
             for (auto n : pattern.notes)
                 out << "note " << n.start << ' ' << n.duration << ' ' << int(n.pitch) << ' ' << int(n.velocity) << '\n';
             for (auto a : pattern.points)
-                out << "point " << a.step << ' ' << int(a.parameter) << ' ' << a.value << '\n';
+                out << "point " << a.tick << ' ' << int(a.parameter) << ' ' << a.value << '\n';
         }
         for (auto e : part.chain) out << "chain " << e.pattern << ' ' << e.repeats << '\n';
     }
@@ -231,8 +237,9 @@ const char* track_file_load(const std::filesystem::path& path, LabProject& setti
     TrackProject timeline;
     if (!std::fgets(first, sizeof first, file.get())) return "Empty track project";
     const bool legacy = !std::strcmp(first, legacy_header);
-    if (!legacy && std::strcmp(first, header)) return "Expected a v6 or v7 track project";
-    if (!lab_read_track_settings(file.get(), &candidate) || !read_parts(file.get(), candidate, timeline, legacy) ||
+    const bool expressive = !std::strcmp(first, header);
+    if (!legacy && !expressive && std::strcmp(first, lv2_header)) return "Expected a v6, v7 or v8 track project";
+    if (!lab_read_track_settings(file.get(), &candidate) || !read_parts(file.get(), candidate, timeline, legacy, expressive) ||
         !timeline.valid(candidate)) return "Invalid track project";
     timeline.prepare();
     if (!lab_project_copy(&settings, &candidate)) return "Out of memory";

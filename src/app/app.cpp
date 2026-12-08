@@ -36,6 +36,7 @@
 
 #if USE_DESKTOP
 #include "desktop_simulator_frame.h"
+#include <SDL.h>
 #endif
 
 #if !USE_DESKTOP
@@ -113,25 +114,27 @@ public:
     }
 
 private:
-    void request_quit() {
-        if (tracks_.mode() ? !tracks_.allow_discard() : !poly_.allow_discard("quit")) {
-            if (!model_.polyphonic())
-                toast_.show("Unsaved project. Repeat Quit to discard", view::widgets::ToastTone::Warning, 3500);
-            return;
-        }
-        if (!quit_groove_confirmed_ && model_.groove_dirty()) {
-            quit_groove_confirmed_ = true;
-            toast_.show("Unsaved Groovebox scene. Repeat Quit to discard", view::widgets::ToastTone::Warning, 3500);
-            return;
-        }
-        model_.request_quit();
+    void finish_quit() {
+        if (!model_.groove_dirty()) { model_.request_quit(); return; }
+        quit_confirmation_ = {[this] { model_.request_quit(); }, "Quit ZeroAcid", "Legacy scene",
+                              "Unsaved scene edits will be lost"};
+        editor_.set_overlay([this](IGfx& gfx) { draw_confirmation(gfx, quit_confirmation_); });
     }
 
-    void change_project() {
+    void request_quit() {
+        if (tracks_.mode()) tracks_.discard_or("Quit ZeroAcid", [this] { finish_quit(); });
+        else if (model_.polyphonic()) poly_.discard_or("Quit ZeroAcid", [this] { finish_quit(); });
+        else finish_quit();
+    }
+
+    void change_project(bool confirmed = false) {
         if (setup_visible_) return;
         if (model_.polyphonic()) {
             if (tracks_.mode()) {
-                if (!tracks_.allow_discard()) return;
+                if (!confirmed) {
+                    tracks_.discard_or("Switch to Legacy", [this] { change_project(true); });
+                    return;
+                }
                 tracks_.release_all();
             } else poly_.suspend();
             model_.activate_polyphonic(false);
@@ -162,10 +165,23 @@ private:
         restore_overlay();
     }
 
+    void draw_confirmation(IGfx& gfx, const viewmodel::Confirmation& modal) {
+        viewmodel::TrackView view;
+        view.title = modal.title;
+        view.rows[0] = modal.target;
+        view.rows[1] = modal.detail;
+        view.confirmation = true;
+        screen::draw_tracks(gfx, view, model_.is_dark_mode());
+    }
+
     void restore_overlay() {
         if (!model_.polyphonic()) { editor_.set_overlay({}); return; }
         editor_.set_overlay([this](IGfx& gfx) {
             if (tracks_.mode()) { screen::draw_tracks(gfx, tracks_.snapshot(), model_.is_dark_mode()); return; }
+            if (poly_.confirming()) {
+                draw_confirmation(gfx, poly_.confirmation());
+                return;
+            }
             const auto view = poly_.snapshot();
             const auto context = screen::polyphonic_context(view.card);
             const auto help = poly_help_ ? hotkeys_.poly_help(context, view.tracks[view.editor.track].kind == TRACK_DRUM) : std::vector<zero_keys::HelpBinding>{};
@@ -186,9 +202,12 @@ private:
         return model_.install_polyphonic(settings);
     }
 
-    void track_workspace() {
+    void track_workspace(bool confirmed = false) {
         if (tracks_.mode()) {
-            if (!tracks_.allow_discard()) return;
+            if (!confirmed) {
+                tracks_.discard_or("Switch to v5 Groovebox", [this] { track_workspace(true); });
+                return;
+            }
             tracks_.release_all();
             if (!app_compatibility()) return;
         } else {
@@ -200,15 +219,47 @@ private:
     }
 
     void track_key(const platform::KeyboardEvent& key, int lower) {
+        if (key.shift && lower == '&') lower = '7';
+        if (key.shift && lower == '*') lower = '8';
         if (key.reset) { tracks_.release_all(); return; }
         if (key.released) { if (lower) tracks_.release(lower); return; }
+        if (tracks_.confirming()) {
+            if (key.ctrl || key.alt || key.meta) return;
+            if (key.key == LV_KEY_ESC && !key.repeat) tracks_.confirm_key("esc");
+            else if (key.key == LV_KEY_ENTER && !key.repeat) tracks_.confirm_key("enter");
+            else if (lower == 'f' || lower == 'g' || lower == '7' || lower == '8') {
+                const char value = lower;
+                if (!key.repeat || lower == '7' || lower == '8') tracks_.confirm_key(std::string_view(&value, 1));
+            }
+            return;
+        }
         if (key.key == platform::kKeyClose || hotkeys_.matches("global.quit", key)) {
             if (!key.repeat) request_quit();
             return;
         }
         if (tracks_.naming()) {
+            if (key.ctrl && !key.alt && !key.meta && !key.shift && !key.repeat) {
+                if (lower == 'c') {
+                    const auto& text = tracks_.copy_text();
+#if USE_DESKTOP
+                    SDL_SetClipboardText(text.c_str());
+#else
+                    (void)text;
+#endif
+                }
+                if (lower == 'v') {
+#if USE_DESKTOP
+                    char* text = SDL_GetClipboardText();
+                    tracks_.paste_text(text ? text : "");
+                    SDL_free(text);
+#else
+                    tracks_.paste_text();
+#endif
+                }
+                return;
+            }
             if (!key.ctrl && !key.alt && !key.meta) tracks_.name_key(key.key == LV_KEY_ESC ? 27 :
-                key.key == LV_KEY_ENTER ? '\n' : key.key == LV_KEY_BACKSPACE ? '\b' : key.key);
+                key.key == LV_KEY_ENTER ? '\n' : key.key == LV_KEY_BACKSPACE ? '\b' : (key.key == LV_KEY_NEXT || key.key == '\t') ? '\t' : key.key);
             return;
         }
         if (hotkeys_.matches("global.track_workspace", key)) { if (!key.repeat) track_workspace(); return; }
@@ -225,8 +276,17 @@ private:
                 toast_.show("Select Song mode or start playback", view::widgets::ToastTone::Warning, 1800);
             return;
         }
+        const auto pattern_action = tracks_.pattern_page() ? hotkeys_.poly_action("track_patterns", key) : std::string_view{};
         const auto action = hotkeys_.poly_action("tracks", key);
-        if (action == "previous_card") tracks_.action("up_page");
+        if (pattern_action == "quantize" || pattern_action == "clear" || pattern_action == "clear_notes" ||
+            pattern_action == "clear_automation" || pattern_action == "double" || pattern_action == "halve" ||
+            pattern_action == "capture_mode") {
+            if (!key.repeat) tracks_.action(pattern_action);
+        }
+        else if (action == "undo" || action == "redo" || action == "copy" || action == "paste" ||
+                 action == "capture_mode") { if (!key.repeat) tracks_.action(action, action == "capture_mode"); }
+        else if (action == "swing_down" || action == "swing_up") tracks_.action(action);
+        else if (action == "previous_card") tracks_.action("up_page");
         else if (action == "next_card") tracks_.action("down_page");
         else if (action == "track_previous") tracks_.action("prev_track");
         else if (action == "track_next") tracks_.action("next_track");
@@ -237,7 +297,7 @@ private:
         else if (action == "edit") tracks_.action("sequencer");
         else if (action == "arrangement") tracks_.action("song");
         else if (action == "instrument") tracks_.action("instrument");
-        else if (action == "mixer") tracks_.action("mixer");
+        else if (hotkeys_.matches("tracks.mixer", key)) tracks_.action("mixer");
         else if (action == "patterns") tracks_.action("patterns");
         else if (action == "write_automation" || action == "resume_automation") tracks_.action(action);
         else if (action == "controls" || action == "audition_at") tracks_.action(action);
@@ -252,7 +312,7 @@ private:
         else if (key.alt && lower == 'v') tracks_.action("rotate_back");
         else if (!key.ctrl && !key.alt && !key.meta) {
             if (key.key == LV_KEY_ENTER) { if (!key.repeat) tracks_.action("enter", key.shift); }
-            else if (key.key == LV_KEY_BACKSPACE) { if (!key.repeat) tracks_.action("backspace"); }
+            else if (key.key == LV_KEY_BACKSPACE || key.key == LV_KEY_DEL) { if (!key.repeat) tracks_.action("backspace"); }
             else if (lower) {
                 constexpr std::string_view chromatic = "zxcvbnmqwertyuiop";
                 // Track view resolves card commands before audition input.
@@ -268,6 +328,13 @@ private:
 
     void poly_key(const platform::KeyboardEvent& key, int lower) {
         if (tracks_.mode()) { track_key(key, lower); return; }
+        if (poly_.confirming() && !key.released && !key.reset) {
+            if (!key.ctrl && !key.alt && !key.meta && !key.repeat) {
+                if (key.key == LV_KEY_ESC) poly_.confirm(false);
+                else if (key.key == LV_KEY_ENTER) poly_.confirm(true);
+            }
+            return;
+        }
         if (!key.repeat && !key.released && !key.reset && !poly_.naming() &&
             hotkeys_.matches("global.track_workspace", key)) { track_workspace(); return; }
         if (key.reset) { poly_.release_all(); return; }
@@ -277,7 +344,6 @@ private:
             request_quit();
             return;
         }
-        quit_groove_confirmed_ = false;
         if (hotkeys_.matches("global.polyphonic", key)) { change_project(); return; }
         if (key.key == platform::kKeyPrintScreen) { platform::screenshot::capture_active_screen(); return; }
         if (poly_.naming()) {
@@ -334,9 +400,19 @@ private:
                 system_controls_.request(static_cast<platform::SystemAction>(i));
             return;
         }
+        if (quit_confirmation_) {
+            if (!key.released && !key.reset && !key.repeat && !key.ctrl && !key.alt && !key.meta) {
+                if (key.key == LV_KEY_ENTER) quit_confirmation_.finish(true);
+                if (key.key == LV_KEY_ESC) {
+                    quit_confirmation_.finish(false);
+                    restore_overlay();
+                }
+            }
+            return;
+        }
         const auto original = key.key < 128 ? std::tolower(static_cast<unsigned char>(key.key)) : 0;
         if (!key.repeat && !key.released && !key.reset && hotkeys_.matches("global.setup", key) &&
-            (setup_visible_ || (model_.polyphonic() ? (tracks_.mode() ? !tracks_.naming() : !poly_.naming()) : editor_.hotkey_context() != "dialog"))) {
+            (setup_visible_ || (model_.polyphonic() ? (tracks_.mode() ? !tracks_.naming() && !tracks_.confirming() : !poly_.naming() && !poly_.confirming()) : editor_.hotkey_context() != "dialog"))) {
             setup_visible_ = !setup_visible_;
             if (setup_visible_) {
                 setup_.open(model_.polyphonic());
@@ -370,7 +446,6 @@ private:
             if (!key.repeat) request_quit();
             return;
         }
-        quit_groove_confirmed_ = false;
         if (!setup_visible_ && (key.ctrl || key.meta) && lower == 'r') {
             if (key.repeat) return;
             if (model_.recording_active()) {
@@ -464,7 +539,7 @@ private:
     viewmodel::TrackViewModel tracks_;
     bool compatibility_ready_ = false;
     bool poly_help_ = false;
-    bool quit_groove_confirmed_ = false;
+    viewmodel::Confirmation quit_confirmation_;
     unsigned poly_help_page_ = 0;
     bool setup_visible_ = false;
     platform::SystemControls system_controls_;

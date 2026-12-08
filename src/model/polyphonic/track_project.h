@@ -15,6 +15,8 @@ constexpr int track_patterns_max = 32;
 constexpr int track_chain_max = 64;
 constexpr int track_notes_max = 8192;
 constexpr int track_parameters_max = 1024;
+constexpr int track_cc_base = track_parameters_max;
+constexpr int track_cc_end = track_cc_base + 120;
 constexpr int track_points_max = 4096;
 constexpr int track_content_max = 262144;
 
@@ -29,8 +31,21 @@ struct EngineCapabilities {
     bool native_mono = false;
     bool legato = false;
 };
-struct TrackNote { uint32_t start, duration; uint8_t pitch, velocity; };
-struct TrackPoint { uint16_t step, parameter; float value; };
+struct TrackNote {
+    uint32_t start, duration;
+    uint8_t pitch, velocity;
+    bool operator==(const TrackNote& n) const {
+        return start == n.start && duration == n.duration && pitch == n.pitch && velocity == n.velocity;
+    }
+};
+struct TrackPoint {
+    uint32_t tick;
+    uint16_t parameter;
+    float value;
+    bool operator==(const TrackPoint& p) const {
+        return tick == p.tick && parameter == p.parameter && value == p.value;
+    }
+};
 struct TrackEvent {
     enum Kind : uint8_t { Point, Release, Attack };
     uint32_t tick;
@@ -42,6 +57,8 @@ struct TrackPattern {
     PatternId id = 0;
     std::string name;
     int steps = 16;
+    bool quantized = false;
+    bool straight_time = false;
     std::vector<TrackNote> notes;
     std::vector<TrackPoint> points;
     std::vector<TrackEvent> events; // Derived on edit/load, never serialized.
@@ -50,6 +67,7 @@ struct TrackPattern {
     bool resize(int length, bool trim);
     bool toggle(int step, int pitch, int velocity, int duration);
     bool point(int step, int parameter, std::optional<float> value);
+    bool point_at(uint32_t tick, int parameter, std::optional<float> value);
     bool paste_bar(int bar, const std::vector<TrackNote>&);
     void rotate(int steps);
 };
@@ -67,7 +85,7 @@ struct TrackPart {
     unsigned plugin_bank = 0;
     VoiceMode voice = VoiceMode::Poly;
     PatternId selected = 0, launch = 0;
-    bool use_chain = false;
+    bool use_chain = false, quantized = false;
     // Zero uses the kit note. Otherwise MIDI input pitch + 1 by kit lane.
     std::array<uint8_t, DRUM_LANES> drum_input{};
     std::vector<TrackPattern> patterns;
@@ -103,6 +121,24 @@ struct TrackProject {
     bool valid(const LabProject&) const;
     void prepare();
 };
+struct PatternRange {
+    uint32_t first = 0, end = 0;
+    bool notes = true, automation = true;
+    bool contains(uint32_t tick) const { return tick >= first && tick < end; }
+};
+struct PatternCounts { size_t notes = 0, automation = 0; };
+enum class PatternAction { Clear, Double, Halve, Trim, Quantize };
+enum class QuantizeSwing { Straight, Track, Explicit };
+struct QuantizeOptions {
+    uint32_t grid = LAB_STEP;
+    int strength = 100;
+    QuantizeSwing mode = QuantizeSwing::Track;
+    int swing = 60;
+    bool ends = false;
+};
+PatternCounts pattern_counts(const TrackPattern&, PatternRange);
+const char* edit_pattern(TrackPattern&, PatternAction, size_t room, int track_swing,
+                         PatternRange = {}, QuantizeOptions = {}, int length = 0);
 TrackType track_type(const LabTrack&);
 std::vector<TrackPage> track_pages(const TrackPart&);
 bool track_name_valid(const std::string&);

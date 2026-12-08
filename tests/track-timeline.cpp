@@ -23,7 +23,7 @@ int main(int argc, char** argv) {
     LabProject loaded{};
     TrackProject copy;
     assert(!track_file_load(path, loaded, copy));
-    assert(copy.parts[1].patterns.front().points.back().step == 900);
+    assert(copy.parts[1].patterns.front().points.back().tick == 900 * LAB_STEP);
     assert(!track_file_save(dest / "again.ztrack", loaded, copy, false));
     std::ifstream first(path), second(dest / "again.ztrack");
     assert(std::string(std::istreambuf_iterator<char>(first), {}) ==
@@ -58,11 +58,119 @@ int main(int argc, char** argv) {
         p = track_project_example(settings, true);
     }
 
+    // Expressive capture preserves both edges of overlapping attacks and the
+    // insertion order of controller events delivered on the same render block.
+    for (const int swing : {50, 65}) {
+        LabProject timing{};
+        lab_project_init(&timing);
+        timing.swing = swing;
+        auto take = track_project_blank(timing);
+        auto& pattern = take.parts[0].patterns[0];
+        std::vector<Hit> played;
+        TrackTransport recorder(&played, output);
+        assert(recorder.arm(take, 0, pattern.id) && recorder.start(take, timing, 0));
+        const auto advance = [&](unsigned tick) { recorder.advance(take, timing, phrase_warp(tick, timing.swing)); };
+        advance(13000);
+        recorder.live(take, 0, TrackTransport::Midi, 60, 93);
+        recorder.live(take, 0, TrackTransport::Midi, 64, 76);
+        advance(16000);
+        recorder.live(take, 0, TrackTransport::Midi, 60, 82);
+        recorder.record_cc(0, 74, 41);
+        assert(recorder.record_point(0, AMY_PARAM_PAN, 54));
+        timing.swing = swing == 50 ? 50 : 58;
+        // A tempo change affects the render-frame-to-tick clock in the
+        // session. Swing changes are applied from the next pair.
+        advance(52000);
+        recorder.live(take, 0, TrackTransport::Midi, 60, 0);
+        advance(63000);
+        recorder.live(take, 0, TrackTransport::Midi, 60, 0);
+        recorder.live(take, 0, TrackTransport::Midi, 64, 0);
+        advance(pattern.duration());
+        recorder.stop(take);
+        assert(recorder.commit_take(take));
+        assert(pattern.notes.size() == 3 && pattern.points.size() == 2);
+        assert(pattern.notes[0].start == 13000 && pattern.notes[0].duration == 39000);
+        assert(pattern.notes[1].start == 13000 && pattern.notes[1].duration == 50000);
+        assert(pattern.notes[2].start == 16000 && pattern.notes[2].duration == 47000);
+        assert(pattern.points[0].tick == 16000 && pattern.points[0].parameter == track_cc_base + 74);
+        timing.swing = swing;
+        assert(recorder.start(take, timing, 0));
+        played.clear();
+        advance(12999);
+        assert(played.empty());
+        advance(13000);
+        assert(played.size() == 2 && std::get<0>(played[0]) == LAB_ATTACK);
+        advance(16000);
+        assert(recorder.cursor(0).automation[AMY_PARAM_PAN] == 54);
+        assert(std::find(played.begin(), played.end(), Hit{LAB_CC, 0, 74, 41}) != played.end());
+        recorder.stop(take);
+
+        pattern.quantized = true;
+        assert(recorder.arm(take, 0, pattern.id) && recorder.start(take, timing, 0));
+        advance(14123);
+        recorder.live(take, 0, TrackTransport::Midi, 70, 91);
+        recorder.record_cc(0, 74, 52);
+        advance(14678);
+        recorder.live(take, 0, TrackTransport::Midi, 70, 0);
+        advance(pattern.duration());
+        recorder.stop(take);
+        assert(recorder.commit_take(take));
+        assert(pattern.notes[0].start == LAB_STEP && pattern.notes[0].duration == LAB_STEP);
+        assert(pattern.points.back().tick == LAB_STEP && take.valid(timing));
+    }
+
+    TrackPattern triplet;
+    triplet.notes = {{22500, 1000, 60, 95}};
+    QuantizeOptions triplet_options;
+    triplet_options.grid = PHRASE_BEAT / 6;
+    assert(!edit_pattern(triplet, PatternAction::Quantize, track_content_max, 75, {}, triplet_options));
+    assert(triplet.notes[0].start == 32000 && !triplet.straight_time);
+
+    // Straight targets are stored in the same straight clock used by replay.
+    TrackPattern edits;
+    edits.steps = 5;
+    edits.notes = {{16000, 10000, 60, 81}, {16000, 10000, 64, 96}, {49000, 52000, 67, 70}};
+    edits.points = {{17000, AMY_PARAM_PAN, 61}, {17500, track_cc_base + 74, 99}};
+    auto partial = edits;
+    QuantizeOptions options;
+    options.mode = QuantizeSwing::Straight;
+    options.strength = 50;
+    assert(!edit_pattern(partial, PatternAction::Quantize, track_content_max, 60, {}, options));
+    assert(partial.straight_time && partial.notes[0].start == 21600 && partial.notes[0].duration == 11200);
+    options.strength = 100;
+    assert(!edit_pattern(edits, PatternAction::Quantize, track_content_max, 60, {}, options));
+    assert(edits.notes[0].start == LAB_STEP && edits.notes[0].pitch == 60 && edits.notes[1].pitch == 64);
+    auto once = edits;
+    assert(!edit_pattern(edits, PatternAction::Quantize, track_content_max, 60, {}, options));
+    for (size_t i = 0; i < edits.notes.size(); ++i) {
+        assert(edits.notes[i].start == once.notes[i].start && edits.notes[i].duration == once.notes[i].duration);
+    }
+    assert(edits.points[0].tick == LAB_STEP && edits.points[1].tick == LAB_STEP);
+    options.mode = QuantizeSwing::Explicit;
+    options.swing = 67;
+    options.ends = true;
+    assert(!edit_pattern(edits, PatternAction::Quantize, track_content_max, 58, {}, options));
+    assert(edits.notes[0].start == uint32_t(phrase_warp(LAB_STEP, 67)) && edits.notes[0].duration > 0);
+    const PatternRange range{LAB_STEP, PHRASE_BEAT / 2, true, true};
+    const auto counts = pattern_counts(edits, range);
+    assert(counts.notes == 2 && counts.automation == 2);
+    assert(!edit_pattern(edits, PatternAction::Clear, track_content_max, 50, range));
+    assert(edits.notes.size() == 1 && edits.points.empty());
+    assert(!edit_pattern(edits, PatternAction::Halve, track_content_max, 50));
+    assert(edits.steps == 3 && edits.notes[0].start + edits.notes[0].duration <= edits.duration());
+    assert(!edit_pattern(edits, PatternAction::Double, track_content_max, 50));
+    assert(edits.steps == 6 && edits.notes[1].start - edits.notes[0].start == 3 * LAB_STEP);
+    assert(edits.resize(1024, false) && edit_pattern(edits, PatternAction::Double, track_content_max, 50));
+    assert(edits.steps == 1024 && edits.notes.size() == 2);
+
     auto& bass = p.parts[0];
     const auto origin = bass.launch;
     const auto alt = bass.chain.back().pattern;
     assert(p.rename(1, alt, "Turn renamed") && p.move(1, alt, -1));
-    assert(bass.chain.back().pattern == alt && !p.remove(1, alt));
+    assert(bass.chain.back().pattern == alt);
+    auto deletion = p;
+    assert(deletion.remove(1, alt) && deletion.valid(settings));
+    assert(deletion.parts[0].chain.back().pattern != alt && !deletion.parts[0].find(alt));
     auto& drums = p.parts[2].patterns.front();
     drums.steps = 15;
     drums.notes = {{0, 1, 36, 100}, {14 * LAB_STEP, 1, 38, 90}};
@@ -116,16 +224,18 @@ int main(int argc, char** argv) {
     transport.advance(p, settings, phrase_warp(LAB_STEP, settings.swing));
     transport.live(p, 0, TrackTransport::Midi, 42, 93, false);
     transport.pedal(p, 0, true);
+    transport.record_cc(0, 64, 127);
     transport.advance(p, settings, 2 * LAB_STEP);
     transport.live(p, 0, TrackTransport::Midi, 42, 0, false);
     transport.advance(p, settings, phrase_warp(3 * LAB_STEP, settings.swing));
     transport.pedal(p, 0, false);
+    transport.record_cc(0, 64, 0);
     transport.advance(p, settings, 10 * LAB_STEP);
     transport.stop(p);
     assert(transport.commit_take(p) && transport.take_published());
     assert(bass.find(alt)->notes.size() == 1 && bass.find(alt)->notes.front().pitch == 42);
     const auto sustained_duration = bass.find(alt)->notes.front().duration;
-    assert(sustained_duration >= 2 * LAB_STEP - 1 && sustained_duration <= 2 * LAB_STEP + 1);
+    assert(sustained_duration == LAB_STEP && bass.find(alt)->points.size() == 2);
     assert(transport.arm(p, 0, alt) && transport.start(p, settings, 0));
     transport.advance(p, settings, LAB_STEP);
     transport.live(p, 0, TrackTransport::Midi, 70, 90);

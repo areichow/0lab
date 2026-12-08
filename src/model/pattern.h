@@ -45,7 +45,7 @@ public:
     template <typename Action>
     void with_polyphonic(Action action) {
         std::lock_guard lock(mutex_);
-        if (poly_) { action(*poly_); poly_->prepare_realtime(); }
+        if (poly_) { poly_->prepare_realtime(); action(*poly_); poly_->prepare_realtime(); }
     }
     template <typename Legacy, typename Poly>
     void with_active(Legacy legacy, Poly polyphonic) {

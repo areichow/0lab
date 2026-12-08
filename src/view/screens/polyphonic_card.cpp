@@ -381,7 +381,7 @@ void draw_tracks(IGfx& gfx, const viewmodel::TrackView& v, bool dark) {
             if (v.sounding == i) gfx.fillRect(x, 88, w - 2, 2, colors.foreground);
         }
     }
-    text(gfx.height() - 17, v.status, colors.foreground);
+    text(gfx.height() - 17, v.confirmation ? "Esc CANCEL                   Enter DO IT" : v.status, colors.foreground);
 }
 
 }

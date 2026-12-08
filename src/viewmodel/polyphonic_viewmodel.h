@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "base_viewmodel.h"
+#include "confirmation.h"
 #include <array>
 #include <filesystem>
 #include <string>
@@ -50,8 +51,11 @@ public:
     void browse_projects(int delta);
     PolyCard card() const { return card_; }
     bool naming() const { return file_ != File::None; }
-    bool allow_discard(std::string_view action);
-    void clear_confirmation() { confirm_.clear(); }
+    void discard_or(std::string action, std::function<void()>);
+    bool confirming() const { return bool(confirmation_); }
+    const Confirmation& confirmation() const { return confirmation_; }
+    void confirm(bool accept) { confirmation_.finish(accept); }
+    void clear_confirmation() { confirmation_ = {}; }
     void action(std::string_view action);
     void note(int input, int offset);
     void release(int input);
@@ -62,7 +66,8 @@ public:
 private:
     enum class File { None, SaveAs, Load, Create, Duplicate, Rename, NewSynth, NewDrum, NewMidi, DuplicateTrack, RenameTrack };
     void save(bool replace);
-    void load(std::string_view demo);
+    void load(std::string_view demo, bool confirmed = false);
+    bool confirm_edit(std::string_view key, std::string title, std::string target, std::string detail);
     void name_pattern();
     void name_track();
     void select_track(model::PolyphonicSession&, int slot);
@@ -88,7 +93,9 @@ private:
     uint32_t selected_id_ = 1;
     int copied_point_ = -1;
     unsigned saved_revision_ = 0;
-    std::string name_, typed_, message_, confirm_;
+    std::string name_, typed_, message_;
+    Confirmation confirmation_;
+    bool confirmed_ = false;
     File file_ = File::None;
     struct Held { int key = 0; uint32_t track = 0; int pitch = 0; };
     std::array<Held, 17> held_{};

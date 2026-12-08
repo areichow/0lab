@@ -109,6 +109,7 @@ int lab_track_find(const LabProject *, uint32_t id);
 int lab_track_position(const LabProject *, int slot);
 bool lab_track_move(LabProject *, int slot, int delta);
 int lab_track_add(LabProject *, EngineId, const char *name, int source);
+int lab_track_add_config(LabProject *, const LabTrack *configuration);
 bool lab_track_delete(LabProject *, int slot);
 bool lab_voice_count_valid(int);
 bool lab_resources_fit(const LabProject *, int replace, int patch, int voices);

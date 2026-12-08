@@ -20,11 +20,11 @@ void TrackPattern::prepare() {
         if (end < duration()) events.push_back({uint32_t(end), TrackEvent::Release, n.pitch, 0});
     }
     for (const auto& p : points)
-        events.push_back({unsigned(p.step) * LAB_STEP, TrackEvent::Point, p.parameter, p.value});
-    std::sort(events.begin(), events.end(), [](auto a, auto b) {
+        events.push_back({p.tick, TrackEvent::Point, p.parameter, p.value});
+    std::stable_sort(events.begin(), events.end(), [](auto a, auto b) {
         if (a.tick != b.tick) return a.tick < b.tick;
         if (a.kind != b.kind) return a.kind < b.kind;
-        return a.item != b.item ? a.item < b.item : a.value < b.value;
+        return a.kind != TrackEvent::Point && a.item < b.item;
     });
 }
 
@@ -33,10 +33,10 @@ bool TrackPattern::resize(int length, bool trim) {
     const auto end = unsigned(length) * LAB_STEP;
     const auto outside = [end](const TrackNote& n) { return n.start >= end || uint64_t(n.start) + n.duration > end; };
     if (!trim && (std::any_of(notes.begin(), notes.end(), outside) ||
-                  std::any_of(points.begin(), points.end(), [length](auto p) { return p.step >= length; }))) return false;
+                  std::any_of(points.begin(), points.end(), [end](auto p) { return p.tick >= end; }))) return false;
     notes.erase(std::remove_if(notes.begin(), notes.end(), [end](auto n) { return n.start >= end; }), notes.end());
     for (auto& n : notes) n.duration = std::min(n.duration, end - n.start);
-    points.erase(std::remove_if(points.begin(), points.end(), [length](auto p) { return p.step >= length; }), points.end());
+    points.erase(std::remove_if(points.begin(), points.end(), [end](auto p) { return p.tick >= end; }), points.end());
     steps = length;
     prepare();
     return true;
@@ -58,16 +58,21 @@ bool TrackPattern::toggle(int step, int pitch, int velocity, int ticks) {
 }
 
 bool TrackPattern::point(int step, int parameter, std::optional<float> value) {
-    if (step < 0 || step >= steps || parameter < 0 || parameter >= track_parameters_max || (value && !std::isfinite(*value))) return false;
-    const auto existing = std::find_if(points.begin(), points.end(), [&](auto p) {
-        return p.step == step && p.parameter == parameter;
+    return step >= 0 && step < steps && point_at(unsigned(step) * LAB_STEP, parameter, value);
+}
+
+bool TrackPattern::point_at(uint32_t tick, int parameter, std::optional<float> value) {
+    if (tick >= duration() || parameter < 0 || parameter >= track_cc_end || (value && !std::isfinite(*value))) return false;
+    const auto back = std::find_if(points.rbegin(), points.rend(), [&](auto p) {
+        return p.tick == tick && p.parameter == parameter;
     });
+    const auto existing = back == points.rend() ? points.end() : std::prev(back.base());
     if (existing != points.end()) {
         if (!value) points.erase(existing);
         else existing->value = *value;
     } else {
         if (!value || points.size() == track_points_max) return false;
-        points.push_back({uint16_t(step), uint16_t(parameter), *value});
+        points.push_back({tick, uint16_t(parameter), *value});
     }
     prepare();
     return true;
@@ -95,8 +100,101 @@ void TrackPattern::rotate(int delta) {
     for (auto& n : notes) {
         n.start = (n.start + shift) % duration();
     }
-    for (auto& p : points) p.step = (p.step + shift / LAB_STEP) % steps;
+    for (auto& p : points) p.tick = (p.tick + shift) % duration();
     prepare();
+}
+
+PatternCounts pattern_counts(const TrackPattern& pattern, PatternRange range) {
+    if (!range.end) range.end = pattern.duration();
+    return {
+        range.notes ? size_t(std::count_if(pattern.notes.begin(), pattern.notes.end(),
+            [&](auto n) { return range.contains(n.start); })) : 0,
+        range.automation ? size_t(std::count_if(pattern.points.begin(), pattern.points.end(),
+            [&](auto p) { return range.contains(p.tick); })) : 0
+    };
+}
+
+const char* edit_pattern(TrackPattern& pattern, PatternAction action, size_t room, int track_swing,
+                         PatternRange range, QuantizeOptions options, int length) {
+    const uint32_t end = pattern.duration();
+    switch (action) {
+    case PatternAction::Clear:
+        if (!range.end) range.end = end;
+        if (range.first >= range.end || range.end > end) return "Invalid clear range";
+        if (range.notes) pattern.notes.erase(std::remove_if(pattern.notes.begin(), pattern.notes.end(),
+            [&](auto note) { return range.contains(note.start); }), pattern.notes.end());
+        if (range.automation) pattern.points.erase(std::remove_if(pattern.points.begin(), pattern.points.end(),
+            [&](auto point) { return range.contains(point.tick); }), pattern.points.end());
+        break;
+    case PatternAction::Double: {
+        const auto notes = pattern.notes.size(), points = pattern.points.size();
+        if (pattern.steps > track_steps_max / 2) return "Double exceeds 1024 steps";
+        if (notes > track_notes_max / 2 || points > track_points_max / 2 || notes + points > room)
+            return "Double exceeds event capacity";
+        pattern.notes.reserve(notes * 2);
+        pattern.points.reserve(points * 2);
+        for (size_t i = 0; i < notes; ++i) {
+            auto note = pattern.notes[i];
+            note.duration = std::min(note.duration, end - note.start);
+            pattern.notes[i] = note;
+            note.start += end;
+            pattern.notes.push_back(note);
+        }
+        for (size_t i = 0; i < points; ++i) {
+            auto point = pattern.points[i];
+            point.tick += end;
+            pattern.points.push_back(point);
+        }
+        pattern.steps *= 2;
+        break;
+    }
+    case PatternAction::Halve: pattern.resize((pattern.steps + 1) / 2, true); return nullptr;
+    case PatternAction::Trim: return pattern.resize(length, true) ? nullptr : "Invalid pattern length";
+    case PatternAction::Quantize: {
+        if (!options.grid || options.grid > PHRASE_BEAT || options.strength < 0 || options.strength > 100 ||
+            options.swing < 50 || options.swing > 75) return "Invalid quantize settings";
+        if (!options.strength) return nullptr;
+        const int previous = pattern.straight_time ? 50 : track_swing;
+        const bool bake = options.mode != QuantizeSwing::Track;
+        const int target_swing = options.mode == QuantizeSwing::Explicit ? options.swing :
+                                 bake ? 50 : track_swing;
+        const int output_swing = bake ? 50 : track_swing;
+        const double last = phrase_warp(end, output_swing);
+        const double strength = options.strength / 100.0;
+        const auto move = [&](double audible, bool endpoint) {
+            const uint32_t limit = end - (endpoint ? 0 : 1);
+            // Find the final legal grid point in both the target and output clocks.
+            auto last_grid = std::min(limit, uint32_t(phrase_unwarp(last, target_swing))) / options.grid;
+            if (!endpoint && phrase_warp(last_grid * options.grid, target_swing) >= last) --last_grid;
+            const auto before = std::min(last_grid, uint32_t(phrase_unwarp(audible, target_swing) / options.grid));
+            double target = phrase_warp(before * options.grid, target_swing);
+            if (before < last_grid) {
+                const auto candidate = phrase_warp((before + 1) * options.grid, target_swing);
+                if (std::abs(candidate - audible) < std::abs(target - audible)) target = candidate;
+            }
+            if (endpoint && std::abs(last - audible) < std::abs(target - audible)) target = last;
+            return audible + (target - audible) * strength;
+        };
+        const auto store = [&](double audible, uint32_t limit) {
+            return uint32_t(std::clamp(std::llround(phrase_unwarp(std::clamp(audible, 0.0, last), output_swing)),
+                0LL, static_cast<long long>(limit)));
+        };
+        for (auto& note : pattern.notes) {
+            const auto first = phrase_warp(note.start, previous);
+            const auto stop = phrase_warp(std::min(end, note.start + note.duration), previous);
+            const auto start = move(first, false);
+            note.start = store(start, end - 1);
+            const uint32_t finish = store(options.ends ? move(stop, true) : start + stop - first, end);
+            note.duration = std::max(note.start + 1, finish) - note.start;
+        }
+        for (auto& point : pattern.points)
+            point.tick = store(move(phrase_warp(point.tick, previous), false), end - 1);
+        pattern.straight_time = bake;
+        break;
+    }
+    }
+    pattern.prepare();
+    return nullptr;
 }
 
 TrackPattern* TrackPart::find(PatternId id) {
@@ -143,7 +241,7 @@ PatternId TrackProject::create(TrackId owner, std::string name, int steps, Patte
         const auto* from = part->find(source);
         if (!from || from->notes.size() + from->points.size() > content_room()) return 0;
         pattern = *from;
-    } else pattern.steps = steps;
+    } else { pattern.steps = steps; pattern.quantized = part->quantized; }
     pattern.id = next_pattern;
     pattern.name = std::move(name);
     part->patterns.push_back(std::move(pattern));
@@ -152,11 +250,16 @@ PatternId TrackProject::create(TrackId owner, std::string name, int steps, Patte
 }
 bool TrackProject::remove(TrackId owner, PatternId id) {
     auto* part = find(owner);
-    if (!part || part->patterns.size() < 2 || !part->find(id) ||
-        std::any_of(part->chain.begin(), part->chain.end(), [&](auto e) { return e.pattern == id; })) return false;
-    for (const auto& section : sections)
-        for (auto a : section.assignments)
-            if (a.track == owner && a.pattern == id) return false;
+    if (!part || part->patterns.size() < 2 || !part->find(id)) return false;
+    auto& chain = part->chain;
+    chain.erase(std::remove_if(chain.begin(), chain.end(), [&](auto entry) { return entry.pattern == id; }), chain.end());
+    if (chain.empty()) part->use_chain = false;
+    for (auto& section : sections) {
+        auto& assignments = section.assignments;
+        assignments.erase(std::remove_if(assignments.begin(), assignments.end(), [&](auto a) {
+            return a.track == owner && (a.pattern == id || (chain.empty() && a.mode == SectionMode::Chain));
+        }), assignments.end());
+    }
     part->patterns.erase(std::remove_if(part->patterns.begin(), part->patterns.end(),
         [&](const auto& p) { return p.id == id; }), part->patterns.end());
     if (part->selected == id) part->selected = part->patterns.front().id;
@@ -290,9 +393,12 @@ bool TrackProject::valid(const LabProject& settings) const {
                 if (n.start >= p.duration() || !n.duration || n.duration > p.duration() || n.pitch > 127 ||
                     !n.velocity || n.velocity > 127 || (part.engine.type == TrackType::Drums &&
                     instrument_voice(lab_descriptor(&settings, t), n.pitch) < 0)) return false;
-            std::vector<unsigned> points;
             for (auto point : p.points) {
-                if (point.step >= p.steps || !std::isfinite(point.value)) return false;
+                if (point.tick >= p.duration() || !std::isfinite(point.value) || point.parameter >= track_cc_end) return false;
+                if (point.parameter >= track_cc_base) {
+                    if (point.value < 0 || point.value > 127 || point.value != std::floor(point.value)) return false;
+                    continue;
+                }
                 if (part.engine.type == TrackType::Plugin) {
                     if (point.parameter >= part.plugin_controls.size()) return false;
                 } else {
@@ -301,10 +407,7 @@ bool TrackProject::valid(const LabProject& settings) const {
                     if (!control.automatable || point.value < control.minimum || point.value > control.maximum ||
                         point.value != std::floor(point.value)) return false;
                 }
-                points.push_back(unsigned(point.step) * track_parameters_max + point.parameter);
             }
-            std::sort(points.begin(), points.end());
-            if (std::adjacent_find(points.begin(), points.end()) != points.end()) return false;
         }
         for (auto e : part.chain)
             if (!part.find(e.pattern) || e.repeats < 1 || e.repeats > LAB_REPEATS) return false;
@@ -368,8 +471,8 @@ TrackProject track_project_example(LabProject& settings, bool dense, bool sparse
         if (step % 2 == 0 || dense) note(drums, step, 42, 71, 1);
         if (dense) for (int pitch : {39, 45, 46, 50}) note(drums, step, pitch, 50, 1);
     }
-    chords.points.push_back({32, AMY_PARAM_PAN, 72});
-    if (dense || sparse_long) chords.points.push_back({900, AMY_PARAM_PAN, 20});
+    chords.points.push_back({32 * LAB_STEP, AMY_PARAM_PAN, 72});
+    if (dense || sparse_long) chords.points.push_back({900 * LAB_STEP, AMY_PARAM_PAN, 20});
     const auto alternate = p.create(settings.tracks[0].id, "Turn 9", 9);
     auto& turn = *p.parts[0].find(alternate);
     for (int step : {0, 2, 5, 8}) note(turn, step, step == 8 ? 43 : 41, 97, LAB_STEP);

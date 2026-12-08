@@ -114,4 +114,23 @@ System controls work on every card, in Legacy, and while help or a dialog is ope
 
 Hold an adjustment key to repeat. Steps are 5 percentage points; volume is bounded to 0–100% and brightness to 10–100%. Each change reads the system value again. A brief indicator confirms the result. The `global.system_*` actions in `zeroacid.conf` accept alternate bindings; physical system keys remain reserved.
 
-In Groovebox, **Alt+1 / Alt+2** select the previous or next track and **Alt+3 / Alt+4** jump by one bank of eight. **1 / 2 / 6** select tracks 1, 2, and 3. **Ctrl+Y** opens the mixer and **H** switches between the scrolling overview and track settings. In the mixer, **G / S** toggle mute and solo, and **K / L** move the selected track without changing its identity. Open Files with **Ctrl+O** and use **G** for the 16-track groove, **E** for the 16-channel MIDI template, or **X** for the 32-track mixed project. The templates target `CH345:0`; choose a different destination on the MIDI card if needed.
+In the v5 Groovebox, **Alt+1 / Alt+2** select the previous or next track and **Alt+3 / Alt+4** jump by one bank of eight. **1 / 2 / 6** select tracks 1, 2, and 3. **Ctrl+Y** opens the mixer and **H** switches between the scrolling overview and track settings. In the mixer, **G / S** toggle mute and solo, and **K / L** move the selected track without changing its identity. Open Files with **Ctrl+O** and use **G** for the 16-track groove, **E** for the 16-channel MIDI template, or **X** for the 32-track mixed project. The templates target `CH345:0`; choose a different destination on the MIDI card if needed.
+
+
+## Independent-track editing
+
+| Keys | Action |
+| --- | --- |
+| Ctrl+Z / Ctrl+Y | Undo / redo a project edit while stopped |
+| Ctrl+C / Ctrl+V | Copy / paste a track, track configuration, or pattern in context |
+| Ctrl+B | Patterns |
+| Q / C / U / W on Patterns | Quantize / Clear / Clear Notes / Clear Automation and CC |
+| O / I on Patterns | Double / Halve |
+| T on Patterns / Ctrl+Shift+G | Change capture mode for the pattern / all patterns on the track |
+| Ctrl+Shift+Y | Mixer |
+| Ctrl+Shift+K / Ctrl+Shift+L | Decrease / increase track swing |
+| Esc / Enter in confirmations | CANCEL / DO IT |
+
+Set capture mode before creating a track with **Tab** in the name prompt or
+**Ctrl+Shift+G** in Add LV2. The [track workspace guide](docs/track-workspace.md)
+describes the timing grid, clear ranges, memory limits and copy destinations.

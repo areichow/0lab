@@ -3,6 +3,7 @@
 #include "editor.h"
 #include "midi_route.h"
 #include "track_transport.h"
+#include "track_commands.h"
 #include "../../instrument/instrument.h"
 #include <array>
 #include <bitset>
@@ -26,10 +27,12 @@ public:
     }
     bool playing() const { return tracks ? track_transport.playing() : seq.playing; }
     bool install(const LabProject&);
-    bool install_tracks(const LabProject&, TrackProject, bool reuse = false, int required_plugin = -1);
+    bool install_tracks(const LabProject&, TrackProject, bool reuse = false, int required_plugin = -1, bool restore_state = false);
     int add_plugin(const std::string&, std::string&);
     bool replace_plugin(int, const std::string&, bool discard, std::string&);
     bool reset_plugin_state(int, std::string&);
+    bool capture_plugin_state(int, instrument::Lv2State&, std::string&);
+    bool sample_pending() const { return sample_slot_ >= 0; }
     bool save_plugin_states(TrackProject&, std::string&);
     bool plugin_sample(int, const std::filesystem::path&, std::string&);
     const instrument::Lv2Parameter* plugin_parameter(int, int) const;
@@ -57,6 +60,12 @@ public:
     bool set_voice_mode(TrackId, VoiceMode);
     std::unique_ptr<TrackProject> tracks;
     TrackTransport track_transport{this, track_output};
+    TrackHistory history;
+    unsigned take_serial = 0;
+    bool edit_track_pattern(TrackId, PatternId, PatternAction, std::string&,
+                            PatternRange = {}, QuantizeOptions = {}, int length = 0);
+    bool capture_mode(TrackId, PatternId, bool quantized);
+
     int add_track(EngineId, const char*, int source = -1);
     bool delete_track(int slot);
     bool change_kit(int slot, EngineId);
@@ -113,14 +122,14 @@ private:
         std::bitset<track_parameters_max> set;
         std::array<float, track_parameters_max> values{};
     };
-    struct WritePoint { int slot; PatternId pattern; int step, index; float value; };
+    struct WritePoint { int slot; PatternId pattern; uint32_t tick; int index; float value; };
     std::array<PluginSlot, LAB_TRACKS> plugins_;
     std::array<TrackOverrides, LAB_TRACKS> track_overrides_{};
     std::array<WritePoint, 256> track_writes_{};
     unsigned track_write_count_ = 0;
     bool cc_in_use(int slot, int index, int cc) const;
     bool track_override(int slot, int index) const;
-    void update_player_point(int, PatternId, int, int, float);
+    void update_player_point(int, PatternId, uint32_t, int, float);
     static void transport_output(void*, bool, int);
     void midi_clock();
     void midi_output(const char* port, uint32_t track, uint64_t frame,
@@ -158,6 +167,8 @@ private:
     std::array<std::array<int, DRUM_CONTROLS>, LAB_TRACKS> live_{};
     bool write_automation_ = false;
     uint64_t live_cycle_ = 0;
+    int sample_slot_ = -1;
+    std::chrono::steady_clock::time_point sample_poll_;
     int live_pattern_ = -1, learn_parameter_ = -1;
     uint32_t encoder_track_ = 1, learn_track_ = 0;
     const char* parameter_status_ = "";

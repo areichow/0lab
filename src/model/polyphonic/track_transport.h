@@ -14,6 +14,8 @@ public:
         uint64_t origin = 0;
         size_t event = 0;
         int chain = -1, repeat = 0, step = -1;
+        int swing = 50;
+        uint64_t swing_pair = UINT64_MAX;
         std::array<float, track_parameters_max> automation{};
         std::bitset<track_parameters_max> has_automation;
         bool automation_dirty = true;
@@ -29,6 +31,10 @@ public:
     void silence(const TrackProject&, int slot);
     bool queue(const TrackProject&, int slot, PatternId);
     void live(const TrackProject&, int slot, Source, int pitch, int velocity, bool monitor = true);
+    void record_cc(int slot, int cc, int value);
+    bool record_point(int slot, int parameter, float value);
+    uint32_t capture_tick(int slot) const;
+    void refresh(const TrackProject&, const LabProject&, int slot, bool notes = true);
     void pedal(const TrackProject&, int slot, bool down);
     void release(const TrackProject&, Source);
     void release_track_source(const TrackProject& p, int t, Source source) { clear(p, t, source); }
@@ -50,7 +56,8 @@ private:
     struct Gates {
         std::array<std::array<Hold, 128>, 3> held{};
         std::bitset<128> sustained, midi_down, sounding;
-        bool pedal = false;
+        std::bitset<128> sequence_up;
+        bool pedal = false, sequence_pedal = false;
         int mono = -1;
     };
     void set(const TrackProject&, int, Source, int, int, bool);
@@ -79,8 +86,12 @@ private:
     uint64_t take_origin_ = 0;
     uint32_t take_length_ = 0;
     int take_swing_ = 50;
-    std::bitset<128> take_pedaled_;
+    bool take_quantized_ = false;
+    uint32_t take_tick(bool endpoint) const;
     std::vector<TrackNote> take_;
-    std::array<std::array<int, 128>, 2> take_held_{};
+    std::vector<TrackPoint> take_points_;
+    struct CaptureGate { int first = -1, last = -1; };
+    std::array<std::array<CaptureGate, 128>, 2> take_held_{};
+    std::array<int, track_notes_max> take_next_{};
 };
 }

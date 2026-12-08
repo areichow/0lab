@@ -171,7 +171,7 @@ bool lab_sequence_audible(const LabProject *p, int t)
     return true;
 }
 
-int lab_track_add(LabProject *p, EngineId engine, const char *name, int source)
+static int track_add(LabProject *p, EngineId engine, const char *name, int source, const LabTrack *configuration)
 {
     if (!lab_pattern_name(name) || p->track_count == LAB_TRACKS || p->next_track == UINT32_MAX ||
         source < -1 || source >= LAB_TRACKS || (source >= 0 && !p->tracks[source].id)) return -1;
@@ -188,7 +188,8 @@ int lab_track_add(LabProject *p, EngineId engine, const char *name, int source)
     while (p->tracks[t].id) ++t;
     LabTrack track = {.engine=engine, .kind=d->kind, .patch=d->patches[0].id,
                       .level=d->kind == TRACK_DRUM ? 80 : 100, .voices=engine == ENGINE_AMY ? 2 : 0};
-    if (source >= 0) track = p->tracks[source];
+    if (configuration) track = *configuration;
+    else if (source >= 0) track = p->tracks[source];
     if (engine == ENGINE_AMY && !lab_resources_fit(p, t, track.patch, track.voices)) return -1;
     if (d->kind == TRACK_DRUM) {
         unsigned used = 0;
@@ -213,9 +214,11 @@ int lab_track_add(LabProject *p, EngineId engine, const char *name, int source)
     for (int i = 0; i < p->track_count; ++i)
         if ((p->tracks[p->order[i]].engine == ENGINE_MIDI) == (engine == ENGINE_MIDI))
             channels |= 1u << p->tracks[p->order[i]].channel;
-    track.channel = 1;
-    while (track.channel < 16 && (channels & (1u << track.channel))) ++track.channel;
-    if (engine == ENGINE_MIDI) {
+    if (!configuration || (channels & (1u << track.channel))) {
+        track.channel = 1;
+        while (track.channel < 16 && (channels & (1u << track.channel))) ++track.channel;
+    }
+    if (engine == ENGINE_MIDI && !configuration) {
         if (source < 0) {
             const uint8_t defaults[] = {1, 7, 10, 74};
             memcpy(track.send_cc, defaults, sizeof defaults);
@@ -224,7 +227,7 @@ int lab_track_add(LabProject *p, EngineId engine, const char *name, int source)
         track.send_channel = track.channel;
         track.monitor = 0;
     }
-    track.solo = 0;
+    if (!configuration) track.solo = 0;
     track.id = p->next_track++;
     strcpy(track.name, name);
     p->tracks[t] = track;
@@ -256,6 +259,16 @@ int lab_track_add(LabProject *p, EngineId engine, const char *name, int source)
         else if (!lab_kit_copy(&pattern->levels[t], &pattern->levels[source])) return -1;
     }
     return t;
+}
+
+int lab_track_add(LabProject *p, EngineId engine, const char *name, int source)
+{
+    return track_add(p, engine, name, source, NULL);
+}
+
+int lab_track_add_config(LabProject *p, const LabTrack *configuration)
+{
+    return track_add(p, configuration->engine, configuration->name, -1, configuration);
 }
 
 bool lab_track_delete(LabProject *p, int t)

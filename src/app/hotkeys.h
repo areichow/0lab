@@ -24,6 +24,14 @@ class Hotkeys {
         {"global", "system_volume_down", "Fn+S"}, {"global", "system_volume_up", "Fn+D"},
         {"global", "system_brightness_down", "Fn+U"}, {"global", "system_brightness_up", "Fn+I"},
         {"global", "polyphonic", "Ctrl+J"},
+        {"tracks", "undo", "Ctrl+Z"}, {"tracks", "redo", "Ctrl+Y"},
+        {"tracks", "copy", "Ctrl+C"}, {"tracks", "paste", "Ctrl+V"},
+        {"tracks", "mixer", "Ctrl+Shift+Y"}, {"tracks", "capture_mode", "Ctrl+Shift+G"},
+        {"tracks", "swing_down", "Ctrl+Shift+K"}, {"tracks", "swing_up", "Ctrl+Shift+L"},
+        {"track_patterns", "quantize", "Q"}, {"track_patterns", "clear", "C"},
+        {"track_patterns", "clear_notes", "U"}, {"track_patterns", "clear_automation", "W"},
+        {"track_patterns", "double", "O"}, {"track_patterns", "halve", "I"},
+        {"track_patterns", "capture_mode", "T"},
         {"tracks", "controls", "Ctrl+L"}, {"tracks", "audition_at", "Ctrl+Enter"},
         {"polyphonic", "next_card", "Alt+M"}, {"polyphonic", "previous_card", "Alt+L"},
         {"polyphonic", "files", "Ctrl+O"}, {"polyphonic", "instrument", "Ctrl+I"},
@@ -186,6 +194,8 @@ public:
                     const bool item_poly = item_scope == "polyphonic" || item_scope.substr(0, 5) == "poly_";
                     const bool match_poly = match_scope == "polyphonic" || match_scope.substr(0, 5) == "poly_";
                     if (item_poly != match_poly) continue;
+                    if (item_scope == "global" && match_scope == "tracks" &&
+                        (action == "copy" || action == "paste") && action == item.action) continue;
                     const bool modal_pair = (std::string(item.context) == "dialog") !=
                                             (std::string(match->context) == "dialog");
                     if (&item == match || (modal_pair && std::string(item.action) != "quit" &&

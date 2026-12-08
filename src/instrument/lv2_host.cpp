@@ -852,6 +852,10 @@ void Lv2Instance::note(int pitch, int velocity) {
     impl_->held[pitch] = velocity != 0;
     impl_->send(velocity ? 0x90 : 0x80, pitch, velocity);
 }
+void Lv2Instance::cc(int controller, int value) {
+    if (controller >= 0 && controller < 120 && value >= 0 && value < 128)
+        impl_->send(0xb0, controller, value);
+}
 void Lv2Instance::all_notes_off() {
     for (int i = 0; i < 128; ++i) if (impl_->held[i]) note(i, 0);
 }
@@ -978,7 +982,8 @@ int run_lv2_isolated(const char* uri, int socket, const char* directory) {
                 for (unsigned i = 0; i < count; ++i) plugin->control(i, request.controls[i]);
                 for (unsigned i = 0; i < std::min<unsigned>(request.notes, request.midi.size()); ++i) {
                     const auto& note = request.midi[i];
-                    plugin->note(note[1], note[2]);
+                    if (note[0] == 0xb0) plugin->cc(note[1], note[2]);
+                    else plugin->note(note[1], note[2]);
                 }
                 plugin->run(reply.left.data(), reply.right.data(), request.time);
                 break;
@@ -1041,6 +1046,7 @@ Lv2Instance::~Lv2Instance() = default;
 const Lv2Plugin& Lv2Instance::plugin() const { static const Lv2Plugin unavailable; return unavailable; }
 void Lv2Instance::control(unsigned, float) {}
 void Lv2Instance::note(int, int) {}
+void Lv2Instance::cc(int, int) {}
 void Lv2Instance::all_notes_off() {}
 void Lv2Instance::run(float*, float*, const Lv2Position&) {}
 bool Lv2Instance::save(Lv2State&, std::string&) { return false; }

@@ -27,7 +27,7 @@ void PolyphonicViewModel::reset() {
     edit_field_ = mix_field_ = time_field_ = midi_field_ = 0;
     name_.clear();
     message_.clear();
-    confirm_.clear();
+    clear_confirmation();
     file_ = File::None;
     held_ = {};
     encoder_view_ = false;
@@ -42,7 +42,7 @@ void PolyphonicViewModel::suspend() {
         *parked_ = s.seq.project;
         parked_dirty_ = s.seq.revision != saved_revision_;
     });
-    confirm_.clear();
+    clear_confirmation();
 }
 
 void PolyphonicViewModel::resume() {
@@ -64,7 +64,7 @@ void PolyphonicViewModel::browse_projects(int delta) {
     open_index_ = open_index_ < 0 ? (delta > 0 ? 0 : count - 1) :
         (open_index_ + delta + count) % count;
     typed_ = open_names_[open_index_];
-    confirm_.clear();
+    clear_confirmation();
 }
 
 bool PolyphonicViewModel::dirty() {
@@ -76,10 +76,19 @@ bool PolyphonicViewModel::dirty() {
     return changed;
 }
 
-bool PolyphonicViewModel::allow_discard(std::string_view action) {
-    if (!dirty() || confirm_ == action) return true;
-    confirm_ = action;
-    message_ = "Unsaved project. Repeat to discard";
+void PolyphonicViewModel::discard_or(std::string action, std::function<void()> accept) {
+    if (!dirty()) { accept(); return; }
+    confirmation_ = {std::move(accept), std::move(action), name_.empty() ? "Current project" : name_,
+                     "Unsaved edits and takes will be lost"};
+}
+
+bool PolyphonicViewModel::confirm_edit(std::string_view key, std::string title, std::string target, std::string detail) {
+    if (confirmed_) return true;
+    confirmation_ = {[this, key = std::string(key)] {
+        confirmed_ = true;
+        action(key);
+        confirmed_ = false;
+    }, std::move(title), std::move(target), std::move(detail)};
     return false;
 }
 
@@ -101,8 +110,11 @@ void PolyphonicViewModel::save(bool replace) {
     std::fprintf(stderr, "Polyphonic %s\n", message_.c_str());
 }
 
-void PolyphonicViewModel::load(std::string_view demo) {
-    if (!allow_discard(demo.empty() ? "load" : demo)) return;
+void PolyphonicViewModel::load(std::string_view demo, bool confirmed) {
+    if (!confirmed) {
+        discard_or("Open project", [this, demo = std::string(demo)] { load(demo, true); });
+        return;
+    }
     auto project = std::make_unique<LabProject>();
     if (demo == "demo") lab_project_groove(project.get());
     else {
@@ -121,7 +133,7 @@ void PolyphonicViewModel::load(std::string_view demo) {
     app_.with_polyphonic([&](auto& s) { s.select_encoder_track(editor_.track); });
     app_.with_polyphonic([&](auto& s) { saved_revision_ = s.seq.revision - !demo.empty(); });
     file_ = File::None;
-    confirm_.clear();
+    clear_confirmation();
     message_ = demo == "multitrack_demo" ? "Multitrack demo loaded" : demo == "filter_sweep" ? "Filter Sweep loaded" : demo == "example_song" ? "Example song loaded" : demo == "demo" ? "Groove demo loaded" : "Loaded " + name_;
     std::fprintf(stderr, "Polyphonic %s\n", message_.c_str());
 }
@@ -135,7 +147,7 @@ void PolyphonicViewModel::name_key(char value) {
         else name_pattern();
         return;
     }
-    confirm_.clear();
+    clear_confirmation();
     message_.clear();
     if (value == '\x1b') file_ = File::None;
     else if (value == '\b') {
@@ -243,14 +255,10 @@ void PolyphonicViewModel::patterns(model::PolyphonicSession& s, std::string_view
             message_ = "Stop playback for this change";
             return;
         }
-        const std::string confirmation(key);
         if (remove) {
             const auto refs = lab_pattern_references(&p, pattern.id);
-            if (confirm_ != confirmation) {
-                confirm_ = confirmation;
-                message_ = "Repeat Delete: removes " + std::to_string(refs) + " song entries";
-                return;
-            }
+            if (!confirm_edit(key, "Delete pattern", pattern.name,
+                "All pattern data and " + std::to_string(refs) + " song entries lost")) return;
             if (!lab_pattern_delete(&p, p.edit)) { message_ = "Keep at least one pattern"; return; }
             entry_ = std::min(entry_, std::max(0, p.entry_count - 1));
             reset_cursor();
@@ -259,19 +267,17 @@ void PolyphonicViewModel::patterns(model::PolyphonicSession& s, std::string_view
             if (!lab_bars_valid(bars)) return;
             if (bars < pattern.bars) {
                 const auto trim = lab_pattern_trim(&p, &pattern, bars, false);
-                if ((trim.notes || trim.points || trim.ends) && confirm_ != confirmation) {
-                    confirm_ = confirmation;
-                    message_ = "Repeat: drop " + std::to_string(trim.notes) + " notes, " +
-                               std::to_string(trim.points) + " pts, trim " + std::to_string(trim.ends);
-                    return;
-                }
+                if ((trim.notes || trim.points || trim.ends) &&
+                    !confirm_edit(key, "Trim pattern", std::string(pattern.name) + " to " + std::to_string(bars) + " bars",
+                        std::to_string(trim.notes) + " notes, " + std::to_string(trim.points) + " points lost, " +
+                        std::to_string(trim.ends) + " clipped")) return;
                 lab_pattern_trim(&p, &pattern, bars, true);
             } else pattern.bars = bars;
             editor_.bar = std::min(editor_.bar, bars - 1);
             editor_.tone = 0;
         }
         ++seq.revision;
-        confirm_.clear();
+        clear_confirmation();
     }
 }
 
@@ -297,6 +303,8 @@ void PolyphonicViewModel::arrangement(model::PolyphonicSession& s, std::string_v
         ++p.entry_count;
     } else if (!p.entry_count) { message_ = "Add the edit pattern first"; return; }
     else if (key == "entry_remove") {
+        if (!confirm_edit(key, "Delete song entry", "Entry " + std::to_string(entry_ + 1),
+            "Removes the pattern reference and repeats")) return;
         std::move(p.entries + entry_ + 1, p.entries + p.entry_count, p.entries + entry_);
         --p.entry_count;
         entry_ = std::min(entry_, std::max(0, p.entry_count - 1));
@@ -445,7 +453,7 @@ void PolyphonicViewModel::adjust(model::PolyphonicSession& s, int delta) {
 void PolyphonicViewModel::action(std::string_view key) {
     message_.clear();
     if (key == "demo" || key == "example_song" || key == "filter_sweep" || key == "multitrack_demo" || key == "large_groove" || key == "external_template" || key == "mixed_project") { load(key); return; }
-    if (confirm_ != key) confirm_.clear();
+    if (confirming()) return;
     if (key == "save" && !name_.empty()) { save(true); return; }
     if (key == "save" || key == "save_as" || key == "load") {
         card_ = PolyCard::Files;
@@ -472,7 +480,14 @@ void PolyphonicViewModel::action(std::string_view key) {
         return;
     }
     if (key == "new_project") {
-        if (!allow_discard(key)) return;
+        if (!confirmed_) {
+            discard_or("Create project", [this] {
+                confirmed_ = true;
+                action("new_project");
+                confirmed_ = false;
+            });
+            return;
+        }
         auto project = std::make_unique<LabProject>();
         lab_project_init(project.get());
         app_.install_polyphonic(*project);
@@ -543,11 +558,11 @@ void PolyphonicViewModel::action(std::string_view key) {
         }
         if (key == "track_delete") {
             if (p.track_count == 1) { message_ = "Keep at least one track"; return; }
-            if (confirm_ != key) { confirm_ = key; message_ = "Press again to delete this track and its notes"; return; }
+            if (!confirm_edit(key, "Delete track", track.name, "All track notes and automation removed")) return;
             const int old = lab_track_position(&p, editor_.track);
             if (s.delete_track(editor_.track))
                 select_track(s, p.order[std::min(old, p.track_count - 1)]);
-            confirm_.clear();
+            clear_confirmation();
             return;
         }
         if (key == "track_overview") { track_overview_ = !track_overview_; return; }
@@ -667,7 +682,7 @@ void PolyphonicViewModel::action(std::string_view key) {
 
 void PolyphonicViewModel::note(int input, int offset) {
     const int melodic_pitch = 12 * (editor_.octave + 1) + offset;
-    confirm_.clear();
+    clear_confirmation();
     message_.clear();
     app_.with_polyphonic([&](auto& s) {
         const auto& d = s.descriptor(editor_.track);

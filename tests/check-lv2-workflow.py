@@ -46,7 +46,7 @@ def sampler_workflow(trial, root, midi):
         trial.wait(lambda: project.exists(), "portable sample save")
         saved = project.read_bytes()
         assert b'"http://samplv1.sourceforge.net/lv2"' in saved and b'asset "sample-0.wav" 44144' in saved
-        assert b"point 1 0 " in saved
+        assert any(line.startswith(b"point ") and line.split()[2] == b"0" for line in saved.splitlines())
         assert b'control "GEN1_SAMPLE" 0 0 75' in saved
         assert len([line for line in saved.splitlines() if line.startswith(b"point ")]) >= 2
         trial.keys("ctrl+q")
@@ -111,15 +111,15 @@ with keyboard:
             # The continuous hardware stream drives more voices than the
             # composed part. Trim the track levels for the live-input profile.
             for select, steps in ((("1",), 6), (("2",), 4), (("6",), 5), (("6", "alt+2"), 3)):
-                trial.keys(*select, "ctrl+y", *(["7"] * steps))
+                trial.keys(*select, "ctrl+shift+y", *(["7"] * steps))
             trial.keys("ctrl+e")
         trial.keys("ctrl+s", *"mixedlv2", "return")
         trial.wait(lambda: project.exists(), "mixed song save")
         saved = project.read_bytes()
-        for marker in (b"ZEROACID TRACKS 7", b"SO-404", b"SO-kl5", b"amy", b"6w6",
-                       b"chain 4 2", b"pattern 5 21", b"point 900"):
+        for marker in (b"ZEROACID TRACKS 8", b"SO-404", b"SO-kl5", b"amy", b"6w6",
+                       b"chain 4 2", b"pattern 5 21", b"point 21600000"):
             assert marker in saved, marker
-        assert any(line.startswith(b"point 32 0 ") and abs(float(line.split()[-1]) - .58) < 1e-6
+        assert any(line.startswith(b"point 768000 0 ") and abs(float(line.split()[-1]) - .58) < 1e-6
                    for line in saved.splitlines())
         trial.keys("ctrl+r")
         started = time.monotonic()
@@ -142,7 +142,7 @@ with keyboard:
         trial.wait(lambda: "Tracks Saved MIXEDLV2" in trial.log.read_text(), "mixed resave")
         assert project.read_bytes() == saved
 
-        # Jump to step 901 (zero-based point 900). The other tracks start
+        # Jump to step 901 (zero-based point 21600000). The other tracks start
         # from their own beginning and the AMY track starts at its late region.
         trial.keys("ctrl+t", "p", "2", "ctrl+e", *(["s"] * 56), "d", "d", "d", "d",
                    "ctrl+return", "ctrl+r")
@@ -153,7 +153,7 @@ with keyboard:
 
         # While the bass chain is running, record the independent 15-step drum
         # replacement. Wait for publication without sending a transport stop.
-        trial.keys("6", "ctrl+e", "space", "5")
+        trial.keys("6", "ctrl+e", "space", "5", "return")
         if not options.physical_midi:
             time.sleep(2.15)
             os.write(master, bytes((0x93, 63, 101, 0x83, 63, 0)))
@@ -175,10 +175,10 @@ with keyboard:
                            f"save recorded channel {channel}")
                 part = project.read_bytes().split(f' "{name}"\n'.encode(), 1)[1]
                 notes = [row for row in part.splitlines() if row.startswith(b"note ")]
-                assert notes and part.startswith(b"note "), f"No input recorded on channel {channel}"
+                assert notes and part.startswith(b"timing "), f"No input recorded on channel {channel}"
                 print(f"Recorded RX {channel}, first note {notes[0].decode()}", flush=True)
                 trial.keys("space")
-        trial.keys("ctrl+q")
+        trial.keys("ctrl+q", "return")
     late_capture = next(p for p in trial.wavs.glob("*.wav") if p != main_capture)
     trial.capture(late_capture, allow_clipping=options.physical_midi)
 print(f"Mixed track workflow passed. Results in {root}", flush=True)

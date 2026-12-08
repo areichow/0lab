@@ -7,7 +7,7 @@ extern "C" {
 #endif
 
 typedef enum { LAB_KEYBOARD, LAB_MIDI, LAB_SOURCES } LabSource;
-typedef enum { LAB_ATTACK, LAB_RELEASE, LAB_PATCH, LAB_LEVEL, LAB_PARAMETERS, LAB_DRUM_RESET, LAB_FREE, LAB_PANIC } LabSound;
+typedef enum { LAB_ATTACK, LAB_RELEASE, LAB_PATCH, LAB_LEVEL, LAB_PARAMETERS, LAB_DRUM_RESET, LAB_FREE, LAB_PANIC, LAB_CC } LabSound;
 typedef void (*LabOutput)(void *, LabSound, int track, int pitch_or_patch, int velocity);
 
 typedef struct {
