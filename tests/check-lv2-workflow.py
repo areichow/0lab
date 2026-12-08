@@ -3,6 +3,7 @@
 """Capture and reopen the mixed LV2 song through the shipped keyboard routes."""
 import argparse
 import array
+import contextlib
 import math
 import importlib.util
 import os
@@ -21,16 +22,18 @@ workflow = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(workflow)
 
 def sampler_workflow(trial, root, midi):
-    wave_path = root / "s.wav"
+    wave_path = root / "sample"
     with wave.open(str(wave_path), "wb") as sample:
         sample.setparams((1, 2, 44100, 0, "NONE", "not compressed"))
         pcm = array.array("h", (int(16000 * math.sin(i * .0373)) for i in range(22050)))
         sample.writeframes(pcm.tobytes())
     project = root / "data/zeroacid/tracks/SAMPLER.ztrack"
-    with trial.launch("sampler"):
+    with contextlib.chdir(root), trial.launch("sampler"):
         trial.enter()
         # The stock Zero has three SO synths, padthv1 and samplv1 in name order.
-        trial.keys("ctrl+i", "p", "d", "d", "d", "d", "return", "u", *str(wave_path), "return")
+        trial.keys("ctrl+i", "p", "d", "d", "d", "d", "return")
+        time.sleep(1.1)
+        trial.keys("u", *wave_path.name, "return")
         time.sleep(.7)
         trial.keys("ctrl+e", "z", "d", "x", "ctrl+k", "h", "8", "ctrl+l", "h")
         os.write(midi, bytes((0xb2, 74, 64)))
@@ -84,14 +87,13 @@ parser.add_argument("--physical-midi", action="store_true")
 parser.add_argument("--sampler", action="store_true")
 parser.add_argument("--results", type=Path)
 options = parser.parse_args()
-root = options.results or Path(tempfile.mkdtemp(prefix="zeroacid-mixed-"))
+root = (options.results or Path(tempfile.mkdtemp(prefix="zeroacid-mixed-"))).resolve()
 root.mkdir(exist_ok=True, parents=True)
 user = pwd.getpwnam("rev") if options.zero else None
 master, slave = pty.openpty()
 tty.setraw(slave)
 if user:
     os.chown(os.ttyname(slave), user.pw_uid, user.pw_gid)
-workflow.KEY.update({".": 91, "/": 92, "-": 71})
 keyboard = workflow.DeviceKeyboard() if user else workflow.DesktopKeyboard(root, Path(__file__).with_name("polyphonic-sdl-input.c"))
 if user:
     keyboard.repeat_alt = False
@@ -107,8 +109,10 @@ with keyboard:
         trial.wait(lambda: trial.log.read_text().count("Tracks Track project ready") == 2, "mixed-project open")
         if options.physical_midi:
             # The continuous hardware stream drives more voices than the
-            # composed part. Reduce the piano gain for the live-input profile.
-            trial.keys("6", "alt+2", "ctrl+y", "7", "7", "7", "ctrl+e")
+            # composed part. Trim the track levels for the live-input profile.
+            for select, steps in ((("1",), 6), (("2",), 4), (("6",), 5), (("6", "alt+2"), 3)):
+                trial.keys(*select, "ctrl+y", *(["7"] * steps))
+            trial.keys("ctrl+e")
         trial.keys("ctrl+s", *"mixedlv2", "return")
         trial.wait(lambda: project.exists(), "mixed song save")
         saved = project.read_bytes()
@@ -153,7 +157,7 @@ with keyboard:
         if not options.physical_midi:
             time.sleep(2.15)
             os.write(master, bytes((0x93, 63, 101, 0x83, 63, 0)))
-        time.sleep(5.0)
+        time.sleep(6.2)
         trial.keys("ctrl+s")
         trial.wait(lambda: trial.log.read_text().count("Tracks Saved MIXEDLV2") == 2, "publication without stop")
         edited = project.read_bytes().split(b'"Drums 15"\n', 1)[1].split(b"part ", 1)[0]

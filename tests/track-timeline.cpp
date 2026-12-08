@@ -113,14 +113,19 @@ int main(int argc, char** argv) {
     assert((events.back() == Hit{LAB_RELEASE, 0, 62, 0}));
 
     assert(transport.arm(p, 0, alt) && transport.start(p, settings, 0));
-    transport.advance(p, settings, LAB_STEP);
+    transport.advance(p, settings, phrase_warp(LAB_STEP, settings.swing));
     transport.live(p, 0, TrackTransport::Midi, 42, 93, false);
+    transport.pedal(p, 0, true);
     transport.advance(p, settings, 2 * LAB_STEP);
     transport.live(p, 0, TrackTransport::Midi, 42, 0, false);
+    transport.advance(p, settings, phrase_warp(3 * LAB_STEP, settings.swing));
+    transport.pedal(p, 0, false);
     transport.advance(p, settings, 10 * LAB_STEP);
     transport.stop(p);
     assert(transport.commit_take(p) && transport.take_published());
     assert(bass.find(alt)->notes.size() == 1 && bass.find(alt)->notes.front().pitch == 42);
+    const auto sustained_duration = bass.find(alt)->notes.front().duration;
+    assert(sustained_duration >= 2 * LAB_STEP - 1 && sustained_duration <= 2 * LAB_STEP + 1);
     assert(transport.arm(p, 0, alt) && transport.start(p, settings, 0));
     transport.advance(p, settings, LAB_STEP);
     transport.live(p, 0, TrackTransport::Midi, 70, 90);
