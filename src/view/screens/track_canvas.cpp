@@ -317,13 +317,13 @@ void drums(const Canvas& c, const SequencerView& seq) {
     constexpr int gx = 36, cw = 17;
     const auto steps = steps_in_bar(seq);
     std::array<bool, 16> accent{};
-    std::array<std::array<bool, 16>, 8> hits{};
+    std::array<std::array<uint8_t, 16>, 8> velocity{};
     for (const auto& note : seq.notes) {
         if (note.start < seq.first_tick || note.start >= seq.first_tick + LAB_BAR) continue;
         const auto step = (note.start - seq.first_tick) / LAB_STEP;
         accent[step] |= note.velocity >= 100;
         for (int i = 0; i < 8 && i + seq.lane_first < seq.lane_count; ++i)
-            if (seq.drums[i].pitch == note.pitch) hits[i][step] = true;
+            if (seq.drums[i].pitch == note.pitch) velocity[i][step] = std::max(velocity[i][step], note.velocity);
     }
     c.label(4, 37, 28, "ACC", p.muted);
     for (int s = 0; s < steps; ++s)
@@ -336,9 +336,9 @@ void drums(const Canvas& c, const SequencerView& seq) {
         if (lane.muted) c.label(28, y, 6, "M", p.red);
         for (int s = 0; s < steps; ++s) {
             const int x = gx + s * cw;
-            const bool hit = hits[i][s];
+            const bool hit = velocity[i][s] > 0;
             c.gfx.fillRect(x, y, cw - 2, 10, hit ? (lane.muted ? p.peachDim : p.peach) : p.cellOff);
-            if (hit) c.gfx.fillRect(x + 6, y + 4, 3, 2, p.bg);
+            if (velocity[i][s] >= 100) c.gfx.fillRect(x + 6, y + 4, 3, 2, p.bg);
             if (selected && s == seq.step % 16) c.gfx.drawRect(x, y, cw - 2, 10, p.text);
             if (s == play_column(seq)) c.gfx.fillRect(x, y + 9, cw - 2, 2, p.mint);
         }

@@ -123,8 +123,15 @@ static void sequencers(bool dark) {
     view.mode = model::SeqViewMode::Drum;
     view.type = model::TrackType::Drums;
     view.seq.drums[0] = {"KCK", 36, false};
-    view.seq.lane_count = 1;
+    view.seq.drums[1] = {"SNR", 38, false};
+    view.seq.lane_count = 2;
+    view.seq.notes.push_back({LAB_STEP, 1, 38, 100});
+    view.seq.notes.push_back({LAB_STEP + 1, 1, 38, 99});
     screen::draw_tracks(drum, view, dark);
+    const auto bg = dark ? 0x0f131au : 0xffffffu;
+    assert(drum.at(59, 39) == peach); // ACC row marks the shared step.
+    assert(drum.at(59, 53) == peach); // Regular kick has a solid center.
+    assert(drum.at(59, 65) == bg); // Accented snare has a dot.
     assert(drum.at(36 + 15 * 17 - 1, 80) == yellow);
     assert(drum.at(56, 51) == peach);
     view.mode = model::SeqViewMode::Mono;
