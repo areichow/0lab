@@ -548,7 +548,11 @@ file(GLOB_RECURSE MODEL_SOURCES CONFIGURE_DEPENDS
 add_library(${PROJECT_NAME}_model
     STATIC
     ${MODEL_SOURCES}
+    src/instrument/track_fx.cpp
 )
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    set_property(SOURCE src/instrument/track_fx.cpp APPEND PROPERTY COMPILE_OPTIONS "$<$<CONFIG:Debug>:-O2>")
+endif()
 
 target_include_directories(${PROJECT_NAME}_model
     PUBLIC
