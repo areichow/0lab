@@ -125,7 +125,7 @@ void TrackViewModel::property(int key) {
         }
         auto& part = s.tracks->parts[slot];
         auto& pattern = *part.find(part.selected);
-        if (s.playing() || s.track_transport.taking()) return;
+        if (s.sample_pending() || s.track_transport.protects(pattern.id)) return;
         const auto first = unsigned(step_) * LAB_STEP;
         auto note = std::find_if(pattern.notes.begin(), pattern.notes.end(), [&](const auto& n) {
             return n.start / LAB_STEP == unsigned(step_) && n.pitch == cursor_pitch_;
@@ -156,6 +156,8 @@ void TrackViewModel::property(int key) {
             default: return;
         }
         pattern.prepare();
+        if (s.playing() && s.track_transport.cursor(slot).active == pattern.id)
+            s.track_transport.refresh(*s.tracks, s.seq.project, slot);
         s.history.describe("Adjust note", "note/" + std::to_string(track.id) + "/" +
             std::to_string(pattern.id) + "/" + std::to_string(step_));
         ++s.seq.revision;
@@ -253,16 +255,24 @@ void TrackViewModel::music(int key) {
     } else if (key == '\n') action("audition_at");
     else if (key == 'm') {
         app_.with_polyphonic([&](auto& s) {
-            if (s.playing() || s.track_transport.taking()) return;
-            auto& part = *s.tracks->find(selected_);
+            const int slot = lab_track_find(&s.seq.project, selected_);
+            if (slot < 0) return;
+            auto& part = s.tracks->parts[slot];
             auto& pattern = *part.find(part.selected);
+            if (s.sample_pending() || s.track_transport.protects(pattern.id)) return;
             bool changed = false;
             for (auto& n : pattern.notes) {
                 if (n.start / LAB_STEP != unsigned(step_) || n.start + n.duration == pattern.duration()) continue;
                 n.duration = std::min(n.duration + LAB_STEP, pattern.duration() - n.start);
                 changed = true;
             }
-            if (changed) { pattern.prepare(); s.history.describe("Tie step"); ++s.seq.revision; }
+            if (changed) {
+                pattern.prepare();
+                if (s.playing() && s.track_transport.cursor(slot).active == pattern.id)
+                    s.track_transport.refresh(*s.tracks, s.seq.project, slot);
+                s.history.describe("Tie step");
+                ++s.seq.revision;
+            }
         });
     }
 }
@@ -420,8 +430,8 @@ void TrackViewModel::scope_edit(int key) {
             status_ = "Copied selection";
             return;
         }
-        if (s.playing() || s.track_transport.taking() || s.track_transport.pending_take()) {
-            status_ = "Stop before editing selection";
+        if (s.sample_pending() || s.track_transport.protects(pattern.id)) {
+            status_ = "Selection busy";
             return;
         }
         if ((key == 'o' || key == 'h') && range.first == 0 && range.end == pattern.duration()) {
@@ -519,6 +529,9 @@ void TrackViewModel::scope_edit(int key) {
             }
         } else return;
         pattern.prepare();
+        const int slot = lab_track_find(&s.seq.project, selected_);
+        if (s.playing() && s.track_transport.cursor(slot).active == pattern.id)
+            s.track_transport.refresh(*s.tracks, s.seq.project, slot);
         s.history.describe("Edit selection");
         ++s.seq.revision;
     });

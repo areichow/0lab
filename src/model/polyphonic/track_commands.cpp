@@ -11,7 +11,7 @@ size_t project_storage(const TrackProject& project) {
     for (const auto& section : project.sections)
         bytes += section.name.capacity() + section.assignments.capacity() * sizeof(SectionAssignment);
     for (const auto& part : project.parts) {
-        bytes += part.engine.plugin_uri.capacity() + part.patterns.capacity() * sizeof(TrackPattern) +
+        bytes += part.engine.plugin_uri.capacity() + part.patterns.size() * sizeof(TrackPattern) +
                  part.chain.capacity() * sizeof(ChainEntry) + part.plugin_controls.capacity() * sizeof(PluginControl);
         for (const auto& p : part.patterns)
             bytes += p.name.capacity() + p.notes.capacity() * sizeof(TrackNote) + p.points.capacity() * sizeof(TrackPoint);
@@ -274,8 +274,10 @@ bool TrackClipboard::paste(PolyphonicSession& session, int slot, TrackId& select
                 pattern.id = fresh;
             }
             // Remap the references by original pattern position.
-            part.selected = part.patterns[part_.find(part_.selected) - part_.patterns.data()].id;
-            part.launch = part.patterns[part_.find(part_.launch) - part_.patterns.data()].id;
+            for (size_t i = 0; i < part_.patterns.size(); ++i) {
+                if (part_.patterns[i].id == part_.selected) part.selected = part.patterns[i].id;
+                if (part_.patterns[i].id == part_.launch) part.launch = part.patterns[i].id;
+            }
         }
         const auto* plugin = part.engine.type == TrackType::Plugin ? instrument::lv2_plugin(part.engine.plugin_uri) : nullptr;
         const int required = plugin && plugin->unavailable.empty() ? added : -1;

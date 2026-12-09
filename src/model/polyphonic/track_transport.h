@@ -43,6 +43,7 @@ public:
     bool commit_take(TrackProject&);
     void cancel_take();
     bool taking() const { return take_slot_ >= 0; }
+    bool protects(PatternId id) const { return id == take_pattern_ && (taking() || pending_take()); }
     bool pending_take() const { return take_ready_ || staged_take_; }
     bool take_published() { return std::exchange(published_take_, false); }
     bool playing() const { return playing_; }

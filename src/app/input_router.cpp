@@ -131,7 +131,7 @@ void InputRouter::alt_key(int key, int token, const platform::KeyboardEvent& eve
             command.mute_phase = MutePhase::Begin;
         }
         sink_(command);
-    } else if (!event.repeat || key == 'b' || key == 'm' || (!drums && pad >= 0 && key != 's' && key != 'l')) {
+    } else if (!event.repeat || key == 'b' || key == 'm' || (!drums && pad >= 0 && !(key == 's' && event.shift) && key != 'l')) {
         if (track >= 0) emit(InputAction::PatternQueue, track + 1);
         else if (bank >= 0) mute_bank_ = bank;
         else if (key == '9') emit(InputAction::UnmuteAll);

@@ -4,6 +4,7 @@
 #include "track_screen.h"
 #include "../../instrument/lv2_host.h"
 #include <array>
+#include <deque>
 #include <optional>
 #include <string>
 #include <vector>
@@ -91,7 +92,8 @@ struct TrackPart {
     bool use_chain = false, quantized = false;
     // Zero uses the kit note. Otherwise MIDI input pitch + 1 by kit lane.
     std::array<uint8_t, DRUM_LANES> drum_input{};
-    std::vector<TrackPattern> patterns;
+    // Playback cursors keep pointers while the editor appends patterns.
+    std::deque<TrackPattern> patterns;
     std::vector<ChainEntry> chain;
     TrackPattern* find(PatternId);
     const TrackPattern* find(PatternId) const;

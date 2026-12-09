@@ -17,6 +17,37 @@ int main(int argc, char** argv) {
     LabProject settings{};
     auto p = track_project_example(settings, true);
     assert(p.valid(settings));
+    {
+        LabProject live_settings{};
+        auto live = track_project_example(live_settings);
+        live.song = false;
+        auto& part = live.parts[0];
+        const auto a1 = part.launch;
+        const auto original = *part.find(a1);
+        std::vector<Hit> played, reference;
+        auto baseline = live;
+        TrackTransport transport(&played, output), control(&reference, output);
+        assert(transport.start(live, live_settings, 0));
+        assert(control.start(baseline, live_settings, 0));
+        const auto a2 = live.create(part.owner, "A2", 16, a1);
+        assert(a2 && part.selected == a2 && transport.cursor(0).pattern == part.find(a1));
+        auto& edit = *part.find(a2);
+        assert(edit.toggle(1, 91, 90, LAB_STEP));
+        auto note = std::find_if(edit.notes.begin(), edit.notes.end(), [](auto n) { return n.pitch == 91; });
+        assert(note != edit.notes.end());
+        note->velocity = 113;
+        edit.prepare();
+        assert(edit.point_at(LAB_STEP, 0, 73));
+        transport.advance(live, live_settings, original.duration() - 1);
+        control.advance(baseline, live_settings, original.duration() - 1);
+        assert(played == reference);
+        assert(part.find(a1)->notes == original.notes && part.find(a1)->points == original.points);
+        assert(transport.queue(live, 0, a2));
+        transport.advance(live, live_settings, original.duration() + 2 * LAB_STEP);
+        assert(transport.cursor(0).active == a2);
+        assert(std::find(played.begin(), played.end(), Hit{LAB_ATTACK, 0, 91, 113}) != played.end());
+        assert(transport.cursor(0).has_automation[0] && transport.cursor(0).automation[0] == 73);
+    }
     const std::filesystem::path dest(argv[1]);
     const auto path = dest / "long.ztrack";
     assert(!track_file_save(path, settings, p, false));

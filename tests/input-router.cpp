@@ -107,6 +107,9 @@ int main() {
         f.mod(ModKey::Alt, 1499); f.mod(ModKey::Alt, 1500, true);
         assert(f.router.alt_mode() == AltMode::Locked);
         f.key('i', 1501); assert(f.expect(A::Macro, 7).argument == 1);
+        f.key('s', 1501); assert(f.expect(A::Macro, 1).argument == -1);
+        f.key('s', 1501, false, true); assert(f.expect(A::Macro, 1).argument == -1);
+        f.key('s', 1501, false, true, true); f.idle();
         f.key(27, 1502); f.key(27, 1503, true);
         assert(f.router.alt_mode() == AltMode::Off);
         f.mod(ModKey::Alt, 1600); f.key('2', 1610); f.expect(A::TrackMute, 1);

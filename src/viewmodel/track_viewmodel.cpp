@@ -408,11 +408,16 @@ void TrackViewModel::name_key(int key) {
     }
     if (!track_name_valid(typed_)) { status_ = "Enter a valid name"; return; }
     app_.with_polyphonic([&](auto& s) {
-        if (s.playing() || s.track_transport.taking()) { status_ = "Stop before editing"; return; }
         auto& p = *s.tracks;
         auto* part = p.find(selected_);
         const int slot = lab_track_find(&s.seq.project, selected_);
         if (!part || slot < 0) return;
+        const bool pattern_prompt = prompt_ == Prompt::Pattern || prompt_ == Prompt::Duplicate || prompt_ == Prompt::RenamePattern;
+        if (s.sample_pending() || (pattern_prompt ? prompt_ != Prompt::Pattern && s.track_transport.protects(part->selected) :
+                s.playing() || s.track_transport.taking() || s.track_transport.pending_take())) {
+            status_ = "Target busy";
+            return;
+        }
         if (prompt_ == Prompt::Pattern || prompt_ == Prompt::Duplicate) {
             if (!p.create(selected_, typed_, 16, prompt_ == Prompt::Duplicate ? part->selected : 0)) {
                 status_ = "Pattern bank full";
@@ -540,6 +545,11 @@ void TrackViewModel::action(std::string_view key, bool shift) {
         };
         const bool editing = !s.playing() && !s.track_transport.taking() &&
                              !s.track_transport.pending_take() && !s.sample_pending();
+        const bool pattern_editing = !s.sample_pending() && !s.track_transport.protects(pattern.id);
+        const auto refresh_pattern = [&](bool notes = true) {
+            if (s.playing() && s.track_transport.cursor(slot).active == pattern.id)
+                s.track_transport.refresh(p, settings, slot, notes);
+        };
         const auto destructive = [&](std::string title, std::string target, std::string detail) {
             if (confirmed_) return true;
             ask(std::move(title), std::move(target), std::move(detail),
@@ -631,7 +641,7 @@ void TrackViewModel::action(std::string_view key, bool shift) {
                     status_ = "Copied bar";
                     return;
                 }
-                if (!editing) { status_ = "Stop before editing notes"; return; }
+                if (!pattern_editing) { status_ = "Pattern busy"; return; }
                 if (key == "j") {
                     const unsigned first = unsigned(step_ / 16) * LAB_BAR;
                     const auto count = pattern_counts(pattern, {first, first + LAB_BAR, true, false});
@@ -639,7 +649,7 @@ void TrackViewModel::action(std::string_view key, bool shift) {
                         std::to_string(count.notes) + " notes replaced")) return;
                     auto candidate = pattern;
                     if (candidate.paste_bar(step_ / 16, clipboard_) &&
-                        candidate.notes.size() <= p.content_room() + pattern.notes.size()) { pattern = std::move(candidate); dirty(); }
+                        candidate.notes.size() <= p.content_room() + pattern.notes.size()) { pattern = std::move(candidate); refresh_pattern(); dirty(); }
                     else status_ = "Paste exceeds note capacity";
                 } else if (key == "backspace") {
                     const unsigned first = unsigned(step_) * LAB_STEP;
@@ -649,7 +659,7 @@ void TrackViewModel::action(std::string_view key, bool shift) {
                         s.edit_track_pattern(selected_, pattern.id, PatternAction::Clear, status_,
                                              {first, first + LAB_STEP, true, false});
                 } else if (key == "rotate_back" || key == "rotate_forward") {
-                    pattern.rotate(key == "rotate_back" ? -1 : 1); dirty();
+                    pattern.rotate(key == "rotate_back" ? -1 : 1); refresh_pattern(); dirty();
                 }
             } else {
                 const auto count = s.control_count(slot);
@@ -661,7 +671,7 @@ void TrackViewModel::action(std::string_view key, bool shift) {
                     }
                     return;
                 }
-                if (!editing) { status_ = "Stop before editing points"; return; }
+                if (!pattern_editing) { status_ = "Pattern busy"; return; }
                 if (key == "h" || key == "backspace" || delta) {
                     if (!s.control_available(slot, parameter_, true)) return;
                     float value = s.control_value(slot, parameter_);
@@ -702,10 +712,10 @@ void TrackViewModel::action(std::string_view key, bool shift) {
                 }
                 return;
             }
-            if (!editing) { status_ = "Stop before editing patterns"; return; }
-            if (key == "n") prompt(Prompt::Pattern);
-            else if (key == "j") prompt(Prompt::Duplicate);
-            else if (key == "r") prompt(Prompt::RenamePattern, pattern.name);
+            if (key == "n" && !s.sample_pending()) prompt(Prompt::Pattern);
+            else if (key == "j" && pattern_editing) prompt(Prompt::Duplicate);
+            else if (key == "r" && pattern_editing) prompt(Prompt::RenamePattern, pattern.name);
+            else if (!editing) { status_ = "Stop before changing the pattern bank"; return; }
             else if (key == "k" || key == "l") { if (p.move(selected_, pattern.id, key == "k" ? -1 : 1)) dirty(); }
             else if (key == "backspace") {
                 if (part.patterns.size() < 2) { status_ = "Keep at least one pattern"; return; }
@@ -957,31 +967,36 @@ void TrackViewModel::note(int key, int offset) {
         auto& part = s.tracks->parts[slot];
         auto& pattern = *part.find(part.selected);
         const bool transport = s.playing();
-        const auto h = std::find_if(held_.begin(), held_.end(), [](auto v) { return !v.key; });
-        if (h == held_.end()) return;
-        *h = {key, pitch, selected_};
-        s.keys_for_track(selected_, pitch, velocity);
-        if (s.track_transport.taking() || (transport && !overdub_) || (!transport && page_ == Screen::Play)) return;
         const auto& cursor = s.track_transport.cursor(slot);
-        if (transport && cursor.active != part.selected) { status_ = "DUB needs the edit pattern playing"; return; }
+        const bool active = cursor.active == pattern.id;
+        const bool live_dub = transport && overdub_ && active;
+        if (page_ == Screen::Play || !transport || active) {
+            const auto h = std::find_if(held_.begin(), held_.end(), [](auto v) { return !v.key; });
+            if (h == held_.end()) return;
+            *h = {key, pitch, selected_};
+            s.keys_for_track(selected_, pitch, velocity);
+        }
+        if ((page_ != Screen::Seq && !live_dub) || s.sample_pending() || s.track_transport.protects(pattern.id)) return;
         if (!s.tracks->content_room()) { status_ = "Project content capacity reached"; return; }
-        const int step = transport ? int(s.track_transport.capture_tick(slot) / LAB_STEP) : step_;
         cursor_pitch_ = pitch;
         const int duration = d.kind == TRACK_DRUM ? 1 : length_;
-        s.history.describe(transport ? "Overdub note" : "Edit notes");
-        if (transport) {
+        s.history.describe(live_dub ? "Overdub note" : "Edit notes");
+        if (live_dub) {
             const auto start = s.track_transport.capture_tick(slot);
             if (pattern.notes.size() >= track_notes_max) return;
             pattern.notes.push_back({start, std::min(uint32_t(duration), pattern.duration() - start),
                                      uint8_t(pitch), uint8_t(velocity)});
             pattern.prepare();
             s.track_transport.refresh(*s.tracks, s.seq.project, slot, false);
-        } else if (!pattern.toggle(step, pitch, velocity, duration)) {
+        } else if (!pattern.toggle(step_, pitch, velocity, duration)) {
             status_ = "Note capacity reached";
             return;
         }
         ++s.seq.revision;
-        if (!transport && !chord_stack_) step_ = std::min(step_ + 1, pattern.steps - 1);
+        if (!live_dub) {
+            if (transport && active) s.track_transport.refresh(*s.tracks, s.seq.project, slot);
+            if (!chord_stack_) step_ = std::min(step_ + 1, pattern.steps - 1);
+        }
     });
 }
 void TrackViewModel::release(int key) {

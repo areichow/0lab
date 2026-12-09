@@ -775,7 +775,7 @@ std::string PolyphonicSession::control_text(int t, int index, float value) const
 bool PolyphonicSession::pattern_control(int t, PatternId id, int step, int index, std::optional<float> value) {
     if (!tracks || !control_available(t, index, true)) return false;
     auto* pattern = tracks->parts[t].find(id);
-    if (!pattern || track_transport.pending_take()) return false;
+    if (!pattern || track_transport.protects(id) || sample_pending()) return false;
     if (value) {
         if (!std::isfinite(*value)) return false;
         if (const auto* param = plugin_parameter(t, index)) *value = param->clamp(*value);
@@ -791,6 +791,8 @@ bool PolyphonicSession::pattern_control(int t, PatternId id, int step, int index
     if (value && !tracks->content_room() && std::none_of(pattern->points.begin(), pattern->points.end(),
         [&](auto point) { return point.tick == tick && point.parameter == index; })) return false;
     if (!pattern->point_at(tick, index, value)) return false;
+    if (playing() && track_transport.cursor(t).active == id)
+        track_transport.refresh(*tracks, seq.project, t, false);
     ++seq.revision;
     return true;
 }
@@ -901,11 +903,8 @@ bool PolyphonicSession::edit_track_pattern(TrackId owner, PatternId id, PatternA
     const int slot = lab_track_find(&seq.project, owner);
     if (!tracks || slot < 0) return false;
     auto* pattern = tracks->parts[slot].find(id);
-    if (!pattern || track_transport.taking() || track_transport.pending_take()) {
+    if (!pattern || track_transport.protects(id) || sample_pending()) {
         status = "Finish or cancel the take first"; return false;
-    }
-    if (playing() && action != PatternAction::Clear && action != PatternAction::Quantize) {
-        status = "Stop before resizing a pattern"; return false;
     }
     int swing = seq.project.tracks[slot].swing;
     if (!swing) swing = seq.project.swing;
