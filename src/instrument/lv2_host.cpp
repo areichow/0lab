@@ -158,7 +158,7 @@ private:
         }
 
         const auto count = lilv_plugin_get_num_ports(p);
-        unsigned midi = 0;
+        unsigned midi = 0, required_midi = 0;
         for (unsigned i = 0; i < count; ++i) {
             const auto* port = lilv_plugin_get_port_by_index(p, i);
             if (!port) { d.unavailable = "Missing port index"; break; }
@@ -185,14 +185,19 @@ private:
                 q.minimum_size = unsigned(std::clamp(std::isfinite(minimum_size) ? minimum_size : 0.f, 0.f, float(sequence_bytes + 1)));
                 if (q.minimum_size > sequence_bytes) d.unavailable = "Sequence exceeds host capacity";
                 midi += q.midi;
+                required_midi += q.midi && !property(LV2_CORE__connectionOptional);
             } else if (!property(LV2_CORE__connectionOptional)) {
                 d.unavailable = "Unsupported required port " + q.symbol;
             }
             d.ports.push_back(std::move(q));
         }
         const bool supported_outputs = d.audio_outputs >= 1 && d.audio_outputs <= 2;
-        d.is_instrument = classified || (midi && supported_outputs);
-        d.is_effect = !d.is_instrument && supported_outputs && d.audio_inputs >= 1 && d.audio_inputs <= 2;
+        const bool effect_io = supported_outputs && d.audio_inputs >= 1 && d.audio_inputs <= 2;
+        const auto effect = uri(LV2_CORE_PREFIX "EffectPlugin");
+        const bool declared_effect = types && lilv_nodes_contains(types.get(), effect.get());
+        // Calf inserts advertise MIDI on optional UI event inputs.
+        d.is_instrument = classified || (!declared_effect && midi && supported_outputs && (!effect_io || required_midi));
+        d.is_effect = !d.is_instrument && effect_io;
         if (!d.is_instrument && !d.is_effect) return {};
         if (count > max_ports) d.unavailable = "Too many ports";
         if (d.is_instrument && (!midi || !supported_outputs) && d.unavailable.empty())
