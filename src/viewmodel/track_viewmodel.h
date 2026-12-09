@@ -94,6 +94,8 @@ private:
         std::array<std::vector<model::PluginControl>, LAB_TRACKS> controls;
         std::array<model::PatternId, LAB_TRACKS> playing{};
         std::array<std::string, LAB_TRACKS> plugins;
+        std::array<std::array<instrument::FxSlotConfig, instrument::kTrackFxSlots>, LAB_TRACKS> effects;
+        std::array<std::array<model::MacroBinding, LAB_ENCODERS>, LAB_TRACKS> macros;
     };
     std::optional<PerformanceSnapshot> performance_snapshot_;
     int step_ = 0, chain_ = 0, section_ = 0, parameter_ = 0, lane_ = 0, field_ = 0;

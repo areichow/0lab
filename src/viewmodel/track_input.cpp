@@ -462,7 +462,9 @@ void TrackViewModel::scope_edit(int key) {
                     return instrument_voice(&s.descriptor(slot), note.pitch) < 0;
                 });
             const bool incompatible_point = std::any_of(source.points.begin(), source.points.end(), [&](const auto& point) {
-                if (point.parameter >= track_cc_base) return false;
+                if (track_cc_parameter(point.parameter)) return false;
+                if (point.parameter >= track_fx_base)
+                    return !s.control_available(slot, s.control_index(slot, point.parameter), true);
                 if (part->engine.type == TrackType::Plugin)
                     return point.parameter >= part->plugin_controls.size();
                 return !lab_parameter_available(&s.seq.project, slot, point.parameter);
@@ -616,8 +618,7 @@ void TrackViewModel::performance(app::InputCommand command) {
                 ++s.seq.revision;
                 break;
             case InputAction::Macro: {
-                const int control = s.is_plugin(slot) ? int(s.bank(slot) * LAB_ENCODERS) + key :
-                    lab_encoder_parameter(&settings, slot, key);
+                const int control = s.macro_control(slot, key);
                 if (!s.control_available(slot, control)) return;
                 s.history.describe("Adjust macro", "macro/" + std::to_string(track.id) + "/" + std::to_string(key));
                 s.set_control(slot, control, s.control_adjust(slot, control, s.control_value(slot, control), command.argument));
@@ -639,26 +640,40 @@ void TrackViewModel::performance(app::InputCommand command) {
                 tap_ms_ = now;
                 break;
             }
-            case InputAction::CaptureSnapshot:
-                performance_snapshot_.emplace();
-                performance_snapshot_->settings = settings;
+            case InputAction::CaptureSnapshot: {
+                PerformanceSnapshot snapshot;
+                snapshot.settings = settings;
+                std::string error;
                 for (int i = 0; i < LAB_TRACKS; ++i) {
                     const auto& part = s.tracks->parts[i];
-                    performance_snapshot_->controls[i] = part.plugin_controls;
-                    performance_snapshot_->plugins[i] = part.engine.plugin_uri;
+                    snapshot.controls[i] = part.plugin_controls;
+                    snapshot.plugins[i] = part.engine.plugin_uri;
+                    snapshot.effects[i] = part.fx_slots;
+                    snapshot.macros[i] = part.macros;
+                    if (!s.capture_fx_state(i, snapshot.effects[i], error)) {
+                        status_ = std::move(error);
+                        return;
+                    }
                     const auto active = s.track_transport.cursor(i).active;
-                    performance_snapshot_->playing[i] = active ? active : part.launch;
+                    snapshot.playing[i] = active ? active : part.launch;
                 }
+                performance_snapshot_ = std::move(snapshot);
                 status_ = "Performance snapshot captured";
                 break;
+            }
             case InputAction::RecallSnapshot: {
                 if (!performance_snapshot_) { status_ = "Capture a snapshot first"; return; }
-                if (s.track_transport.taking() || s.track_transport.pending_take()) {
-                    status_ = "Finish the take before recalling a snapshot";
+                if (s.track_transport.taking() || s.track_transport.pending_take() || s.sample_pending()) {
+                    status_ = "Finish the take or sample load before recalling a snapshot";
                     return;
                 }
                 s.history.collect(s);
                 const auto& snapshot = *performance_snapshot_;
+                std::string error;
+                if (!s.recall_fx(snapshot.settings, snapshot.effects, error)) {
+                    status_ = std::move(error);
+                    return;
+                }
                 lab_tempo(&s.seq, snapshot.settings.bpm);
                 for (int i = 0; i < LAB_TRACKS; ++i) {
                     auto& target = settings.tracks[i];
@@ -686,6 +701,7 @@ void TrackViewModel::performance(app::InputCommand command) {
                             if (match != controls.end()) control.base = match->base;
                         }
                     }
+                    part.macros = snapshot.macros[saved_slot];
                     const auto id = snapshot.playing[saved_slot];
                     if (id && part.find(id)) {
                         part.launch = id;

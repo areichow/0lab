@@ -27,3 +27,11 @@
     lv2:port
         [ a lv2:InputPort, lv2:AudioPort ; lv2:index 0 ; lv2:symbol "in" ; lv2:name "In" ],
         [ a lv2:OutputPort, lv2:AudioPort ; lv2:index 1 ; lv2:symbol "out" ; lv2:name "Out" ] .
+
+@prefix midi: <http://lv2plug.in/ns/ext/midi#> .
+<urn:zeroacid:test:instrument> a lv2:InstrumentPlugin ;
+    doap:name "Instrument Fixture" ;
+    lv2:port
+        [ a lv2:InputPort, atom:AtomPort ; lv2:index 0 ; lv2:symbol "events" ; lv2:name "MIDI" ;
+            atom:bufferType atom:Sequence ; atom:supports midi:MidiEvent ] ,
+        [ a lv2:OutputPort, lv2:AudioPort ; lv2:index 1 ; lv2:symbol "out" ; lv2:name "Out" ] .

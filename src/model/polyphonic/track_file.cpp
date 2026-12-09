@@ -12,7 +12,8 @@
 
 namespace model {
 namespace {
-constexpr char header[] = "ZEROACID TRACKS 8\n";
+constexpr char header[] = "ZEROACID TRACKS 9\n";
+constexpr char expressive_header[] = "ZEROACID TRACKS 8\n";
 constexpr char lv2_header[] = "ZEROACID TRACKS 7\n";
 constexpr char legacy_header[] = "ZEROACID TRACKS 6\n";
 
@@ -42,6 +43,8 @@ public:
         return line_.eof();
     }
     template <typename... Fields>
+    bool read(Fields&&... fields) { return bool((line_ >> ... >> fields)); }
+    template <typename... Fields>
     bool fields(Fields&&... fields) {
         if constexpr (sizeof...(fields) != 0) if (!(line_ >> ... >> fields)) return false;
         line_ >> std::ws;
@@ -52,19 +55,8 @@ private:
     std::istringstream line_;
 };
 
-bool read_plugin(Reader& r, TrackPart& part, size_t& combined_assets) {
-    unsigned controls, properties, assets;
-    if (!r.row("plugin") || !r.fields(controls, part.plugin_bank, properties, assets) ||
-        controls > track_parameters_max || properties > 1024 || assets > 32) return false;
-    for (unsigned i = 0; i < controls; ++i) {
-        PluginControl control;
-        float value;
-        int base;
-        if (!r.row("control") || !r.fields(std::quoted(control.symbol), base, value, control.cc) ||
-            (base != 0 && base != 1) || !std::isfinite(value)) return false;
-        if (base) control.base = value;
-        part.plugin_controls.push_back(std::move(control));
-    }
+bool read_state(Reader& r, instrument::Lv2State& state, unsigned properties, unsigned assets, size_t& combined_assets) {
+    if (properties > 1024 || assets > 32) return false;
     size_t property_bytes = 0;
     for (unsigned i = 0; i < properties; ++i) {
         instrument::Lv2Property property;
@@ -72,7 +64,7 @@ bool read_plugin(Reader& r, TrackPart& part, size_t& combined_assets) {
         if (!r.row("state") || !r.fields(std::quoted(property.key), std::quoted(property.type), property.flags, size) ||
             !size || size > instrument::lv2_state_max - property_bytes || !r.blob(property.bytes, size)) return false;
         property_bytes += size;
-        part.plugin_state.properties.push_back(std::move(property));
+        state.properties.push_back(std::move(property));
     }
     size_t asset_bytes = 0;
     for (unsigned i = 0; i < assets; ++i) {
@@ -83,12 +75,48 @@ bool read_plugin(Reader& r, TrackPart& part, size_t& combined_assets) {
             size > 32 * 1024 * 1024 - combined_assets || !r.blob(asset.bytes, size)) return false;
         asset_bytes += size;
         combined_assets += size;
-        part.plugin_state.assets.push_back(std::move(asset));
+        state.assets.push_back(std::move(asset));
+    }
+    return true;
+}
+bool read_plugin(Reader& r, TrackPart& part, size_t& combined_assets) {
+    unsigned controls, properties, assets;
+    if (!r.row("plugin") || !r.fields(controls, part.plugin_bank, properties, assets) ||
+        controls > track_engine_parameters_max) return false;
+    for (unsigned i = 0; i < controls; ++i) {
+        PluginControl control;
+        float value;
+        int base;
+        if (!r.row("control") || !r.fields(std::quoted(control.symbol), base, value, control.cc) ||
+            (base != 0 && base != 1) || !std::isfinite(value)) return false;
+        if (base) control.base = value;
+        part.plugin_controls.push_back(std::move(control));
+    }
+    return read_state(r, part.plugin_state, properties, assets, combined_assets);
+}
+
+bool read_fx(Reader& r, TrackPart& part, size_t& asset_bytes) {
+    for (auto& fx : part.fx_slots) {
+        unsigned kind, id, count, properties, assets;
+        if (!r.row("fx") || !r.read(kind, id, std::quoted(fx.lv2_uri), fx.bypassed, count, properties, assets) ||
+            kind > unsigned(instrument::FxKind::Lv2Effect) || id > unsigned(instrument::InternalFxId::BitcrushEq) ||
+            count > instrument::kFxMaxParams) return false;
+        fx.kind = static_cast<instrument::FxKind>(kind);
+        fx.internal_id = static_cast<instrument::InternalFxId>(id);
+        fx.params.resize(count);
+        for (auto& value : fx.params) if (!r.read(value) || !std::isfinite(value)) return false;
+        if (!r.fields() || !read_state(r, fx.lv2_state, properties, assets, asset_bytes)) return false;
+    }
+    for (auto& macro : part.macros) {
+        unsigned source, slot, param;
+        if (!r.row("macro") || !r.fields(source, slot, param) || source > unsigned(MacroBinding::Source::FxSlot) ||
+            slot >= instrument::kTrackFxSlots || param >= track_engine_parameters_max) return false;
+        macro = {static_cast<MacroBinding::Source>(source), uint8_t(slot), uint16_t(param)};
     }
     return true;
 }
 
-bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool legacy, bool expressive) {
+bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool legacy, bool expressive, bool fx) {
     Reader r(file);
     int song, loop;
     if (!r.row("timeline") || !r.fields(p.next_pattern, song, loop) || song < 0 || song > 1 || loop < 0 || loop > 1) return false;
@@ -114,6 +142,7 @@ bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool le
             if (legacy) for (int cc = 0; cc < LAB_MIDI_CCS; ++cc)
                 part.plugin_controls.push_back({"legacy_cc_" + std::to_string(cc), {}, 0});
         }
+        if (fx && !read_fx(r, part, asset_bytes)) return false;
         for (int i = 0; i < patterns; ++i) {
             TrackPattern pattern;
             int notes, points;
@@ -136,7 +165,7 @@ bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool le
                 int parameter;
                 float value;
                 if (!r.row("point") || !r.fields(tick, parameter, value) || tick >= unsigned(track_steps_max) * (expressive ? LAB_STEP : 1) ||
-                    parameter < 0 || parameter >= (expressive ? track_cc_end : track_parameters_max) || !std::isfinite(value)) return false;
+                    parameter < 0 || parameter >= (fx ? track_parameters_max : expressive ? track_cc_end : track_engine_parameters_max) || !std::isfinite(value)) return false;
                 pattern.points.push_back({expressive ? tick : tick * LAB_STEP, uint16_t(parameter), value});
             }
             part.patterns.push_back(std::move(pattern));
@@ -179,6 +208,18 @@ bool write_parts(FILE* file, const LabProject& settings, const TrackProject& p) 
         return flush() && std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size() &&
             std::fputc('\n', file) != EOF;
     };
+    const auto write_state = [&](const instrument::Lv2State& state) {
+        for (const auto& item : state.properties) {
+            out << "state " << std::quoted(item.key) << ' ' << std::quoted(item.type) << ' '
+                << item.flags << ' ' << item.bytes.size() << '\n';
+            if (!blob(item.bytes)) return false;
+        }
+        for (const auto& item : state.assets) {
+            out << "asset " << std::quoted(item.name) << ' ' << item.bytes.size() << '\n';
+            if (!blob(item.bytes)) return false;
+        }
+        return true;
+    };
     out << "timeline " << p.next_pattern << ' ' << p.song << ' ' << p.loop << '\n';
     for (int i = 0; i < settings.track_count; ++i) {
         const auto& part = p.parts[settings.order[i]];
@@ -196,16 +237,18 @@ bool write_parts(FILE* file, const LabProject& settings, const TrackProject& p) 
             for (const auto& control : part.plugin_controls)
                 out << "control " << std::quoted(control.symbol) << ' ' << control.base.has_value() << ' '
                     << control.base.value_or(0) << ' ' << control.cc << '\n';
-            for (const auto& item : state.properties) {
-                out << "state " << std::quoted(item.key) << ' ' << std::quoted(item.type) << ' '
-                    << item.flags << ' ' << item.bytes.size() << '\n';
-                if (!blob(item.bytes)) return false;
-            }
-            for (const auto& item : state.assets) {
-                out << "asset " << std::quoted(item.name) << ' ' << item.bytes.size() << '\n';
-                if (!blob(item.bytes)) return false;
-            }
+            if (!write_state(state)) return false;
         }
+        for (const auto& fx : part.fx_slots) {
+            out << "fx " << int(fx.kind) << ' ' << int(fx.internal_id) << ' ' << std::quoted(fx.lv2_uri) << ' '
+                << fx.bypassed << ' ' << fx.params.size() << ' ' << fx.lv2_state.properties.size() << ' '
+                << fx.lv2_state.assets.size();
+            for (auto value : fx.params) out << ' ' << value;
+            out << '\n';
+            if (!write_state(fx.lv2_state)) return false;
+        }
+        for (const auto& macro : part.macros)
+            out << "macro " << int(macro.source) << ' ' << int(macro.slot) << ' ' << macro.param << '\n';
         for (const auto& pattern : part.patterns) {
             out << "pattern " << pattern.id << ' ' << pattern.steps << ' ' << pattern.notes.size() << ' '
                 << pattern.points.size() << ' ' << std::quoted(pattern.name) << '\n';
@@ -237,9 +280,10 @@ const char* track_file_load(const std::filesystem::path& path, LabProject& setti
     TrackProject timeline;
     if (!std::fgets(first, sizeof first, file.get())) return "Empty track project";
     const bool legacy = !std::strcmp(first, legacy_header);
-    const bool expressive = !std::strcmp(first, header);
-    if (!legacy && !expressive && std::strcmp(first, lv2_header)) return "Expected a v6, v7 or v8 track project";
-    if (!lab_read_track_settings(file.get(), &candidate) || !read_parts(file.get(), candidate, timeline, legacy, expressive) ||
+    const bool fx = !std::strcmp(first, header);
+    const bool expressive = fx || !std::strcmp(first, expressive_header);
+    if (!legacy && !expressive && std::strcmp(first, lv2_header)) return "Expected a v6, v7, v8 or v9 track project";
+    if (!lab_read_track_settings(file.get(), &candidate) || !read_parts(file.get(), candidate, timeline, legacy, expressive, fx) ||
         !timeline.valid(candidate)) return "Invalid track project";
     timeline.prepare();
     if (!lab_project_copy(&settings, &candidate)) return "Out of memory";

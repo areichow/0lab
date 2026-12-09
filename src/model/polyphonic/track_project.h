@@ -2,7 +2,7 @@
 #pragma once
 #include "project.h"
 #include "track_screen.h"
-#include "../../instrument/lv2_host.h"
+#include "../../instrument/track_fx.h"
 #include <array>
 #include <deque>
 #include <optional>
@@ -16,9 +16,14 @@ constexpr int track_steps_max = 1024;
 constexpr int track_patterns_max = 32;
 constexpr int track_chain_max = 64;
 constexpr int track_notes_max = 8192;
-constexpr int track_parameters_max = 1024;
-constexpr int track_cc_base = track_parameters_max;
+constexpr int track_engine_parameters_max = 1024;
+constexpr int track_cc_base = track_engine_parameters_max;
 constexpr int track_cc_end = track_cc_base + 120;
+// Preserve the v8 MIDI CC range. FX automation has a fixed address per slot.
+constexpr int track_fx_base = track_cc_end;
+constexpr int track_parameters_max = track_fx_base + instrument::kTrackFxSlots * instrument::kFxMaxParams;
+constexpr bool track_cc_parameter(int index) { return index >= track_cc_base && index < track_cc_end; }
+constexpr int track_fx_parameter(int slot, int param) { return track_fx_base + slot * instrument::kFxMaxParams + param; }
 constexpr int track_points_max = 4096;
 constexpr int track_content_max = 262144;
 
@@ -81,6 +86,23 @@ struct PluginControl {
     std::optional<float> base;
     int cc = 0; // MIDI CC + 1, zero when unassigned.
 };
+struct MacroBinding {
+    enum class Source : uint8_t { Auto, Engine, FxSlot };
+    Source source = Source::Auto;
+    uint8_t slot = 0;
+    uint16_t param = 0;
+    bool operator==(const MacroBinding& rhs) const {
+        return source == rhs.source && slot == rhs.slot && param == rhs.param;
+    }
+};
+
+inline bool valid_macro(const MacroBinding& macro) {
+    using Source = MacroBinding::Source;
+    return macro.source <= Source::FxSlot && macro.slot < instrument::kTrackFxSlots &&
+        macro.param < (macro.source == Source::FxSlot ? instrument::kFxMaxParams : track_engine_parameters_max);
+}
+bool valid_fx_slot(const instrument::FxSlotConfig&, size_t& asset_total);
+
 struct TrackPart {
     TrackId owner = 0;
     EngineAssignment engine;
@@ -94,6 +116,8 @@ struct TrackPart {
     std::array<uint8_t, DRUM_LANES> drum_input{};
     // Playback cursors keep pointers while the editor appends patterns.
     std::deque<TrackPattern> patterns;
+    std::array<instrument::FxSlotConfig, instrument::kTrackFxSlots> fx_slots{};
+    std::array<MacroBinding, LAB_ENCODERS> macros{};
     std::vector<ChainEntry> chain;
     TrackPattern* find(PatternId);
     const TrackPattern* find(PatternId) const;

@@ -65,7 +65,7 @@ with keyboard:
         trial.keys("ctrl+t", "a", "ctrl+s", *"oddtrack", "return")
         trial.wait(lambda: "Tracks Saved ODDTRACK" in trial.log.read_text(), "v6 save")
         snapshot = project.read_bytes()
-        assert snapshot.startswith(b"ZEROACID TRACKS 8\n")
+        assert snapshot.startswith(b"ZEROACID TRACKS 9\n")
         assert b'"Bass 64"' in snapshot and b'"Chords 128"' in snapshot and b'"Drums 15"' in snapshot
         assert b'"BREAK"' in snapshot or b'"break"' in snapshot
         assert b"chain 4 2" in snapshot

@@ -675,7 +675,9 @@ void TrackViewModel::action(std::string_view key, bool shift) {
                 if (key == "h" || key == "backspace" || delta) {
                     if (!s.control_available(slot, parameter_, true)) return;
                     float value = s.control_value(slot, parameter_);
-                    for (auto point : pattern.points) if (point.tick / LAB_STEP == unsigned(step_) && point.parameter == parameter_) value = point.value;
+                    const int address = s.control_address(slot, parameter_);
+                    for (auto point : pattern.points)
+                        if (point.tick / LAB_STEP == unsigned(step_) && point.parameter == address) value = point.value;
                     if (delta) value = s.control_adjust(slot, parameter_, value, delta * (shift ? 10 : 1));
                     if (key == "backspace" && !destructive("Delete automation point", s.control_name(slot, parameter_),
                         pattern.name + " step " + std::to_string(step_ + 1))) return;
@@ -1106,7 +1108,8 @@ TrackView TrackViewModel::snapshot() {
                 parameter_ = std::min(parameter_, int(count) - 1);
                 v.rows[2] = s.control_name(slot, parameter_) + " @ step " + std::to_string(step_ + 1);
                 v.rows[3] = s.control_available(slot, parameter_) ? "No point" : "Control unavailable";
-                for (auto point : pattern.points) if (point.tick / LAB_STEP == unsigned(step_) && point.parameter == parameter_)
+                const int address = s.control_address(slot, parameter_);
+                for (auto point : pattern.points) if (point.tick / LAB_STEP == unsigned(step_) && point.parameter == address)
                     v.rows[3] = s.control_available(slot, parameter_) ? s.control_text(slot, parameter_, point.value) : std::to_string(point.value);
                 v.rows[4] = "Z/C step  3/9 bar";
                 v.rows[5] = "F/X parameter  K/B/N/M value";

@@ -3,3 +3,4 @@
 <urn:zeroacid:test:mono-effect> a lv2:Plugin ; lv2:binary <fixture.so> ; rdfs:seeAlso <effect.ttl> .
 <urn:zeroacid:test:stereo-effect> a lv2:Plugin ; lv2:binary <fixture.so> ; rdfs:seeAlso <effect.ttl> .
 <urn:zeroacid:test:unsupported-effect> a lv2:Plugin ; lv2:binary <fixture.so> ; rdfs:seeAlso <effect.ttl> .
+<urn:zeroacid:test:instrument> a lv2:Plugin ; lv2:binary <fixture.so> ; rdfs:seeAlso <effect.ttl> .

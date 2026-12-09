@@ -160,7 +160,7 @@ bool TrackTransport::start_at(const TrackProject& p, const LabProject& settings,
     c.step = step;
     for (; c.event < pattern->events.size() && pattern->events[c.event].tick < tick; ++c.event) {
         const auto& event = pattern->events[c.event];
-        if (event.kind == TrackEvent::Point && event.item < track_cc_base) {
+        if (event.kind == TrackEvent::Point && !track_cc_parameter(event.item)) {
             c.automation[event.item] = event.value;
             c.has_automation.set(event.item);
         }
@@ -247,7 +247,7 @@ void TrackTransport::track_until(TrackProject& p, const LabProject& settings, in
             if (queued_boundary && c.origin + e.tick >= *c.launch_at) break;
             if (!due(c.origin + e.tick)) break;
             ++c.event;
-            if (e.kind == TrackEvent::Point && e.item >= track_cc_base) {
+            if (e.kind == TrackEvent::Point && track_cc_parameter(e.item)) {
                 const int cc = e.item - track_cc_base;
                 if (!audible) continue;
                 if (cc == 64 && !drums) {
@@ -446,7 +446,7 @@ void TrackTransport::refresh(const TrackProject& p, const LabProject& settings, 
            phrase_warp(c.origin + c.pattern->events[c.event].tick, swing) <= now_) {
         const auto& event = c.pattern->events[c.event++];
         if (event.kind == TrackEvent::Point) {
-            if (event.item < track_cc_base) {
+            if (!track_cc_parameter(event.item)) {
                 c.automation[event.item] = event.value;
                 c.has_automation.set(event.item);
             } else if (notes && audible) {
@@ -495,7 +495,7 @@ bool TrackTransport::commit_take(TrackProject& p) {
             if (take_length_ != pattern->duration()) return false;
             replacement_ = *pattern;
             if (!take_.empty()) replacement_.notes = take_;
-            std::bitset<track_cc_end> written;
+            std::bitset<track_parameters_max> written;
             for (auto point : take_points_) written.set(point.parameter);
             auto& points = replacement_.points;
             points.erase(std::remove_if(points.begin(), points.end(),

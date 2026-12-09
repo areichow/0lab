@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "amy_driver.h"
 #include "../model/polyphonic/project.h"
+#include "../model/polyphonic/musical_time.h"
+#include <math.h>
 #include "amy.h"
 #include "amy_catalog.h"
 #include <string.h>
@@ -23,9 +25,40 @@ static VoiceDefaults rom[LAB_TRACKS][LAB_MAX_TRACK_VOICES];
 static int patch[LAB_TRACKS], voice_count[LAB_TRACKS];
 static float pan[LAB_TRACKS], pan_target[LAB_TRACKS];
 
+static amy_bus_fx_cb bus_fx;
+static void *bus_fx_user;
+static uint32_t bus_fx_mask;
+
+void amy_driver_set_bus_fx_hook(amy_bus_fx_cb cb, void *user)
+{
+    bus_fx = cb;
+    bus_fx_user = user;
+    bus_fx_mask = UINT32_MAX;
+}
+
+void amy_driver_set_bus_fx_mask(uint32_t mask) { bus_fx_mask = mask; }
+
+static float bus_sample(float sample)
+{
+    // AMY's fixed-point bus has eight signed integer bits.
+    return isfinite(sample) ? fmaxf(-128.0f, fminf(127.99999f, sample)) : 0.0f;
+}
+
 static void balance_bus(uint16_t bus, SAMPLE *channel, uint16_t frames)
 {
     if (!patch[bus]) return;
+    if (bus_fx && (bus_fx_mask & (UINT32_C(1) << bus)) && frames <= PHRASE_BLOCK) {
+        float left[PHRASE_BLOCK], right[PHRASE_BLOCK];
+        for (unsigned i = 0; i < frames; ++i) {
+            left[i] = S2F(channel[i]);
+            right[i] = S2F(channel[i + frames]);
+        }
+        bus_fx(bus, left, right, frames, bus_fx_user);
+        for (unsigned i = 0; i < frames; ++i) {
+            channel[i] = F2S(bus_sample(left[i]));
+            channel[i + frames] = F2S(bus_sample(right[i]));
+        }
+    }
     float current = pan[bus], goal = pan_target[bus];
     if (current == 50 && goal == 50) return;
     const float step = (goal - current) / frames;
@@ -53,7 +86,11 @@ void amy_driver_start(void)
     amy_start(config);
 }
 
-void amy_driver_stop(void) { amy_stop(); }
+void amy_driver_stop(void)
+{
+    amy_driver_set_bus_fx_hook(NULL, NULL);
+    amy_stop();
+}
 
 /* Mirror the pinned allocator's alternating first-fit search, leaving the
    current instrument untouched until every replacement voice fits. */

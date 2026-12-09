@@ -6,6 +6,15 @@
 
 namespace model {
 namespace {
+size_t state_storage(const instrument::Lv2State& state) {
+    size_t bytes = state.assets.capacity() * sizeof(instrument::Lv2Asset) +
+        state.properties.capacity() * sizeof(instrument::Lv2Property);
+    for (const auto& asset : state.assets) bytes += asset.name.capacity() + asset.bytes.capacity();
+    for (const auto& property : state.properties)
+        bytes += property.key.capacity() + property.type.capacity() + property.bytes.capacity();
+    return bytes;
+}
+
 size_t project_storage(const TrackProject& project) {
     size_t bytes = project.sections.capacity() * sizeof(SongSection);
     for (const auto& section : project.sections)
@@ -16,11 +25,9 @@ size_t project_storage(const TrackProject& project) {
         for (const auto& p : part.patterns)
             bytes += p.name.capacity() + p.notes.capacity() * sizeof(TrackNote) + p.points.capacity() * sizeof(TrackPoint);
         for (const auto& control : part.plugin_controls) bytes += control.symbol.capacity();
-        bytes += part.plugin_state.assets.capacity() * sizeof(instrument::Lv2Asset) +
-                 part.plugin_state.properties.capacity() * sizeof(instrument::Lv2Property);
-        for (const auto& asset : part.plugin_state.assets) bytes += asset.name.capacity() + asset.bytes.capacity();
-        for (const auto& property : part.plugin_state.properties)
-            bytes += property.key.capacity() + property.type.capacity() + property.bytes.capacity();
+        bytes += state_storage(part.plugin_state);
+        for (const auto& fx : part.fx_slots)
+            bytes += fx.lv2_uri.capacity() + fx.params.capacity() * sizeof(float) + state_storage(fx.lv2_state);
     }
     return bytes;
 }
@@ -115,7 +122,13 @@ std::string TrackHistory::label(bool redo) const {
 void TrackHistory::save_state(const PolyphonicSession& session) {
     if (entries_.empty()) return;
     auto& e = entries_[cursor_];
-    for (int i = 0; i < LAB_TRACKS; ++i) e.project.parts[i].plugin_state = session.tracks->parts[i].plugin_state;
+    for (int i = 0; i < LAB_TRACKS; ++i) {
+        auto& saved = e.project.parts[i];
+        const auto& current = session.tracks->parts[i];
+        saved.plugin_state = current.plugin_state;
+        for (int s = 0; s < instrument::kTrackFxSlots; ++s)
+            saved.fx_slots[s].lv2_state = current.fx_slots[s].lv2_state;
+    }
     bytes_ -= e.bytes;
     e.bytes = sizeof(Entry) + project_storage(e.project) + settings_storage(e.settings) + e.label.capacity();
     bytes_ += e.bytes;
@@ -173,9 +186,17 @@ bool TrackClipboard::copy(PolyphonicSession& session, int slot, ClipboardKind ki
         next.part_.engine = source.engine;
         for (const auto& control : source.plugin_controls) next.part_.plugin_controls.push_back({control.symbol, {}, 0});
         next.part_.patterns.push_back(*source.find(source.selected));
+        for (int s = 0; s < instrument::kTrackFxSlots; ++s) {
+            const auto& fx = source.fx_slots[s];
+            auto& identity = next.part_.fx_slots[s];
+            identity.kind = fx.kind;
+            identity.internal_id = fx.internal_id;
+            identity.lv2_uri = fx.lv2_uri;
+        }
     } else {
         next.part_ = source;
-        if (!session.capture_plugin_state(slot, next.part_.plugin_state, message)) return false;
+        if (!session.capture_plugin_state(slot, next.part_.plugin_state, message) ||
+            !session.capture_fx_state(slot, next.part_.fx_slots, message)) return false;
         if (kind == ClipboardKind::Configuration) {
             next.part_.patterns.clear();
             next.part_.chain.clear();
@@ -215,7 +236,18 @@ bool TrackClipboard::paste(PolyphonicSession& session, int slot, TrackId& select
             message = "Pattern notes use a different instrument or kit"; return false;
         }
         for (auto& point : pattern.points) {
-            if (point.parameter >= track_cc_base) continue;
+            if (track_cc_parameter(point.parameter)) continue;
+            if (point.parameter >= track_fx_base) {
+                const int fx = (point.parameter - track_fx_base) / instrument::kFxMaxParams;
+                const auto& from = part_.fx_slots[fx];
+                const auto& to = target.fx_slots[fx];
+                if (from.kind != to.kind || from.internal_id != to.internal_id || from.lv2_uri != to.lv2_uri ||
+                    !session.control_available(slot, session.control_index(slot, point.parameter), true)) {
+                    message = "Destination lacks the automated FX parameter";
+                    return false;
+                }
+                continue;
+            }
             if (part_.engine.type != target.engine.type || track_.engine != settings.tracks[slot].engine ||
                 part_.engine.plugin_uri != target.engine.plugin_uri) {
                 message = "Pattern automation uses a different instrument"; return false;

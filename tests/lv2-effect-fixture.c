@@ -62,9 +62,22 @@ static void render_effect(LV2_Handle handle, uint32_t size)
     }
 }
 
+static void connect_instrument(LV2_Handle handle, uint32_t port, void *buffer)
+{
+    Effect *fx = handle;
+    if (port == 1) fx->out_left = buffer;
+}
+
+static void render_instrument(LV2_Handle handle, uint32_t size)
+{
+    Effect *fx = handle;
+    for (uint32_t i = 0; i < size; ++i) fx->out_left[i] = i % 2 ? .125f : -.125f;
+}
+
 static const LV2_Descriptor descriptors[] = {
     {"urn:zeroacid:test:mono-effect", open_effect, connect, NULL, render_effect, NULL, free, NULL},
     {"urn:zeroacid:test:stereo-effect", open_effect, connect, NULL, render_effect, NULL, free, NULL},
+    {"urn:zeroacid:test:instrument", open_effect, connect_instrument, NULL, render_instrument, NULL, free, NULL},
 };
 
 LV2_SYMBOL_EXPORT const LV2_Descriptor *lv2_descriptor(uint32_t index)

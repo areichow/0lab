@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: MIT
 #include "../src/instrument/track_fx.h"
-#include "../src/model/polyphonic/musical_time.h"
+#include "../src/model/polyphonic/session.h"
+#include "../src/model/polyphonic/track_file.h"
 #include <algorithm>
 #include <array>
 #include <cassert>
 #include <cmath>
 #include <cstring>
+#include <fstream>
 #include <iostream>
+#include <sstream>
 
 using namespace instrument;
 using Block = std::array<float, PHRASE_BLOCK>;
@@ -117,8 +120,222 @@ static void gate() {
     assert(first_echo > .1f && second_echo > .1f);
 }
 
-int main() {
+static void persistence(const std::filesystem::path& dir) {
+    using namespace model;
+    LabProject settings{};
+    auto project = track_project_example(settings);
+    auto& part = project.parts[0];
+    part.fx_slots[0] = internal(InternalFxId::DriveSaturator);
+    part.fx_slots[0].params = {12.34f, 6200, .08f, 53.17f, -1.25f};
+    part.fx_slots[1] = internal(InternalFxId::TapeDelay);
+    part.fx_slots[1].bypassed = true;
+    part.fx_slots[1].params = {9, 44, 3200, 15, 1, 44, 124};
+    part.fx_slots[2].kind = FxKind::Lv2Effect;
+    part.fx_slots[2].lv2_uri = "urn:zeroacid:test:state";
+    part.fx_slots[2].params = {.325f, .975f};
+    part.fx_slots[2].lv2_state.properties.push_back({"urn:fixture:state", "urn:fixture:type", 3, {0, 9, 10, 255}});
+    part.fx_slots[2].lv2_state.assets.push_back({"sample-0.wav", {1, 2, 0, 10, 3}});
+    part.fx_slots[3] = internal(InternalFxId::Compressor);
+    part.fx_slots[3].params = {-18, 2.5f, 40, 130, 2, 30};
+    for (int i = 0; i < LAB_ENCODERS; ++i)
+        part.macros[i] = i < 2 ? MacroBinding{MacroBinding::Source::Engine, 0, uint16_t(i)} :
+            MacroBinding{MacroBinding::Source::FxSlot, uint8_t(i % kTrackFxSlots), uint16_t(i % 2)};
+    auto& pattern = *part.find(part.selected);
+    assert(pattern.point_at(LAB_STEP, track_fx_parameter(2, 1), .6f));
+    assert(pattern.point_at(2 * LAB_STEP, track_cc_base + 74, 51));
+    const auto path = dir / "effects.ztrack";
+    assert(!track_file_save(path, settings, project, false));
+    LabProject loaded_settings{};
+    TrackProject loaded;
+    assert(!track_file_load(path, loaded_settings, loaded));
+    assert(loaded.parts[0].fx_slots == part.fx_slots && loaded.parts[0].macros == part.macros);
+    assert(loaded.parts[0].patterns.front().points == pattern.points);
+
+    auto oversized = project;
+    oversized.parts[0].fx_slots[2].lv2_state.properties[0].bytes.resize(lv2_state_max + 1);
+    assert(!oversized.valid(settings));
+    oversized = project;
+    for (auto& fx : oversized.parts[0].fx_slots) {
+        fx = part.fx_slots[2];
+        fx.lv2_state.assets[0].bytes.resize(lv2_asset_max);
+    }
+    assert(oversized.valid(settings));
+    oversized.parts[1].fx_slots[0] = part.fx_slots[2];
+    assert(!oversized.valid(settings));
+
+    LabProject legacy_settings{};
+    auto legacy = track_project_example(legacy_settings);
+    auto& legacy_part = legacy.parts[0];
+    auto& legacy_pattern = *legacy_part.find(legacy_part.selected);
+    assert(legacy_pattern.point_at(3 * LAB_STEP, AMY_PARAM_PAN, 56));
+    const auto legacy_source = dir / "legacy-source.ztrack";
+    assert(!track_file_save(legacy_source, legacy_settings, legacy, false));
+    for (int version : {6, 7, 8}) {
+        const auto legacy_path = dir / ("legacy-" + std::to_string(version) + ".ztrack");
+        {
+            std::ifstream in(legacy_source);
+            std::ofstream out(legacy_path);
+            std::string line;
+            assert(std::getline(in, line) && line == "ZEROACID TRACKS 9");
+            out << "ZEROACID TRACKS " << version << '\n';
+            while (std::getline(in, line)) {
+                if (line.rfind("fx ", 0) == 0 || line.rfind("macro ", 0) == 0) continue;
+                if (version < 8 && (line.rfind("capture ", 0) == 0 || line.rfind("timing ", 0) == 0)) continue;
+                if (version < 8 && line.rfind("point ", 0) == 0) {
+                    std::istringstream point(line.substr(6));
+                    unsigned tick, param;
+                    float value;
+                    assert(point >> tick >> param >> value);
+                    assert(tick % LAB_STEP == 0);
+                    out << "point " << tick / LAB_STEP << ' ' << param << ' ' << value << '\n';
+                } else out << line << '\n';
+            }
+        }
+        assert(!track_file_load(legacy_path, loaded_settings, loaded));
+        assert(loaded.parts[0].fx_slots == PolyphonicSession::FxChain{});
+        assert(loaded.parts[0].macros == (std::array<MacroBinding, LAB_ENCODERS>{}));
+        assert(loaded.parts[0].patterns.front().points == legacy_pattern.points);
+    }
+}
+
+static void session_controls() {
+    using namespace model;
+    LabProject settings{};
+    auto project = track_project_example(settings);
+    project.song = false;
+    PolyphonicSession session(make_amy());
+    assert(session.prepare() && session.install_tracks(settings, std::move(project)));
+    const int t = 0;
+    auto& part = session.tracks->parts[t];
+    std::string error;
+    const auto engine_count = session.control_count(t);
+    assert(session.set_fx_slot(t, 0, internal(InternalFxId::DriveSaturator), error));
+    assert(session.set_fx_slot(t, 2, internal(InternalFxId::JunoChorus), error));
+    assert(session.control_count(t) == engine_count + 9);
+    assert(session.fx_slot_parameter(t, 2, 0) == int(engine_count) + 5);
+    const auto drive_index = session.fx_slot_parameter(t, 0, 0);
+    assert(session.control_name(t, drive_index) == "S1 Drive");
+    assert(session.control_text(t, drive_index, 12) == "12 dB");
+    assert(session.set_control(t, drive_index, 18) && session.control_value(t, drive_index) == 18);
+    assert(session.set_macro_binding(t, 1, {MacroBinding::Source::FxSlot, 0, 0}));
+    assert(session.macro_control(t, 1) == drive_index);
+    assert(session.set_macro_binding(t, 2, {MacroBinding::Source::Engine, 0, AMY_PARAM_PAN}));
+    assert(session.macro_control(t, 2) == AMY_PARAM_PAN);
+    uint8_t encoders[LAB_ENCODERS * 4]{};
+    encoders[4] = 3;
+    std::array<int32_t, LAB_ENCODERS> previous{};
+    session.select_encoder_track(t);
+    session.encoder_frame(encoders, previous, true);
+    const auto base = session.control_adjust(t, drive_index, 18, 3);
+    assert(session.control_value(t, drive_index) == base);
+    assert(session.pattern_control(t, part.launch, 0, drive_index, 27.5f));
+    assert(session.move_fx_slot(t, 0, 3));
+    const auto moved = session.fx_slot_parameter(t, 3, 0);
+    assert(moved != drive_index && session.macro_control(t, 1) == moved);
+    assert(session.control_value(t, moved) == base);
+    assert(session.start_entry(0));
+    std::array<int16_t, PHRASE_BLOCK * 2> audio{};
+    session.render(audio.data(), PHRASE_BLOCK, 2);
+    assert(session.automated(t, moved) && session.control_value(t, moved) == 27.5f);
+    assert(!session.track_transport.cursor(t).has_automation[track_fx_parameter(0, 0)]);
+    assert(session.bypass_fx_slot(t, 3, true));
+    assert(part.fx_slots[3].bypassed);
+    session.panic();
+
+    std::array<PolyphonicSession::FxChain, LAB_TRACKS> effects;
+    for (int i = 0; i < LAB_TRACKS; ++i) effects[i] = session.tracks->parts[i].fx_slots;
+    auto rejected = effects;
+    rejected[t][3].kind = FxKind::Lv2Effect;
+    rejected[t][3].internal_id = InternalFxId::None;
+    rejected[t][3].lv2_uri = "urn:zeroacid:test:absent";
+    const LabProject snapshot_settings = session.seq.project;
+    assert(!session.recall_fx(snapshot_settings, rejected, error));
+    assert(part.fx_slots == effects[t]);
+    assert(session.set_control(t, moved, 7));
+    assert(session.recall_fx(snapshot_settings, effects, error));
+    assert(session.control_value(t, moved) == base);
+
+    for (auto kind : {ClipboardKind::Track, ClipboardKind::Configuration}) {
+        const auto slots = session.tracks->parts[t].fx_slots;
+        const auto bindings = session.tracks->parts[t].macros;
+        TrackClipboard clipboard;
+        TrackId selected = session.tracks->parts[t].owner;
+        assert(clipboard.copy(session, t, kind, error));
+        assert(clipboard.paste(session, t, selected, error));
+        const int dest = lab_track_find(&session.seq.project, selected);
+        assert(dest >= 0 && dest != t);
+        const auto& pasted = session.tracks->parts[dest];
+        assert(pasted.fx_slots == slots && pasted.macros == bindings);
+        assert(session.delete_track(dest));
+    }
+}
+
+static void routing() {
+    using namespace model;
+    std::string error;
+    auto test = [&](int track, bool enabled) {
+        LabProject settings{};
+        lab_project_init(&settings);
+        auto project = track_project_blank(settings);
+        PolyphonicSession session(make_amy());
+        assert(session.prepare() && session.install_tracks(settings, std::move(project)));
+        if (enabled) {
+            if (track == LAB_DRUM) {
+                assert(session.set_fx_slot(track, 0, internal(InternalFxId::JunoChorus), error));
+            } else {
+                auto delay = internal(InternalFxId::TapeDelay);
+                delay.params = {9, 35, 9000, 0, 1, 100, 100};
+                assert(session.set_fx_slot(track, 0, std::move(delay), error));
+            }
+        }
+        const int pitch = track == LAB_DRUM ? session.descriptor(track).voices[0].note : 60;
+        session.keys_for_track(session.tracks->parts[track].owner, pitch, 127);
+        std::array<int16_t, PHRASE_BLOCK * 2> audio{};
+        int early = 0, late = 0, side = 0;
+        for (unsigned block = 0; block < 48; ++block) {
+            session.render(audio.data(), PHRASE_BLOCK, 2);
+            for (unsigned i = 0; i < audio.size(); i += 2) {
+                auto& peak = block < 10 ? early : late;
+                peak = std::max({peak, std::abs(int(audio[i])), std::abs(int(audio[i + 1]))});
+                side = std::max(side, std::abs(int(audio[i]) - int(audio[i + 1])));
+            }
+        }
+        return std::array<int, 3>{early, late, side};
+    };
+    assert(test(0, false)[0] > 10);
+    const auto synth = test(0, true);
+    assert(synth[0] == 0 && synth[1] > 10 && synth[2] > 10);
+    assert(test(LAB_DRUM, false)[2] == 0);
+    const auto drums = test(LAB_DRUM, true);
+    assert(drums[0] > 10 && drums[2] > 10);
+
+    LabProject settings{};
+    lab_project_init(&settings);
+    PolyphonicSession session(make_amy());
+    assert(session.prepare() && session.install_tracks(settings, track_project_blank(settings)));
+    assert(session.add_plugin("urn:zeroacid:test:mono-effect", error) < 0);
+    const int slot = session.add_plugin("urn:zeroacid:test:instrument", error);
+    assert(slot >= 0);
+    FxSlotConfig effect;
+    effect.kind = FxKind::Lv2Effect;
+    effect.lv2_uri = "urn:zeroacid:test:stereo-effect";
+    assert(session.set_fx_slot(slot, 0, effect, error));
+    std::array<int16_t, PHRASE_BLOCK * 2> audio{};
+    for (int i = 0; i < 3; ++i) session.render(audio.data(), PHRASE_BLOCK, 2);
+    assert(audio[2] > 10 && audio[2] == -audio[3]);
+    assert(session.bypass_fx_slot(slot, 0, true));
+    session.render(audio.data(), PHRASE_BLOCK, 2);
+    assert(audio[2] > 10 && audio[2] == audio[3]);
+}
+
+int main(int argc, char** argv) {
+    assert(argc == 2);
     built_ins();
     gate();
     std::cout << "Seven stereo effects, bit-identical bypass, buffer lifetime and 64-block tail gate passed\n";
+    persistence(argv[1]);
+    std::cout << "TRACKS 6–9 migration, FX state, asset caps and macro round-trip passed\n";
+    session_controls();
+    routing();
+    std::cout << "Track/configuration clipboard, FX recall, macro routing, automation, AMY, drum and LV2 inserts passed\n";
 }
