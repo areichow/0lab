@@ -136,10 +136,90 @@ static void sequencers(bool dark) {
     assert(poly.pixels != drum.pixels && drum.pixels != mono.pixels);
 }
 
+static void home_and_overlays(bool dark) {
+    using namespace viewmodel;
+    TrackView view;
+    view.body_ready = true;
+    view.screen = model::Screen::Pat;
+    view.playing_pattern = "A1";
+    view.editing_pattern = "A2";
+    view.queued_pattern = "A3";
+    view.bank.cards[0] = {"A1", "MAIN", 64, true, true, false, false};
+    view.bank.cards[1] = {"A2", "FILL", 16, false, false, true, false};
+    view.bank.cards[2] = {"A3", "BREAK", 15, true, false, false, true};
+    view.bank.chain = {"A1x2", "A2x1"};
+    view.bank.chain_steps = 144;
+    view.bank.chain_focus = 1;
+    view.bank.chain_on = true;
+    view.second_pane = true;
+    const auto peach = dark ? 0xf4a27eu : 0xc2410cu;
+    const auto mint = dark ? 0x35c99au : 0x18a058u;
+    const auto yellow = dark ? 0xfacc15u : 0xb45309u;
+    const auto cyan = dark ? 0x22d3eeu : 0x0284c7u;
+    const auto purple = dark ? 0xc084fcu : 0x9333eau;
+    const auto red = dark ? 0xef4444u : 0xd03050u;
+    Framebuffer frame;
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(4, 20) == mint && frame.at(39, 20) == peach);
+    assert(frame.at(6, 37) == mint && frame.at(162, 37) == yellow);
+    assert(frame.at(70, 126) == peach);
+    view.screen = model::Screen::Auto;
+    view.automation.valid = true;
+    view.automation.parameters[0] = {"CUT", true};
+    view.automation.base = .5f;
+    view.automation.points = {{LAB_STEP / 2, .75f}, {2 * LAB_STEP, .25f}};
+    view.automation.bars[0] = .75f;
+    view.automation.inspector = "B1 S1 CUTOFF 75%";
+    view.automation.writing = view.automation.override = true;
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(10, 88) == yellow && frame.at(21, 67) == cyan);
+    assert(frame.at(255, 145) == red);
+    const auto base = frame.pixels;
+    view.shift = true;
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(2, 114) == purple && frame.pixels != base);
+    view.shift = false;
+    view.alt = app::AltMode::Locked;
+    view.muted[2] = true;
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(2, 114) == mint && frame.at(48, 132) == red);
+    view.alt = app::AltMode::Off;
+    view.go = true;
+    view.global_places = true;
+    view.go_buffer = "3p4";
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(2, 114) == yellow && frame.at(249, 156) == yellow);
+    view.go = false;
+    view.time_drawer = true;
+    view.time_fields = {"120", "50%", "INH", "OFF", "1 BAR", "1 BAR"};
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(2, 74) == cyan && frame.at(2, 153) == cyan);
+    const auto time = frame.pixels;
+    view.modal.title = "CLEAR RANGE";
+    view.modal.target = "T-01 BASS / A2";
+    view.modal.scope = "BAR 1";
+    view.modal.loss = "14 notes and 6 points";
+    view.modal.hint = "1.1.1 - 2.1.1";
+    view.modal.fields = {"Notes On", "Automation On", "Start 1.1.1", "End 2.1.1", "Note ends Off"};
+    view.modal.field = 2;
+    for (auto kind : {ModalKind::Confirm, ModalKind::Clear, ModalKind::Quantize, ModalKind::Text}) {
+        view.modal.kind = kind;
+        screen::draw_tracks(frame, view, dark);
+        const auto color = kind == ModalKind::Confirm ? red : kind == ModalKind::Clear ? yellow : cyan;
+        assert(frame.at(24, 38) == color && frame.at(295, 148) == color);
+        const int buttons = kind == ModalKind::Quantize ? 132 : 126;
+        assert(frame.at(168, buttons) == color && frame.at(32, buttons) == (dark ? 0x2e384bu : 0xcbd5e1u));
+        assert(frame.at(2, 74) != cyan && frame.pixels != time);
+        if (kind == ModalKind::Clear || kind == ModalKind::Quantize) assert(frame.at(32, 87) == color);
+    }
+}
+
 int main() {
     chrome(true);
     chrome(false);
     sequencers(true);
     sequencers(false);
-    std::cout << "Both palettes, chrome, softkey alignment and three sequencer grids passed\n";
+    home_and_overlays(true);
+    home_and_overlays(false);
+    std::cout << "Both palettes, chrome, three sequencer grids, PAT, AUTO, HUDs and all four modals passed\n";
 }

@@ -61,8 +61,12 @@ private:
     void music(int key);
     void toggle_step();
     void sequence_view(TrackView&, const model::PolyphonicSession&, int slot) const;
+    void pattern_bank_view(TrackView&, const model::TrackPart&, model::PatternId playing, model::PatternId queued) const;
+    void automation_view(TrackView&, const model::PolyphonicSession&, int slot);
+    void page_pattern_bank(int direction);
 
     model::Screen page_ = model::Screen::Seq, previous_screen_ = model::Screen::Tracks;
+    model::Screen time_underlay_ = model::Screen::Seq;
     model::PropTarget prop_target_ = model::PropTarget::Gate, mixer_prop_ = model::PropTarget::Level;
     model::LaunchQuantize launch_quantize_ = model::LaunchQuantize::Bar;
     model::LaunchQuantize last_quantized_ = model::LaunchQuantize::Bar;
@@ -95,11 +99,13 @@ private:
     };
     std::optional<PerformanceSnapshot> performance_snapshot_;
     int step_ = 0, chain_ = 0, section_ = 0, parameter_ = 0, lane_ = 0, field_ = 0;
+    int pattern_bank_ = -1, cc_lane_ = -1, ribbon_selection_ = -1;
     int octave_ = 3, velocity_ = 95, length_ = LAB_STEP;
     bool help_ = false, confirmed_ = false, new_quantized_ = false;
     unsigned take_serial_ = 0;
     struct Dialog : Confirmation {
         std::optional<model::PatternAction> action;
+        std::string scope_label;
         model::TrackId track = 0;
         model::PatternId pattern = 0;
         model::PatternRange range;

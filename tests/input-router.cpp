@@ -144,6 +144,10 @@ int main() {
         for (int level : {1, 2, 3, 0}) { f.key('v'); f.expect(A::ScopeChanged, level); }
         f.key('v'); f.expect(A::ScopeChanged, 1);
         f.key('c'); f.expect(A::ScopeEdit, 'c');
+        for (int key = '4'; key <= '8'; ++key) {
+            f.key(key);
+            f.expect(A::ScopeEdit, "4ydm\b"[key - '4']);
+        }
         f.key(27); f.key(27, 1, true); f.expect(A::ScopeChanged);
         f.key('0', 10); f.key('0', 100, false, true); f.tick(459); f.idle();
         f.key('0', 459, true); f.expect(A::Dub);

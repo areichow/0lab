@@ -28,8 +28,50 @@ struct SequencerView {
     std::string inspector, timing;
 };
 
+struct PatternCardView {
+    std::string tag, name;
+    int steps = 0;
+    bool quantized = false, playing = false, editing = false, queued = false;
+};
+
+struct PatternBankView {
+    std::array<PatternCardView, 8> cards;
+    std::array<std::string, 5> chain;
+    int chain_focus = -1, chain_steps = 0;
+    bool chain_on = false;
+    bool chain_more_left = false, chain_more_right = false;
+};
+
+struct AutomationView {
+    struct Parameter { std::string name; bool authored = false; };
+    struct Point { uint32_t tick; float value; };
+    std::array<Parameter, 4> parameters;
+    std::array<float, 16> bars{};
+    std::vector<Point> points;
+    std::string inspector;
+    float base = 0;
+    bool writing = false, override = false, valid = false;
+};
+
+enum class ModalKind { None, Confirm, Clear, Quantize, Text };
+struct TrackModalView {
+    ModalKind kind = ModalKind::None;
+    std::string title, target, scope, loss, hint;
+    std::array<std::string, 5> fields;
+    int field = -1;
+};
+
 struct TrackView {
     SequencerView seq;
+    PatternBankView bank;
+    AutomationView automation;
+    TrackModalView modal;
+    std::array<bool, LAB_TRACKS> muted{};
+    std::array<std::string, 6> time_fields;
+    model::LaunchQuantize launch_quantize = model::LaunchQuantize::Bar;
+    int octave = 3, velocity = 95, mute_bank = 0;
+    bool kit_macros = false, time_drawer = false, accent = false, chord_stack = false;
+    int ribbon_selection = -1;
     model::Screen screen = model::Screen::Seq;
     model::SeqViewMode mode = model::SeqViewMode::Poly;
     model::TrackType type = model::TrackType::Synth;

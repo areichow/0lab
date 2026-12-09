@@ -57,6 +57,8 @@ public:
         return global_places_ != (go_active_ && (go_buffer_ == "3" || go_buffer_ == "9"));
     }
     bool shift_active() const { return shift_down_ && !shift_suppressed_until_release_; }
+    int mute_bank() const { return mute_bank_; }
+    bool kit_macros() const { return kit_macros_; }
     const std::string& go_buffer() const { return go_buffer_; }
 
 private:

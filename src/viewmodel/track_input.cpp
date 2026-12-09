@@ -17,8 +17,11 @@ app::InputContext TrackViewModel::input_context() {
 
 void TrackViewModel::show(Screen screen) {
     if (screen == page_) return;
+    if (screen == Screen::TimeDrawer) time_underlay_ = page_;
     previous_screen_ = page_;
     page_ = screen;
+    ribbon_selection_ = -1;
+    if (page_ == Screen::Pat) pattern_bank_ = -1;
     if (page_ == Screen::Mixer) mixer_prop_ = PropTarget::Level;
     field_ = 0;
     second_pane_ = false;
@@ -76,11 +79,39 @@ void TrackViewModel::select_pattern(int track, int pattern, bool queue) {
     });
 }
 
+void TrackViewModel::page_pattern_bank(int direction) {
+    app_.with_polyphonic([&](auto& s) {
+        const auto* part = s.tracks->find(selected_);
+        if (!part) return;
+        if (pattern_bank_ < 0) {
+            const auto it = std::find_if(part->patterns.begin(), part->patterns.end(), [&](const auto& p) { return p.id == part->selected; });
+            pattern_bank_ = int(it - part->patterns.begin()) / 8;
+        }
+        pattern_bank_ = std::clamp(pattern_bank_ + direction, 0, track_patterns_max / 8 - 1);
+        if (pattern_bank_ * 8 < int(part->patterns.size())) {
+            s.tracks->find(selected_)->selected = part->patterns[pattern_bank_ * 8].id;
+            step_ = 0;
+        }
+    });
+}
+
 void TrackViewModel::steer(int key) {
     if (help_) return;
     if (browsing()) {
         browser_action(key == 'z' ? "a" : key == 'c' ? "d" :
                        key == '\n' ? "enter" : key == '\b' ? "backspace" : "f", false);
+        return;
+    }
+    if (page_ == Screen::Seq && ribbon_selection_ >= 0) {
+        if (key == 'z' || key == 'c') ribbon_selection_ = (ribbon_selection_ + (key == 'z' ? 5 : 1)) % 6;
+        return;
+    }
+    if (page_ == Screen::Pat && !second_pane_ && (key == 'f' || key == 'x')) {
+        action(key == 'f' ? "pattern_up" : "pattern_down");
+        return;
+    }
+    if (page_ == Screen::Auto && second_pane_ && (key == 'z' || key == 'c')) {
+        action("f", key == 'z');
         return;
     }
     if (page_ == Screen::Tracks) {
@@ -248,19 +279,22 @@ void TrackViewModel::softkey(int key) {
             else cycle(mode == SeqViewMode::Drum ? drums : poly);
         }
         else if (key == 7) follow_ = !follow_;
-        else if (key == 8) second_pane_ = !second_pane_;
+        else if (key == 8) scope_edit('\b');
     } else if (page_ == Screen::Pat) {
         if (key == 4) action("n");
         if (key == 5) action("j");
         if (key == 6) action("halve");
-        if (key == 7) second_pane_ = !second_pane_;
+        if (key == 7) {
+            if (second_pane_) action("h");
+            else second_pane_ = true;
+        }
         if (key == 8) action("clear");
     } else if (page_ == Screen::Auto) {
         if (key == 4) action("f");
         if (key == 5) action("write_automation");
         if (key == 6) action("resume_automation");
         if (key == 7) follow_ = !follow_;
-        if (key == 8) show(Screen::RouteFx);
+        if (key == 8) cc_lane_ = cc_lane_ < 0 ? 74 : -1;
     } else if (page_ == Screen::TimeDrawer) {
         if (key == 4) performance({InputAction::TapTempo, static_cast<int>(lv_tick_get())});
         if (key == 5) metronome_ = !metronome_;
@@ -269,6 +303,15 @@ void TrackViewModel::softkey(int key) {
             launch_quantize_ = static_cast<LaunchQuantize>((static_cast<int>(launch_quantize_) + 1) % 3);
             if (launch_quantize_ != LaunchQuantize::Imm) last_quantized_ = launch_quantize_;
         }
+        if (key == 8) app_.with_polyphonic([&](auto& s) {
+            if (s.playing() || s.track_transport.taking() || s.track_transport.pending_take()) {
+                status_ = "Stop before changing transport mode";
+                return;
+            }
+            s.tracks->song = !s.tracks->song;
+            s.history.describe("Change transport mode");
+            ++s.seq.revision;
+        });
     } else if (page_ == Screen::Files) {
         if (key == 4) action("3");
         if (key == 5) action("save");
@@ -371,6 +414,8 @@ void TrackViewModel::input(app::InputCommand command) {
         case InputAction::Unwind:
             if (browsing()) browser_ = Browser::None;
             else if (help_) help_ = false;
+            else if (page_ == Screen::TimeDrawer) show(time_underlay_);
+            else if (ribbon_selection_ >= 0) ribbon_selection_ = -1;
             else if (second_pane_) second_pane_ = false;
             else show(page_ == Screen::Seq ? Screen::Tracks : page_ == Screen::Tracks ? Screen::Tracks : Screen::Seq);
             break;
@@ -378,7 +423,9 @@ void TrackViewModel::input(app::InputCommand command) {
         case InputAction::Text:
             if (!command.argument) name_key(key == LV_KEY_PREV ? '\t' : key);
             break;
-        case InputAction::Screen: show(command.screen); break;
+        case InputAction::Screen:
+            show(command.screen == Screen::TimeDrawer && page_ == Screen::TimeDrawer ? time_underlay_ : command.screen);
+            break;
         case InputAction::PreviousScreen: show(previous_screen_); break;
         case InputAction::Go:
             select_pattern(key, command.pattern, !key);
@@ -389,13 +436,21 @@ void TrackViewModel::input(app::InputCommand command) {
         case InputAction::TrackStep: action(key < 0 ? "prev_track" : "next_track"); break;
         case InputAction::PageStep:
             if (page_ == Screen::Seq || page_ == Screen::Auto) action("s", key < 0);
+            else if (page_ == Screen::Pat && !second_pane_) page_pattern_bank(key);
             else if (page_ == Screen::Tracks || page_ == Screen::Mixer) action(key < 0 ? "prev_bank" : "next_bank");
             else steer(key < 0 ? 'z' : 'c');
             break;
-        case InputAction::Softkey: softkey(key); break;
+        case InputAction::Softkey:
+            if (ribbon_selection_ >= 0) show(static_cast<Screen>(key - 4));
+            else softkey(key);
+            ribbon_selection_ = -1;
+            break;
         case InputAction::Steer: steer(key); break;
         case InputAction::Property: property(key); break;
-        case InputAction::Pane: second_pane_ = !second_pane_; break;
+        case InputAction::Pane:
+            if (page_ == Screen::Seq) ribbon_selection_ = ribbon_selection_ >= 0 ? -1 : int(page_);
+            else second_pane_ = !second_pane_;
+            break;
         case InputAction::Transport: action("play"); break;
         case InputAction::Dub:
             overdub_ = !overdub_;
@@ -407,7 +462,10 @@ void TrackViewModel::input(app::InputCommand command) {
         case InputAction::Music: music(key); break;
         case InputAction::Edit:
             if (key == '\n') {
-                if (page_ == Screen::Pat && !second_pane_) {
+                if (ribbon_selection_ >= 0) {
+                    show(static_cast<Screen>(ribbon_selection_));
+                    ribbon_selection_ = -1;
+                } else if (page_ == Screen::Pat && !second_pane_) {
                     int pattern = 0;
                     app_.with_polyphonic([&](auto& s) {
                         const auto& part = *s.tracks->find(selected_);
@@ -420,6 +478,7 @@ void TrackViewModel::input(app::InputCommand command) {
                 else action("enter");
             } else if (key == '\b' || key == 127) action("backspace");
             else if (key == 'd' && page_ == Screen::Pat) action("j");
+            else if (key == 'j' && page_ == Screen::Pat && second_pane_) action("h");
             else if (key == 'd' || key == 'y' || key == 'j') scope_edit(key);
             break;
         case InputAction::Project:

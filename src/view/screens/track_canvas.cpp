@@ -76,7 +76,7 @@ Layer layer(const TrackView& v) {
     if (v.go || v.ribbon_focus) return Layer::Go;
     if (v.alt != app::AltMode::Off) return Layer::Alt;
     if (v.shift) return Layer::Shift;
-    if (v.screen == Screen::TimeDrawer) return Layer::Time;
+    if (v.time_drawer || v.screen == Screen::TimeDrawer) return Layer::Time;
     if (v.scope != app::Scope::None) return Layer::Scope;
     return Layer::Normal;
 }
@@ -87,7 +87,7 @@ using Keys = std::array<std::string_view, 5>;
 constexpr Keys base_keys[] = {
     {"4 NEW","5 DUP","6 H/D","7 CHN","8 CLR"},
     {"4 MOD","5 QNT","6 PRP","7 FLW","8 TLS"},
-    {"4 PRM","5 WRT","6 LRP","7 FLW","8 CC"},
+    {"4 PRM","5 WRT","6 RSM","7 FLW","8 CC"},
     {"4 PLG","5 VCE","6 RTE","7 SMP","8 RTE"},
     {"","","","",""},
     {"","","6 CHD","7 ACC","8 RTE"},
@@ -150,11 +150,26 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
     c.gfx.fillRect(0, 33, 320, 1, p.border);
     if (top == Layer::Go) {
         constexpr std::string_view names[]{"P:PAT","Q:SEQ","A:AUT","E:ENG","R:FX","L:PLY"};
+        const int focus = v.ribbon_selection >= 0 ? v.ribbon_selection : ribbon;
         for (int i = 0; i < 6; ++i)
-            c.badge(4 + 52 * i, 20, 48, names[i], i == ribbon ? p.yellowDim : p.card, i == ribbon ? p.yellow : p.borderStrong);
+            c.badge(4 + 52 * i, 20, 48, names[i], i == focus ? p.yellowDim : p.card, i == focus ? p.yellow : p.borderStrong);
         return;
     }
     int x = 4;
+    if (v.screen == Screen::Auto && v.automation.valid) {
+        for (size_t i = 0; i < v.automation.parameters.size(); ++i) {
+            const auto& param = v.automation.parameters[i];
+            if (param.name.empty()) break;
+            const int left = 4 + int(i) * 35;
+            if (i == 0) c.box(left, 20, 35, 12, p.peachDim, p.peach);
+            if (param.authored) c.gfx.fillRect(left + 2, 25, 3, 3, p.peach);
+            c.label(left + (param.authored ? 7 : 2), 21, param.authored ? 28 : 32, param.name, i ? p.muted : p.peach);
+        }
+        const auto base = int(v.automation.base * 100 + .5f);
+        c.badge(146, 20, 65, "B:" + std::to_string(base) + "%" + (v.automation.override ? " OVR" : ""),
+                p.yellowDim, p.yellow);
+        x = 211;
+    }
     if (v.screen == Screen::Seq || v.screen == Screen::Pat) {
         if (!v.playing_pattern.empty()) {
             c.box(x, 20, 32, 12, p.mintDim, p.mint);
@@ -173,7 +188,10 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
         }
     }
     c.label(x, 21, 210 - x, v.context.empty() ? v.title : v.context, p.muted);
-    if (!v.property.empty()) c.badge(214, 20, 44, "[" + v.property + "]", p.cyanDim, p.cyan);
+    if (!v.property.empty()) {
+        const auto label = v.property.size() <= 5 ? "[" + v.property + "]" : v.property;
+        c.badge(214, 20, 44, label, p.cyanDim, p.cyan);
+    }
     if (!v.pager.empty()) {
         c.box(261, 20, 55, 12, p.card, p.border);
         const bool follow = v.follow && (v.screen == Screen::Seq || v.screen == Screen::Auto);
@@ -191,6 +209,8 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
         fill = p.yellowDim; border = text = p.yellow;
     } else if (top == Layer::Alt) {
         keys = {"4 ALL","5 SLO","6 SNP","7 BCK","8 Q:B"};
+        keys[4] = v.launch_quantize == model::LaunchQuantize::Imm ? "8 Q:I" :
+            v.launch_quantize == model::LaunchQuantize::Beat ? "8 Q:Bt" : "8 Q:B";
         fill = p.mintDim; border = text = p.mint;
     } else if (top == Layer::Shift) {
         keys = {"4 SCL","5 ROT","6 CHD","7 STP","8 VEL"};
@@ -373,16 +393,186 @@ void mono(const Canvas& c, const SequencerView& seq) {
     }
 }
 
+void patterns(const Canvas& c, const TrackView& view) {
+    const auto& p = c.p;
+    const auto& bank = view.bank;
+    for (int i = 0; i < 8; ++i) {
+        const int x = 6 + (i % 4) * 78, y = 37 + (i / 4) * 34;
+        const auto& card = bank.cards[i];
+        const auto border = card.playing ? p.mint : card.queued ? p.yellow :
+            card.editing && !view.second_pane ? p.text : p.border;
+        c.box(x, y, 74, 30, card.editing ? p.peachDim : p.card, border);
+        if (!card.steps) {
+            c.gfx.fillRect(x + 32, y + 15, 10, 1, p.muted);
+            continue;
+        }
+        c.label(x + 4, y + 2, 66, card.tag + " " + card.name, p.text, GfxFont::kDinaBold);
+        c.label(x + 4, y + 17, 54, std::to_string(card.steps) + "st " + (card.quantized ? "Q16" : "FR"), p.muted);
+        // Tight cards can show all three independent markers together.
+        if (card.playing) c.play(x + 51, y + 18, p.mint);
+        if (card.queued) c.queue(x + 57, y + 19, p.yellow);
+        if (card.editing && !card.playing && !card.queued) c.label(x + 59, y + 17, 12, "ED", p.peach);
+        else if (card.editing) c.gfx.fillRect(x + 66, y + 21, 3, 3, p.peach);
+    }
+    c.box(6, 109, 308, 41, p.panel, view.second_pane ? p.peach : p.border);
+    c.label(11, 110, 191, "TRACK CHAIN  " + std::to_string(bank.chain_steps) + "st", p.muted, GfxFont::kDinaBold);
+    c.label(211, 111, 97, bank.chain_on ? "CHAIN: ON" : "CHAIN: OFF", bank.chain_on ? p.mint : p.muted,
+            GfxFont::kDinaCompact, Align::Right);
+    if (bank.chain[0].empty()) c.label(11, 128, 283, "No entries  Tab, then J to append", p.muted);
+    for (int i = 0; i < 5 && !bank.chain[i].empty(); ++i) {
+        const int x = 11 + i * 59;
+        const bool focused = i == bank.chain_focus;
+        c.box(x, 126, 48, 18, focused ? p.peachDim : p.card, focused ? p.peach : p.border);
+        c.label(x, 129, 48, bank.chain[i], p.text, GfxFont::kDinaCompact, Align::Center);
+        if (i < 4 && !bank.chain[i + 1].empty()) c.queue(x + 51, 132, p.muted);
+    }
+    if (bank.chain_more_left) c.label(7, 136, 6, "<", p.muted);
+    if (bank.chain_more_right) c.label(307, 129, 6, ">", p.muted);
+}
+
+void automation(const Canvas& c, const TrackView& v) {
+    const auto& p = c.p;
+    const auto& view = v.automation;
+    c.box(6, 37, 308, 98, p.card, p.border);
+    if (!view.valid) {
+        c.label(12, 45, 296, "No automatable controls", p.muted);
+        return;
+    }
+    const auto yy = [](float value) { return 131 - int(std::clamp(value, 0.f, 1.f) * 86); };
+    const int steps = steps_in_bar(v.seq);
+    const auto step_x = [](int step) { return 12 + step * 37 / 2; };
+    for (int i = 0; i < steps; ++i) {
+        const int x = step_x(i), y = yy(view.bars[i]);
+        const bool selected = i == v.seq.step % 16;
+        c.gfx.fillRect(x, y, 14, 132 - y, selected ? p.peach : p.peachDim);
+        if (selected) c.gfx.drawRect(x, 42, 14, 90, p.borderStrong);
+        c.gfx.fillRect(x, y, 14, std::min(2, 132 - y), selected ? p.cyan : p.peach);
+    }
+    const int base_y = yy(view.base);
+    for (int x = 10; x < 310; x += 6) c.gfx.fillRect(x, base_y, 3, 1, p.yellow);
+    c.label(10, base_y - 10, 30, "BASE", p.yellow);
+    if (const int column = play_column(v.seq); column >= 0)
+        c.gfx.fillRect(step_x(column), 38, 1, 95, p.mint);
+    int previous_x = -1, previous_y = 0;
+    for (const auto& point : view.points) {
+        const int x = tick_x(point.tick, v.seq, 12, 296), y = yy(point.value);
+        if (previous_x >= 0) {
+            c.gfx.setTextColor(p.cyan);
+            c.gfx.drawLine(previous_x, previous_y, x, y);
+        }
+        previous_x = x;
+        previous_y = y;
+    }
+    for (const auto& point : view.points) {
+        const int x = tick_x(point.tick, v.seq, 12, 296);
+        c.gfx.fillRect(x - 2, yy(point.value) - 2, 4, 4, p.cyan);
+    }
+    c.box(6, 140, 308, 12, p.panel, p.border);
+    c.label(10, 141, 241, view.inspector, p.text);
+    if (view.writing) {
+        c.gfx.fillRect(255, 144, 4, 4, p.red);
+        c.label(262, 141, 18, "WRT", p.red);
+    }
+    if (view.override) c.label(288, 141, 24, "OVR", p.yellow);
+}
+
+void hud(const Canvas& c, const TrackView& v, Layer top) {
+    const auto& p = c.p;
+    if (top == Layer::Time) {
+        c.box(2, 74, 316, 80, p.panel, p.cyan);
+        c.label(8, 76, 224, "TIME & TRANSPORT [W]", p.cyan, GfxFont::kDinaBold);
+        c.label(235, 77, 77, "ESC CLOSE", p.muted, GfxFont::kDinaCompact, Align::Right);
+        constexpr std::string_view labels[]{"BPM","SNG SWG","TRK SWG","METRO","CNT-IN","LAUNCH Q"};
+        for (int i = 0; i < 6; ++i) {
+            const int x = 8 + (i % 3) * 102, y = 94 + (i / 3) * 28;
+            c.box(x, y, 98, 24, p.card, i == 0 ? p.text : p.border);
+            c.label(x + 5, y + 1, 88, labels[i], p.muted);
+            c.label(x + 5, y + 10, 88, v.time_fields[i], i == 0 ? p.peach : p.text, GfxFont::kDinaBold, Align::Right);
+        }
+    } else if (top == Layer::Shift) {
+        c.box(2, 114, 316, 40, p.panel, p.purple);
+        c.label(8, 117, 304, v.mode == model::SeqViewMode::Drum ? "SHIFT KEYB   A..K / Q..I PADS" :
+            "SHIFT KEYB   A..K / Q..I NOTES", p.purple, GfxFont::kDinaBold);
+        c.label(8, 132, 304, "Z/C STEP  V/B OCT:" + std::to_string(v.octave) + "  VEL:" + std::to_string(v.velocity), p.text);
+        c.label(8, 143, 304, std::string("X ACC:") + (v.accent ? "ON" : "OFF") + "  N STACK:" +
+            (v.chord_stack ? "ON" : "OFF") + "  M TIE  ENTER AUDITION", p.muted);
+    } else if (top == Layer::Alt) {
+        c.box(2, 114, 316, 40, p.panel, p.mint);
+        c.label(8, 117, 304, v.mode == model::SeqViewMode::Drum && !v.kit_macros ?
+            "ALT PERF   A..K / Q..I MUTE PADS" : "ALT PERF   Q/A..I/K MACROS", p.mint, GfxFont::kDinaBold);
+        for (int i = 0; i < 8; ++i) {
+            const auto x = 8 + i * 20;
+            const bool muted = v.muted[v.mute_bank * 8 + i];
+            c.badge(x, 132, 19, std::to_string(i + 1) + (muted ? "x" : ""), muted ? p.redDim : p.card, muted ? p.red : p.borderStrong);
+        }
+        c.label(172, 132, 140, "ENTER SNAP  BKSP BACK", p.text);
+        c.label(172, 143, 140, "Z-V BANK  B/M BPM", p.muted);
+    } else if (top == Layer::Go && v.go) {
+        c.box(2, 114, 316, 40, p.panel, p.yellow);
+        c.label(8, 117, 304, "GO: " + v.go_buffer + "_", p.yellow, GfxFont::kDinaBold);
+        c.label(8, 131, 304, v.global_places ? "4-8 GLOBAL   3/9 RIBBON" : "4-8 RIBBON   3/9 GLOBAL", p.text);
+        c.label(8, 142, 304, "ENTER GO / QUEUE   G G LAST SCREEN", p.muted);
+    }
+}
+
+void modal(const Canvas& c, const TrackModalView& view) {
+    const auto& p = c.p;
+    const bool fields = view.kind == ModalKind::Clear || view.kind == ModalKind::Quantize;
+    const auto ink = view.kind == ModalKind::Confirm ? p.red : view.kind == ModalKind::Clear ? p.yellow : p.cyan;
+    const auto dim = view.kind == ModalKind::Confirm ? p.redDim : view.kind == ModalKind::Clear ? p.yellowDim : p.cyanDim;
+    c.box(24, 38, 272, 111, p.panel, ink);
+    c.box(24, 38, 272, 16, dim, ink);
+    c.label(32, 39, 256, view.kind == ModalKind::Confirm ? "CONFIRM " + view.title : view.title, ink, GfxFont::kDinaBold);
+    if (fields) {
+        c.label(32, 54, 256, view.target, p.text);
+        for (int i = 0; i < 5 && !view.fields[i].empty(); ++i) {
+            const int y = 65 + 11 * i;
+            const bool selected = i == view.field;
+            c.box(32, y, 256, 11, p.card, selected ? ink : p.border);
+            c.label(35, y, 250, (selected ? "> " : "  ") + view.fields[i], selected ? ink : p.text);
+        }
+        if (view.kind == ModalKind::Clear) {
+            c.label(33, 110, 180, view.loss, p.peach);
+            c.label(214, 110, 74, view.hint, p.muted, GfxFont::kDinaCompact, Align::Right);
+        } else c.label(33, 121, 185, "SCOPE " + view.hint, p.muted);
+    } else if (view.kind == ModalKind::Text) {
+        c.box(32, 69, 256, 20, p.card, ink);
+        c.label(36, 73, 248, view.target, p.text);
+        c.label(36, 99, 248, view.hint, p.muted);
+    } else {
+        c.label(34, 60, 252, "TARGET " + view.target, p.text);
+        c.label(34, 73, 252, "SCOPE  " + (view.scope.empty() ? view.target : view.scope), p.text);
+        const auto loss = "LOSS   " + view.loss;
+        size_t split = loss.size();
+        if (split > 42) {
+            split = loss.rfind(' ', 42);
+            if (split == std::string::npos) split = 42;
+        }
+        c.label(34, 87, 252, std::string_view(loss).substr(0, split), p.peach);
+        if (split < loss.size()) c.label(34, 98, 252, std::string_view(loss).substr(split), p.peach);
+    }
+    const int y = view.kind == ModalKind::Quantize ? 132 : 126;
+    const int height = view.kind == ModalKind::Quantize ? 14 : 17;
+    c.box(32, y, 120, height, p.card, p.border);
+    c.box(168, y, 120, height, dim, ink);
+    c.label(32, y + 2, 120, "ESC  CANCEL", p.text, GfxFont::kDinaCompact, Align::Center);
+    c.label(168, y + 2, 120, "OK  DO IT", ink, GfxFont::kDinaCompact, Align::Center);
+    c.gfx.fillRect(191, y + 4, 1, 5, ink);
+    c.gfx.fillRect(187, y + 8, 5, 1, ink);
+    c.gfx.drawPixel(188, y + 7, ink);
+    c.gfx.drawPixel(188, y + 9, ink);
+}
+
 void fallback(const Canvas& c, const TrackView& v) {
     for (size_t row = 0; row < v.rows.size(); ++row)
         c.label(7, 36 + int(row) * 15, 306, v.rows[row], row == 0 || row == 2 ? c.p.text : c.p.muted);
-    c.label(7, 143, 306, v.confirmation ? "ESC CANCEL                 ENTER DO IT" : v.status, c.p.text);
+    c.label(7, 143, 306, v.status, c.p.text);
 }
 }
 
 void draw_tracks(IGfx& gfx, const TrackView& v, bool dark) {
     const Canvas c{gfx, dark ? dark_palette : light_palette};
-    const auto top = v.confirmation ? Layer::Normal : layer(v);
+    const auto top = v.modal.kind == ModalKind::None ? layer(v) : Layer::Normal;
     const int ribbon = v.screen <= Screen::Play ? int(v.screen) : -1;
     gfx.clear(c.p.bg);
     header(c, v, top, ribbon);
@@ -391,7 +581,11 @@ void draw_tracks(IGfx& gfx, const TrackView& v, bool dark) {
         if (v.mode == model::SeqViewMode::Drum) drums(c, v.seq);
         else if (v.mode == model::SeqViewMode::Mono) mono(c, v.seq);
         else piano(c, v.seq);
-    } else fallback(c, v);
+    } else if (v.body_ready && v.screen == Screen::Pat) patterns(c, v);
+    else if (v.body_ready && v.screen == Screen::Auto) automation(c, v);
+    else fallback(c, v);
+    if (v.modal.kind != ModalKind::None) modal(c, v.modal);
+    else hud(c, v, top);
     softkeys(c, v, top);
 }
 }

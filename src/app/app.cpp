@@ -122,6 +122,8 @@ public:
             view.global_places = router_.global_places();
             view.alt = router_.alt_mode();
             view.shift = router_.shift_active();
+            view.mute_bank = router_.mute_bank();
+            view.kit_macros = router_.kit_macros();
             screen::draw_tracks(gfx, view, model_.is_dark_mode());
         });
         timer_ = lv_timer_create([](lv_timer_t* timer) {

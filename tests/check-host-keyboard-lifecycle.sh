@@ -24,3 +24,20 @@ done
 rg -Fq 'ZeroAcid v2 boot: SEQ [Q]' "$scratch/dirty.log"
 rg -Fq 'fixture: dirty quit cancelled and retried; enter injected' "$scratch/dirty.log"
 printf 'dirty session: held Esc, CANCEL, Ctrl+Q, DO IT and exit status 0: pass\n'
+
+for mode in 0 1; do
+  data="$scratch/home-flow-$mode"
+  mkdir -p "$data"
+  printf '[application]\ndark_mode=%s\n' "$mode" >"$scratch/home/.zeroacid.conf"
+  (cd "$source_root" && env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
+    HOME="$scratch/home" XDG_CONFIG_HOME="$scratch/config" XDG_DATA_HOME="$data" \
+    ZEROACID_9W9_ASSETS="$source_root/third_party/schwung-9w9" ZEROACID_TEST_HOME=1 \
+    LD_PRELOAD="$scratch/inject.so" timeout 20 "$executable" >"$scratch/home-flow-$mode.log" 2>&1)
+  project="$data/zeroacid/tracks/PHASE3.ztrack"
+  rg -q '^pattern [0-9]+ 32 [0-9]+ [0-9]+ "Fill"$' "$project"
+  rg -q '^note 0 48000 48 100$' "$project"
+  rg -q '^point 0 ' "$project"
+  rg -q '^chain [0-9]+ 2$' "$project"
+  test "$(rg -c '^note 0 1 ' "$project")" -eq 2
+  printf 'theme %s: keyboard edits saved mono slide/accent, automation, pattern bank, chain and drum hits: pass\n' "$mode"
+done

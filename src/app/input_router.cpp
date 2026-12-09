@@ -369,6 +369,10 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
     if (key == kKeyRight) { emit(scope_ == Scope::None ? InputAction::Steer : InputAction::ScopeEdit, 'c'); return; }
     if (key == kKeyUp) { emit(scope_ == Scope::None ? InputAction::Steer : InputAction::ScopeEdit, 'f'); return; }
     if (key == kKeyDown) { emit(scope_ == Scope::None ? InputAction::Steer : InputAction::ScopeEdit, 'x'); return; }
+    if (scope_ != Scope::None && key >= '5' && key <= '8') {
+        if (!event.repeat) emit(InputAction::ScopeEdit, "ydm\b"[key - '5']);
+        return;
+    }
     if (scope_ != Scope::None && index("fzxcdyj\b\177knbm4oh", key) >= 0) {
         emit(InputAction::ScopeEdit, key);
         return;

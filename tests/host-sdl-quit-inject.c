@@ -17,15 +17,45 @@ static void key_event(SDL_Event *event, Uint32 type, SDL_Keycode symbol,
     event->key.keysym.mod = modifiers;
 }
 
+static int home_key(SDL_Event *event, unsigned step) {
+    // Printable keys use SDL_TEXTINPUT. Ctrl chords and navigation use keydown.
+    static const char *const keys[] = {
+        "4", "shift", "A", "unkey", "unshift", "z", "6", "6", "n", "6", "n",
+        "a", "enter", "b", "p", "n", "7", "7", "n", "tab", "5", "Fill", "enter",
+        "q", "5", "esc", "2", "2", "enter", "x", "enter",
+        "g", "esc", "w", "esc", "save", "Phase3", "enter", "quit", "enter"
+    };
+    if (step >= sizeof keys / sizeof keys[0]) return 0;
+    const char *key = keys[step];
+    if (!strcmp(key, "shift") || !strcmp(key, "unshift"))
+        key_event(event, *key == 's' ? SDL_KEYDOWN : SDL_KEYUP, SDLK_LSHIFT, SDL_SCANCODE_LSHIFT,
+                  *key == 's' ? KMOD_LSHIFT : KMOD_NONE);
+    else if (!strcmp(key, "unkey")) key_event(event, SDL_KEYUP, SDLK_a, SDL_SCANCODE_A, KMOD_LSHIFT);
+    else if (!strcmp(key, "enter")) key_event(event, SDL_KEYDOWN, SDLK_RETURN, SDL_SCANCODE_RETURN, KMOD_NONE);
+    else if (!strcmp(key, "tab")) key_event(event, SDL_KEYDOWN, SDLK_TAB, SDL_SCANCODE_TAB, KMOD_NONE);
+    else if (!strcmp(key, "esc")) key_event(event, SDL_KEYUP, SDLK_ESCAPE, SDL_SCANCODE_ESCAPE, KMOD_NONE);
+    else if (!strcmp(key, "save")) key_event(event, SDL_KEYDOWN, SDLK_s, SDL_SCANCODE_S, KMOD_CTRL);
+    else if (!strcmp(key, "quit")) key_event(event, SDL_KEYDOWN, SDLK_q, SDL_SCANCODE_Q, KMOD_CTRL);
+    else {
+        memset(event, 0, sizeof *event);
+        event->type = SDL_TEXTINPUT;
+        strcpy(event->text.text, key);
+    }
+    return 1;
+}
+
 int SDL_PollEvent(SDL_Event *event) {
     static int (*next)(SDL_Event *);
     static struct timespec start;
     static unsigned step;
-    static int dirty;
+    static int dirty, home;
+    static long last;
+    static int escape_down, text_pending;
     if (!next) {
         next = dlsym(RTLD_NEXT, "SDL_PollEvent");
         clock_gettime(CLOCK_MONOTONIC, &start);
         dirty = getenv("ZEROACID_TEST_DIRTY_QUIT") != NULL;
+        home = getenv("ZEROACID_TEST_HOME") != NULL;
     }
     if (!event) return next(event);
 
@@ -33,6 +63,24 @@ int SDL_PollEvent(SDL_Event *event) {
     clock_gettime(CLOCK_MONOTONIC, &now);
     const long elapsed = (now.tv_sec - start.tv_sec) * 1000 +
                          (now.tv_nsec - start.tv_nsec) / 1000000;
+    if (home) {
+        if (elapsed < 1500 || elapsed - last < 110) return next(event);
+        if (!home_key(event, step)) return next(event);
+        last = elapsed;
+        if (event->type == SDL_TEXTINPUT && !text_pending) {
+            const int shifted = step == 2;
+            const char key = shifted ? 'a' : event->text.text[0];
+            key_event(event, SDL_KEYDOWN, key, SDL_GetScancodeFromKey(key), shifted ? KMOD_LSHIFT : KMOD_NONE);
+            text_pending = 1;
+        } else if (event->type == SDL_KEYUP && event->key.keysym.sym == SDLK_ESCAPE && !escape_down) {
+            key_event(event, SDL_KEYDOWN, SDLK_ESCAPE, SDL_SCANCODE_ESCAPE, KMOD_NONE);
+            escape_down = 1;
+        } else {
+            escape_down = text_pending = 0;
+            ++step;
+        }
+        return 1;
+    }
     if (!dirty && step == 0 && elapsed >= 4000) {
         key_event(event, SDL_KEYDOWN, SDLK_q, SDL_SCANCODE_Q, KMOD_CTRL);
         ++step;
