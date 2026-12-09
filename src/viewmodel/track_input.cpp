@@ -88,7 +88,15 @@ void TrackViewModel::steer(int key) {
         return;
     }
     if (page_ == Screen::Seq && (key == 'f' || key == 'x')) {
-        cursor_pitch_ = std::clamp(cursor_pitch_ + (key == 'f' ? 1 : -1), 0, 127);
+        app_.with_polyphonic([&](auto& s) {
+            const int slot = lab_track_find(&s.seq.project, selected_);
+            if (slot < 0) return;
+            const auto& d = s.descriptor(slot);
+            if (d.kind == TRACK_DRUM && d.voice_count) {
+                lane_ = std::clamp(lane_ + (key == 'f' ? -1 : 1), 0, int(d.voice_count) - 1);
+                cursor_pitch_ = d.voices[lane_].note;
+            } else cursor_pitch_ = std::clamp(cursor_pitch_ + (key == 'f' ? 1 : -1), 0, 127);
+        });
         return;
     }
     if (page_ == Screen::Mixer && (key == 'f' || key == 'x')) {
@@ -127,10 +135,19 @@ void TrackViewModel::property(int key) {
         auto& pattern = *part.find(part.selected);
         if (s.sample_pending() || s.track_transport.protects(pattern.id)) return;
         const auto first = unsigned(step_) * LAB_STEP;
+        const auto& d = s.descriptor(slot);
+        const bool drum = d.kind == TRACK_DRUM && d.voice_count;
+        const int focus_pitch = drum ? d.voices[std::clamp(lane_, 0, int(d.voice_count) - 1)].note : cursor_pitch_;
         auto note = std::find_if(pattern.notes.begin(), pattern.notes.end(), [&](const auto& n) {
-            return n.start / LAB_STEP == unsigned(step_) && n.pitch == cursor_pitch_;
+            return n.start / LAB_STEP == unsigned(step_) && n.pitch == focus_pitch;
         });
-        if (note == pattern.notes.end()) return;
+        if (note == pattern.notes.end() && !drum && part.voice == VoiceMode::Mono)
+            note = std::find_if(pattern.notes.begin(), pattern.notes.end(), [&](const auto& n) { return n.start / LAB_STEP == unsigned(step_); });
+        if (note == pattern.notes.end()) {
+            if (prop_target_ == PropTarget::Accent) accent_ = delta > 0;
+            else if (prop_target_ == PropTarget::Velocity) velocity_ = std::clamp(velocity_ + amount, 1, 127);
+            return;
+        }
         switch (prop_target_) {
             case PropTarget::Gate:
                 length_ = std::clamp(int(note->duration) + amount, 1, int(pattern.duration() - note->start));
@@ -140,12 +157,30 @@ void TrackViewModel::property(int key) {
                 velocity_ = std::clamp(int(note->velocity) + amount, 1, 127);
                 note->velocity = velocity_;
                 break;
-            case PropTarget::Pitch: {
-                const int pitch = int(note->pitch) + delta * (coarse ? 12 : 1);
-                if (part.engine.type == TrackType::Drums || pitch < 0 || pitch > 127) return;
-                note->pitch = cursor_pitch_ = pitch;
+            case PropTarget::Pitch:
+            case PropTarget::Octave: {
+                if (drum) {
+                    lane_ = std::clamp(lane_ + delta, 0, int(d.voice_count) - 1);
+                    note->pitch = cursor_pitch_ = d.voices[lane_].note;
+                } else {
+                    const bool octave = prop_target_ == PropTarget::Octave || coarse;
+                    note->pitch = cursor_pitch_ = std::clamp(int(note->pitch) + delta * (octave ? 12 : 1), 0, 127);
+                }
                 break;
             }
+            case PropTarget::Slide: {
+                const auto room = pattern.duration() - note->start;
+                if (delta > 0 && room > LAB_STEP)
+                    note->duration = std::min(room, std::max(note->duration, first + 2 * LAB_STEP - note->start));
+                else if (delta < 0)
+                    note->duration = std::min(note->duration, first + LAB_STEP - note->start);
+                length_ = note->duration;
+                break;
+            }
+            case PropTarget::Accent:
+                note->velocity = delta > 0 ? std::max(100, int(note->velocity)) : std::min(99, int(note->velocity));
+                velocity_ = note->velocity;
+                break;
             case PropTarget::Micro: {
                 const int room = int(pattern.duration()) - int(first) - int(note->duration);
                 micro_ = std::clamp(int(note->start - first) + amount, 0,
@@ -164,17 +199,54 @@ void TrackViewModel::property(int key) {
     });
 }
 
+void TrackViewModel::toggle_step() {
+    if (seq_view_mode() != SeqViewMode::Drum) { action("audition_at"); return; }
+    app_.with_polyphonic([&](auto& s) {
+        const int slot = lab_track_find(&s.seq.project, selected_);
+        if (slot < 0) return;
+        auto& part = s.tracks->parts[slot];
+        auto& pattern = *part.find(part.selected);
+        if (s.sample_pending() || s.track_transport.protects(pattern.id)) return;
+        const auto& kit = s.descriptor(slot);
+        if (!kit.voice_count) return;
+        const int pitch = kit.voices[std::clamp(lane_, 0, int(kit.voice_count) - 1)].note;
+        const bool existing = std::any_of(pattern.notes.begin(), pattern.notes.end(), [&](auto note) {
+            return note.start / LAB_STEP == unsigned(step_) && note.pitch == pitch;
+        });
+        if (!existing && !s.tracks->content_room()) { status_ = "Project content capacity reached"; return; }
+        if (!pattern.toggle(step_, pitch, accent_ ? std::max(100, velocity_) : velocity_, 1)) return;
+        if (s.playing() && s.track_transport.cursor(slot).active == pattern.id)
+            s.track_transport.refresh(*s.tracks, s.seq.project, slot);
+        s.history.describe("Toggle drum hit");
+        ++s.seq.revision;
+    });
+}
+
 void TrackViewModel::softkey(int key) {
     if (page_ == Screen::Seq) {
         if (key == 4) {
             app_.with_polyphonic([&](auto& s) {
                 const auto* part = s.tracks->find(selected_);
-                if (part && part->engine.type != TrackType::Drums &&
-                    !s.set_voice_mode(selected_, part->voice == VoiceMode::Mono ? VoiceMode::Poly : VoiceMode::Mono))
-                    status_ = "Voice mode cannot change now";
+                if (part && part->engine.type != TrackType::Drums) {
+                    const auto next = part->voice == VoiceMode::Mono ? VoiceMode::Poly : VoiceMode::Mono;
+                    if (s.set_voice_mode(selected_, next))
+                        prop_target_ = next == VoiceMode::Mono ? PropTarget::Pitch : PropTarget::Gate;
+                    else status_ = "Voice mode cannot change now";
+                }
             });
         } else if (key == 5) scope_edit('4');
-        else if (key == 6) prop_target_ = static_cast<PropTarget>((static_cast<int>(prop_target_) + 1) % 4);
+        else if (key == 6) {
+            const auto mode = seq_view_mode();
+            constexpr std::array poly{PropTarget::Gate, PropTarget::Velocity, PropTarget::Pitch, PropTarget::Micro};
+            constexpr std::array drums{PropTarget::Velocity, PropTarget::Pitch, PropTarget::Micro, PropTarget::Accent};
+            constexpr std::array mono{PropTarget::Pitch, PropTarget::Octave, PropTarget::Slide, PropTarget::Accent, PropTarget::Gate};
+            const auto cycle = [&](const auto& choices) {
+                auto next = std::find(choices.begin(), choices.end(), prop_target_);
+                prop_target_ = next == choices.end() || ++next == choices.end() ? choices.front() : *next;
+            };
+            if (mode == SeqViewMode::Mono) cycle(mono);
+            else cycle(mode == SeqViewMode::Drum ? drums : poly);
+        }
         else if (key == 7) follow_ = !follow_;
         else if (key == 8) second_pane_ = !second_pane_;
     } else if (page_ == Screen::Pat) {
@@ -344,7 +416,7 @@ void TrackViewModel::input(app::InputCommand command) {
                         pattern = int(selected - part.patterns.begin()) + 1;
                     });
                     select_pattern(0, pattern, true);
-                } else if (page_ == Screen::Seq) action("audition_at");
+                } else if (page_ == Screen::Seq) toggle_step();
                 else action("enter");
             } else if (key == '\b' || key == 127) action("backspace");
             else if (key == 'd' && page_ == Screen::Pat) action("j");

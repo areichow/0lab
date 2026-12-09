@@ -784,6 +784,15 @@ float PolyphonicSession::control_value(int t, int index) const {
     const auto& cursor = track_transport.cursor(t);
     if (tracks && playing() && cursor.has_automation[address])
         return address >= track_fx_base ? control_adjust(t, index, cursor.automation[address], 0) : cursor.automation[address];
+    return control_base(t, index);
+}
+bool PolyphonicSession::control_overridden(int t, int index) const {
+    const int address = control_address(t, index);
+    return tracks && address >= 0 && track_override(t, address);
+}
+float PolyphonicSession::control_base(int t, int index) const {
+    if (!control_available(t, index)) return 0;
+    const int address = control_address(t, index);
     if (address >= track_fx_base) {
         const int relative = address - track_fx_base;
         return tracks->parts[t].fx_slots[relative / instrument::kFxMaxParams].params[relative % instrument::kFxMaxParams];
@@ -791,6 +800,22 @@ float PolyphonicSession::control_value(int t, int index) const {
     if (const auto* param = plugin_parameter(t, index))
         return tracks->parts[t].plugin_controls[index].base.value_or(param->initial);
     return lab_parameter_base(&seq.project, t, index);
+}
+float PolyphonicSession::control_normal(int t, int index, float value) const {
+    if (!control_available(t, index)) return 0;
+    const int address = control_address(t, index);
+    const auto fraction = [value](float min, float max, bool logarithmic) {
+        if (max <= min) return 0.f;
+        const float clamped = std::clamp(value, min, max);
+        if (logarithmic && min > 0) return std::log(clamped / min) / std::log(max / min);
+        return (clamped - min) / (max - min);
+    };
+    if (const auto* param = internal_fx_parameter(t, address))
+        return fraction(param->minimum, param->maximum, param->logarithmic);
+    if (const auto* param = address >= track_fx_base ? lv2_fx_parameter(t, address) : plugin_parameter(t, index))
+        return fraction(param->minimum, param->maximum, param->logarithmic);
+    const auto& param = descriptor(t).parameters[index];
+    return fraction(param.minimum, param.maximum, false);
 }
 float PolyphonicSession::control_adjust(int t, int index, float value, int steps) const {
     const int address = control_address(t, index);

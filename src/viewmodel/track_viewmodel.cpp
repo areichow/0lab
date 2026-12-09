@@ -192,8 +192,8 @@ void TrackViewModel::paste_text(std::string_view text) {
 void TrackViewModel::select(const LabProject& p, int slot) {
     selected_ = p.tracks[slot].id;
     step_ = chain_ = parameter_ = lane_ = field_ = 0;
+    prop_target_ = p.tracks[slot].kind == TRACK_DRUM ? PropTarget::Velocity : PropTarget::Gate;
     range_ = {};
-
 }
 void TrackViewModel::install(LabProject& settings, TrackProject p, std::string name, bool clean) {
     release_all();
@@ -981,6 +981,7 @@ void TrackViewModel::note(int key, int offset) {
         if ((page_ != Screen::Seq && !live_dub) || s.sample_pending() || s.track_transport.protects(pattern.id)) return;
         if (!s.tracks->content_room()) { status_ = "Project content capacity reached"; return; }
         cursor_pitch_ = pitch;
+        if (d.kind == TRACK_DRUM) lane_ = offset;
         const int duration = d.kind == TRACK_DRUM ? 1 : length_;
         s.history.describe(live_dub ? "Overdub note" : "Edit notes");
         if (live_dub) {
@@ -1086,6 +1087,7 @@ TrackView TrackViewModel::snapshot() {
             v.pager = "BNK " + v.editing_pattern.substr(0, 1) + "/" + std::to_string((part.patterns.size() + 7) / 8);
         } else if (page_ == Screen::Auto || page_ == Screen::Seq) {
             if (follow_ && cursor.active == pattern.id && cursor.step >= 0) step_ = cursor.step;
+            step_ = std::clamp(step_, 0, pattern.steps - 1);
             v.pager = "B" + std::to_string(step_ / 16 + 1) + "/" + std::to_string((pattern.steps + 15) / 16);
         }
         v.title = std::to_string(lab_track_position(&settings, slot) + 1) + "/" +
@@ -1113,26 +1115,10 @@ TrackView TrackViewModel::snapshot() {
             return;
         }
         switch (page_) {
-            case Screen::Seq: {
-                v.rows[2] = "Step " + std::to_string(step_ + 1) + "  Bar " + std::to_string(step_ / 16 + 1) +
-                            "  " + std::to_string(settings.bpm) + " BPM";
-                v.rows[4] = part.engine.type == TrackType::Drums ? "DRUM SEQ" :
-                    part.voice == VoiceMode::Mono ? "MONO SEQ" : "POLY SEQ";
-                constexpr const char* properties[] = {"GATE", "VEL", "PITCH", "MICRO", "LEN", "REP", "VAL", "PAN", "LVL"};
-                v.rows[5] = std::string("[") + properties[static_cast<int>(prop_target_)] + "]  " +
-                            (overdub_ ? "DUB " : "") + (accent_ ? "ACC " : "") + (chord_stack_ ? "STACK" : "");
-                v.rows[6] = "4 MOD   5 QNT   6 PRP   7 FLW   8 TLS";
-                v.grid = true;
-                const auto base = unsigned(step_ / 16) * LAB_BAR;
-                auto event = std::lower_bound(pattern.events.begin(), pattern.events.end(), base,
-                    [](const auto& e, auto start) { return e.tick < start; });
-                for (; event != pattern.events.end() && event->tick < base + LAB_BAR; ++event)
-                    if (event->kind == TrackEvent::Attack) v.hits[(event->tick - base) / LAB_STEP] = true;
-                v.cursor = step_ % 16;
-                if (cursor.pattern == &pattern && cursor.step / 16 == step_ / 16 && cursor.step >= 0)
-                    v.sounding = cursor.step % 16;
+            case Screen::Seq:
+                v.body_ready = true;
+                sequence_view(v, s, slot);
                 break;
-            }
             case Screen::Auto: {
                 const auto count = s.control_count(slot);
                 if (!count) { v.rows[2] = "No controls"; break; }

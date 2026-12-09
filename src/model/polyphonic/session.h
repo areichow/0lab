@@ -56,6 +56,9 @@ public:
     int control_cc(int, int) const;
     bool control_available(int, int, bool automate = false) const;
     float control_value(int, int) const;
+    float control_base(int, int) const;
+    float control_normal(int, int, float) const;
+    bool control_overridden(int, int) const;
     float control_adjust(int, int, float value, int steps) const;
     std::string control_name(int, int) const;
     std::string control_text(int, int, float) const;

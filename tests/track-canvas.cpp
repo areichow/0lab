@@ -105,8 +105,41 @@ static void chrome(bool dark) {
     assert(base.pixels != shifted.pixels && shifted.pixels != expanded.pixels);
 }
 
+static void sequencers(bool dark) {
+    viewmodel::TrackView view;
+    view.body_ready = true;
+    view.seq.steps = 15;
+    view.seq.step = 1;
+    view.seq.play_step = 6;
+    view.seq.notes = {{LAB_STEP / 2, LAB_STEP * 2, 60, 101}, {LAB_STEP, 1, 36, 95}};
+    view.seq.scope = {0, 4 * LAB_STEP};
+    Framebuffer poly, drum, mono;
+    screen::draw_tracks(poly, view, dark);
+    const auto cyan = dark ? 0x22d3eeu : 0x0284c7u;
+    const auto peach = dark ? 0xf4a27eu : 0xc2410cu;
+    const auto yellow = dark ? 0xfacc15u : 0xb45309u;
+    assert(poly.at(34, 80) == peach);
+    assert(poly.at(24 + 15 * 290 / 16 - 1, 120) == yellow);
+    view.mode = model::SeqViewMode::Drum;
+    view.type = model::TrackType::Drums;
+    view.seq.drums[0] = {"KCK", 36, false};
+    view.seq.lane_count = 1;
+    screen::draw_tracks(drum, view, dark);
+    assert(drum.at(36 + 15 * 17 - 1, 80) == yellow);
+    assert(drum.at(56, 51) == peach);
+    view.mode = model::SeqViewMode::Mono;
+    view.type = model::TrackType::Synth;
+    view.seq.controls[1] = {"RES", .5f};
+    screen::draw_tracks(mono, view, dark);
+    assert(mono.at(11, 74) == peach && mono.at(10, 87) == cyan);
+    assert(mono.at(6 + 78 + 5, 141) == cyan);
+    assert(poly.pixels != drum.pixels && drum.pixels != mono.pixels);
+}
+
 int main() {
     chrome(true);
     chrome(false);
-    std::cout << "Both palettes, header, ribbon and 57-pixel softkey alignment passed\n";
+    sequencers(true);
+    sequencers(false);
+    std::cout << "Both palettes, chrome, softkey alignment and three sequencer grids passed\n";
 }

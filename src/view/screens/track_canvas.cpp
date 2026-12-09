@@ -215,15 +215,167 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
     c.label(306, 157, 13, "9>", p.peach, GfxFont::kDinaCompact, Align::Center);
 }
 
+int steps_in_bar(const SequencerView& seq) {
+    return std::clamp(seq.steps - int(seq.first_tick / LAB_STEP), 0, 16);
+}
+int tick_x(uint32_t tick, const SequencerView& seq, int x, int width) {
+    const auto offset = std::clamp<int64_t>(int64_t(tick) - seq.first_tick, 0, LAB_BAR);
+    return x + int(offset * width / LAB_BAR);
+}
+int row_y(int row) { return 36 + row * 17 / 2; }
+int play_column(const SequencerView& seq) {
+    const int local = seq.play_step - int(seq.first_tick / LAB_STEP);
+    return local >= 0 && local < steps_in_bar(seq) ? local : -1;
+}
+std::string pitch_label(int pitch, bool short_sharp = false) {
+    constexpr std::string_view pitches[]{"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
+    const auto name = pitches[pitch % 12];
+    return std::string(name) + (short_sharp && name.size() == 2 ? "" : std::to_string(pitch / 12 - 1));
+}
+void loop_wall(const Canvas& c, int x, int right, int y, int height, int steps, bool count = false) {
+    if (steps >= 16 || right <= x) return;
+    c.gfx.fillRect(x, y, right - x, height, c.p.panel);
+    for (int yy = y + 3; yy < y + height; yy += 5)
+        c.gfx.fillRect(x + 3, yy, right - x - 3, 1, c.p.border);
+    c.gfx.fillRect(x - 1, y, 2, height, c.p.yellow);
+    if (count && right - x >= 15) {
+        c.gfx.fillRect(x + 6, y + 42, 1, 9, c.p.yellow);
+        c.gfx.fillRect(x + 8, y + 42, 1, 9, c.p.yellow);
+        c.label(x + 2, y + 53, right - x - 2, std::to_string(steps), c.p.yellow, GfxFont::kDinaCompact, Align::Center);
+    }
+}
+
+void scope_box(const Canvas& c, const SequencerView& seq, int gx, int width, int y, int h) {
+    if (h <= 0 || seq.scope.end <= seq.first_tick || seq.scope.first >= seq.first_tick + LAB_BAR) return;
+    const int first = tick_x(seq.scope.first, seq, gx, width);
+    const int end = tick_x(seq.scope.end, seq, gx, width);
+    c.gfx.drawRect(first, y, std::max(1, end - first), h, c.p.yellow);
+}
+
+void piano(const Canvas& c, const SequencerView& seq) {
+    const auto& p = c.p;
+    constexpr int gx = 24, width = 290;
+    const int high = std::clamp(seq.pitch + 5, 11, 127);
+    const int cursor_row = high - seq.pitch;
+    const int local = seq.step % 16;
+    for (int row = 0; row < 12; ++row) {
+        const auto name = pitch_label(high - row, true);
+        const bool sharp = name.find('#') != std::string::npos;
+        const int y = row_y(row);
+        c.gfx.fillRect(gx, y, width, row_y(row + 1) - y - 1, sharp ? p.blackKey : p.cellOff);
+        c.label(4, y - 1, 19, name, row == cursor_row ? p.peach : sharp ? p.muted : p.text);
+    }
+    for (int step = 0; step < 16; step += 4)
+        c.gfx.fillRect(gx + step * width / 16, 36, 1, 102, p.border);
+    c.gfx.drawRect(gx + local * width / 16, row_y(cursor_row), width / 16, 8, p.peach);
+    for (const auto& note : seq.notes) {
+        const int row = high - note.pitch;
+        if (row < 0 || row >= 12) continue;
+        const int x = tick_x(note.start, seq, gx, width);
+        const int end = tick_x(note.start + note.duration, seq, gx, width);
+        if (end <= x && x >= gx + width) continue;
+        const bool selected = note.start / LAB_STEP == unsigned(seq.step) && note.pitch == seq.pitch;
+        const int y = row_y(row) + 1;
+        const int w = std::max(1, end - x);
+        c.gfx.fillRect(x, y, w, 6, selected || note.velocity >= 100 ? p.peach : p.cyan);
+        if (selected) c.gfx.drawRect(x, y, w, 6, p.text);
+    }
+    const int top = std::max(0, high - int(seq.scope.high_pitch));
+    const int bottom = std::min(12, high - int(seq.scope.low_pitch) + 1);
+    const auto steps = steps_in_bar(seq);
+    loop_wall(c, gx + steps * width / 16, gx + width, 36, 102, steps);
+    if (top < bottom) scope_box(c, seq, gx, width, row_y(top), row_y(bottom) - row_y(top));
+    if (const int playing = play_column(seq); playing >= 0)
+        c.gfx.fillRect(gx + playing * width / 16, 36, 1, 102, p.mint);
+    c.box(4, 140, 312, 12, p.panel, p.border);
+    c.label(8, 141, 205, seq.inspector, p.text);
+    c.label(215, 141, 97, "u:" + seq.timing, p.yellow, GfxFont::kDinaCompact, Align::Right);
+}
+
+void drums(const Canvas& c, const SequencerView& seq) {
+    const auto& p = c.p;
+    constexpr int gx = 36, cw = 17;
+    const auto steps = steps_in_bar(seq);
+    std::array<bool, 16> accent{};
+    std::array<std::array<bool, 16>, 8> hits{};
+    for (const auto& note : seq.notes) {
+        if (note.start < seq.first_tick || note.start >= seq.first_tick + LAB_BAR) continue;
+        const auto step = (note.start - seq.first_tick) / LAB_STEP;
+        accent[step] |= note.velocity >= 100;
+        for (int i = 0; i < 8 && i + seq.lane_first < seq.lane_count; ++i)
+            if (seq.drums[i].pitch == note.pitch) hits[i][step] = true;
+    }
+    c.label(4, 37, 28, "ACC", p.muted);
+    for (int s = 0; s < steps; ++s)
+        c.gfx.fillRect(gx + s * cw + 6, 39, 4, 4, accent[s] ? p.peach : p.border);
+    for (int i = 0; i < 8 && i + seq.lane_first < seq.lane_count; ++i) {
+        const int y = 49 + i * 25 / 2;
+        const auto& lane = seq.drums[i];
+        const bool selected = i + seq.lane_first == seq.lane;
+        c.label(4, y, lane.muted ? 24 : 30, lane.name, selected ? p.peach : p.text);
+        if (lane.muted) c.label(28, y, 6, "M", p.red);
+        for (int s = 0; s < steps; ++s) {
+            const int x = gx + s * cw;
+            const bool hit = hits[i][s];
+            c.gfx.fillRect(x, y, cw - 2, 10, hit ? (lane.muted ? p.peachDim : p.peach) : p.cellOff);
+            if (hit) c.gfx.fillRect(x + 6, y + 4, 3, 2, p.bg);
+            if (selected && s == seq.step % 16) c.gfx.drawRect(x, y, cw - 2, 10, p.text);
+            if (s == play_column(seq)) c.gfx.fillRect(x, y + 9, cw - 2, 2, p.mint);
+        }
+    }
+    loop_wall(c, gx + steps * cw, gx + 16 * cw, 37, 113, steps, true);
+    scope_box(c, seq, gx, 16 * cw, 49, 100);
+    c.gfx.fillRect(314, 49, 3, 100, p.border);
+    const int count = std::max(8, seq.lane_count);
+    c.gfx.fillRect(314, 49 + 100 * seq.lane_first / count, 3, 800 / count, p.peach);
+}
+
+void mono(const Canvas& c, const SequencerView& seq) {
+    const auto& p = c.p;
+    constexpr int gx = 6, cw = 19;
+    const int steps = steps_in_bar(seq);
+    std::array<const model::TrackNote*, 16> notes{};
+    for (const auto& note : seq.notes) {
+        if (note.start < seq.first_tick || note.start >= seq.first_tick + LAB_BAR) continue;
+        const auto step = (note.start - seq.first_tick) / LAB_STEP;
+        if (!notes[step] || (step == unsigned(seq.step % 16) && note.pitch == seq.pitch)) notes[step] = &note;
+    }
+    for (int s = 0; s < steps; ++s) {
+        const int x = gx + s * cw;
+        const auto* note = notes[s];
+        const bool selected = s == seq.step % 16;
+        const bool accent = note && note->velocity >= 100;
+        const bool slide = note && note->duration > LAB_STEP && s + 1 < steps &&
+            (!notes[s + 1] || note->start + note->duration > notes[s + 1]->start);
+        c.box(x, 37, cw - 1, 82, selected ? p.peachDim : p.card, selected ? p.text : p.border);
+        c.label(x, 39, cw - 1, (s < 9 ? "0" : "") + std::to_string(s + 1), p.muted, GfxFont::kDinaCompact, Align::Center);
+        if (note) c.label(x, 54, cw - 1, pitch_label(note->pitch), p.text, GfxFont::kDinaCompact, Align::Center);
+        else c.gfx.fillRect(x + 8, 59, 2, 2, p.muted);
+        if (accent) c.gfx.fillRect(x + 5, 72, 7, 6, p.peach);
+        if (slide) c.gfx.fillRect(x + 3, 86, 12, 3, p.cyan);
+        c.label(x, 97, cw - 1, slide ? "SLD" : accent ? "ACC" : "", slide ? p.cyan : p.peach,
+                GfxFont::kDinaCompact, Align::Center);
+        if (s == play_column(seq)) c.gfx.fillRect(x + 1, 116, cw - 3, 2, p.mint);
+    }
+    loop_wall(c, gx + steps * cw, gx + 16 * cw, 37, 82, steps);
+    scope_box(c, seq, gx, cw * 16, 37, 82);
+    const IGfxColor colors[]{p.peach, p.cyan, p.cyan, p.mint};
+    for (int i = 0; i < 4; ++i) {
+        const auto& control = seq.controls[i];
+        const int x = 6 + 78 * i;
+        const auto value = std::clamp(control.value, 0.f, 1.f);
+        c.box(x, 124, 74, 26, p.card, p.border);
+        c.label(x + 5, 125, 35, control.name, p.text, GfxFont::kDinaBold);
+        if (!control.name.empty()) c.label(x + 40, 125, 29, std::to_string(int(value * 100 + .5f)) + "%",
+                                           colors[i], GfxFont::kDinaRegular, Align::Right);
+        c.gfx.fillRect(x + 5, 141, 64, 5, p.bg);
+        c.gfx.fillRect(x + 5, 141, int(value * 64), 5, colors[i]);
+    }
+}
+
 void fallback(const Canvas& c, const TrackView& v) {
     for (size_t row = 0; row < v.rows.size(); ++row)
         c.label(7, 36 + int(row) * 15, 306, v.rows[row], row == 0 || row == 2 ? c.p.text : c.p.muted);
-    if (v.grid) for (int i = 0; i < 16; ++i) {
-        const int x = 7 + 19 * i;
-        c.gfx.fillRect(x, 78, 17, 11, v.hits[i] ? c.p.peach : c.p.card);
-        if (v.cursor == i) c.gfx.drawRect(x, 77, 17, 13, c.p.text);
-        if (v.sounding == i) c.gfx.fillRect(x, 91, 17, 2, c.p.mint);
-    }
     c.label(7, 143, 306, v.confirmation ? "ESC CANCEL                 ENTER DO IT" : v.status, c.p.text);
 }
 }
@@ -235,7 +387,11 @@ void draw_tracks(IGfx& gfx, const TrackView& v, bool dark) {
     gfx.clear(c.p.bg);
     header(c, v, top, ribbon);
     context(c, v, top, ribbon);
-    fallback(c, v);
+    if (v.body_ready && v.screen == Screen::Seq) {
+        if (v.mode == model::SeqViewMode::Drum) drums(c, v.seq);
+        else if (v.mode == model::SeqViewMode::Mono) mono(c, v.seq);
+        else piano(c, v.seq);
+    } else fallback(c, v);
     softkeys(c, v, top);
 }
 }

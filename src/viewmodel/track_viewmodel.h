@@ -59,6 +59,8 @@ private:
     void steer(int key);
     void property(int key);
     void music(int key);
+    void toggle_step();
+    void sequence_view(TrackView&, const model::PolyphonicSession&, int slot) const;
 
     model::Screen page_ = model::Screen::Seq, previous_screen_ = model::Screen::Tracks;
     model::PropTarget prop_target_ = model::PropTarget::Gate, mixer_prop_ = model::PropTarget::Level;

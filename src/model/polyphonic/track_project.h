@@ -30,7 +30,7 @@ constexpr int track_content_max = 262144;
 enum class TrackType { Synth, Drums, Midi, Plugin };
 enum class VoiceMode { Poly, Mono };
 enum class SeqViewMode { Poly, Mono, Drum };
-enum class PropTarget { Gate, Velocity, Pitch, Micro, Length, Repeats, Value, Pan, Level };
+enum class PropTarget { Gate, Velocity, Pitch, Micro, Length, Repeats, Value, Pan, Level, Octave, Slide, Accent };
 enum class LaunchQuantize { Imm, Beat, Bar };
 struct EngineAssignment {
     TrackType type = TrackType::Synth;
