@@ -1,49 +1,241 @@
 // SPDX-License-Identifier: MIT
 #include "track_canvas.h"
 #include "display.h"
-#include "track_viewmodel.h"
-#include "theme.h"
-#include "ui_colors.h"
+#include "track_view.h"
+
+#include <algorithm>
+#include <array>
+#include <string_view>
 
 namespace screen {
 namespace {
-struct TrackColors {
-    IGfxColor background = COLOR_BACKGROUND, panel = COLOR_PANEL, foreground = COLOR_TEXT, secondary = COLOR_LABEL;
+using namespace viewmodel;
+using model::Screen;
+
+struct Palette {
+    IGfxColor bg, panel, card, cellOff, border, borderStrong, text, muted;
+    IGfxColor peach, peachDim, cyan, cyanDim, mint, mintDim, purple, purpleDim;
+    IGfxColor yellow, yellowDim, red, redDim, blackKey;
 };
 
-static TrackColors track_colors(bool dark) {
-    if (dark) return {};
-    const auto theme = view::palette(false);
-    const auto color = [](lv_color_t value) { return IGfxColor(lv_color_to_u32(value) & 0xffffff); };
-    return {color(theme.background), color(theme.border), color(theme.text), color(lv_color_mix(theme.text, theme.background, 175))};
-}
+constexpr Palette dark_palette{
+    0x0f131a, 0x171d27, 0x1b2230, 0x171e2b, 0x2e384b, 0x64748b, 0xeef2f7, 0x8894a8,
+    0xf4a27e, 0x4a2e25, 0x22d3ee, 0x163946, 0x35c99a, 0x153b31, 0xc084fc, 0x3b2454,
+    0xfacc15, 0x423813, 0xef4444, 0x4a1b1f, 0x131822
+};
+constexpr Palette light_palette{
+    0xffffff, 0xf1f5f9, 0xf8fafc, 0xe2e8f0, 0xcbd5e1, 0x475569, 0x1f2225, 0x64748b,
+    0xc2410c, 0xffedd5, 0x0284c7, 0xe0f2fe, 0x18a058, 0xdcfce7, 0x9333ea, 0xf3e8ff,
+    0xb45309, 0xfef3c7, 0xd03050, 0xffe4e6, 0xe2e8f0
+};
 
-} // namespace
+enum class Align { Left, Center, Right };
+enum class Layer { Normal, Time, Shift, Alt, Go, Scope };
 
-void draw_tracks(IGfx& gfx, const viewmodel::TrackView& v, bool dark) {
-    const auto colors = track_colors(dark);
-    gfx.clear(colors.background);
-    gfx.fillRect(0, 0, gfx.width(), 21, colors.panel);
-    auto text = [&](int y, std::string line, IGfxColor color) {
-        gfx.setTextColor(color);
-        while (!line.empty() && gfx.textWidth(line.c_str()) > gfx.width() - 14) line.pop_back();
-        gfx.drawText(7, y, line.c_str());
-    };
-    gfx.setFont(GfxFont::kDinaCompact);
-    text(5, v.title, colors.foreground);
-    for (size_t row = 0; row < v.rows.size(); ++row) {
-        text(26 + row * 16, v.rows[row], row == 0 || row == 2 ? colors.foreground : colors.secondary);
+struct Canvas {
+    IGfx& gfx;
+    const Palette& p;
+
+    void box(int x, int y, int w, int h, IGfxColor fill, IGfxColor border) const {
+        gfx.fillRect(x, y, w, h, fill);
+        gfx.drawRect(x, y, w, h, border);
     }
-    if (v.grid) {
-        const int w = (gfx.width() - 14) / 16;
-        for (int i = 0; i < 16; ++i) {
-            const int x = 7 + w * i;
-            gfx.fillRect(x, 76, w - 2, 11, v.hits[i] ? colors.secondary : colors.panel);
-            if (v.cursor == i) gfx.drawRect(x, 75, w - 2, 13, colors.foreground);
-            if (v.sounding == i) gfx.fillRect(x, 88, w - 2, 2, colors.foreground);
+    void label(int x, int y, int width, std::string_view value, IGfxColor color,
+               GfxFont font = GfxFont::kDinaCompact, Align align = Align::Left) const {
+        // Dina's track canvas fonts are fixed-width ASCII.
+        char text[80];
+        gfx.setFont(font);
+        const int advance = gfx.textWidth("M");
+        const auto count = std::min({value.size(), size_t(std::max(0, width) / advance), sizeof text - 1});
+        for (size_t i = 0; i < count; ++i) {
+            const unsigned char letter = value[i];
+            text[i] = letter >= 32 && letter <= 126 ? letter : '?';
+        }
+        text[count] = 0;
+        const int free = width - int(count) * advance;
+        gfx.setTextColor(color);
+        gfx.drawText(x + (align == Align::Right ? free : align == Align::Center ? free / 2 : 0), y, text);
+    }
+    void badge(int x, int y, int width, std::string_view value, IGfxColor fill, IGfxColor ink) const {
+        box(x, y, width, 12, fill, ink);
+        label(x + 1, y + 1, width - 2, value, ink, GfxFont::kDinaCompact, Align::Center);
+    }
+    void play(int x, int y, IGfxColor ink) const {
+        for (int i = 0; i < 4; ++i) gfx.fillRect(x + i, y + i, 1, 7 - 2 * i, ink);
+    }
+    void queue(int x, int y, IGfxColor ink) const {
+        gfx.setTextColor(ink);
+        for (int offset : {0, 3}) {
+            gfx.drawLine(x + offset, y, x + offset + 2, y + 2);
+            gfx.drawLine(x + offset + 2, y + 2, x + offset, y + 4);
         }
     }
-    text(gfx.height() - 17, v.confirmation ? "Esc CANCEL                   Enter DO IT" : v.status, colors.foreground);
+};
+
+Layer layer(const TrackView& v) {
+    if (v.go || v.ribbon_focus) return Layer::Go;
+    if (v.alt != app::AltMode::Off) return Layer::Alt;
+    if (v.shift) return Layer::Shift;
+    if (v.screen == Screen::TimeDrawer) return Layer::Time;
+    if (v.scope != app::Scope::None) return Layer::Scope;
+    return Layer::Normal;
 }
 
-} // namespace screen
+constexpr std::string_view screen_names[]{"PAT", "SEQ", "AUTO", "ENG", "FX", "PLAY", "TRACKS", "MIXER", "SONG",
+                                           "TIME", "FILES", "SETUP"};
+using Keys = std::array<std::string_view, 5>;
+constexpr Keys base_keys[] = {
+    {"4 NEW","5 DUP","6 H/D","7 CHN","8 CLR"},
+    {"4 MOD","5 QNT","6 PRP","7 FLW","8 TLS"},
+    {"4 PRM","5 WRT","6 LRP","7 FLW","8 CC"},
+    {"4 PLG","5 VCE","6 RTE","7 SMP","8 RTE"},
+    {"","","","",""},
+    {"","","6 CHD","7 ACC","8 RTE"},
+    {"4 ADD","5 DUP","6 MUT","7 SLO","8 ORD"},
+    {"4 MUT","5 SLO","6 PAN","7 ALL","8 WAV"},
+    {"4 SCT","5 ASN","6 MOD","7 LOP","8 WAV"},
+    {"4 TAP","5 MTR","6 CNT","7 QNT","8 MOD"},
+    {"4 LOAD","5 SAVE","6 NEW","7 WAV","8 SET"},
+    {"4 THEME","","","",""}
+};
+
+void header(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
+    const auto& p = c.p;
+    c.gfx.fillRect(0, 0, 320, 18, p.panel);
+    c.gfx.fillRect(0, 17, 320, 1, p.border);
+    const auto stripe = ribbon < 0 || v.type == model::TrackType::Plugin ? p.mint :
+        v.type == model::TrackType::Midi ? p.purple : v.mode != model::SeqViewMode::Poly ? p.peach : p.cyan;
+    c.gfx.fillRect(0, 2, 3, 14, stripe);
+    const std::string_view title = ribbon < 0 ? screen_names[int(v.screen)] : std::string_view(v.track_label);
+    c.label(6, 2, v.dirty ? 72 : 79, title, p.text, GfxFont::kDinaBold);
+    if (v.dirty) c.label(78, 3, 7, "*", p.peach);
+    int x = 86;
+    for (int i = 0; i < 6; ++i) {
+        if (i == ribbon) {
+            const char key = "PQAERL"[i];
+            c.badge(x, 3, 12, std::string_view(&key, 1), p.peachDim, p.peach);
+            x += 14;
+        } else {
+            c.gfx.fillRect(x, 7, 4, 4, ribbon >= 0 ? p.muted : p.border);
+            x += 6;
+        }
+    }
+    if (top == Layer::Shift) c.badge(136, 3, 36, "KEYB", p.purpleDim, p.purple);
+    else if (top == Layer::Alt) c.badge(136, 3, 48, v.alt == app::AltMode::Locked ? "PERFLCK" : "PERF", p.mintDim, p.mint);
+    else if (top == Layer::Go && v.go) c.badge(136, 3, 48, "GO:" + v.go_buffer + "_", p.yellowDim, p.yellow);
+    else if (top == Layer::Scope) {
+        constexpr std::string_view scopes[]{"", "V:BEAT", "V:BAR", "V:PAT"};
+        c.badge(136, 3, 46, scopes[int(v.scope)], p.peachDim, p.peach);
+    } else if (ribbon < 0) {
+        c.box(136, 3, 44, 12, p.card, p.border);
+        c.label(137, 4, 42, "GLOBAL", p.mint, GfxFont::kDinaCompact, Align::Center);
+    }
+    if (v.taking || v.overdub) {
+        const auto ink = v.taking ? IGfxColor::White() : p.red;
+        c.box(186, 3, 36, 12, v.taking ? p.red : p.redDim, p.red);
+        c.gfx.fillRect(191, 7, 4, 4, ink);
+        c.label(199, 4, 20, v.taking ? "TAK" : "DUB", ink);
+    }
+    c.box(224, 2, 70, 14, p.card, p.border);
+    const auto ink = v.playing ? p.mint : p.muted;
+    c.label(229, 4, 22, v.song ? "SNG" : "PAT", ink);
+    if (v.playing) c.play(253, 6, ink);
+    else c.gfx.fillRect(253, 7, 5, 5, ink);
+    c.label(264, 4, 26, std::to_string(v.bpm), ink);
+    c.label(296, 4, 21, "TAB", p.muted, GfxFont::kDinaRegular, Align::Right);
+}
+
+void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
+    const auto& p = c.p;
+    c.gfx.fillRect(0, 33, 320, 1, p.border);
+    if (top == Layer::Go) {
+        constexpr std::string_view names[]{"P:PAT","Q:SEQ","A:AUT","E:ENG","R:FX","L:PLY"};
+        for (int i = 0; i < 6; ++i)
+            c.badge(4 + 52 * i, 20, 48, names[i], i == ribbon ? p.yellowDim : p.card, i == ribbon ? p.yellow : p.borderStrong);
+        return;
+    }
+    int x = 4;
+    if (v.screen == Screen::Seq || v.screen == Screen::Pat) {
+        if (!v.playing_pattern.empty()) {
+            c.box(x, 20, 32, 12, p.mintDim, p.mint);
+            c.play(x + 5, 22, p.mint);
+            c.label(x + 14, 21, 15, v.playing_pattern, p.mint);
+            x += 35;
+        }
+        if (!v.editing_pattern.empty() && v.editing_pattern != v.playing_pattern) {
+            c.badge(x, 20, 36, "ED:" + v.editing_pattern, p.peachDim, p.peach);
+            x += 39;
+        }
+        if (!v.queued_pattern.empty()) {
+            c.queue(x + 1, 24, p.yellow);
+            c.label(x + 9, 21, 15, v.queued_pattern, p.yellow);
+            x += 29;
+        }
+    }
+    c.label(x, 21, 210 - x, v.context.empty() ? v.title : v.context, p.muted);
+    if (!v.property.empty()) c.badge(214, 20, 44, "[" + v.property + "]", p.cyanDim, p.cyan);
+    if (!v.pager.empty()) {
+        c.box(261, 20, 55, 12, p.card, p.border);
+        const bool follow = v.follow && (v.screen == Screen::Seq || v.screen == Screen::Auto);
+        c.label(262, 21, follow ? 44 : 53, v.pager, p.text, GfxFont::kDinaCompact, Align::Center);
+        if (follow) c.queue(307, 24, p.mint);
+    }
+}
+
+void softkeys(const Canvas& c, const TrackView& v, Layer top) {
+    const auto& p = c.p;
+    auto keys = base_keys[int(v.screen)];
+    auto fill = p.card, border = p.border, text = p.text;
+    if (top == Layer::Go) {
+        keys = v.global_places && v.go ? Keys{"4 TRK","5 MXR","6 SNG","7 TIM","8 FIL"} : Keys{"4 PAT","5 SEQ","6 AUT","7 ENG","8 FX"};
+        fill = p.yellowDim; border = text = p.yellow;
+    } else if (top == Layer::Alt) {
+        keys = {"4 ALL","5 SLO","6 SNP","7 BCK","8 Q:B"};
+        fill = p.mintDim; border = text = p.mint;
+    } else if (top == Layer::Shift) {
+        keys = {"4 SCL","5 ROT","6 CHD","7 STP","8 VEL"};
+        fill = p.purpleDim; border = text = p.purple;
+    } else if (top == Layer::Scope) {
+        keys = {"4 QNT","5 CPY","6 DUP","7 ROT","8 CLR"};
+        fill = p.peachDim; border = text = p.peach;
+    } else if (top == Layer::Time) {
+        fill = p.cyanDim; border = text = p.cyan;
+    }
+    c.gfx.fillRect(0, 154, 320, 16, p.panel);
+    c.gfx.fillRect(0, 154, 320, 1, p.border);
+    c.box(1, 156, 18, 12, p.card, p.border);
+    c.label(1, 157, 18, "<3", p.peach, GfxFont::kDinaCompact, Align::Center);
+    for (int i = 0; i < 5; ++i) {
+        const int x = 21 + i * 57;
+        const bool active = keys[i] == "7 FLW" && v.follow;
+        c.box(x, 156, 55, 12, active ? p.cyanDim : fill, active ? p.cyan : border);
+        c.label(x, 157, 55, keys[i], active ? p.cyan : text, GfxFont::kDinaCompact, Align::Center);
+    }
+    c.box(306, 156, 13, 12, p.card, p.border);
+    c.label(306, 157, 13, "9>", p.peach, GfxFont::kDinaCompact, Align::Center);
+}
+
+void fallback(const Canvas& c, const TrackView& v) {
+    for (size_t row = 0; row < v.rows.size(); ++row)
+        c.label(7, 36 + int(row) * 15, 306, v.rows[row], row == 0 || row == 2 ? c.p.text : c.p.muted);
+    if (v.grid) for (int i = 0; i < 16; ++i) {
+        const int x = 7 + 19 * i;
+        c.gfx.fillRect(x, 78, 17, 11, v.hits[i] ? c.p.peach : c.p.card);
+        if (v.cursor == i) c.gfx.drawRect(x, 77, 17, 13, c.p.text);
+        if (v.sounding == i) c.gfx.fillRect(x, 91, 17, 2, c.p.mint);
+    }
+    c.label(7, 143, 306, v.confirmation ? "ESC CANCEL                 ENTER DO IT" : v.status, c.p.text);
+}
+}
+
+void draw_tracks(IGfx& gfx, const TrackView& v, bool dark) {
+    const Canvas c{gfx, dark ? dark_palette : light_palette};
+    const auto top = v.confirmation ? Layer::Normal : layer(v);
+    const int ribbon = v.screen <= Screen::Play ? int(v.screen) : -1;
+    gfx.clear(c.p.bg);
+    header(c, v, top, ribbon);
+    context(c, v, top, ribbon);
+    fallback(c, v);
+    softkeys(c, v, top);
+}
+}

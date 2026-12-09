@@ -2,19 +2,13 @@
 #pragma once
 #include "base_viewmodel.h"
 #include "confirmation.h"
+#include "track_view.h"
 #include "../app/input_router.h"
 #include "polyphonic/track_file.h"
 #include <string_view>
 #include <functional>
 
 namespace viewmodel {
-struct TrackView {
-    std::string title, status;
-    std::array<std::string, 7> rows;
-    std::array<bool, 16> hits{};
-    int cursor = -1, sounding = -1;
-    bool grid = false, confirmation = false;
-};
 class TrackViewModel {
 public:
     explicit TrackViewModel(BaseViewModel&);

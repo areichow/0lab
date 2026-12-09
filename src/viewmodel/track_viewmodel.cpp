@@ -1014,6 +1014,12 @@ void TrackViewModel::release_all() {
 
 TrackView TrackViewModel::snapshot() {
     TrackView v;
+    v.screen = page_;
+    v.scope = scope_;
+    v.follow = follow_;
+    v.overdub = overdub_;
+    v.second_pane = second_pane_;
+    v.ribbon_focus = page_ == Screen::Seq && second_pane_;
     v.status = status_;
     if (scope_ != app::Scope::None) {
         constexpr const char* scopes[] = {"", "Beat", "Bar", "Pattern"};
@@ -1056,6 +1062,32 @@ TrackView TrackViewModel::snapshot() {
         const auto& track = settings.tracks[slot];
         const auto& pattern = *part.find(part.selected);
         const auto& cursor = s.track_transport.cursor(slot);
+        const int position = lab_track_position(&settings, slot) + 1;
+        v.track_label = std::string(position < 10 ? "T-0" : "T-") + std::to_string(position) + " " + track.name;
+        v.playing = s.playing();
+        v.song = p.song;
+        v.dirty = s.history.dirty() || s.sample_pending();
+        v.taking = s.track_transport.taking() || s.track_transport.pending_take();
+        v.bpm = settings.bpm;
+        v.type = part.engine.type;
+        v.mode = v.type == TrackType::Drums ? SeqViewMode::Drum :
+            part.voice == VoiceMode::Mono ? SeqViewMode::Mono : SeqViewMode::Poly;
+        const auto pattern_tag = [&](PatternId id) -> std::string {
+            for (size_t i = 0; i < part.patterns.size(); ++i) if (part.patterns[i].id == id)
+                return std::string(1, char('A' + i / 8)) + std::to_string(i % 8 + 1);
+            return {};
+        };
+        v.playing_pattern = pattern_tag(cursor.active);
+        v.editing_pattern = pattern_tag(pattern.id);
+        v.queued_pattern = pattern_tag(cursor.queued);
+        v.context = std::to_string(pattern.steps) + "st" + (pattern.steps % 16 ? " ODD" : "") +
+            (pattern.quantized ? " Q16" : " FREE");
+        if (page_ == Screen::Pat) {
+            v.pager = "BNK " + v.editing_pattern.substr(0, 1) + "/" + std::to_string((part.patterns.size() + 7) / 8);
+        } else if (page_ == Screen::Auto || page_ == Screen::Seq) {
+            if (follow_ && cursor.active == pattern.id && cursor.step >= 0) step_ = cursor.step;
+            v.pager = "B" + std::to_string(step_ / 16 + 1) + "/" + std::to_string((pattern.steps + 15) / 16);
+        }
         v.title = std::to_string(lab_track_position(&settings, slot) + 1) + "/" +
                   std::to_string(settings.track_count) + " " + track.name + "  " + page_name(page_);
         v.rows[0] = "Edit " + pattern.name + " (" + std::to_string(pattern.steps) + ")  " +
@@ -1082,7 +1114,6 @@ TrackView TrackViewModel::snapshot() {
         }
         switch (page_) {
             case Screen::Seq: {
-                if (follow_ && cursor.active == pattern.id && cursor.step >= 0) step_ = cursor.step;
                 v.rows[2] = "Step " + std::to_string(step_ + 1) + "  Bar " + std::to_string(step_ / 16 + 1) +
                             "  " + std::to_string(settings.bpm) + " BPM";
                 v.rows[4] = part.engine.type == TrackType::Drums ? "DRUM SEQ" :

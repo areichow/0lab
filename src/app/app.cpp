@@ -117,15 +117,11 @@ public:
         if (!model_.activate_polyphonic(true) || !tracks_.open(true)) return false;
         editor_.set_overlay([this](IGfx& gfx) {
             auto view = tracks_.snapshot();
-            if (!view.confirmation && !tracks_.naming()) {
-                if (router_.go_active()) {
-                    view.status = "GO: " + router_.go_buffer() + "_  " +
-                        (router_.global_places() ? "4-8 Global" : "4-8 Ribbon");
-                }
-                else if (router_.alt_mode() != AltMode::Off)
-                    view.status = router_.alt_mode() == AltMode::Locked ? "PERF LOCK" : "PERF";
-                else if (router_.shift_active()) view.status = "KEYB";
-            }
+            view.go = router_.go_active();
+            view.go_buffer = router_.go_buffer();
+            view.global_places = router_.global_places();
+            view.alt = router_.alt_mode();
+            view.shift = router_.shift_active();
             screen::draw_tracks(gfx, view, model_.is_dark_mode());
         });
         timer_ = lv_timer_create([](lv_timer_t* timer) {
