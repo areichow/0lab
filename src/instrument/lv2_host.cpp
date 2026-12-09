@@ -158,12 +158,7 @@ private:
         }
 
         const auto count = lilv_plugin_get_num_ports(p);
-        if (count > max_ports) {
-            if (!classified) return {};
-            d.unavailable = "Too many ports";
-            return d;
-        }
-        unsigned midi = 0, outputs = 0;
+        unsigned midi = 0;
         for (unsigned i = 0; i < count; ++i) {
             const auto* port = lilv_plugin_get_port_by_index(p, i);
             if (!port) { d.unavailable = "Missing port index"; break; }
@@ -176,7 +171,8 @@ private:
             q.symbol = name(lilv_port_get_symbol(p, port));
             if (input != output && is(LV2_CORE__AudioPort)) {
                 q.type = input ? Lv2PortType::AudioIn : Lv2PortType::AudioOut;
-                outputs += output;
+                d.audio_inputs += input;
+                d.audio_outputs += output;
             } else if (input != output && is(LV2_CORE__ControlPort)) {
                 q.type = input ? Lv2PortType::ControlIn : Lv2PortType::ControlOut;
                 if (input) d.parameters.push_back(parameter(p, port, q.symbol));
@@ -194,10 +190,13 @@ private:
             }
             d.ports.push_back(std::move(q));
         }
-        if (!classified && (!midi || !outputs)) return {};
-        if (!midi || !outputs || outputs > 2) {
-            if (d.unavailable.empty()) d.unavailable = "Requires MIDI input and one or two audio outputs";
-        }
+        const bool supported_outputs = d.audio_outputs >= 1 && d.audio_outputs <= 2;
+        d.is_instrument = classified || (midi && supported_outputs);
+        d.is_effect = !d.is_instrument && supported_outputs && d.audio_inputs >= 1 && d.audio_inputs <= 2;
+        if (!d.is_instrument && !d.is_effect) return {};
+        if (count > max_ports) d.unavailable = "Too many ports";
+        if (d.is_instrument && (!midi || !supported_outputs) && d.unavailable.empty())
+            d.unavailable = "Requires MIDI input and one or two audio outputs";
         return d;
     }
 
@@ -384,12 +383,13 @@ struct Worker {
     }
     ~Worker() { stop(); }
 };
-enum class Request { Block, Save, Restore, File };
+enum class Request { Block, Effect, Save, Restore, File };
 struct PluginRequest {
     Request kind = Request::Block;
     Lv2Position time;
     std::array<float, max_ports> controls{};
     std::array<std::array<uint8_t, 3>, 1024> midi{};
+    std::array<float, PHRASE_BLOCK> left{}, right{};
     uint32_t notes = 0;
     char path[4096]{};
 };
@@ -536,7 +536,7 @@ struct Lv2Instance::Impl {
     std::unique_ptr<LilvInstance, decltype(&lilv_instance_free)> instance{nullptr, lilv_instance_free};
     std::unique_ptr<Worker> worker;
     std::vector<PortStorage> storage;
-    std::vector<unsigned> controls, outputs;
+    std::vector<unsigned> controls, inputs, outputs;
     std::array<std::array<uint8_t, 3>, 1024> midi{};
     std::bitset<128> held;
     unsigned midi_count = 0, overflow = 0;
@@ -599,8 +599,9 @@ struct Lv2Instance::Impl {
             auto& data = storage[i];
             void* buffer = nullptr;
             switch (info.ports[i].type) {
-                case Lv2PortType::AudioOut: outputs.push_back(i); [[fallthrough]];
                 case Lv2PortType::AudioIn:
+                case Lv2PortType::AudioOut:
+                    (info.ports[i].type == Lv2PortType::AudioIn ? inputs : outputs).push_back(i);
                     data.audio.resize(PHRASE_BLOCK);
                     buffer = data.audio.data();
                     break;
@@ -699,6 +700,17 @@ struct Lv2Instance::Impl {
             left[i] = std::isfinite(l[i]) ? l[i] : 0;
             right[i] = std::isfinite(r[i]) ? r[i] : 0;
         }
+    }
+
+    void run_effect(float* left, float* right, const Lv2Position& time) {
+        auto& first = storage[inputs.front()].audio;
+        if (inputs.size() == 1) {
+            for (unsigned i = 0; i < PHRASE_BLOCK; ++i) first[i] = 0.5f * left[i] + 0.5f * right[i];
+        } else {
+            std::copy_n(left, PHRASE_BLOCK, first.begin());
+            std::copy_n(right, PHRASE_BLOCK, storage[inputs.back()].audio.begin());
+        }
+        run(left, right, time);
     }
 
     struct StateContext {
@@ -879,6 +891,18 @@ void Lv2Instance::run(float* left, float* right, const Lv2Position& time) {
         std::fill_n(right, PHRASE_BLOCK, 0);
     }
 }
+void Lv2Instance::run_effect(float* left, float* right, const Lv2Position& time) {
+    if (!plugin().is_effect) return;
+    auto* remote = impl_->isolated.get();
+    if (!remote) { impl_->run_effect(left, right, time); return; }
+    remote->command.time = time;
+    std::copy_n(left, PHRASE_BLOCK, remote->command.left.begin());
+    std::copy_n(right, PHRASE_BLOCK, remote->command.right.begin());
+    if (remote->call(Request::Effect, 20)) {
+        std::copy(remote->reply.left.begin(), remote->reply.left.end(), left);
+        std::copy(remote->reply.right.begin(), remote->reply.right.end(), right);
+    }
+}
 unsigned Lv2Instance::overflows() const {
     return impl_->overflow + (impl_->worker ? impl_->worker->overflow.load() : 0) +
         (impl_->isolated ? impl_->isolated->misses + impl_->isolated->reply.overflows : 0);
@@ -978,6 +1002,12 @@ int run_lv2_isolated(const char* uri, int socket, const char* directory) {
     while (packet_read(socket, request)) {
         reply.ok = true;
         switch (request.kind) {
+            case Request::Effect:
+                for (unsigned i = 0; i < count; ++i) plugin->control(i, request.controls[i]);
+                reply.left = request.left;
+                reply.right = request.right;
+                plugin->run_effect(reply.left.data(), reply.right.data(), request.time);
+                break;
             case Request::Block:
                 for (unsigned i = 0; i < count; ++i) plugin->control(i, request.controls[i]);
                 for (unsigned i = 0; i < std::min<unsigned>(request.notes, request.midi.size()); ++i) {
@@ -1014,7 +1044,7 @@ const Lv2Plugin* lv2_plugin(const std::string& uri) {
     const auto found = std::find_if(list.begin(), list.end(), [&](const auto& p) { return p.uri == uri; });
     return found == list.end() ? nullptr : &*found;
 }
-std::unique_ptr<Lv2Instance> make_lv2(const std::string& uri, std::string& error) {
+std::unique_ptr<Lv2Instance> make_lv2(const std::string& uri, std::string& error, bool isolate) {
     error.clear();
     try {
         const auto* info = lv2_plugin(uri);
@@ -1026,9 +1056,9 @@ std::unique_ptr<Lv2Instance> make_lv2(const std::string& uri, std::string& error
         auto impl = std::make_unique<Lv2Instance::Impl>(*info);
         // padthv1 1.3.1 uses a process-global wavetable scheduler and
         // releasing one instance can invalidate another instance's work.
-        if (probe_enabled && uri == "http://padthv1.sourceforge.net/lv2") {
+        if (isolate || (probe_enabled && uri == "http://padthv1.sourceforge.net/lv2")) {
             impl->isolated = std::make_unique<Isolated>();
-            if (!impl->isolated->open(uri)) { error = "Isolated LV2 instrument could not start"; return nullptr; }
+            if (!impl->isolated->open(uri)) { error = "Isolated LV2 plugin could not start"; return nullptr; }
             for (unsigned i = 0; i < info->parameters.size(); ++i)
                 impl->isolated->command.controls[i] = info->parameters[i].initial;
         } else if (!probe(uri, error) || !impl->prepare(error)) return nullptr;
@@ -1049,6 +1079,7 @@ void Lv2Instance::note(int, int) {}
 void Lv2Instance::cc(int, int) {}
 void Lv2Instance::all_notes_off() {}
 void Lv2Instance::run(float*, float*, const Lv2Position&) {}
+void Lv2Instance::run_effect(float*, float*, const Lv2Position&) {}
 bool Lv2Instance::save(Lv2State&, std::string&) { return false; }
 bool Lv2Instance::restore(const Lv2State&, std::string&) { return false; }
 bool Lv2Instance::sample(const std::filesystem::path&, std::string&) { return false; }
@@ -1058,9 +1089,28 @@ int run_lv2_isolated(const char*, int, const char*) { return 1; }
 void enable_lv2_probe() {}
 const std::vector<Lv2Plugin>& lv2_catalog() { static const std::vector<Lv2Plugin> empty; return empty; }
 const Lv2Plugin* lv2_plugin(const std::string&) { return nullptr; }
-std::unique_ptr<Lv2Instance> make_lv2(const std::string&, std::string& error) {
+std::unique_ptr<Lv2Instance> make_lv2(const std::string&, std::string& error, bool) {
     error = "LV2 hosting is unavailable in this build";
     return nullptr;
 }
 }
 #endif
+
+namespace instrument {
+const std::vector<Lv2Plugin>& lv2_instruments() {
+    static const auto list = [] {
+        std::vector<Lv2Plugin> plugins;
+        for (const auto& plugin : lv2_catalog()) if (plugin.is_instrument) plugins.push_back(plugin);
+        return plugins;
+    }();
+    return list;
+}
+const std::vector<Lv2Plugin>& lv2_effects() {
+    static const auto list = [] {
+        std::vector<Lv2Plugin> plugins;
+        for (const auto& plugin : lv2_catalog()) if (plugin.is_effect) plugins.push_back(plugin);
+        return plugins;
+    }();
+    return list;
+}
+}

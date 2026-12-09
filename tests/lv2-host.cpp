@@ -54,6 +54,56 @@ static float run(Lv2Instance& plugin, int blocks, bool background = false) {
     return peak;
 }
 
+static void effects() {
+    constexpr auto mono = "urn:zeroacid:test:mono-effect";
+    constexpr auto stereo = "urn:zeroacid:test:stereo-effect";
+    constexpr auto unsupported = "urn:zeroacid:test:unsupported-effect";
+    const auto* description = lv2_plugin(unsupported);
+    assert(description && description->is_effect && !description->unavailable.empty());
+    for (bool isolate : {false, true}) {
+        for (const auto* uri : {mono, stereo}) {
+            std::string error;
+            auto effect = make_lv2(uri, error, isolate);
+            if (!effect) std::cerr << error << '\n';
+            assert(effect && effect->plugin().is_effect && !effect->plugin().is_instrument);
+            const bool two = uri == stereo;
+            assert(effect->plugin().audio_inputs == (two ? 2u : 1u));
+            assert(effect->plugin().audio_outputs == (two ? 2u : 1u));
+            std::array<float, PHRASE_BLOCK> left, right;
+            left.fill(.75f);
+            right.fill(.25f);
+            effect->run_effect(left.data(), right.data(), {0, 0, 128, true});
+            for (unsigned i = 0; i < left.size(); ++i) {
+                assert(left[i] == (two ? 1.5f : .25f));
+                assert(right[i] == (two ? (i ? -.5f : 0.f) : .25f));
+            }
+            assert(!effect->overflows());
+        }
+    }
+    unsigned installed = 0, unavailable = 0;
+    for (const auto& info : lv2_effects()) {
+        if (info.uri.rfind("urn:zeroacid:test:", 0) == 0) continue;
+        assert(info.is_effect && !info.is_instrument);
+        std::string error;
+        auto effect = make_lv2(info.uri, error);
+        if (!effect) {
+            assert(!error.empty());
+            ++unavailable;
+            std::cout << info.name << " unavailable (" << error << ")\n";
+            continue;
+        }
+        std::array<float, PHRASE_BLOCK> left{}, right{};
+        left[0] = right[0] = .2f;
+        effect->run_effect(left.data(), right.data(), {0, 0, 128, true});
+        for (auto sample : left) assert(std::isfinite(sample));
+        for (auto sample : right) assert(std::isfinite(sample));
+        ++installed;
+    }
+    for (const auto& info : lv2_instruments()) assert(info.is_instrument && !info.is_effect);
+    std::cout << "LV2 mono, stereo, time, non-finite output and isolated fixtures passed. "
+              << installed << " installed effects rendered, " << unavailable << " unavailable.\n";
+}
+
 int main(int argc, char** argv) {
     if (argc == 5 && std::strcmp(argv[1], "--lv2-isolated") == 0)
         return run_lv2_isolated(argv[2], std::atoi(argv[3]), argv[4]);
@@ -61,8 +111,12 @@ int main(int argc, char** argv) {
         std::string error;
         return make_lv2(argv[2], error) ? 0 : 1;
     }
-    assert(argc == 2);
     enable_lv2_probe();
+    if (argc == 2 && std::strcmp(argv[1], "--effects") == 0) {
+        effects();
+        return 0;
+    }
+    assert(argc == 2);
     for (const auto* uri : {bass, piano, pad}) {
         auto first = open(uri);
         auto other = open(uri);

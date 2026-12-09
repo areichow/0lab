@@ -28,6 +28,8 @@ struct Lv2Plugin {
     std::vector<std::string> required;
     std::vector<Lv2Port> ports;
     std::vector<Lv2Parameter> parameters;
+    bool is_instrument = false, is_effect = false;
+    unsigned audio_inputs = 0, audio_outputs = 0;
     bool state = false, worker = false;
     std::string file_property;
 };
@@ -74,6 +76,7 @@ public:
     void cc(int controller, int value);
     void all_notes_off();
     void run(float* left, float* right, const Lv2Position&);
+    void run_effect(float* left, float* right, const Lv2Position&);
     bool save(Lv2State&, std::string& error);
     bool restore(const Lv2State&, std::string& error);
     bool sample(const std::filesystem::path&, std::string& error);
@@ -81,7 +84,7 @@ public:
     bool failed() const;
 
 private:
-    friend std::unique_ptr<Lv2Instance> make_lv2(const std::string&, std::string&);
+    friend std::unique_ptr<Lv2Instance> make_lv2(const std::string&, std::string&, bool);
     struct Impl;
     explicit Lv2Instance(std::unique_ptr<Impl>);
     std::unique_ptr<Impl> impl_;
@@ -90,6 +93,8 @@ private:
 void enable_lv2_probe();
 int run_lv2_isolated(const char* uri, int socket, const char* directory);
 const std::vector<Lv2Plugin>& lv2_catalog();
+const std::vector<Lv2Plugin>& lv2_instruments();
+const std::vector<Lv2Plugin>& lv2_effects();
 const Lv2Plugin* lv2_plugin(const std::string& uri);
-std::unique_ptr<Lv2Instance> make_lv2(const std::string& uri, std::string& error);
+std::unique_ptr<Lv2Instance> make_lv2(const std::string& uri, std::string& error, bool isolate = false);
 }

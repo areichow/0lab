@@ -287,7 +287,7 @@ void TrackViewModel::mixed_example() {
 }
 
 void TrackViewModel::browser_action(std::string_view key, bool discard) {
-    const auto& list = instrument::lv2_catalog();
+    const auto& list = instrument::lv2_instruments();
     if (list.empty()) return;
     if (key == "capture_mode" && browser_ == Browser::Add) { new_quantized_ = !new_quantized_; return; }
     if (key == "a" || key == "d") {
@@ -1020,7 +1020,7 @@ TrackView TrackViewModel::snapshot() {
     }
     if (confirming()) { dialog_view(v); return v; }
     if (browsing()) {
-        const auto& list = instrument::lv2_catalog();
+        const auto& list = instrument::lv2_instruments();
         v.title = browser_ == Browser::Add ? "Add LV2 track" : "Assign LV2 instrument";
         if (list.empty()) {
             v.rows[2] = "No installed LV2 instruments";

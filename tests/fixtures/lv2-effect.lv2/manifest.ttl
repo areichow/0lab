@@ -1,0 +1,5 @@
+@prefix lv2: <http://lv2plug.in/ns/lv2core#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+<urn:zeroacid:test:mono-effect> a lv2:Plugin ; lv2:binary <fixture.so> ; rdfs:seeAlso <effect.ttl> .
+<urn:zeroacid:test:stereo-effect> a lv2:Plugin ; lv2:binary <fixture.so> ; rdfs:seeAlso <effect.ttl> .
+<urn:zeroacid:test:unsupported-effect> a lv2:Plugin ; lv2:binary <fixture.so> ; rdfs:seeAlso <effect.ttl> .

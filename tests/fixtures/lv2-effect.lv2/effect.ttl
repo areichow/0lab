@@ -1,0 +1,29 @@
+@prefix lv2: <http://lv2plug.in/ns/lv2core#> .
+@prefix doap: <http://usefulinc.com/ns/doap#> .
+@prefix atom: <http://lv2plug.in/ns/ext/atom#> .
+@prefix time: <http://lv2plug.in/ns/ext/time#> .
+@prefix urid: <http://lv2plug.in/ns/ext/urid#> .
+
+<urn:zeroacid:test:mono-effect> a lv2:Plugin ;
+    doap:name "Mono Effect Fixture" ;
+    lv2:port
+        [ a lv2:InputPort, lv2:AudioPort ; lv2:index 0 ; lv2:symbol "in" ; lv2:name "In" ],
+        [ a lv2:OutputPort, lv2:AudioPort ; lv2:index 1 ; lv2:symbol "out" ; lv2:name "Out" ] .
+
+<urn:zeroacid:test:stereo-effect> a lv2:Plugin ;
+    doap:name "Stereo Effect Fixture" ;
+    lv2:requiredFeature urid:map ;
+    lv2:port
+        [ a lv2:InputPort, lv2:AudioPort ; lv2:index 0 ; lv2:symbol "left" ; lv2:name "Left" ],
+        [ a lv2:InputPort, lv2:AudioPort ; lv2:index 1 ; lv2:symbol "right" ; lv2:name "Right" ],
+        [ a lv2:OutputPort, lv2:AudioPort ; lv2:index 2 ; lv2:symbol "out_l" ; lv2:name "Left Out" ],
+        [ a lv2:OutputPort, lv2:AudioPort ; lv2:index 3 ; lv2:symbol "out_r" ; lv2:name "Right Out" ],
+        [ a lv2:InputPort, atom:AtomPort ; lv2:index 4 ; lv2:symbol "events" ; lv2:name "Time" ;
+            atom:bufferType atom:Sequence ; atom:supports time:Position ] .
+
+<urn:zeroacid:test:unsupported-effect> a lv2:Plugin ;
+    doap:name "Unsupported Effect Fixture" ;
+    lv2:requiredFeature <urn:zeroacid:test:unknown-feature> ;
+    lv2:port
+        [ a lv2:InputPort, lv2:AudioPort ; lv2:index 0 ; lv2:symbol "in" ; lv2:name "In" ],
+        [ a lv2:OutputPort, lv2:AudioPort ; lv2:index 1 ; lv2:symbol "out" ; lv2:name "Out" ] .
