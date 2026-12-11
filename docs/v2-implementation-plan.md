@@ -281,6 +281,42 @@ Accepted source baseline on master is `dcb150149a40009392fab4c63064f23bbde13d7a`
 
 **AR4-A independent review, 2026-12-11. FAIL on continuing to 4.3.** The reviewed range begins at the owner-accepted Phase 3 source and includes native ENG at `d0aa7c1` and LV2 ENG at `4e4943b`. The reviewer matched the desktop and ARM64 candidate hashes to the 4.2 record above. The existing Phase 3 hardware acceptance applies to the baseline only.
 
+**4.1 Tests: FAIL**
+1. Pass
+2. Pass
+3. Pass
+4. Pass with comment. If I pressed 5 to enter LRN and left ENG with Q or Esc, LRN was still engaged. If we leave ENG, we should cancel MIDI LRN.
+5. Partial pass. Ctrl-Z on ENG did not undo the (F) Factory reset or other settings changes while we were PLAYing. I had to stop playback to undo settings or (F) Factory Reset.
+6. Pass
+
+*4.1 Tests Additional comments:*
+- I also used LRN with T-02 Chord and T-03 Drums with success. 
+- I did notice a flaw in our ENG param changing on the 6W6/8W8/9W9 drum tracks-  param changes are only applied at the start of the next bar, whether using MIDI-learned CCs or using the Zero's keyboard to enter changes. This does not appear to be a problem with the AMY synth patches on tracks 1 and 2. I want them to be realtime like with the synth engine, whether for internal AMY or drum synths or LV2 plugins.
+- When in the PLG selection screen, we can't change plugins while playing. I'd rather be able to change that realtime - but I can live with that constraint. If that's a constraint we must keep, then we should allow space for play/pause while in the PLG selection screen.
+- When in ENG>5 VCE we can't change Mono/Poly mode while playing. I'd rather be able to change that realtime - but I can live with that constraint. If that's a constraint we must keep, then we should allow space for play/pause while in the ENG>5 VCE selection screen.
+- When using the mono SEQ mode, it appears that K/N are reversed. ENG param screen, K increments, N decrements; in SEQ, K decrements by an octave, N increments by an octive. 
+- K/N are also reversed when modifying values on the W TRANSPORT panel. N increments by 10 when it should decrement.
+- There's no way to un-assign a learned MIDI CC or to associate that CC to an additional or replacement destination. I have CC1 learned to Level on track 1 - I can not use LRN to associate that to cutoff in addition or instead of Level. The way I'd like this handled is that if we attempt to use LRN to associate a MIDI CC that's already assigned elsewhere, we should have a dialog asking if we want to replace that MIDI CC assignment -or- if we want the CC to control both.
+- We'll need a config screen for managing learned MIDI CCs that allows us to view and delete learned MIDI CCs. If we can support MIDI CCs going to multiple destinations, we will also need an offset and a depth (coefficient) parameters so a MIDI CC can be used as a macro control over multiple parameters
+- We need a realtime MIDI monitior screen with filtering (IN, OUT, or All; select some MIDI channels or All; internal or external MIDI messages; MIDI message types - CC, notes, or All)
+
+**4.2 Tests: PASS with Comments**
+1. Pass with comment. Once we select a LV2 plugin, there appears to be no way to go back to an internal synth or drum engine.
+2. Pass with comment: Control of LV2 plugin with ENG controls worked great on the LV2 plugins I tried, with the exception of the SO-404 LV2 plugin, which played VERY loudly and was unresponsive to any controls. It did play notes just fine via external MIDI and a sequenced pattern.
+3. Pass
+4. Pass
+
+*4.2 Tests Additional comments:*
+- For ENG param controls that are in semi-tones, K/N should shift up or down by 12 semi, a full octave - right now we're shifting up or down by 10 semi.
+- I'm not sure I like the pseudo-D pad config for B/M as +1/-1 and K/N as +10/-10. 
+I think L/M and K/N would be a better pair - L=+1 M=-1 K=+10 and N=-10 seems more ergnomic.
+- In the W TRANSPORT popup, there appears to be no way to change Song Swing or Track Swing. The F/X/Z/C don't move between the options. Most of the options are controlled by the buttons on the ribbon, but SNG SWG and TRK SWG seem to be unavailable. There seems to be no association between the label on the ribbon and the option changed - 4 MOD cycles up through random-appearing; 5 QNT toggles metronome; 6 PRP toggles between CNT-IN OFF/ON; 7 FLW toggles LAUNCH Q (no idea what that is)
+- There's no audible metronome with METRO enabled
+- We need to display the Zero's battery life somewhere in the top bar of ZeroAcid and warn the user when they hit 15%
+
+
+
+
 **Blocking defects**
 
 - **4.1, parameter identity.** On default Bass the reviewer pressed E, C (Cutoff), 9 (partial Pan page), 3, B, then saved. Returning should restore Cutoff and B should lower its Base. The saved Bass track instead had level 99 and no cutoff Base record. In `src/viewmodel/track_engine.cpp`, `native_eng_input` overwrites the original card with the partial-page clamp. Independently, `engine_view` writes scope, page and card back into VM focus while preparing the snapshot. Restore the focused control on return and move reconciliation to selection/input/history transitions. Retest both directions, repeated snapshots without input and a scope change. Assert the saved control identity and the unchanged adjacent values.
