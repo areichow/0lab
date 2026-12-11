@@ -36,7 +36,7 @@ public:
     void release_all();
     TrackView snapshot();
 private:
-    enum class Browser { None, Add, Assign, NativeEngine, NativeVoice, Fx };
+    enum class Browser { None, Add, Assign, NativeEngine, NativeVoice, Fx, Macro };
     enum class Prompt { None, Open, Save, Pattern, Duplicate, RenamePattern, RenameTrack, Synth, Drum, Midi, Sample };
     void install(LabProject&, model::TrackProject, std::string name, bool clean);
     void example(bool dense, bool blank = false, bool mc101 = false, bool sparse_long = false);
@@ -85,6 +85,13 @@ private:
     int fx_track(const model::PolyphonicSession&, const FxTarget&) const;
     void fx_overlay_key(int key);
     void close_fx_overlay();
+    bool macro_input(app::InputCommand);
+    void macro_view(TrackView&, const model::PolyphonicSession&, int track) const;
+    void macro_overlay_key(int key);
+    void macro_clear(model::PolyphonicSession&, int track);
+    int macro_focus_ = 0;
+    model::TrackId macro_owner_ = 0;
+    std::vector<model::MacroBinding> macro_choices_;
     void load_fx(FxTarget, instrument::FxSlotConfig);
     int fx_page_ = 0, fx_slot_ = 0, fx_parameter_ = 0, fx_destination_ = -1;
     bool fx_parameter_focus_ = false;

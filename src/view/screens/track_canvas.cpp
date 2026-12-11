@@ -158,6 +158,11 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
             c.badge(4 + 52 * i, 20, 48, names[i], i == focus ? p.yellowDim : p.card, i == focus ? p.yellow : p.borderStrong);
         return;
     }
+    if (v.macros.focus >= 0) {
+        c.label(6, 21, 248, v.status.empty() ? v.macros.route : v.status, v.status.empty() ? p.text : p.peach);
+        c.badge(260, 20, 56, v.pager, p.card, p.borderStrong);
+        return;
+    }
     if (v.fx.visible && !v.fx.routing_only) {
         c.label(5, 21, 14, "IN", p.muted);
         for (int i = 0; i < int(v.fx.slots.size()); ++i) {
@@ -248,6 +253,7 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
         keys = {"4 PLG", "5 VCE", "6 LRN", "7 SMP", "8 INT"};
     else if (v.engine.valid) keys = {v.mode == model::SeqViewMode::Drum ? "4 KIT" : "4 ENG",
         "5 VCE", "6 LRN", "7 INT", "8 RTE"};
+    else if (v.macros.focus >= 0) keys = {"4 TGT", "5 LRN", "6 CLR", "7 8EN", "8 DEF"};
     else if (v.fx.visible && !v.fx.routing_only && v.fx.choice < 0 && v.fx.destination < 0)
         keys = {"4 BYP", "5 LOD", "6 MOV", "7 INT", "8 REM"};
     auto fill = p.card, border = p.border, text = p.text;
@@ -558,6 +564,30 @@ void engine_cards(const Canvas& c, const EngineView& v, bool drum) {
     if (v.cards.front().index < 0 && !v.cards.back().asset) c.label(12, 45, 296, "No available controls", p.muted);
 }
 
+void macro_cards(const Canvas& c, const TrackView& v) {
+    const auto& p = c.p;
+    constexpr std::string_view labels[]{
+        "M1 Q/A", "M2 W/S", "M3 E/D", "M4 R/F", "M5 T/G", "M6 Y/H", "M7 U/J", "M8 I/K"
+    };
+    for (int i = 0; i < LAB_ENCODERS; ++i) {
+        const auto& card = v.macros.cards[i];
+        const int x = 6 + i % 2 * 156, y = 37 + (57 * (i / 2) + 1) / 2;
+        const bool focus = i == v.macros.focus;
+        c.box(x, y, 152, 26, p.card, focus ? p.text : p.border);
+        c.label(x + 4, y + 1, 42, labels[i], focus ? p.peach : p.muted);
+        c.label(x + 46, y + 1, 100, card.name, card.index < 0 ? p.muted : p.text);
+        c.label(x + 4, y + 12, 36, v.macros.cc[i], p.mint);
+        if (card.index < 0) continue;
+        c.label(x + 41, y + 12, 59, card.value, p.text);
+        constexpr int width = 44;
+        c.gfx.fillRect(x + 103, y + 17, width, 4, p.bg);
+        const int base = std::lround(width * card.base);
+        if (base) c.gfx.fillRect(x + 103, y + 17, base, 4, focus ? p.peach : p.cyan);
+        const int tick = std::min(width - 1, int(std::lround(width * card.effective)));
+        c.gfx.fillRect(x + 103 + tick, y + 15, 1, 8, p.text);
+    }
+}
+
 void fx_rack(const Canvas& c, const FxRackView& fx) {
     const auto& p = c.p;
     if (fx.routing_only) {
@@ -606,7 +636,9 @@ void fx_rack(const Canvas& c, const FxRackView& fx) {
 void fx_browser(const Canvas& c, const FxRackView& fx) {
     const auto& p = c.p;
     c.box(14, 38, 292, 112, p.panel, p.cyan);
-    c.label(20, 40, 204, "LOAD FX / SLOT " + std::to_string(fx.selected + 1), p.cyan, GfxFont::kDinaBold);
+    const bool choosing_target = !fx.browser_title.empty();
+    c.label(20, 40, 204, choosing_target ? fx.browser_title : "LOAD FX / SLOT " + std::to_string(fx.selected + 1),
+        p.cyan, GfxFont::kDinaBold);
     c.label(230, 41, 68, fx.browser_position, p.muted, GfxFont::kDinaCompact, Align::Right);
     for (int i = 0; i < int(fx.choices.size()); ++i) {
         const auto& choice = fx.choices[i];
@@ -623,6 +655,10 @@ void fx_browser(const Canvas& c, const FxRackView& fx) {
     const auto detail_color = selected.available && fx.notice.empty() ? p.muted : p.peach;
     c.label(21, 116, 276, detail.substr(0, line), detail_color);
     if (detail.size() > line) c.label(21, 127, 276, detail.substr(line, line), detail_color);
+    if (choosing_target) {
+        c.label(21, 138, 276, "F/X Browse Z/C Page  ESC CANCEL  ENTER SELECT", p.text);
+        return;
+    }
     c.label(21, 138, 276, selected.available ? "F/X Browse Z/C Details  ESC CANCEL  ENTER LOAD" :
         "F/X Browse Z/C Details  ESC CANCEL", p.text);
 }
@@ -736,6 +772,7 @@ void draw_tracks(IGfx& gfx, const TrackView& v, bool dark) {
     } else if (v.body_ready && v.screen == Screen::Pat) patterns(c, v);
     else if (v.body_ready && v.screen == Screen::Auto) automation(c, v);
     else if (v.engine.valid) engine_cards(c, v.engine, v.mode == model::SeqViewMode::Drum);
+    else if (v.macros.focus >= 0) macro_cards(c, v);
     else if (v.fx.visible) fx_rack(c, v.fx);
     else fallback(c, v);
     if (v.modal.kind != ModalKind::None) modal(c, v.modal);

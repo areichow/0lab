@@ -763,13 +763,9 @@ void TrackViewModel::performance(app::InputCommand command) {
                 s.history.describe("Unmute all");
                 ++s.seq.revision;
                 break;
-            case InputAction::Macro: {
-                const int control = s.macro_control(slot, key);
-                if (!s.control_available(slot, control)) return;
-                s.history.describe("Adjust macro", "macro/" + std::to_string(track.id) + "/" + std::to_string(key));
-                s.set_control(slot, control, s.control_adjust(slot, control, s.control_value(slot, control), command.argument));
+            case InputAction::Macro:
+                s.adjust_macro(slot, key, command.argument);
                 break;
-            }
             case InputAction::Tempo:
                 s.history.describe("Adjust tempo", "performance/tempo");
                 lab_tempo(&s.seq, std::clamp(settings.bpm + key, 40, 240));

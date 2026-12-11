@@ -79,7 +79,7 @@ struct FxRackView {
     std::array<Slot, instrument::kTrackFxSlots> slots;
     std::array<EngineView::Control, 3> sliders;
     std::array<Choice, 5> choices;
-    std::string state, notice, browser_position, detail;
+    std::string state, notice, browser_position, detail, browser_title;
     int selected = 0, focus = -1, destination = -1, choice = -1;
     bool visible = false, routing_only = false, parameter_focus = false;
     bool more_above = false, more_below = false;
@@ -99,6 +99,12 @@ struct TrackView {
     AutomationView automation;
     EngineView engine;
     FxRackView fx;
+    struct {
+        std::array<EngineView::Control, LAB_ENCODERS> cards;
+        std::array<std::string, LAB_ENCODERS> cc;
+        std::string route;
+        int focus = -1;
+    } macros;
     TrackModalView modal;
     std::array<bool, LAB_TRACKS> muted{};
     std::array<std::string, 6> time_fields;

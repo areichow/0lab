@@ -199,6 +199,45 @@ for dark in (True, False):
             trial.keys("ctrl+escape")
             screenshot(trial, "panic")
             assert save(trial, project) == (moved, moved_points, notes)
+            # Pick an FX parameter on the macro page, then compare preview
+            # and Alt through the saved Base. Cancel leaves the binding intact.
+            def macro():
+                return next(row.decode() for row in project.read_bytes().splitlines() if row.startswith(b"macro "))
+
+            trial.keys("r", "9", "return", "x", "escape")
+            save(trial, project)
+            assert macro() == "macro 0 0 0"
+            trial.keys("4", *(["c"] * 25), "f", "f", "f", "f")
+            screenshot(trial, "macro-target-picker")
+            trial.keys("return")
+            screenshot(trial, "macro-bound")
+            bound, _, _ = save(trial, project)
+            assert macro() == "macro 2 2 0"
+            drive = float(bound[2][8])
+            trial.keys("m")
+            preview, _, _ = save(trial, project)
+            assert math.isclose(float(preview[2][8]), drive + .36, abs_tol=1e-5)
+            trial.keys("alt+q")
+            alt, _, _ = save(trial, project)
+            assert math.isclose(float(alt[2][8]), drive + 1.08, abs_tol=1e-5)
+            trial.keys("ctrl+z")
+            assert save(trial, project)[0] == preview
+            trial.keys("ctrl+y")
+            assert save(trial, project)[0] == alt
+            trial.keys("5")
+            screenshot(trial, "macro-learn")
+            trial.keys("5", "6", "escape", "8", "escape")
+            assert save(trial, project)[0] == alt and macro() == "macro 2 2 0"
+            trial.keys("6", "return")
+            screenshot(trial, "macro-unmapped")
+            assert save(trial, project)[0] == alt and macro() == "macro 3 0 0"
+            trial.keys("m")
+            assert save(trial, project)[0] == alt
+            trial.keys("ctrl+z", "8", "return")
+            assert save(trial, project)[0] == alt and macro() == "macro 0 0 0"
+            trial.keys("ctrl+z")
+            assert save(trial, project)[0] == alt and macro() == "macro 2 2 0"
+
             trial.keys("ctrl+o", "4", *"fxmidi", "return")
             trial.wait(lambda: "Tracks Opened FXMIDI" in trial.log.read_text(), "open routing-only track fixture")
             trial.keys("2", "r")

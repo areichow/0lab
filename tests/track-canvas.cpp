@@ -313,6 +313,29 @@ static void fx_slots(bool dark) {
     assert(frame.at(6, 122) == border && frame.at(6, 38) == border);
 }
 
+static void macro_cards(bool dark) {
+    viewmodel::TrackView view;
+    view.screen = model::Screen::RouteFx;
+    view.pager = "PG 2/3";
+    view.macros.focus = 7;
+    view.macros.route = "MACROS / 8EN 1  IN:CH1  THRU:OFF";
+    view.macros.cards[0] = {4, "Cutoff", "36%", .25f, .75f};
+    view.macros.cc[0] = "CC74";
+    view.macros.cards[7].name = "Unmapped";
+    Framebuffer frame;
+    screen::draw_tracks(frame, view, dark);
+    const auto border = dark ? 0x2e384bu : 0xcbd5e1u;
+    const auto text = dark ? 0xeef2f7u : 0x1f2225u;
+    const auto cyan = dark ? 0x22d3eeu : 0x0284c7u;
+    assert(frame.at(6, 37) == border && frame.at(162, 123) == text);
+    assert(frame.at(109, 54) == cyan && frame.at(142, 52) == text);
+    view.fx.choice = 0;
+    view.fx.browser_title = "TARGET / M8";
+    view.fx.choices[0] = {"Cutoff", "ENG", true};
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(14, 38) == cyan && frame.at(20, 55) == cyan);
+}
+
 int main() {
     chrome(true);
     chrome(false);
@@ -324,5 +347,7 @@ int main() {
     engine_cards(false);
     fx_slots(true);
     fx_slots(false);
+    macro_cards(true);
+    macro_cards(false);
     std::cout << "Both palettes, chrome, three sequencer grids, PAT, AUTO, ENG, FX, HUDs and all four modals passed\n";
 }

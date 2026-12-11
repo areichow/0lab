@@ -29,11 +29,12 @@ int parameter_count(const PolyphonicSession& s, int track, int slot) {
 }
 
 struct FxLoss {
-    int points = 0, macros = 0;
-    bool operator==(const FxLoss& rhs) const { return points == rhs.points && macros == rhs.macros; }
+    int points = 0, macros = 0, cc = 0;
+    bool operator==(const FxLoss& rhs) const { return points == rhs.points && macros == rhs.macros && cc == rhs.cc; }
     std::string text() const {
         return std::to_string(points) + (points == 1 ? " automation point, " : " automation points, ") +
-            std::to_string(macros) + (macros == 1 ? " macro binding" : " macro bindings");
+            std::to_string(macros) + (macros == 1 ? " macro binding" : " macro bindings") +
+            (cc ? ", " + std::to_string(cc) + " MIDI CC" : "");
     }
 };
 
@@ -48,6 +49,7 @@ FxLoss slot_loss(const TrackPart& part, int slot) {
     loss.macros = std::count_if(part.macros.begin(), part.macros.end(), [&](const auto& macro) {
         return macro.source == MacroBinding::Source::FxSlot && macro.slot == slot;
     });
+    loss.cc = std::count_if(part.fx_cc[slot].begin(), part.fx_cc[slot].end(), [](auto cc) { return cc != 0; });
     return loss;
 }
 }
@@ -63,7 +65,8 @@ int TrackViewModel::fx_track(const PolyphonicSession& s, const FxTarget& target)
 }
 
 void TrackViewModel::close_fx_overlay() {
-    if (browser_ == Browser::Fx) browser_ = Browser::None;
+    if (browser_ == Browser::Fx || browser_ == Browser::Macro) browser_ = Browser::None;
+    macro_choices_.clear();
     fx_destination_ = -1;
     fx_target_ = {};
 }
@@ -71,8 +74,12 @@ void TrackViewModel::close_fx_overlay() {
 bool TrackViewModel::fx_input(app::InputCommand command) {
     const auto action = command.action;
     const int key = command.value;
-    if (browser_ == Browser::Fx || fx_destination_ >= 0) {
-        if (action == InputAction::Steer) { fx_overlay_key(key); return true; }
+    if (browser_ == Browser::Fx || browser_ == Browser::Macro || fx_destination_ >= 0) {
+        if (action == InputAction::Steer) {
+            if (browser_ == Browser::Macro) macro_overlay_key(key);
+            else fx_overlay_key(key);
+            return true;
+        }
         if (action == InputAction::Unwind) { close_fx_overlay(); fx_notice_.clear(); return true; }
         if (action == InputAction::Reset || action == InputAction::Panic || action == InputAction::QuitRequested ||
             action == InputAction::System) {
@@ -92,6 +99,7 @@ bool TrackViewModel::fx_input(app::InputCommand command) {
         return true;
     }
     if (action == InputAction::Unwind && fx_page_ == 2) { show(Screen::Seq); return true; }
+    if (fx_page_ == 1) return macro_input(command);
     if (fx_page_ != 0) return false;
     if (action == InputAction::Edit) return true;
     if (action == InputAction::Unwind && fx_parameter_focus_) {
@@ -351,4 +359,184 @@ void TrackViewModel::fx_view(TrackView& view, const PolyphonicSession& s, int tr
     if (!fx.notice.empty()) fx.notice.erase(0, fx_detail_offset_);
     else fx.detail.erase(0, fx_detail_offset_);
 }
+namespace {
+std::string macro_name(int macro) { return "M" + std::to_string(macro + 1); }
+
+int shared_macros(const PolyphonicSession& s, int track, int index) {
+    int count = 0;
+    for (int macro = 0; macro < LAB_ENCODERS; ++macro)
+        count += s.macro_control(track, macro) == index;
+    return count;
+}
+
+int binding_index(const PolyphonicSession& s, int track, MacroBinding binding) {
+    return binding.source == MacroBinding::Source::FxSlot
+        ? s.fx_slot_parameter(track, binding.slot, binding.param)
+        : s.control_index(track, binding.param);
+}
+}
+
+bool TrackViewModel::macro_input(app::InputCommand command) {
+    const auto action = command.action;
+    const int key = command.value;
+    if (action == InputAction::Steer) {
+        if (key == 'f' && macro_focus_ >= 2) macro_focus_ -= 2;
+        if (key == 'x' && macro_focus_ < LAB_ENCODERS - 2) macro_focus_ += 2;
+        if (key == 'z' && macro_focus_ % 2) --macro_focus_;
+        if (key == 'c' && !(macro_focus_ % 2)) ++macro_focus_;
+        fx_notice_.clear();
+        return true;
+    }
+    if (action == InputAction::Edit && key != '\n') return true;
+    if (action != InputAction::Property && action != InputAction::Softkey && action != InputAction::Edit)
+        return false;
+
+    app_.with_polyphonic([&](PolyphonicSession& s) {
+        const int track = lab_track_find(&s.seq.project, selected_);
+        if (track < 0 || !s.tracks) return;
+        const int index = s.macro_control(track, macro_focus_);
+        fx_notice_.clear();
+        if (action == InputAction::Property) {
+            if (s.control_available(track, index))
+                s.adjust_macro(track, macro_focus_, key == 'k' ? 10 : key == 'n' ? -10 : key == 'm' ? 1 : -1);
+            return;
+        }
+        if (key == 4 || key == '\n') {
+            macro_choices_.clear();
+            fx_choice_ = 0;
+            for (unsigned i = 0; i < s.control_count(track); ++i) {
+                if (!s.control_available(track, i)) continue;
+                const int address = s.control_address(track, i);
+                if (int(i) == index) fx_choice_ = macro_choices_.size();
+                const int relative = address - track_fx_base;
+                if (relative < 0) macro_choices_.push_back({MacroBinding::Source::Engine, 0, uint16_t(address)});
+                else macro_choices_.push_back({MacroBinding::Source::FxSlot,
+                    uint8_t(relative / kFxMaxParams), uint16_t(relative % kFxMaxParams)});
+            }
+            if (macro_choices_.empty()) { fx_notice_ = "No available targets"; return; }
+            macro_owner_ = selected_;
+            browser_ = Browser::Macro;
+        } else if (key == 5) {
+            if (!s.control_available(track, index)) return;
+            s.learn_cc(track, index);
+        } else if (key == 6) macro_clear(s, track);
+        else if (key == 7) {
+            s.select_encoder_track(track);
+            const auto bank = s.bank(track);
+            s.change_bank(track, 1);
+            if (s.bank(track) != bank) s.history.describe("Cycle encoder bank");
+        } else if (key == 8) {
+            const auto before = s.tracks->parts[track].macros;
+            const auto owner = selected_;
+            if (before == decltype(TrackPart::macros){}) return;
+            ask("Restore macro defaults", s.seq.project.tracks[track].name,
+                "Custom macro targets and unmapped slots reset", [this, owner, before] {
+                    app_.with_polyphonic([&](PolyphonicSession& session) {
+                        const int track = lab_track_find(&session.seq.project, owner);
+                        if (!session.tracks || track < 0 || selected_ != owner ||
+                            session.tracks->parts[track].macros != before) return;
+                        if (session.reset_macros(track)) session.history.describe("Restore macro defaults");
+                    });
+                });
+            dialog_.scope_label = "M1-M8 / current engine bank";
+        }
+    });
+    return true;
+}
+
+void TrackViewModel::macro_clear(PolyphonicSession& s, int track) {
+    const int macro = macro_focus_;
+    const auto binding = s.tracks->parts[track].macros[macro];
+    if (binding.source == MacroBinding::Source::Unmapped) return;
+    const auto owner = selected_;
+    const int index = s.macro_control(track, macro);
+    const int address = s.control_address(track, index);
+    const int cc = s.control_cc(track, index);
+    const int shared = cc ? shared_macros(s, track, index) : 0;
+    const auto target = macro_name(macro) + (index >= 0 ? " / " + s.control_name(track, index) : "");
+    std::string loss = "Macro target";
+    if (cc) {
+        loss += " and CC " + std::to_string(cc - 1);
+        if (shared > 1) loss += " shared by " + std::to_string(shared) + " macros";
+    }
+    ask("Clear macro", target, loss, [this, owner, macro, binding, address, cc, shared] {
+        app_.with_polyphonic([&](PolyphonicSession& session) {
+            const int track = lab_track_find(&session.seq.project, owner);
+            if (!session.tracks || track < 0 || selected_ != owner ||
+                !(session.tracks->parts[track].macros[macro] == binding)) return;
+            const int index = session.macro_control(track, macro);
+            if (session.control_address(track, index) != address || session.control_cc(track, index) != cc ||
+                (cc && shared_macros(session, track, index) != shared)) return;
+            if (session.clear_macro(track, macro)) session.history.describe("Clear macro");
+        });
+    });
+    dialog_.scope_label = s.seq.project.tracks[track].name;
+}
+
+void TrackViewModel::macro_overlay_key(int key) {
+    if (key == 'f' || key == 'x' || key == 'z' || key == 'c') {
+        const int delta = key == 'z' ? -5 : key == 'c' ? 5 : key == 'f' ? -1 : 1;
+        fx_choice_ = std::clamp(fx_choice_ + delta, 0, int(macro_choices_.size()) - 1);
+        return;
+    }
+    if (key != '\n') return;
+    const auto binding = macro_choices_[fx_choice_];
+    close_fx_overlay();
+    app_.with_polyphonic([&](PolyphonicSession& s) {
+        const int track = lab_track_find(&s.seq.project, macro_owner_);
+        if (!s.tracks || track < 0 || selected_ != macro_owner_ ||
+            !s.control_available(track, binding_index(s, track, binding))) return;
+        if (s.set_macro_binding(track, macro_focus_, binding)) s.history.describe("Assign macro target");
+    });
+}
+
+void TrackViewModel::macro_view(TrackView& view, const PolyphonicSession& s, int track) const {
+    auto& macros = view.macros;
+    const auto& part = s.tracks->parts[track];
+    const auto& route = s.seq.project.tracks[track];
+    macros.focus = macro_focus_;
+    macros.route = "MACROS / 8EN " + std::to_string(s.bank(track) + 1) + "  IN:CH" +
+        std::to_string(route.channel) + "  THRU:" + (route.monitor ? "ON" : "OFF");
+    for (int i = 0; i < LAB_ENCODERS; ++i) {
+        const int index = s.macro_control(track, i);
+        const int cc = s.control_cc(track, index);
+        auto& card = macros.cards[i];
+        if (cc) macros.cc[i] = "CC" + std::to_string(cc - 1) + (shared_macros(s, track, index) > 1 ? "*" : "");
+        if (!s.control_available(track, index)) {
+            card.name = part.macros[i].source == MacroBinding::Source::Unmapped ||
+                (index < 0 && part.macros[i].source == MacroBinding::Source::Auto) ? "Unmapped" : "Missing";
+            continue;
+        }
+        card.index = index;
+        card.name = s.control_name(track, index);
+        const float value = s.control_value(track, index);
+        card.value = s.control_text(track, index, value);
+        card.base = s.control_normal(track, index, s.control_base(track, index));
+        card.effective = s.control_normal(track, index, value);
+        if (s.learning_cc(track, index)) macros.cc[i] = "LEARN";
+    }
+
+    if (browser_ != Browser::Macro) {
+        const int focus = s.macro_control(track, macro_focus_);
+        view.status = fx_notice_;
+        if (s.learning_cc(track, focus)) view.status = s.parameter_status();
+        return;
+    }
+    auto& picker = view.fx;
+    picker.browser_title = "TARGET / " + macro_name(macro_focus_);
+    const int count = macro_choices_.size();
+    const int rows = picker.choices.size();
+    const int first = std::clamp(fx_choice_ - rows / 2, 0, std::max(0, count - rows));
+    picker.choice = fx_choice_ - first;
+    picker.browser_position = std::to_string(fx_choice_ + 1) + "/" + std::to_string(count);
+    for (int i = 0; i < rows && first + i < count; ++i) {
+        const auto binding = macro_choices_[first + i];
+        const int index = binding_index(s, track, binding);
+        const bool available = s.control_available(track, index);
+        const bool fx = binding.source == MacroBinding::Source::FxSlot;
+        picker.choices[i] = {available ? s.control_name(track, index) : "Missing target", fx ? "FX" : "ENG", available};
+        if (fx && i == picker.choice) picker.detail = effect_name(part.fx_slots[binding.slot]);
+    }
+}
+
 }

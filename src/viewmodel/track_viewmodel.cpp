@@ -1104,7 +1104,7 @@ TrackView TrackViewModel::snapshot() {
         native_picker_view(v);
         return v;
     }
-    if (browsing() && browser_ != Browser::Fx && !confirming()) {
+    if (browsing() && browser_ != Browser::Fx && browser_ != Browser::Macro && !confirming()) {
         const auto& list = instrument::lv2_instruments();
         v.title = browser_ == Browser::Add ? "Add LV2 track" : "Assign LV2 instrument";
         if (list.empty()) {
@@ -1251,22 +1251,7 @@ TrackView TrackViewModel::snapshot() {
                 break;
             case Screen::RouteFx: {
                 if (fx_page_ == 0) { fx_view(v, s, slot); break; }
-                if (fx_page_ == 1) {
-                    const auto count = s.control_count(slot);
-                    if (!count) { v.rows[2] = "No controls"; break; }
-                    parameter_ = std::min(parameter_, int(count) - 1);
-                    v.rows[2] = std::to_string(parameter_ + 1) + "/" + std::to_string(count) + " " + s.control_name(slot, parameter_);
-                    if (!s.control_available(slot, parameter_)) { v.rows[3] = "Control unavailable"; break; }
-                    v.rows[3] = s.control_text(slot, parameter_, s.control_value(slot, parameter_));
-                    if (const auto* param = s.plugin_parameter(slot, parameter_)) v.rows[3] += "  " + param->group;
-                    v.rows[4] = "Bank " + std::to_string(s.bank(slot) + 1) +
-                        (s.control_cc(slot, parameter_) ? "  CC " + std::to_string(s.control_cc(slot, parameter_) - 1) : "  CC unassigned") +
-                        (s.writing() ? "  WRITE" : "");
-                    v.rows[5] = "Z/C control  K/B/N/M value";
-                    v.rows[6] = "3 FX Slots  9 MIDI I/O";
-                    if (*s.parameter_status()) v.status = s.parameter_status();
-                    break;
-                }
+                if (fx_page_ == 1) { macro_view(v, s, slot); break; }
                 [[fallthrough]];
             }
             default: {
