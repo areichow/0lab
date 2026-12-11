@@ -141,15 +141,7 @@ void PolyphonicSession::output(void* context, LabSound event, int track, int ite
         case LAB_PANIC: engine.release(track); break;
         case LAB_RELEASE: engine.note_off(track, item); break;
         case LAB_PATCH:
-            if (session.tracks) {
-                auto& transport = session.track_transport;
-                transport.release_track_source(*session.tracks, track, TrackTransport::Keyboard);
-                transport.release_track_source(*session.tracks, track, TrackTransport::Midi);
-                for (auto i = session.read_; i != session.write_; ++i) {
-                    auto& event = session.events_[i % session.events_.size()];
-                    if (event.kind == Event::Key && event.track == target.id) event.track = 0;
-                }
-            }
+            if (session.tracks) session.release_engine_auditions(track);
             engine.allocate(track, item, velocity);
             session.parameters_[track].step = -2;
             session.parameters_[track].level = -1;
@@ -454,8 +446,7 @@ void PolyphonicSession::prepare_realtime() {
                 auto& stored = tracks->parts[slot].plugin_state;
                 std::swap(stored, state);
                 if (tracks->valid(seq.project)) {
-                    track_transport.release_track_source(*tracks, slot, TrackTransport::Keyboard);
-                    track_transport.release_track_source(*tracks, slot, TrackTransport::Midi);
+                    release_engine_auditions(slot);
                     plugins_[slot] = std::move(sample_candidate_);
                     parameters_[slot] = {};
                     sample_status_ = "Sample ready";
@@ -738,8 +729,7 @@ bool PolyphonicSession::replace_plugin(int t, const std::string& uri, bool disca
     auto& part = candidate.parts[t];
     auto staged = prepare_plugin(part);
     if (!staged.instance) { error = std::move(staged.error); return false; }
-    track_transport.release_track_source(*tracks, t, TrackTransport::Keyboard);
-    track_transport.release_track_source(*tracks, t, TrackTransport::Midi);
+    release_engine_auditions(t);
     tracks->parts[t] = std::move(part);
     plugins_[t] = std::move(staged);
     parameters_[t] = {};
@@ -763,8 +753,7 @@ bool PolyphonicSession::reset_plugin_state(int t, std::string& error) {
     }
     auto staged = prepare_plugin(part);
     if (!staged.instance) { error = std::move(staged.error); return false; }
-    track_transport.release_track_source(*tracks, t, TrackTransport::Keyboard);
-    track_transport.release_track_source(*tracks, t, TrackTransport::Midi);
+    release_engine_auditions(t);
     tracks->parts[t] = std::move(part);
     plugins_[t] = std::move(staged);
     parameters_[t] = {};
@@ -1386,6 +1375,18 @@ void PolyphonicSession::change_channel(int track, int channel) {
     if (tracks) track_transport.release_track_source(*tracks, track, TrackTransport::Midi);
     else lab_release_source(&seq, track, LAB_MIDI);
     ++seq.revision;
+}
+
+void PolyphonicSession::release_engine_auditions(int slot) {
+    track_transport.release_track_source(*tracks, slot, TrackTransport::Keyboard);
+    track_transport.release_track_source(*tracks, slot, TrackTransport::Midi);
+    const auto owner = seq.project.tracks[slot].id;
+    // The queue resolves stable track IDs at render time. Discard key events
+    // for this owner before the slot starts routing them to the new instance.
+    for (auto i = read_; i != write_; ++i) {
+        auto& event = events_[i % events_.size()];
+        if (event.kind == Event::Key && event.track == owner) event.track = 0;
+    }
 }
 
 void PolyphonicSession::keys(int track, int note, int velocity) {

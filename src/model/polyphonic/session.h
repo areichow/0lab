@@ -172,6 +172,7 @@ private:
     static void track_output(void*, LabSound, int, int, int);
     void track_midi_byte(uint8_t);
     void track_disconnect();
+    void release_engine_auditions(int slot);
     static void output(void*, LabSound, int, int, int);
     struct Event {
         enum Kind { Byte, Key, MidiLost, KeyboardLost } kind;

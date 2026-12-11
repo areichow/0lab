@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "polyphonic/session.h"
 #include "polyphonic/project_file.h"
+#include "wav_pcm.h"
 
 #include "schwung_606.h"
 #include "schwung_808.h"
@@ -14,6 +15,9 @@
 #include <tuple>
 #include <vector>
 #include <string>
+#include <thread>
+#include <fstream>
+#include <cstdlib>
 
 using Event = std::tuple<unsigned,int,int,int>;
 class Probe : public instrument::Instrument {
@@ -25,14 +29,15 @@ public:
     void note_off(int track, int pitch) override { events.emplace_back(block, track, pitch, 0); }
     void release(int track) override { events.emplace_back(block, track, -2, 0); }
     void render(float* mono, unsigned frames) override {
-        std::fill_n(mono, frames, ++block / (.68f * 32768));
+        ++block;
+        std::fill_n(mono, frames, silent ? 0.f : block / (.68f * 32768));
     }
     void render_stereo(float* left, float* right, unsigned frames) override {
         render(left, frames);
         std::transform(left, left + frames, right,
                        [this](float value) { return stereo ? -value : value; });
     }
-    bool stereo = false;
+    bool stereo = false, silent = false;
     unsigned block = 0;
     std::vector<Event> events;
 };
@@ -805,9 +810,112 @@ static void patch_releases_held_eng_notes() {
     assert(!has_note(52, 95));
 }
 
+// Run with ZEROACID_TEST_LV2_AUDITIONS=1 and the three named bundles on LV2_PATH.
+static void lv2_releases_held_eng_notes(const std::filesystem::path& scratch) {
+    auto settings = std::make_unique<LabProject>();
+    auto project = model::track_project_example(*settings);
+    auto engine = std::make_unique<Probe>();
+    auto* probe = engine.get();
+    probe->silent = true;
+    auto session = std::make_unique<model::PolyphonicSession>(std::move(engine));
+    assert(session->prepare());
+    assert(session->install_tracks(*settings, std::move(project)));
+
+    constexpr int target = 0, other = 1;
+    const auto owner = settings->tracks[target].id;
+    const auto other_owner = settings->tracks[other].id;
+    std::string error;
+    assert(session->replace_plugin(target, "http://distrho.sf.net/plugins/Nekobi", true, error));
+
+    const auto audible = [&](int blocks) {
+        int16_t audio[PHRASE_BLOCK]{};
+        bool sound = false;
+        for (int i = 0; i < blocks; ++i) {
+            session->render(audio, PHRASE_BLOCK);
+            sound |= std::any_of(std::begin(audio), std::end(audio), [](auto sample) { return sample != 0; });
+        }
+        return sound;
+    };
+    const auto other_note = [&](int velocity) {
+        return std::any_of(probe->events.begin(), probe->events.end(), [&](const auto& event) {
+            return std::get<1>(event) == other && std::get<2>(event) == 67 && std::get<3>(event) == velocity;
+        });
+    };
+    const auto load_sample = [&](const auto& path) {
+        assert(session->plugin_sample(target, path, error));
+        assert(session->sample_pending());
+    };
+    const auto finish_sample = [&] {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(6);
+        while (session->sample_pending() && std::chrono::steady_clock::now() < deadline) {
+            session->prepare_realtime();
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        assert(!session->sample_pending() && session->sample_status(target) == "Sample ready");
+    };
+    const auto check_handoff = [&](const char* name, auto begin, auto publish) {
+        probe->events.clear();
+        // Sound keyboard and MIDI on distinct pitches before queuing another key.
+        session->keys_for_track(owner, 60, 95);
+        session->track_transport.live(*session->tracks, target, model::TrackTransport::Midi, 64, 90);
+        assert(audible(8));
+        begin();
+        session->keys_for_track(owner, 62, 95);
+        session->keys_for_track(other_owner, 67, 95);
+        publish();
+        assert(!audible(8) && !other_note(0) && other_note(95));
+
+        // The queued key's eventual release must be harmless, while the other
+        // track still receives its paired release.
+        session->keys_for_track(owner, 62, 0);
+        session->keys_for_track(other_owner, 67, 0);
+        assert(!audible(8) && other_note(0));
+        // A fresh attack on each previously sounding pitch proves that the old
+        // source gates were cleared at the handoff.
+        session->keys_for_track(owner, 60, 95);
+        assert(audible(8));
+        session->keys_for_track(owner, 60, 0);
+        audible(350);
+        assert(!audible(8));
+        session->track_transport.live(*session->tracks, target, model::TrackTransport::Midi, 64, 90);
+        assert(audible(8));
+        session->track_transport.live(*session->tracks, target, model::TrackTransport::Midi, 64, 0);
+        audible(350);
+        assert(!audible(8));
+        std::printf("LV2 %s: outgoing auditions released and other track preserved\n", name);
+    };
+
+    check_handoff("replacement", [] {}, [&] {
+        assert(session->replace_plugin(target, "http://synthv1.sourceforge.net/lv2", true, error));
+    });
+    check_handoff("reset", [] {}, [&] { assert(session->reset_plugin_state(target, error)); });
+
+    const auto write_wave = [&](const char* name, int amplitude) {
+        const auto path = scratch / name;
+        constexpr unsigned frames = 22050;
+        const auto header = model::pcm_header(frames, 1);
+        std::ofstream file(path, std::ios::binary);
+        file.write(header.data(), header.size());
+        for (unsigned i = 0; i < frames; ++i) {
+            const auto sample = static_cast<uint16_t>(static_cast<int16_t>(amplitude * std::sin(i * .0373)));
+            const char bytes[]{static_cast<char>(sample), static_cast<char>(sample >> 8)};
+            file.write(bytes, sizeof bytes);
+        }
+        assert(file);
+        return path;
+    };
+    const auto first = write_wave("audition-first.wav", 16000);
+    const auto second = write_wave("audition-second.wav", 12000);
+    assert(session->replace_plugin(target, "http://samplv1.sourceforge.net/lv2", true, error));
+    load_sample(first);
+    finish_sample();
+    check_handoff("sample publication", [&] { load_sample(second); }, finish_sample);
+}
+
 int main(int argc, char** argv) {
     track_history_and_clipboard();
     patch_releases_held_eng_notes();
+    if (std::getenv("ZEROACID_TEST_LV2_AUDITIONS")) lv2_releases_held_eng_notes(argv[1]);
     for (const auto* name : {"large-groove", "external-16", "mixed-32"}) {
         LabProject example{};
         const char* error = poly_file_load("assets/projects", name, &example);
