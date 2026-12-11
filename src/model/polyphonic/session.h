@@ -32,6 +32,7 @@ public:
     bool replace_plugin(int, const std::string&, bool discard, std::string&);
     bool reset_plugin_state(int, std::string&);
     bool capture_plugin_state(int, instrument::Lv2State&, std::string&);
+    std::string sample_status(int t) const { return t == sample_status_slot_ ? sample_status_ : std::string{}; }
     bool sample_pending() const { return sample_slot_ >= 0; }
     bool save_plugin_states(TrackProject&, std::string&);
     bool plugin_sample(int, const std::filesystem::path&, std::string&);
@@ -196,6 +197,11 @@ private:
     bool write_automation_ = false;
     uint64_t live_cycle_ = 0;
     int sample_slot_ = -1;
+    PluginSlot sample_candidate_;
+    std::vector<uint8_t> sample_bytes_;
+    std::string sample_status_;
+    int sample_status_slot_ = -1;
+    std::chrono::steady_clock::time_point sample_deadline_;
     std::chrono::steady_clock::time_point sample_poll_;
     int live_pattern_ = -1, learn_parameter_ = -1;
     uint32_t encoder_track_ = 1, learn_track_ = 0;

@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import pty
 import pwd
+import struct
 import sys
 import tempfile
 import time
@@ -21,49 +22,146 @@ spec = importlib.util.spec_from_file_location("workflow", Path(__file__).with_na
 workflow = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(workflow)
 
-def sampler_workflow(trial, root, midi):
+def enter_v2(trial):
+    trial.wait(lambda: "ZeroAcid v2 boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
+
+
+def enter_lv2(trial, index):
+    # The LV2 entry follows the native choices in the melodic ENG picker.
+    trial.keys("e", "4", *(["x"] * 64), "return")
+    trial.keys(*(["x"] * index), "return")
+
+
+def screenshot(trial, name):
+    folder = trial.home / "Pictures/Screenshots"
+    before = set(folder.glob("*.png"))
+    trial.keys("printscreen")
+    trial.wait(lambda: bool(set(folder.glob("*.png")) - before), name)
+    image = (set(folder.glob("*.png")) - before).pop()
+    trial.wait(lambda: image.read_bytes().endswith(b"IEND\xaeB`\x82"), f"{name} complete")
+    assert struct.unpack(">II", image.read_bytes()[16:24]) == (320, 170)
+    image.rename(trial.root / f"{name}.png")
+
+
+def instrument_workflow(trial, root, midi, index, uri):
+    project = root / "data/zeroacid/tracks/LV2ENG.ztrack"
+    with trial.launch("lv2-eng"):
+        enter_v2(trial)
+        trial.keys("q", "shift+f", "ctrl+s", *"lv2eng", "return")
+        trial.wait(project.exists, "native source project")
+        original = project.read_bytes()
+        enter_lv2(trial, index)
+        screenshot(trial, "replace-confirm")
+        trial.keys("escape", "escape", "ctrl+s")
+        trial.wait(lambda: trial.log.read_text().count("Tracks Saved LV2ENG") == 2, "cancelled replacement save")
+        assert project.read_bytes() == original
+        enter_lv2(trial, index)
+        trial.keys("return")
+        time.sleep(1)
+        trial.keys("5", "f", "return", "k", "6")
+        os.write(midi, bytes((0xb0, 74, 64)))
+        time.sleep(.25)
+        trial.keys("u", "4", "e", "9", "3", "tab", "c", "z", "tab")
+        screenshot(trial, "lv2-light")
+        trial.keys("u", "4", "e")
+        screenshot(trial, "lv2-dark")
+        trial.keys("7")
+        screenshot(trial, "unsupported-sample")
+        trial.keys("ctrl+s")
+        trial.wait(lambda: trial.log.read_text().count("Tracks Saved LV2ENG") == 3, "LV2 edit save")
+        saved = project.read_bytes()
+        assert uri.encode() in saved
+        control = next(line for line in saved.splitlines() if line.startswith(b"control ") and line.endswith(b" 75"))
+        assert control.split()[-3] == b"1", control  # Explicit Base.
+        for prefix in (b"pattern ", b"note "):
+            assert [row for row in saved.splitlines() if row.startswith(prefix)] == [
+                row for row in original.splitlines() if row.startswith(prefix)]
+        assert b"part 1 " in saved and b"\nnote " in saved
+        trial.keys("8", "escape", "ctrl+s")
+        trial.wait(lambda: trial.log.read_text().count("Tracks Saved LV2ENG") == 4, "cancelled reset save")
+        assert project.read_bytes() == saved
+        trial.keys("8", "return", "ctrl+s")
+        trial.wait(lambda: trial.log.read_text().count("Tracks Saved LV2ENG") == 5, "confirmed reset save")
+        reset_control = next(line for line in project.read_bytes().splitlines()
+                             if line.startswith(b"control ") and line.endswith(b" 75"))
+        assert reset_control.split()[-3] == b"0", reset_control
+        trial.keys("ctrl+z", "ctrl+s")
+        trial.wait(lambda: trial.log.read_text().count("Tracks Saved LV2ENG") == 6, "undo LV2 reset")
+        assert project.read_bytes() == saved
+        pcm = root / "lv2-eng.pcm"
+        offset = 0 if trial.user else pcm.stat().st_size
+        trial.keys("space")
+        time.sleep(.6)
+        trial.keys("ctrl+escape", "ctrl+q")
+    if not trial.user:
+        assert any(pcm.read_bytes()[offset:]), "LV2 note playback was silent"
+    with trial.launch("lv2-eng-reopen"):
+        enter_v2(trial)
+        trial.keys("ctrl+o", "4", *"lv2eng", "return")
+        trial.wait(lambda: "Tracks Opened LV2ENG" in trial.log.read_text(), "LV2 reopen")
+        trial.keys("ctrl+s")
+        trial.wait(lambda: "Tracks Saved LV2ENG" in trial.log.read_text(), "LV2 resave")
+        assert project.read_bytes() == saved
+        trial.keys("ctrl+q")
+    print(f"LV2 ENG picker, Base, Learn and persistence passed in {root}", flush=True)
+
+
+def sampler_workflow(trial, root, midi, index):
     wave_path = root / "sample"
     with wave.open(str(wave_path), "wb") as sample:
         sample.setparams((1, 2, 44100, 0, "NONE", "not compressed"))
         pcm = array.array("h", (int(16000 * math.sin(i * .0373)) for i in range(22050)))
         sample.writeframes(pcm.tobytes())
+    (root / "invalid").write_bytes(b"Invalid WAV" * 8)
+    with (root / "large").open("wb") as sample:
+        sample.truncate(8 * 1024 * 1024 + 1)
     project = root / "data/zeroacid/tracks/SAMPLER.ztrack"
     with contextlib.chdir(root), trial.launch("sampler"):
-        trial.enter()
-        # The stock Zero has three SO synths, padthv1 and samplv1 in name order.
-        trial.keys("ctrl+i", "p", "d", "d", "d", "d", "return")
+        enter_v2(trial)
+        enter_lv2(trial, index)
+        trial.keys("return")
+        time.sleep(1)
+        trial.keys("7")
+        time.sleep(.15)
+        trial.keys(*wave_path.name, "return")
         time.sleep(1.1)
-        trial.keys("u", *wave_path.name, "return")
-        time.sleep(.7)
-        trial.keys("ctrl+e", "z", "d", "x", "ctrl+k", "h", "8", "ctrl+l", "h")
-        os.write(midi, bytes((0xb2, 74, 64)))
-        time.sleep(.16)
-        trial.keys("space", "ctrl+w")
-        time.sleep(.36)
-        os.write(midi, bytes((0xb2, 74, 68)))
-        time.sleep(.18)
-        trial.keys("ctrl+w", "space", "ctrl+s", *"sampler", "return")
-        trial.wait(lambda: project.exists(), "portable sample save")
+        screenshot(trial, "embedded")
+        trial.keys("6")
+        os.write(midi, bytes((0xb0, 74, 64)))
+        time.sleep(.2)
+        trial.keys("q", "shift+f", "a", "n", "c", "n", "ctrl+s", *"sampler", "return")
+        trial.wait(project.exists, "portable sample save")
         saved = project.read_bytes()
         assert b'"http://samplv1.sourceforge.net/lv2"' in saved and b'asset "sample-0.wav" 44144' in saved
-        assert any(line.startswith(b"point ") and line.split()[2] == b"0" for line in saved.splitlines())
-        assert b'control "GEN1_SAMPLE" 0 0 75' in saved
+        assert any(line.startswith(b"control ") and line.endswith(b" 75") for line in saved.splitlines())
         assert len([line for line in saved.splitlines() if line.startswith(b"point ")]) >= 2
-        trial.keys("ctrl+q")
+        assert b"\nnote " in saved
+        trial.keys("e", "x", "x", "x", "x", "return", *"invalid", "return")
+        screenshot(trial, "invalid-wave")
+        trial.keys("escape", "7", *"large", "return")
+        screenshot(trial, "oversized-wave")
+        trial.keys("escape", "ctrl+s")
+        trial.wait(lambda: trial.log.read_text().count("Tracks Saved SAMPLER") == 2, "save after rejected WAV")
+        assert project.read_bytes() == saved
+        trial.keys("space")
+        time.sleep(.8)
+        trial.keys("space", "ctrl+q")
     wave_path.unlink()
     with trial.launch("sampler-reopen"):
-        trial.enter()
-        trial.keys("ctrl+o", "3", *"sampler", "return")
+        enter_v2(trial)
+        trial.keys("ctrl+o", "4", *"sampler", "return")
         trial.wait(lambda: "Tracks Opened SAMPLER" in trial.log.read_text(), "sampler reopen")
-        trial.keys("space", "ctrl+r")
-        time.sleep(3.2)
-        trial.keys("ctrl+r", "space", "ctrl+s")
+        trial.keys("space")
+        time.sleep(.8)
+        trial.keys("space", "ctrl+s")
         trial.wait(lambda: "Tracks Saved SAMPLER" in trial.log.read_text(), "sampler resave")
         assert project.read_bytes() == saved
         trial.keys("ctrl+q")
-    trial.capture(next(trial.wavs.glob("*.wav")))
+    if not trial.user:
+        for label in ("sampler", "sampler-reopen"):
+            assert any((root / (label + ".pcm")).read_bytes()), f"{label} playback was silent"
     with trial.launch("sampler-unavailable"):
-        trial.enter()
+        enter_v2(trial)
         uri = b'"http://samplv1.sourceforge.net/lv2"'
         unavailable = {
             "ABSENT": saved.replace(uri, b'"urn:zeroacid:missing-sampler"', 1),
@@ -72,19 +170,22 @@ def sampler_workflow(trial, root, midi):
         for name, data in unavailable.items():
             path = project.with_name(name + ".ztrack")
             path.write_bytes(data)
-            trial.keys("ctrl+o", "3", *name.lower(), "return")
+            trial.keys("ctrl+o", "4", *name.lower(), "return")
             trial.wait(lambda: f"Tracks Opened {name}" in trial.log.read_text(), f"open unavailable track {name}")
-            trial.keys("ctrl+s")
+            trial.keys("e", "8", "return", "ctrl+s")
             trial.wait(lambda: f"Tracks Saved {name}" in trial.log.read_text(), f"save unavailable track {name}")
             assert path.read_bytes() == data
         trial.keys("ctrl+q")
     print(f"Portable sample and unavailable-track recovery passed. Results in {root}", flush=True)
+
 
 parser = argparse.ArgumentParser()
 parser.add_argument("binary", type=lambda p: str(Path(p).resolve()))
 parser.add_argument("--zero", action="store_true")
 parser.add_argument("--physical-midi", action="store_true")
 parser.add_argument("--sampler", action="store_true")
+parser.add_argument("--instrument", help="URI of a synth to exercise through ENG")
+parser.add_argument("--index", type=int, help="Zero-based instrument picker position")
 parser.add_argument("--results", type=Path)
 options = parser.parse_args()
 root = (options.results or Path(tempfile.mkdtemp(prefix="zeroacid-mixed-"))).resolve()
@@ -100,7 +201,10 @@ if user:
 with keyboard:
     trial = workflow.Trial(root, options.binary, keyboard, user, "" if options.physical_midi else os.ttyname(slave))
     if options.sampler:
-        sampler_workflow(trial, root, master)
+        sampler_workflow(trial, root, master, 4 if options.index is None else options.index)
+        sys.exit(0)
+    if options.instrument:
+        instrument_workflow(trial, root, master, options.index or 0, options.instrument)
         sys.exit(0)
     project = root / "data/zeroacid/tracks/MIXEDLV2.ztrack"
     with trial.launch("mixed"):

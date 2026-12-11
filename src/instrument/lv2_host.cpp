@@ -154,7 +154,12 @@ private:
         if (writable) LILV_FOREACH(nodes, i, writable.get()) {
             const auto* property = lilv_nodes_get(writable.get(), i);
             auto range = Node(lilv_world_get(world.get(), property, uri(LILV_NS_RDFS "range").get(), nullptr), lilv_node_free);
-            if (name(range.get()) == LV2_ATOM__Path) { d.file_property = name(property); break; }
+            // A writable Path alone can be a tuning table or another non-audio file.
+            if (name(range.get()) == LV2_ATOM__Path &&
+                name(property) == "http://samplv1.sourceforge.net/lv2#P101_SAMPLE_FILE") {
+                d.file_property = name(property);
+                break;
+            }
         }
 
         const auto count = lilv_plugin_get_num_ports(p);
@@ -193,9 +198,14 @@ private:
         }
         const bool supported_outputs = d.audio_outputs >= 1 && d.audio_outputs <= 2;
         const bool effect_io = supported_outputs && d.audio_inputs >= 1 && d.audio_inputs <= 2;
-        const auto effect = uri(LV2_CORE_PREFIX "EffectPlugin");
-        const bool declared_effect = types && lilv_nodes_contains(types.get(), effect.get());
-        // Calf inserts advertise MIDI on optional UI event inputs.
+        bool declared_effect = false;
+        if (d.audio_inputs && types) LILV_FOREACH(nodes, i, types.get()) {
+            const auto type_uri = name(lilv_nodes_get(types.get(), i));
+            if (type_uri.compare(0, sizeof(LV2_CORE_PREFIX) - 1, LV2_CORE_PREFIX) == 0 &&
+                type_uri != LV2_CORE__Plugin && type_uri != LV2_CORE__InstrumentPlugin)
+                declared_effect = true;
+        }
+        // Some inserts advertise MIDI on a UI event input without marking it optional.
         d.is_instrument = classified || (!declared_effect && midi && supported_outputs && (!effect_io || required_midi));
         d.is_effect = !d.is_instrument && effect_io;
         if (!d.is_instrument && !d.is_effect) return {};
@@ -228,7 +238,15 @@ private:
         auto unit = Node(lilv_port_get(p, port, uri(LV2_UNITS__unit).get()), lilv_node_free);
         if (unit) d.unit = name(Node(lilv_world_get(world.get(), unit.get(), uri(LV2_UNITS__symbol).get(), nullptr), lilv_node_free).get());
         auto group = Node(lilv_port_get(p, port, uri(LV2_PORT_GROUPS__group).get()), lilv_node_free);
-        if (group) d.group = name(Node(lilv_world_get(world.get(), group.get(), uri(LV2_CORE__name).get(), nullptr), lilv_node_free).get());
+        if (group) {
+            d.group_id = name(group.get());
+            for (const char* key : {LV2_CORE__symbol, LV2_CORE__name, LILV_NS_RDFS "label"}) {
+                auto label = Node(lilv_world_get(world.get(), group.get(), uri(key).get(), nullptr), lilv_node_free);
+                d.group = name(label.get());
+                if (!d.group.empty()) break;
+            }
+            if (d.group.empty()) d.group = d.group_id.substr(d.group_id.find_last_of("#/") + 1);
+        }
         auto points = std::unique_ptr<LilvScalePoints, decltype(&lilv_scale_points_free)>(
             lilv_port_get_scale_points(p, port), lilv_scale_points_free);
         if (points) LILV_FOREACH(scale_points, i, points.get()) {

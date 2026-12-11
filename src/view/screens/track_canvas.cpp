@@ -167,6 +167,11 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
             c.badge(111, 20, 94, engine.scope, engine.scope_focus ? p.peachDim : p.card,
                 engine.scope_focus ? p.peach : p.borderStrong);
             c.label(208, 21, 49, engine.next_scope, p.muted);
+        } else if (v.type == model::TrackType::Plugin) {
+            c.label(6, 21, 114, engine.scope, p.text);
+            c.box(122, 20, 134, 12, engine.scope_focus ? p.mintDim : p.card,
+                engine.scope_focus ? p.mint : p.border);
+            c.label(126, 21, 127, engine.info, engine.scope_focus ? p.mint : p.text);
         } else {
             c.box(4, 20, 117, 12, engine.scope_focus ? p.cyanDim : p.card,
                 engine.scope_focus ? p.cyan : p.border);
@@ -224,7 +229,9 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
 void softkeys(const Canvas& c, const TrackView& v, Layer top) {
     const auto& p = c.p;
     auto keys = base_keys[int(v.screen)];
-    if (v.engine.valid) keys = {v.mode == model::SeqViewMode::Drum ? "4 KIT" : "4 ENG",
+    if (v.engine.valid && v.type == model::TrackType::Plugin)
+        keys = {"4 PLG", "5 VCE", "6 LRN", "7 SMP", "8 INT"};
+    else if (v.engine.valid) keys = {v.mode == model::SeqViewMode::Drum ? "4 KIT" : "4 ENG",
         "5 VCE", "6 LRN", "7 INT", "8 RTE"};
     auto fill = p.card, border = p.border, text = p.text;
     if (top == Layer::Go) {
@@ -503,11 +510,16 @@ void engine_cards(const Canvas& c, const EngineView& v, bool drum) {
     const auto& p = c.p;
     for (size_t i = 0; i < v.cards.size(); ++i) {
         const auto& card = v.cards[i];
-        if (card.index < 0) continue;
+        if (card.index < 0 && !card.asset) continue;
         const int x = 6 + int(i % 2) * 156, y = 37 + (57 * int(i / 2) + 1) / 2;
         const bool selected = int(i) == v.focus;
         c.box(x, y, 152, 26, p.card, selected ? p.text : p.border);
         c.gfx.setFont(GfxFont::kDinaCompact);
+        if (card.asset) {
+            c.label(x + 5, y + 3, 142, card.name, selected ? p.mint : p.muted);
+            c.label(x + 5, y + 14, 142, card.value, p.text);
+            continue;
+        }
         const int value_width = std::min(62, int(card.value.size()) * c.gfx.textWidth("M"));
         c.label(x + 5, y + 4, 138 - value_width, card.name, selected ? p.peach : p.muted);
         c.label(x + 146 - value_width, y + 4, value_width, card.value, p.text,
@@ -518,7 +530,7 @@ void engine_cards(const Canvas& c, const EngineView& v, bool drum) {
         const int tick = std::min(140, int(std::lround(142 * card.effective)));
         c.gfx.fillRect(x + 5 + tick, y + 15, 2, 9, p.text);
     }
-    if (v.cards.front().index < 0) c.label(12, 45, 296, "No available controls", p.muted);
+    if (v.cards.front().index < 0 && !v.cards.back().asset) c.label(12, 45, 296, "No available controls", p.muted);
 }
 
 void hud(const Canvas& c, const TrackView& v, Layer top) {

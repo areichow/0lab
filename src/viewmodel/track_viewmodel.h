@@ -64,6 +64,9 @@ private:
     void pattern_bank_view(TrackView&, const model::TrackPart&, model::PatternId playing, model::PatternId queued) const;
     void automation_view(TrackView&, const model::PolyphonicSession&, int slot);
     void page_pattern_bank(int direction);
+    void plugin_engine_view(TrackView&, const model::PolyphonicSession&, int);
+    bool plugin_eng_input(app::InputCommand, model::PolyphonicSession&, int);
+    void adjust_engine_control(model::PolyphonicSession&, int, int, int);
     bool native_eng_input(app::InputCommand);
     void native_picker_action(int key);
     void native_picker_view(TrackView&);
@@ -127,6 +130,8 @@ private:
     model::TrackClipboard typed_clipboard_;
     std::string text_clipboard_;
     Browser browser_ = Browser::None;
+    std::string plugin_group_, plugin_symbol_;
+    int plugin_page_ = 0, plugin_cell_ = 0;
     int plugin_index_ = 0, detail_offset_ = 0;
     Prompt prompt_ = Prompt::None;
     std::string name_, typed_, status_;

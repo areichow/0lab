@@ -199,6 +199,9 @@ void TrackViewModel::paste_text(std::string_view text) {
 void TrackViewModel::select(const LabProject& p, int slot) {
     selected_ = p.tracks[slot].id;
     engine_focus_ = {};
+    plugin_group_.clear();
+    plugin_symbol_.clear();
+    plugin_page_ = plugin_cell_ = 0;
     engine_notice_.clear();
     if (page_ == Screen::Eng) second_pane_ = false;
     step_ = chain_ = parameter_ = lane_ = field_ = 0;
@@ -301,6 +304,7 @@ void TrackViewModel::mixed_example() {
 void TrackViewModel::browser_action(std::string_view key, bool discard) {
     const auto& list = instrument::lv2_instruments();
     if (list.empty()) return;
+    plugin_index_ = std::clamp(plugin_index_, 0, int(list.size()) - 1);
     if (key == "capture_mode" && browser_ == Browser::Add) { new_quantized_ = !new_quantized_; return; }
     if (key == "a" || key == "d") {
         plugin_index_ = wrap(plugin_index_ + (key == "a" ? -1 : 1), list.size());
@@ -319,11 +323,23 @@ void TrackViewModel::browser_action(std::string_view key, bool discard) {
     app_.with_polyphonic([&](auto& s) {
         std::string error;
         int slot = lab_track_find(&s.seq.project, selected_);
-        if (browser_ == Browser::Assign && slot >= 0 && !discard &&
-            s.tracks->parts[slot].engine.plugin_uri != choice.uri) {
-            ask("Replace LV2 instrument", s.seq.project.tracks[slot].name,
-                "Incompatible automation and old state removed",
-                [this] { browser_action("enter", true); });
+        if (browser_ == Browser::Assign && slot >= 0 && !discard) {
+            const auto& previous = s.tracks->parts[slot].engine.plugin_uri;
+            if (previous == choice.uri) { browser_ = Browser::None; return; }
+            ask("Replace LV2 instrument", std::string(s.seq.project.tracks[slot].name) + " > " + choice.name,
+                s.tracks->parts[slot].engine.type == TrackType::Drums ?
+                    "Drum notes, Base, automation and mappings lost" :
+                    "State, assets, Base, automation and mappings lost",
+                [this, owner = selected_, previous, uri = choice.uri] {
+                    bool valid = false;
+                    app_.with_polyphonic([&](auto& session) {
+                        const auto* part = session.tracks->find(owner);
+                        valid = selected_ == owner && part && part->engine.plugin_uri == previous &&
+                            instrument::lv2_instruments()[plugin_index_].uri == uri;
+                    });
+                    if (valid) browser_action("enter", true);
+                });
+            dialog_.scope_label = "Instrument and its patterns";
             return;
         }
         if (browser_ == Browser::Add) {
@@ -332,15 +348,15 @@ void TrackViewModel::browser_action(std::string_view key, bool discard) {
             s.capture_mode(s.seq.project.tracks[slot].id, 0, new_quantized_);
             s.history.describe("Add LV2 track");
         } else if (slot < 0 || !s.replace_plugin(slot, choice.uri, discard, error)) {
-            if (!discard && error.find("Shift+Enter") != std::string::npos)
-                ask("Replace LV2 instrument", choice.name, "Incompatible automation and state removed",
-                    [this] { browser_action("enter", true); });
-            else status_ = std::move(error);
+            status_ = error.empty() ? "Track unavailable" : std::move(error);
             return;
         } else s.history.describe("Assign LV2 instrument");
+        for (auto& held : held_)
+            if (held.track == s.seq.project.tracks[slot].id) held = {};
         select(s.seq.project, slot);
         s.select_encoder_track(slot);
         page_ = Screen::Eng;
+        second_pane_ = false;
         browser_ = Browser::None;
         status_ = choice.name;
     });
@@ -393,6 +409,7 @@ void TrackViewModel::name_key(int key) {
     if (key == LV_KEY_DEL) { if (text_cursor_ < typed_.size()) typed_.erase(text_cursor_, 1); return; }
     if (key != '\n') {
         if (prompt_ == Prompt::Sample) {
+            status_.clear();
             if (key >= 32 && key < 127 && typed_.size() < 4095) typed_.insert(text_cursor_++, 1, char(key));
             return;
         }
@@ -1008,9 +1025,8 @@ void TrackViewModel::note(int key, int offset) {
         const auto& cursor = s.track_transport.cursor(slot);
         const bool active = cursor.active == pattern.id;
         const bool live_dub = transport && overdub_ && active;
-        const bool native_eng = page_ == Screen::Eng &&
-            (part.engine.type == TrackType::Synth || part.engine.type == TrackType::Drums);
-        if (page_ == Screen::Play || native_eng || !transport || active) {
+        const bool engine_audition = page_ == Screen::Eng && part.engine.type != TrackType::Midi;
+        if (page_ == Screen::Play || engine_audition || !transport || active) {
             const auto h = std::find_if(held_.begin(), held_.end(), [](auto v) { return !v.key; });
             if (h == held_.end()) return;
             *h = {key, pitch, selected_};
@@ -1091,9 +1107,9 @@ TrackView TrackViewModel::snapshot() {
         const auto& detail = item.unavailable.empty() ? item.uri : item.unavailable;
         v.rows[3] = detail.substr(std::min(size_t(detail_offset_), detail.size()), 42);
         if (detail.size() > size_t(detail_offset_) + 42) v.rows[4] = detail.substr(detail_offset_ + 42, 42);
-        v.rows[5] = "A/D browse  F scroll details";
+        v.rows[5] = "F/X browse  Z/C scroll details";
         if (browser_ == Browser::Add) v.rows[5] = std::string(new_quantized_ ? "Quantized" : "Unquantized") +
-            "  Ctrl+Shift+G capture  A/D browse";
+            "  Ctrl+Shift+G capture  F/X browse";
         v.rows[6] = "Enter select   Esc returns";
         return v;
     }
@@ -1158,6 +1174,7 @@ TrackView TrackViewModel::snapshot() {
             v.modal.target = typed_;
             v.modal.target.insert(caret, 1, '_');
             v.modal.target = v.modal.target.substr(caret > 38 ? caret - 38 : 0, 40);
+            if (prompt_ == Prompt::Sample) v.modal.hint = status_;
             if (prompt_ == Prompt::Synth || prompt_ == Prompt::Drum || prompt_ == Prompt::Midi)
                 v.modal.hint = new_quantized_ ? "TAB: Q16" : "TAB: FREE";
         }
@@ -1167,7 +1184,7 @@ TrackView TrackViewModel::snapshot() {
                       "Shift KEYB    Alt PERF", "Ctrl+Esc panic    Hold Esc to quit", "Esc returns"};
             return;
         }
-        if (v.screen == Screen::Eng && (v.type == TrackType::Synth || v.type == TrackType::Drums)) {
+        if (v.screen == Screen::Eng && (v.type == TrackType::Synth || v.type == TrackType::Drums || v.type == TrackType::Plugin)) {
             engine_view(v, s, slot);
             return;
         }

@@ -8,6 +8,7 @@
 #include <utility>
 #include <sstream>
 #include <iomanip>
+#include <fstream>
 
 namespace model {
 
@@ -438,19 +439,40 @@ void PolyphonicSession::prepare_realtime() {
             ++take_serial;
             ++seq.revision;
         }
-        if (sample_pending() && std::chrono::steady_clock::now() >= sample_poll_) {
+        if (sample_pending() && !playing() && std::chrono::steady_clock::now() >= sample_poll_) {
             sample_poll_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
-            auto& state = tracks->parts[sample_slot_].plugin_state;
+            const int slot = sample_slot_;
+            auto& instance = *sample_candidate_.instance;
+            float left[PHRASE_BLOCK], right[PHRASE_BLOCK];
+            instance.run(left, right, {});
+            instrument::Lv2State state;
             std::string error;
-            if (capture_plugin_state(sample_slot_, state, error)) {
-                sample_slot_ = -1;
-                parameter_status_ = "Sample ready";
-                history.describe("Load LV2 sample");
-                ++seq.revision;
-            } else if (error.find("pending") == std::string::npos && error.find("Isolated") == std::string::npos) {
-                sample_slot_ = -1;
-                parameter_status_ = "Could not capture LV2 sample state";
-            }
+            const bool saved = instance.save(state, error);
+            if (saved && std::any_of(state.assets.begin(), state.assets.end(), [&](const auto& asset) {
+                return asset.bytes == sample_bytes_;
+            })) {
+                auto& stored = tracks->parts[slot].plugin_state;
+                std::swap(stored, state);
+                if (tracks->valid(seq.project)) {
+                    track_transport.release_track_source(*tracks, slot, TrackTransport::Keyboard);
+                    track_transport.release_track_source(*tracks, slot, TrackTransport::Midi);
+                    plugins_[slot] = std::move(sample_candidate_);
+                    parameters_[slot] = {};
+                    sample_status_ = "Sample ready";
+                    history.describe("Load LV2 sample");
+                    ++seq.revision;
+                } else {
+                    std::swap(stored, state);
+                    sample_status_ = "Project asset limit";
+                }
+            } else if (!instance.failed() && std::chrono::steady_clock::now() < sample_deadline_ &&
+                       (saved || error.find("pending") != std::string::npos)) {
+                history.collect(*this);
+                return;
+            } else sample_status_ = "Sample load failed";
+            sample_candidate_ = {};
+            sample_bytes_.clear();
+            sample_slot_ = -1;
         }
         history.collect(*this);
         return;
@@ -555,7 +577,7 @@ void PolyphonicSession::midi_cc(void* context, int channel, int cc, int value) {
     auto& s = *static_cast<PolyphonicSession*>(context);
     auto& p = s.seq.project;
     const int learned = lab_track_find(&p, s.learn_track_);
-    if (learned >= 0) {
+    if (learned >= 0 && !s.sample_pending()) {
         const int t = learned, index = s.learn_parameter_;
         if (channel != p.tracks[t].channel) { s.parameter_status_ = "Use the selected track channel"; return; }
         if (!lab_cc_allowed(cc)) { s.parameter_status_ = "CC reserved for MIDI notes"; return; }
@@ -689,7 +711,8 @@ int PolyphonicSession::add_plugin(const std::string& uri, std::string& error) {
 }
 
 bool PolyphonicSession::replace_plugin(int t, const std::string& uri, bool discard, std::string& error) {
-    if (!tracks || playing() || track_transport.taking() || track_transport.pending_take()) {
+    if (!tracks || t < 0 || t >= LAB_TRACKS || !seq.project.tracks[t].id || playing() ||
+        track_transport.taking() || track_transport.pending_take() || sample_pending()) {
         error = "Stop before changing an instrument";
         return false;
     }
@@ -720,6 +743,9 @@ bool PolyphonicSession::replace_plugin(int t, const std::string& uri, bool disca
     tracks->parts[t] = std::move(part);
     plugins_[t] = std::move(staged);
     parameters_[t] = {};
+    track_overrides_[t].set.reset();
+    if (learn_track_ == seq.project.tracks[t].id) learn_track_ = 0;
+    if (sample_status_slot_ == t) sample_status_.clear();
     ++seq.revision;
     return true;
 }
@@ -742,18 +768,48 @@ bool PolyphonicSession::reset_plugin_state(int t, std::string& error) {
     tracks->parts[t] = std::move(part);
     plugins_[t] = std::move(staged);
     parameters_[t] = {};
+    track_overrides_[t].set.reset();
+    if (learn_track_ == seq.project.tracks[t].id) learn_track_ = 0;
+    if (sample_status_slot_ == t) sample_status_.clear();
     ++seq.revision;
     return true;
 }
 
 bool PolyphonicSession::plugin_sample(int t, const std::filesystem::path& path, std::string& error) {
-    if (!is_plugin(t) || !plugins_[t].instance) { error = "LV2 instrument unavailable"; return false; }
-    if (sample_pending()) { error = "Wait for the current sample load"; return false; }
-    auto& state = tracks->parts[t].plugin_state;
-    if (!capture_plugin_state(t, state, error) || !plugins_[t].instance->sample(path, error)) return false;
+    if (t < 0 || t >= LAB_TRACKS || !is_plugin(t) || !plugins_[t].instance || plugins_[t].instance->failed()) {
+        error = "LV2 instrument unavailable";
+        return false;
+    }
+    if (sample_pending() || playing() || track_transport.taking() || track_transport.pending_take()) {
+        error = "Stop and finish pending work before loading a sample";
+        return false;
+    }
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(path, ec);
+    if (ec || size < 44 || size > instrument::lv2_asset_max) {
+        error = "Use a readable WAV up to 8 MiB";
+        return false;
+    }
+    std::vector<uint8_t> bytes(size);
+    std::ifstream file(path, std::ios::binary);
+    if (!file.read(reinterpret_cast<char*>(bytes.data()), bytes.size()) ||
+        std::memcmp(bytes.data(), "RIFF", 4) || std::memcmp(bytes.data() + 8, "WAVE", 4)) {
+        error = "Invalid WAV file";
+        return false;
+    }
+    auto candidate = tracks->parts[t];
+    if (!capture_plugin_state(t, candidate.plugin_state, error)) return false;
+    // The candidate owns all worker and path state until a portable asset is captured.
+    auto staged = prepare_plugin(candidate);
+    if (!staged.instance) { error = std::move(staged.error); return false; }
+    if (!staged.instance->sample(path, error)) return false;
     history.save_state(*this);
-    sample_slot_ = t;
-    sample_poll_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
+    sample_candidate_ = std::move(staged);
+    sample_bytes_ = std::move(bytes);
+    sample_slot_ = sample_status_slot_ = t;
+    sample_status_.clear();
+    sample_poll_ = std::chrono::steady_clock::now();
+    sample_deadline_ = sample_poll_ + std::chrono::seconds(5);
     return true;
 }
 
@@ -954,7 +1010,7 @@ void PolyphonicSession::refresh_performance_controls(int track) {
 }
 
 bool PolyphonicSession::set_control(int t, int index, float value) {
-    if (!control_available(t, index) || !std::isfinite(value)) return false;
+    if (sample_pending() || !control_available(t, index) || !std::isfinite(value)) return false;
     if (!tracks) return set_parameter(t, index, int(value));
     auto& cursor = track_transport.cursor(t);
     const int address = control_address(t, index);
@@ -1006,6 +1062,9 @@ bool PolyphonicSession::install(const LabProject& settings) {
     for (auto& plugin : plugins_) plugin = {};
     for (auto& rack : fx_racks_) rack = {};
     sample_slot_ = -1;
+    sample_candidate_ = {};
+    sample_bytes_.clear();
+    sample_status_.clear();
     history.reset(*this, true);
     return true;
 }
@@ -1050,6 +1109,9 @@ bool PolyphonicSession::install_tracks(const LabProject& settings, TrackProject 
     if (!install_settings(settings)) return false;
     tracks = std::move(prepared);
     sample_slot_ = -1;
+    sample_candidate_ = {};
+    sample_bytes_.clear();
+    sample_status_.clear();
     for (int t = 0; t < LAB_TRACKS; ++t) {
         if (!retained[t]) plugins_[t] = std::move(staged[t]);
         if (!retained_fx[t]) fx_racks_[t] = std::move(staged_fx[t]);

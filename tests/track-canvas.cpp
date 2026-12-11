@@ -255,6 +255,18 @@ static void engine_cards(bool dark) {
     screen::draw_tracks(frame, view, dark);
     assert(frame.at(111, 20) == peach && frame.at(20, 55) == peach);
     assert(frame.at(6, 37) != text);
+
+    view.mode = model::SeqViewMode::Poly;
+    view.type = model::TrackType::Plugin;
+    view.engine.scope = "samplv1";
+    view.engine.info = "[OK] GEN1";
+    view.engine.scope_focus = false;
+    view.engine.cards[7] = {-1, "ASSET", "sample-0.wav 44 KiB", 0, 0, true};
+    view.engine.focus = 7;
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(162, 123) == text);
+    assert(frame.at(165, 144) != bg); // Asset occupies the real bottom-right card.
+    assert(frame.at(20, 55) == cyan && frame.at(118, 52) == text);
 }
 
 int main() {

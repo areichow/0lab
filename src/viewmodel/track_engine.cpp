@@ -51,6 +51,7 @@ std::vector<EngineChoice> engine_choices(bool drum) {
         const auto* d = instrument_descriptor(engine);
         choices.push_back({engine, d->patches[0].id, d->name});
     }
+    if (!drum) choices.push_back({EngineId(0), 0, "LV2 instruments"});
     return choices;
 }
 
@@ -62,12 +63,15 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
     if (page_ != Screen::Eng || confirming() || naming() || browsing() || help_) return false;
     const auto action = command.action;
     if (action != InputAction::Steer && action != InputAction::Property &&
-        action != InputAction::PageStep && action != InputAction::Softkey) return false;
+        action != InputAction::PageStep && action != InputAction::Softkey &&
+        !(action == InputAction::Edit && command.value == '\n')) return false;
 
     bool handled = false;
     app_.with_polyphonic([&](auto& s) {
         const int slot = lab_track_find(&s.seq.project, selected_);
+        if (slot >= 0 && s.is_plugin(slot)) { handled = plugin_eng_input(command, s, slot); return; }
         if (!native_engine(s, slot)) return;
+        if (action == InputAction::Edit) return;
         handled = true;
         const auto& d = s.descriptor(slot);
         const auto& track = s.seq.project.tracks[slot];
@@ -125,17 +129,7 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
             const int col = std::clamp(focus.card % 2 + (key == 'c') - (key == 'z'), 0, 1);
             focus.card = std::min(2 * row + col, count - 1);
         } else if (action == InputAction::Property && !second_pane_) {
-            const int amount = key == 'k' ? 10 : key == 'n' ? -10 : key == 'm' ? 1 : -1;
-            const auto base = s.control_base(slot, index);
-            const bool recording = s.track_transport.recording_points(slot) && s.control_available(slot, index, true);
-            const auto start = s.writing() || recording ? s.control_value(slot, index) : base;
-            const auto value = s.control_adjust(slot, index, start, amount);
-            if (value != start) {
-                s.history.describe("Adjust " + s.control_name(slot, index),
-                    "eng/" + std::to_string(selected_) + "/" + std::to_string(index));
-                if (!s.set_control(slot, index, value))
-                    engine_notice_ = s.writing() && !s.playing() ? "PLAY TO WRITE" : "EDIT BLOCKED";
-            }
+            adjust_engine_control(s, slot, index, key);
         } else if (action == InputAction::Softkey && key == 6 && !second_pane_) {
             s.learn_cc(slot, index);
             status_.clear();
@@ -157,6 +151,20 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
         }
     });
     return handled;
+}
+
+void TrackViewModel::adjust_engine_control(PolyphonicSession& s, int slot, int index, int key) {
+    const int amount = key == 'k' ? 10 : key == 'n' ? -10 : key == 'm' ? 1 : -1;
+    const auto base = s.control_base(slot, index);
+    const bool recording = s.track_transport.recording_points(slot) && s.control_available(slot, index, true);
+    const auto start = s.writing() || recording ? s.control_value(slot, index) : base;
+    const auto value = s.control_adjust(slot, index, start, amount);
+    if (value != start) {
+        s.history.describe("Adjust " + s.control_name(slot, index),
+            "eng/" + std::to_string(selected_) + "/" + std::to_string(index));
+        if (!s.set_control(slot, index, value))
+            engine_notice_ = s.writing() && !s.playing() ? "PLAY TO WRITE" : "EDIT BLOCKED";
+    }
 }
 
 void TrackViewModel::replace_native(TrackId owner, EngineId previous, int old_patch, EngineId engine, int patch) {
@@ -185,12 +193,13 @@ void TrackViewModel::replace_native(TrackId owner, EngineId previous, int old_pa
 void TrackViewModel::native_picker_action(int key) {
     app_.with_polyphonic([&](auto& s) {
         const int slot = lab_track_find(&s.seq.project, native_picker_track_);
-        if (!native_engine(s, slot) || selected_ != native_picker_track_) { browser_ = Browser::None; return; }
+        if (slot < 0 || (!native_engine(s, slot) && !s.is_plugin(slot)) || selected_ != native_picker_track_) { browser_ = Browser::None; return; }
         const auto& track = s.seq.project.tracks[slot];
         auto& part = s.tracks->parts[slot];
         const bool engine_picker = browser_ == Browser::NativeEngine;
         const auto choices = engine_picker ? engine_choices(track.kind == TRACK_DRUM) : std::vector<EngineChoice>{};
-        const int count = engine_picker ? int(choices.size()) : voice_choices;
+        const bool plugin = s.is_plugin(slot);
+        const int count = engine_picker ? int(choices.size()) : plugin ? 3 : voice_choices;
         if (key == 'f' || key == 'x') {
             native_choice_ = std::clamp(native_choice_ + (key == 'x' ? 1 : -1), 0, count - 1);
             return;
@@ -198,6 +207,11 @@ void TrackViewModel::native_picker_action(int key) {
         if (key != '\n') return;
         if (engine_picker) {
             const auto choice = choices[native_choice_];
+            if (!choice.engine) {
+                plugin_index_ = detail_offset_ = 0;
+                browser_ = Browser::Assign;
+                return;
+            }
             if (choice.engine == track.engine && (track.kind == TRACK_DRUM || choice.patch == track.patch)) {
                 browser_ = Browser::None;
                 return;
@@ -217,7 +231,8 @@ void TrackViewModel::native_picker_action(int key) {
             dialog_.scope_label = "Track and its patterns";
             return;
         }
-        if (native_choice_ == voice_choices - 1) {
+        if (s.sample_pending()) { status_ = "Sample load pending"; return; }
+        if (native_choice_ == count - 1) {
             if (!s.capture_mode(selected_, part.selected, !part.find(part.selected)->quantized)) {
                 status_ = "Finish the take before changing capture";
                 return;
@@ -249,12 +264,12 @@ void TrackViewModel::native_picker_action(int key) {
 void TrackViewModel::native_picker_view(TrackView& v) {
     app_.with_polyphonic([&](auto& s) {
         const int slot = lab_track_find(&s.seq.project, native_picker_track_);
-        if (!native_engine(s, slot)) return;
+        if (slot < 0 || (!native_engine(s, slot) && !s.is_plugin(slot))) return;
         const auto& track = s.seq.project.tracks[slot];
         const auto& part = s.tracks->parts[slot];
         const bool engine_picker = browser_ == Browser::NativeEngine;
         const auto choices = engine_picker ? engine_choices(track.kind == TRACK_DRUM) : std::vector<EngineChoice>{};
-        const int count = engine_picker ? int(choices.size()) : voice_choices;
+        const int count = engine_picker ? int(choices.size()) : s.is_plugin(slot) ? 3 : voice_choices;
         v.track_label = track.name;
         v.type = part.engine.type;
         v.rows[0] = engine_picker ? (track.kind == TRACK_DRUM ? "CHOOSE KIT" : "CHOOSE PATCH / ENGINE") : "VOICE & CAPTURE";
@@ -269,7 +284,7 @@ void TrackViewModel::native_picker_view(TrackView& v) {
             } else if (i < 2) {
                 label = i ? "Poly" : "Mono retrigger";
                 if (part.voice == (i ? VoiceMode::Poly : VoiceMode::Mono)) label += "  [CURRENT]";
-            } else if (i < voice_choices - 1) {
+            } else if (i < count - 1) {
                 label = std::to_string(allocations[i - 2]) + " allocated voices";
                 if (track.voices == allocations[i - 2]) label += "  [CURRENT]";
             } else label = part.find(part.selected)->quantized ? "Capture: Q16 > FREE" : "Capture: FREE > Q16";
@@ -280,6 +295,7 @@ void TrackViewModel::native_picker_view(TrackView& v) {
 }
 
 void TrackViewModel::engine_view(TrackView& v, const PolyphonicSession& s, int slot) {
+    if (s.is_plugin(slot)) { plugin_engine_view(v, s, slot); return; }
     auto& view = v.engine;
     const auto& track = s.seq.project.tracks[slot];
     const auto& d = s.descriptor(slot);
@@ -333,4 +349,208 @@ void TrackViewModel::engine_view(TrackView& v, const PolyphonicSession& s, int s
         }
     }
 }
+
+namespace {
+struct PortGroup {
+    std::string id, name;
+    std::vector<int> ports;
+};
+
+struct PluginCards {
+    std::vector<PortGroup> groups;
+    bool sample = false;
+    int capacity() const { return sample ? 7 : 8; }
+    int pages(int group) const {
+        return std::max(1, (int(groups[group].ports.size()) + capacity() - 1) / capacity());
+    }
+};
+
+PluginCards plugin_cards(const PolyphonicSession& s, int slot) {
+    PluginCards cards;
+    const auto& part = s.tracks->parts[slot];
+    const auto* info = instrument::lv2_plugin(part.engine.plugin_uri);
+    cards.sample = info && !info->file_property.empty();
+    if (info) for (const auto& parameter : info->parameters) {
+        const auto it = std::find_if(part.plugin_controls.begin(), part.plugin_controls.end(),
+            [&](const auto& control) { return control.symbol == parameter.symbol; });
+        if (it == part.plugin_controls.end()) continue;
+        const int index = int(it - part.plugin_controls.begin());
+        if (!s.control_available(slot, index)) continue;
+        auto group = std::find_if(cards.groups.begin(), cards.groups.end(),
+            [&](const auto& candidate) { return candidate.id == parameter.group_id; });
+        if (group == cards.groups.end()) {
+            cards.groups.push_back({parameter.group_id, parameter.group, {}});
+            group = std::prev(cards.groups.end());
+        }
+        group->ports.push_back(index);
+    }
+    if (cards.groups.empty()) cards.groups.emplace_back();
+    return cards;
+}
+
+struct PluginPage {
+    int group = 0, page = 0, cell = 0;
+    std::array<int, 8> indices{};
+};
+
+PluginPage plugin_page(const PluginCards& cards, const TrackPart& part,
+                       const std::string& group_name, int page, int cell, const std::string& symbol) {
+    PluginPage result;
+    for (int i = 0; i < int(cards.groups.size()); ++i)
+        if (cards.groups[i].id == group_name) result.group = i;
+    const auto& ports = cards.groups[result.group].ports;
+    result.page = std::clamp(page, 0, cards.pages(result.group) - 1);
+    const int first = result.page * cards.capacity();
+    result.indices.fill(-1);
+    for (int i = 0; i < cards.capacity() && first + i < int(ports.size()); ++i) {
+        const int index = ports[first + i];
+        result.indices[i] = index;
+        if (!symbol.empty() && part.plugin_controls[index].symbol == symbol) cell = i;
+    }
+    if (cards.sample) result.indices.back() = -2;
+    if (result.indices[cell] == -1) {
+        const auto last = std::find_if(result.indices.rbegin(), result.indices.rend(),
+            [](int index) { return index >= 0; });
+        cell = last == result.indices.rend() ? (cards.sample ? 7 : 0) : int(7 - (last - result.indices.rbegin()));
+    }
+    result.cell = cell;
+    return result;
+}
+}
+
+bool TrackViewModel::plugin_eng_input(app::InputCommand command, PolyphonicSession& s, int slot) {
+    const auto& part = s.tracks->parts[slot];
+    const auto& track = s.seq.project.tracks[slot];
+    const auto cards = plugin_cards(s, slot);
+    auto page = plugin_page(cards, part, plugin_group_, plugin_page_, plugin_cell_, plugin_symbol_);
+    const int key = command.value;
+    const int index = page.indices[page.cell];
+    const auto softkey = [&](int number) { return command.action == InputAction::Softkey && key == number; };
+    const bool pending = s.sample_pending();
+    engine_notice_.clear();
+    if (softkey(4)) {
+        if (pending || s.playing() || s.track_transport.taking() || s.track_transport.pending_take()) {
+            engine_notice_ = pending ? "SAMPLE PENDING" : "STOP TO REPLACE";
+            return true;
+        }
+        const auto& list = instrument::lv2_instruments();
+        const auto current = std::find_if(list.begin(), list.end(),
+            [&](const auto& choice) { return choice.uri == part.engine.plugin_uri; });
+        plugin_index_ = current == list.end() ? 0 : int(current - list.begin());
+        detail_offset_ = 0;
+        browser_ = Browser::Assign;
+    } else if (softkey(5)) {
+        native_choice_ = part.voice == VoiceMode::Mono ? 0 : 1;
+        native_picker_track_ = selected_;
+        browser_ = Browser::NativeVoice;
+    } else if (softkey(7) || (command.action == InputAction::Edit && index == -2 && !second_pane_)) {
+        const auto error = s.plugin_error(slot);
+        if (!cards.sample || !error.empty() || pending) {
+            engine_notice_ = pending ? "SAMPLE PENDING" : !error.empty() ? "LV2 UNAVAILABLE" : "NO FILE INPUT";
+        } else {
+            prompt_ = Prompt::Sample;
+            typed_.clear();
+            status_.clear();
+            text_cursor_ = std::string::npos;
+        }
+    } else if (softkey(8)) {
+        if (pending) { engine_notice_ = "SAMPLE PENDING"; return true; }
+        const bool retry = !s.plugin_error(slot).empty();
+        ask(retry ? "Retry LV2 instrument" : "Reset LV2 instrument", track.name,
+            retry ? "Restore stored controls and state" : "Embedded assets, plugin state and Base reset",
+            [this, owner = selected_, uri = part.engine.plugin_uri] {
+                app_.with_polyphonic([&](auto& session) {
+                    const int target = lab_track_find(&session.seq.project, owner);
+                    if (target < 0 || owner != selected_ || session.tracks->parts[target].engine.plugin_uri != uri) return;
+                    std::string error;
+                    if (session.reset_plugin_state(target, error)) {
+                        session.history.describe("Reset or retry LV2 instrument");
+                        engine_notice_ = "LV2 READY";
+                    } else engine_notice_ = std::move(error);
+                });
+            });
+        dialog_.scope_label = "Instrument instance";
+    } else if (command.action == InputAction::PageStep) {
+        page = plugin_page(cards, part, cards.groups[page.group].id,
+            page.page + key, page.cell, plugin_symbol_);
+    } else if (command.action == InputAction::Steer && second_pane_ && (key == 'z' || key == 'c')) {
+        const int group = std::clamp(page.group + (key == 'z' ? -1 : 1), 0, int(cards.groups.size()) - 1);
+        if (group != page.group) page = plugin_page(cards, part, cards.groups[group].id, 0, 0, {});
+    } else if (command.action == InputAction::Steer && !second_pane_) {
+        const int delta = key == 'f' ? -2 : key == 'x' ? 2 : key == 'z' ? -1 : key == 'c' ? 1 : 0;
+        if (delta && (std::abs(delta) == 2 || (delta < 0 ? page.cell % 2 : !(page.cell % 2)))) {
+            const int previous = page.cell;
+            for (int cell = page.cell + delta; cell >= 0 && cell < 8; cell += delta) {
+                if (page.indices[cell] != -1) { page.cell = cell; break; }
+                if (std::abs(delta) == 1) break;
+            }
+            if (cards.sample && page.cell == previous) {
+                if (delta == 2) page.cell = 7;
+                if (delta == -2 && previous == 7) {
+                    const auto first = std::find_if(page.indices.begin(), page.indices.end(),
+                        [](int candidate) { return candidate >= 0; });
+                    if (first != page.indices.end()) page.cell = int(first - page.indices.begin());
+                }
+            }
+        }
+        const int focused = page.indices[page.cell];
+        plugin_symbol_ = focused < 0 ? "" : part.plugin_controls[focused].symbol;
+    } else if (!second_pane_ && index >= 0 && !pending) {
+        if (softkey(6)) s.learn_cc(slot, index);
+        if (command.action == InputAction::Property) adjust_engine_control(s, slot, index, key);
+    }
+    plugin_group_ = cards.groups[page.group].id;
+    plugin_page_ = page.page;
+    plugin_cell_ = page.cell;
+    return true;
+}
+
+void TrackViewModel::plugin_engine_view(TrackView& v, const PolyphonicSession& s, int slot) {
+    const auto& part = s.tracks->parts[slot];
+    const auto* info = instrument::lv2_plugin(part.engine.plugin_uri);
+    const auto cards = plugin_cards(s, slot);
+    const auto page = plugin_page(cards, part, plugin_group_, plugin_page_, plugin_cell_, plugin_symbol_);
+    auto& view = v.engine;
+    view.valid = true;
+    view.scope_focus = v.second_pane;
+    view.focus = v.second_pane ? -1 : page.cell;
+    view.scope = info ? info->name : "Missing LV2";
+    const auto error = s.plugin_error(slot);
+    const auto& group = cards.groups[page.group].name;
+    view.info = std::string(error.empty() ? "[OK] " : "[ERR] ") + (group.empty() ? "Ungrouped" : group);
+    int current = page.page + 1, total = 0;
+    for (int i = 0; i < int(cards.groups.size()); ++i) {
+        total += cards.pages(i);
+        if (i < page.group) current += cards.pages(i);
+    }
+    v.pager = "BNK " + std::to_string(current) + "/" + std::to_string(total);
+    view.notice = engine_notice_;
+    if (s.sample_pending()) view.notice = "SAMPLE PENDING";
+    else if (!error.empty()) view.notice = error;
+    else if (view.notice.empty()) view.notice = s.sample_status(slot);
+    for (int i = 0; i < int(page.indices.size()); ++i) {
+        const int index = page.indices[i];
+        if (index == -2) {
+            const auto& assets = part.plugin_state.assets;
+            size_t bytes = 0;
+            for (const auto& asset : assets) bytes += asset.bytes.size();
+            const auto value = assets.empty() ? std::string("None") :
+                assets.front().name + " " + std::to_string((bytes + 1023) / 1024) + " KiB";
+            view.cards[i] = {-1, "ASSET (8 MiB MAX)", value, 0, 0, true};
+        } else if (index >= 0) {
+            const float base = s.control_base(slot, index);
+            const float effective = s.control_value(slot, index);
+            view.cards[i] = {index, s.control_name(slot, index), s.control_text(slot, index, base),
+                s.control_normal(slot, index, base), s.control_normal(slot, index, effective)};
+            if (i == view.focus && s.learning_cc(slot, index))
+                view.notice = "LRN CC CH" + std::to_string(s.seq.project.tracks[slot].channel);
+            else if (i == view.focus && view.notice.empty()) {
+                if (s.writing()) view.notice = "WRT";
+                else if (s.control_overridden(slot, index)) view.notice = "OVR";
+                else if (s.control_cc(slot, index)) view.notice = "CC " + std::to_string(s.control_cc(slot, index) - 1);
+            }
+        }
+    }
+}
+
 }

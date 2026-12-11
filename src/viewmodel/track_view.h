@@ -58,6 +58,7 @@ struct EngineView {
         int index = -1;
         std::string name, value;
         float base = 0, effective = 0;
+        bool asset = false;
     };
     std::array<Control, 8> cards;
     std::string scope, previous_scope, next_scope, info, notice;

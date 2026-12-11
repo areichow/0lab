@@ -102,8 +102,8 @@ void TrackViewModel::steer(int key) {
         return;
     }
     if (browsing()) {
-        browser_action(key == 'z' ? "a" : key == 'c' ? "d" :
-                       key == '\n' ? "enter" : key == '\b' ? "backspace" : "f", false);
+        browser_action(key == 'f' ? "a" : key == 'x' ? "d" :
+                       key == '\n' ? "enter" : key == 'z' || key == 'c' ? "f" : "", false);
         return;
     }
     if (page_ == Screen::Seq && ribbon_selection_ >= 0) {
@@ -397,8 +397,7 @@ void TrackViewModel::music(int key) {
 }
 
 void TrackViewModel::input(app::InputCommand command) {
-    if (command.action == InputAction::Project &&
-        (browser_ == Browser::NativeEngine || browser_ == Browser::NativeVoice)) return;
+    if (browsing() && (command.action == InputAction::Project || command.action == InputAction::Transport)) return;
     if (native_eng_input(command)) return;
     const int key = command.value;
     const char ch = static_cast<char>(key);
