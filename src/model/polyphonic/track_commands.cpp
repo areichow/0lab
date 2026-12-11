@@ -55,6 +55,7 @@ TrackHistory::Entry::Entry(const PolyphonicSession& session, std::string descrip
 
 void TrackHistory::reset(const PolyphonicSession& session, bool clean) {
     entries_.clear();
+    pending_native_ = {};
     cursor_ = bytes_ = 0;
     pending_.clear();
     gesture_.clear();
@@ -71,8 +72,14 @@ uint64_t TrackHistory::token() const { return entries_.empty() ? 0 : entries_[cu
 bool TrackHistory::dirty() const { return token() != saved_; }
 
 void TrackHistory::describe(std::string label, std::string gesture) {
+    pending_native_ = {};
     pending_ = std::move(label);
     gesture_ = std::move(gesture);
+}
+
+void TrackHistory::describe_native_base(TrackId owner, std::vector<int> controls, std::string label, std::string gesture) {
+    describe(std::move(label), std::move(gesture));
+    pending_native_ = {owner, std::move(controls)};
 }
 
 void TrackHistory::collect(const PolyphonicSession& session) {
@@ -90,6 +97,8 @@ void TrackHistory::collect(const PolyphonicSession& session) {
             entries_.pop_back();
         }
         entries_.emplace_back(session, std::move(pending_), next_++);
+        entries_.back().native = std::move(pending_native_);
+        entries_.back().bytes += entries_.back().native.controls.capacity() * sizeof(int);
         bytes_ += entries_.back().bytes;
         cursor_ = entries_.size() - 1;
         enforce_budget();
@@ -97,6 +106,7 @@ void TrackHistory::collect(const PolyphonicSession& session) {
         last_ = now;
         previous_gesture_ = gesture_;
     }
+    pending_native_ = {};
     pending_.clear();
     gesture_.clear();
 }
@@ -130,7 +140,8 @@ void TrackHistory::save_state(const PolyphonicSession& session) {
             saved.fx_slots[s].lv2_state = current.fx_slots[s].lv2_state;
     }
     bytes_ -= e.bytes;
-    e.bytes = sizeof(Entry) + project_storage(e.project) + settings_storage(e.settings) + e.label.capacity();
+    e.bytes = sizeof(Entry) + project_storage(e.project) + settings_storage(e.settings) + e.label.capacity() +
+              e.native.controls.capacity() * sizeof(int);
     bytes_ += e.bytes;
     enforce_budget();
 }
@@ -143,20 +154,28 @@ void TrackHistory::mark_saved(uint64_t token) {
 bool TrackHistory::restore(PolyphonicSession& session, bool redo, std::string& message) {
     const auto operation = label(redo);
     if (operation.empty()) { message = redo ? "Nothing to redo" : "Nothing to undo"; return false; }
-    if (session.playing() || session.track_transport.taking() || session.track_transport.pending_take() || session.sample_pending()) {
+    if (session.track_transport.taking() || session.track_transport.pending_take() || session.sample_pending()) {
         message = "Stop and finish the take before using history";
         return false;
     }
     const auto next = redo ? cursor_ + 1 : cursor_ - 1;
     const auto& entry = entries_[next];
-    // Keep identity allocators monotonic even on a new branch.
-    auto settings = entry.settings;
-    auto project = entry.project;
-    settings.next_track = std::max(settings.next_track, session.seq.project.next_track);
-    project.next_pattern = std::max(project.next_pattern, session.tracks->next_pattern);
-    if (!session.install_tracks(settings, std::move(project), true, -1, true)) {
-        message = "Unable to prepare history state";
-        return false;
+    if (session.playing()) {
+        const auto& edit = entries_[redo ? next : cursor_].native;
+        if (!edit.owner || !session.restore_native_base(entry.settings, edit.owner, edit.controls)) {
+            message = "Stop before restoring this edit";
+            return false;
+        }
+    } else {
+        // Keep identity allocators monotonic even on a new branch.
+        auto settings = entry.settings;
+        auto project = entry.project;
+        settings.next_track = std::max(settings.next_track, session.seq.project.next_track);
+        project.next_pattern = std::max(project.next_pattern, session.tracks->next_pattern);
+        if (!session.install_tracks(settings, std::move(project), true, -1, true)) {
+            message = "Unable to prepare history state";
+            return false;
+        }
     }
     cursor_ = next;
     revision_ = session.seq.revision;

@@ -216,7 +216,7 @@ void PolyphonicSession::parameters(int t, int step) {
         const int external_step = lab_sequence_audible(&seq.project, t) ? step : -1;
         evaluate(pattern.levels[t], seq.project.synth_base[t], LAB_MIDI_CCS, external_step);
         for (int i = 0; i < LAB_MIDI_CCS; ++i) {
-            if (overridden(t, i)) values[i] = live_[t][i];
+            if (!independent && overridden(t, i)) values[i] = live_[t][i];
             if (values[i] < 0 && sent_cc_[t][i] < 0) continue;
             const int value = std::max(0, values[i]);
             if (value == sent_cc_[t][i]) continue;
@@ -255,7 +255,7 @@ void PolyphonicSession::parameters(int t, int step) {
     auto& applied = applied_[index];
     evaluate(pattern.kits[index], seq.project.base[index], count, step);
     for (unsigned i = 0; i < count; ++i) {
-        if (overridden(t, i)) values[i] = live_[t][i];
+        if (!independent && overridden(t, i)) values[i] = live_[t][i];
         const auto native = drum.descriptor().parameters[i].native_control;
         if (native == MIX_NATIVE_LEVEL) { state.level = values[i] < 0 ? track.level : values[i]; continue; }
         if (native == MIX_NATIVE_PAN) { state.pan = values[i] < 0 ? track.pan + 50 : values[i]; continue; }
@@ -364,6 +364,30 @@ void PolyphonicSession::reset_parameters(int t, int index) {
         std::fill_n(p.synth_base[t], AMY_PARAMS, 0);
     }
     ++seq.revision;
+}
+
+bool PolyphonicSession::restore_native_base(const LabProject& saved, TrackId owner, const std::vector<int>& controls) {
+    const int t = lab_track_find(&seq.project, owner);
+    const int source = lab_track_find(&saved, owner);
+    if (t < 0 || source < 0 || is_plugin(t)) return false;
+    auto& track = seq.project.tracks[t];
+    const auto& old = saved.tracks[source];
+    if (track.engine != old.engine || track.patch != old.patch || track.engine == ENGINE_MIDI) return false;
+    auto* bases = track.kind == TRACK_DRUM ? seq.project.base[lab_kit_bank(&track)] : seq.project.synth_base[t];
+    const auto* values = lab_base_const(&saved, source);
+    if (std::any_of(controls.begin(), controls.end(), [&](int i) {
+        return unsigned(i) >= descriptor(t).parameter_count;
+    })) return false;
+    for (const int index : controls) {
+        const auto control = descriptor(t).parameters[index].native_control;
+        if (control == MIX_NATIVE_LEVEL) lab_level(&seq, t, old.level);
+        else if (control == MIX_NATIVE_PAN) track.pan = old.pan;
+        else bases[index] = values[index];
+        track_overrides_[t].set.reset(index);
+    }
+    parameters_[t].step = -2;
+    ++seq.revision;
+    return true;
 }
 
 bool PolyphonicSession::reset_parameters(int t, const std::vector<int>& indices) {
@@ -537,12 +561,20 @@ bool PolyphonicSession::learning_cc(int t, int parameter) const {
     return address >= 0 && learn_track_ == seq.project.tracks[t].id && learn_address_ == address;
 }
 
-void PolyphonicSession::learn_cc(int t, int parameter) {
+void PolyphonicSession::learn_cc(int t, int parameter, bool from_eng) {
     if (!control_available(t, parameter)) return;
     const bool cancel = learning_cc(t, parameter);
     learn_track_ = cancel ? 0 : seq.project.tracks[t].id;
     learn_address_ = control_address(t, parameter);
+    learn_from_eng_ = from_eng;
     parameter_status_ = cancel ? "MIDI learn cancelled" : "Move a CC on the track channel";
+}
+
+void PolyphonicSession::leave_eng(TrackId owner) {
+    if (learn_from_eng_ && learn_track_ && learn_track_ == owner) {
+        learn_track_ = 0;
+        parameter_status_ = "";
+    }
 }
 
 void PolyphonicSession::cancel_learn(int t) {

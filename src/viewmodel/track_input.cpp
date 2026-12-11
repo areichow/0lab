@@ -409,6 +409,13 @@ void TrackViewModel::music(int key) {
 }
 
 void TrackViewModel::input(app::InputCommand command) {
+    const auto eng_owner = page_ == Screen::Eng ? selected_ : TrackId{};
+    dispatch_input(command);
+    if (eng_owner && (page_ != Screen::Eng || selected_ != eng_owner))
+        app_.with_polyphonic([&](auto& session) { session.leave_eng(eng_owner); });
+}
+
+void TrackViewModel::dispatch_input(app::InputCommand command) {
     if (fx_input(command)) return;
     if (browsing() && (command.action == InputAction::Project || command.action == InputAction::Transport)) return;
     if (routing_input(command) || native_eng_input(command)) return;

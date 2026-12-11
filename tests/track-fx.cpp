@@ -316,6 +316,84 @@ static void session_controls() {
     }
 }
 
+static void live_native_history() {
+    using namespace model;
+    LabProject settings{};
+    lab_project_init(&settings);
+    auto project = track_project_blank(settings);
+    const int track = settings.order[0];
+    auto& pattern = project.parts[track].patterns.front();
+    const int cutoff = AMY_PARAM_CUTOFF;
+    assert(pattern.point_at(0, cutoff, 72));
+    const auto owner = project.parts[track].owner;
+    const auto launch = pattern.id;
+    PolyphonicSession session(make_amy());
+    assert(session.prepare() && session.install_tracks(settings, std::move(project)));
+    session.history.reset(session, true);
+    assert(session.start_track_at(track, launch, 0));
+    std::array<int16_t, PHRASE_BLOCK * 2> block{};
+    session.render(block.data(), PHRASE_BLOCK, 2);
+    const auto origin = session.track_transport.cursor(track).origin;
+    assert(session.control_value(track, cutoff) == 72);
+    assert(session.set_control(track, cutoff, 49));
+    session.history.describe_native_base(owner, {cutoff}, "Adjust Cutoff");
+    session.prepare_realtime();
+    assert(session.control_value(track, cutoff) == 49);
+    std::string message;
+    assert(session.history.restore(session, false, message));
+    assert(session.control_base(track, cutoff) == 48 && session.control_value(track, cutoff) == 72);
+    assert(session.history.restore(session, true, message));
+    assert(session.control_base(track, cutoff) == 49 && session.control_value(track, cutoff) == 72);
+    assert(session.playing() && session.track_transport.cursor(track).active == launch);
+    assert(session.track_transport.cursor(track).origin == origin);
+}
+
+static void live_drum_control() {
+    using namespace model;
+    enum class Edit { None, Direct, Midi };
+    auto kick = [](EngineId engine, const char* symbol, Edit edit) {
+        LabProject settings{};
+        lab_project_init(&settings);
+        auto project = track_project_blank(settings);
+        PolyphonicSession session(make_amy());
+        assert(session.prepare() && session.install_tracks(settings, std::move(project)));
+        assert(session.change_track_type(LAB_DRUM, engine, true));
+        const auto& part = session.tracks->parts[LAB_DRUM];
+        const int tune = instrument_parameter(&session.descriptor(LAB_DRUM), symbol, 36);
+        assert(tune >= 0);
+        assert(session.start_track_at(LAB_DRUM, part.launch, 0));
+        const uint8_t status = 0xb0 | (session.seq.project.tracks[LAB_DRUM].channel - 1);
+        auto send = [&](uint8_t value) {
+            const uint8_t bytes[]{status, 71, value};
+            session.midi(bytes, sizeof bytes, "drum control");
+        };
+        session.learn_cc(LAB_DRUM, tune);
+        send(0);
+        std::array<int16_t, PHRASE_BLOCK * 2> block{};
+        session.render(block.data(), PHRASE_BLOCK, 2);
+        assert(session.control_cc(LAB_DRUM, tune) == 72);
+        if (edit == Edit::Direct) assert(session.set_control(LAB_DRUM, tune, 127));
+        if (edit == Edit::Midi) send(127);
+        session.render(block.data(), PHRASE_BLOCK, 2);
+        if (edit != Edit::None) {
+            assert(session.control_base(LAB_DRUM, tune) == 127);
+            assert(session.control_value(LAB_DRUM, tune) == 127);
+        }
+        session.keys_for_track(part.owner, 36, 127);
+        std::array<int16_t, PHRASE_BLOCK * 16> audio{};
+        session.render(audio.data(), audio.size() / 2, 2);
+        assert(std::any_of(audio.begin(), audio.end(), [](auto sample) { return sample != 0; }));
+        return audio;
+    };
+    for (const auto engine : {ENGINE_6W6, ENGINE_8W8, ENGINE_9W9}) {
+        const char* tune = engine == ENGINE_9W9 ? "bd_c_tune" : "bd_tune";
+        const auto dry = kick(engine, tune, Edit::None);
+        const auto direct = kick(engine, tune, Edit::Direct);
+        assert(dry != direct);
+        assert(direct == kick(engine, tune, Edit::Midi));
+    }
+}
+
 static void routing() {
     using namespace model;
     std::string error;
@@ -551,6 +629,8 @@ int main(int argc, char** argv) {
     session_controls();
     macro_routing(argv[1]);
     std::cout << "Eight macros, encoder seed/switch/undo, MIDI Learn and FX CC persistence passed\n";
+    live_native_history();
+    live_drum_control();
     routing();
     std::cout << "FX move and undo/redo with bound automation, clipboard, recall, AMY, drum and LV2 inserts passed\n";
 }

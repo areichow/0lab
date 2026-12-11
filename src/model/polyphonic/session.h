@@ -117,13 +117,15 @@ public:
     bool automated(int track, int index) const;
     bool set_parameter(int track, int index, int value);
     void reset_parameters(int track, int index);
+    bool restore_native_base(const LabProject&, TrackId, const std::vector<int>&);
     bool reset_parameters(int track, const std::vector<int>& indices);
     const LabControlBank& control_bank(int track) const;
     void change_bank(int track, int delta);
     void encoder_frame(const uint8_t (&counters)[LAB_ENCODERS * 4],
                        std::array<int32_t, LAB_ENCODERS>& previous, bool seeded);
     void select_encoder_track(int track) { encoder_track_ = seq.project.tracks[track].id; }
-    void learn_cc(int track, int parameter);
+    void learn_cc(int track, int parameter, bool from_eng = false);
+    void leave_eng(TrackId owner);
     bool learning_cc(int track, int parameter) const;
     void clear_cc(int track, int parameter);
     void cancel_learn(int track);
@@ -229,6 +231,7 @@ private:
     std::chrono::steady_clock::time_point sample_deadline_;
     std::chrono::steady_clock::time_point sample_poll_;
     int live_pattern_ = -1, learn_address_ = -1;
+    bool learn_from_eng_ = false;
     uint32_t encoder_track_ = 1, learn_track_ = 0;
     const char* parameter_status_ = "";
     std::array<int, LAB_KIT_BANKS> tempo_{};

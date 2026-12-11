@@ -529,7 +529,7 @@ void TrackViewModel::action(std::string_view key, bool shift) {
         int slot = lab_track_find(&settings, selected_);
         if (slot < 0) { slot = settings.order[0]; select(settings, slot); }
         if (key == "undo" || key == "redo") {
-            if (s.history.restore(s, key == "redo", status_)) {
+            if (s.history.restore(s, key == "redo", status_) && !s.playing()) {
                 const int restored = lab_track_find(&s.seq.project, selected_);
                 const int next = restored < 0 ? s.seq.project.order[0] : restored;
                 select(s.seq.project, next);

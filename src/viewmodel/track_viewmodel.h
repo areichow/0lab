@@ -68,6 +68,7 @@ private:
     bool plugin_eng_input(app::InputCommand, model::PolyphonicSession&, int);
     void adjust_engine_control(model::PolyphonicSession&, int, int, int);
     bool native_eng_input(app::InputCommand);
+    void dispatch_input(app::InputCommand command);
     void native_picker_action(int key);
     void native_picker_view(TrackView&);
     void engine_view(TrackView&, const model::PolyphonicSession&, int slot) const;

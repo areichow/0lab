@@ -12,6 +12,7 @@ public:
     void reset(const PolyphonicSession&, bool clean);
     void collect(const PolyphonicSession&);
     void describe(std::string label, std::string gesture = {});
+    void describe_native_base(TrackId owner, std::vector<int> controls, std::string label, std::string gesture = {});
     void save_state(const PolyphonicSession&);
     bool restore(PolyphonicSession&, bool redo, std::string& message);
     bool dirty() const;
@@ -19,7 +20,10 @@ public:
     void mark_saved(uint64_t token);
     std::string label(bool redo) const;
 private:
+    struct NativeEdit { TrackId owner = 0; std::vector<int> controls; };
+    NativeEdit pending_native_;
     struct Entry {
+        NativeEdit native;
         LabProject settings;
         TrackProject project;
         std::string label;

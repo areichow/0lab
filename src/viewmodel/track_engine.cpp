@@ -136,7 +136,7 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
         } else if (action == InputAction::Property && !second_pane_) {
             adjust_engine_control(s, slot, index, key);
         } else if (action == InputAction::Softkey && key == 6 && !second_pane_) {
-            s.learn_cc(slot, index);
+            s.learn_cc(slot, index, true);
             status_.clear();
         } else if (action == InputAction::Softkey && key == 7) {
             ask("Factory reset Base", track.name, "Stored Base values replaced",
@@ -146,8 +146,9 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
                         if (!native_engine(session, target) || selected_ != owner) return;
                         const auto& current = session.seq.project.tracks[target];
                         if (current.engine != engine || current.patch != patch) return;
-                        if (session.reset_parameters(target, scope_controls(session, target, note))) {
-                            session.history.describe("Reset engine scope Base");
+                        auto controls = scope_controls(session, target, note);
+                        if (session.reset_parameters(target, controls)) {
+                            session.history.describe_native_base(owner, std::move(controls), "Reset engine scope Base");
                             engine_notice_ = "BASE RESET";
                         }
                     });
@@ -165,10 +166,15 @@ void TrackViewModel::adjust_engine_control(PolyphonicSession& s, int slot, int i
     const auto start = s.writing() || recording ? s.control_value(slot, index) : base;
     const auto value = s.control_adjust(slot, index, start, amount);
     if (value != start) {
-        s.history.describe("Adjust " + s.control_name(slot, index),
-            "eng/" + std::to_string(selected_) + "/" + std::to_string(index));
-        if (!s.set_control(slot, index, value))
+        if (!s.set_control(slot, index, value)) {
             engine_notice_ = s.writing() && !s.playing() ? "PLAY TO WRITE" : "EDIT BLOCKED";
+            return;
+        }
+        auto label = "Adjust " + s.control_name(slot, index);
+        auto gesture = "eng/" + std::to_string(selected_) + "/" + std::to_string(index);
+        if (native_engine(s, slot) && !s.writing() && !recording)
+            s.history.describe_native_base(selected_, {index}, std::move(label), std::move(gesture));
+        else s.history.describe(std::move(label), std::move(gesture));
     }
 }
 
@@ -499,7 +505,7 @@ bool TrackViewModel::plugin_eng_input(app::InputCommand command, PolyphonicSessi
         const int focused = page.indices[page.cell];
         plugin_symbol_ = focused < 0 ? "" : part.plugin_controls[focused].symbol;
     } else if (!second_pane_ && index >= 0 && !pending) {
-        if (softkey(6)) s.learn_cc(slot, index);
+        if (softkey(6)) s.learn_cc(slot, index, true);
         if (command.action == InputAction::Property) adjust_engine_control(s, slot, index, key);
     }
     plugin_group_ = cards.groups[page.group].id;

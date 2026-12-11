@@ -71,6 +71,17 @@ for dark in (True, False):
             assert "base cutoff 0 47\n" in saved
             assert [line for line in saved.splitlines() if line.startswith("base ")] == ["base cutoff 0 47"]
             assert "track a melody amy 31 100 0 " in saved
+            trial.wait(lambda: "MIDI input opened" in trial.log.read_text(), "virtual CC input")
+            for count, exit_key in enumerate(("q", "escape", "8", "2"), 2):
+                cc = 70 + count
+                trial.keys("6", exit_key)
+                os.write(master, bytes((0xB0, cc, 90)))
+                time.sleep(.25)
+                if exit_key == "2":
+                    trial.keys("1")
+                trial.keys("e", "ctrl+s")
+                trial.wait(lambda: trial.log.read_text().count("Tracks Saved ENGFOCUS") == count, "save after ENG exit")
+                assert focus_project.read_text() == saved
             trial.keys("ctrl+q")
         project = root / "data/zeroacid/tracks/ENGTEST.ztrack"
         with trial.launch("native-eng"):
@@ -89,8 +100,9 @@ for dark in (True, False):
             capture(trial, "override")
             trial.keys("a", "6", "e")
             capture(trial, "resumed")
-            trial.keys("space", "6")
+            trial.keys("space")
             trial.wait(lambda: "MIDI input opened" in trial.log.read_text(), "virtual CC input")
+            trial.keys("6")
             os.write(master, bytes((0xB0, 71, 90)))
             time.sleep(.25)
             hold_f(trial)
@@ -101,7 +113,7 @@ for dark in (True, False):
             capture(trial, "6w6-kit")
             trial.keys("5", "k", "5", "k", "tab", "z", "tab", "7", "escape")
             capture(trial, "cancel-reset")
-            trial.keys("7", "return")
+            trial.keys("space", "7", "return")
             capture(trial, "reset")
             trial.keys("ctrl+s", *"engtest", "return")
             trial.wait(project.exists, "save the scoped reset")
@@ -110,6 +122,10 @@ for dark in (True, False):
             trial.keys("ctrl+z", "ctrl+s")
             trial.wait(lambda: trial.log.read_text().count("Tracks Saved ENGTEST") == 2, "save undone reset")
             small = project.read_text()
+            trial.keys("ctrl+y", "ctrl+s")
+            trial.wait(lambda: trial.log.read_text().count("Tracks Saved ENGTEST") == 3, "live redo")
+            assert "base bd_tune 36 " not in project.read_text()
+            trial.keys("ctrl+z", "space")
             assert "part 1 0 0 " in small  # AMY is now in Poly mode.
             assert "base cutoff 0 49\n" in small
             assert "cc cutoff 0 71\n" in small
@@ -127,7 +143,7 @@ for dark in (True, False):
             trial.keys("e", "space", "ctrl+escape")
             capture(trial, "panic")
             trial.keys("ctrl+s")
-            trial.wait(lambda: trial.log.read_text().count("Tracks Saved ENGTEST") == 3, "save replacement")
+            trial.wait(lambda: trial.log.read_text().count("Tracks Saved ENGTEST") == 4, "save replacement")
             saved = project.read_bytes()
             assert b"9w9" in saved and b"cc cutoff 0 71\n" in saved
             trial.keys("ctrl+q")
