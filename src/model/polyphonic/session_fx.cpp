@@ -88,9 +88,13 @@ bool PolyphonicSession::set_fx_slot(int t, int slot, instrument::FxSlotConfig co
             points.erase(end, points.end());
             pattern.prepare();
         }
+        part.fx_cc[slot] = {};
+        cancel_learn(t);
         for (auto& macro : part.macros)
             if (macro.source == MacroBinding::Source::FxSlot && macro.slot == slot) macro = {};
     }
+    for (size_t param = config.params.size(); param < part.fx_cc[slot].size(); ++param)
+        part.fx_cc[slot][param] = 0;
     current = std::move(config);
     for (int param = 0; param < instrument::kFxMaxParams; ++param)
         track_overrides_[t].set.reset(track_fx_parameter(slot, param));
@@ -136,6 +140,13 @@ bool PolyphonicSession::recall_fx(const LabProject& from, const std::array<FxCha
         else for (int s = 0; s < instrument::kTrackFxSlots; ++s)
             if (chain[s].bypassed != (*changed[t])[s].bypassed)
                 fx_racks_[t].bypass(s, (*changed[t])[s].bypassed);
+        auto& cc = tracks->parts[t].fx_cc;
+        for (int slot = 0; slot < instrument::kTrackFxSlots; ++slot) {
+            const auto& next = (*changed[t])[slot];
+            if (!same_effect(chain[slot], next)) cc[slot] = {};
+            else for (size_t param = next.params.size(); param < cc[slot].size(); ++param) cc[slot][param] = 0;
+        }
+        cancel_learn(t);
         chain = std::move(*changed[t]);
         refresh_performance_controls(t);
         ++seq.revision;
@@ -176,6 +187,10 @@ bool PolyphonicSession::move_fx_slot(int t, int from, int to, std::string* error
     };
     auto slots = part.fx_slots.begin();
     std::rotate(slots + first, slots + (from < to ? from + 1 : from), slots + last + 1);
+    auto cc = part.fx_cc.begin();
+    std::rotate(cc + first, cc + (from < to ? from + 1 : from), cc + last + 1);
+    if (learn_track_ == part.owner && learn_address_ >= track_fx_base)
+        learn_address_ = track_fx_parameter(destination(slot_of(learn_address_)), param_of(learn_address_));
     fx_racks_[t].move(from, to);
     for (auto& macro : part.macros) if (macro.source == MacroBinding::Source::FxSlot) macro.slot = destination(macro.slot);
     for (auto& pattern : part.patterns) {
@@ -278,13 +293,14 @@ bool PolyphonicSession::set_macro_binding(int t, int macro, MacroBinding binding
     if (!tracks || unsigned(t) >= LAB_TRACKS || !tracks->parts[t].owner || unsigned(macro) >= LAB_ENCODERS ||
         !valid_macro(binding)) return false;
     auto& target = tracks->parts[t].macros[macro];
-    if (!(target == binding)) { target = binding; ++seq.revision; }
+    if (!(target == binding)) { cancel_learn(t); target = binding; ++seq.revision; }
     return true;
 }
 int PolyphonicSession::macro_control(int t, int macro) const {
     if (unsigned(macro) >= LAB_ENCODERS || unsigned(t) >= LAB_TRACKS) return -1;
     if (tracks) {
         const auto& binding = tracks->parts[t].macros[macro];
+        if (binding.source == MacroBinding::Source::Unmapped) return -1;
         if (binding.source == MacroBinding::Source::Engine)
             return unsigned(binding.param) < engine_control_count(t) ? binding.param : -1;
         if (binding.source == MacroBinding::Source::FxSlot) return fx_slot_parameter(t, binding.slot, binding.param);
@@ -292,6 +308,35 @@ int PolyphonicSession::macro_control(int t, int macro) const {
     if (!is_plugin(t)) return lab_encoder_parameter(&seq.project, t, macro);
     const unsigned index = bank(t) * LAB_ENCODERS + macro;
     return index < engine_control_count(t) ? int(index) : -1;
+}
+
+bool PolyphonicSession::clear_macro(int t, int macro) {
+    if (!tracks || unsigned(t) >= LAB_TRACKS || !tracks->parts[t].owner || unsigned(macro) >= LAB_ENCODERS)
+        return false;
+    clear_cc(t, macro_control(t, macro));
+    return set_macro_binding(t, macro, {MacroBinding::Source::Unmapped});
+}
+
+bool PolyphonicSession::reset_macros(int t) {
+    if (!tracks || unsigned(t) >= LAB_TRACKS || !tracks->parts[t].owner) return false;
+    auto& macros = tracks->parts[t].macros;
+    if (macros == decltype(TrackPart::macros){}) return false;
+    macros = {};
+    cancel_learn(t);
+    ++seq.revision;
+    return true;
+}
+
+void PolyphonicSession::adjust_macro(int t, int macro, int steps) {
+    const int index = macro_control(t, macro);
+    if (!control_available(t, index)) return;
+    const bool writing = this->writing() || track_transport.recording_points(t);
+    const float start = writing ? control_value(t, index) : control_base(t, index);
+    const float value = control_adjust(t, index, start, steps);
+    const auto revision = seq.revision;
+    if (value != start && set_control(t, index, value) && (writing || seq.revision != revision))
+        history.describe("Adjust macro", "macro/" + std::to_string(seq.project.tracks[t].id) +
+            "/" + std::to_string(control_address(t, index)));
 }
 
 void PolyphonicSession::apply_fx_parameters(int t) {

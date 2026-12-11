@@ -491,11 +491,12 @@ LabControlBank& PolyphonicSession::editable_bank(int t) {
 }
 
 void PolyphonicSession::change_bank(int t, int delta) {
+    cancel_learn(t);
     if (is_plugin(t)) {
         auto& current = tracks->parts[t].plugin_bank;
         const int count = std::max(1u, (engine_control_count(t) + LAB_ENCODERS - 1) / LAB_ENCODERS);
-        current = (current + delta + count) % count;
-        ++seq.revision;
+        const unsigned next = (current + delta + count) % count;
+        if (current != next) { current = next; ++seq.revision; }
         return;
     }
     auto& current = editable_bank(t).bank;
@@ -516,9 +517,9 @@ void PolyphonicSession::encoder_frame(const uint8_t (&counters)[LAB_ENCODERS * 4
         previous[i] = static_cast<int32_t>(raw);
         if (!seeded || !delta) continue;
         if (tracks) {
-            const int parameter = macro_control(t, i);
-            if (control_available(t, parameter))
-                set_control(t, parameter, control_adjust(t, parameter, control_value(t, parameter), std::clamp(delta, -32, 32)));
+            prepare_realtime();
+            adjust_macro(t, i, std::clamp(delta, -32, 32));
+            prepare_realtime();
             continue;
         }
         const int parameter = lab_encoder_parameter(&seq.project, t, i);
@@ -528,31 +529,37 @@ void PolyphonicSession::encoder_frame(const uint8_t (&counters)[LAB_ENCODERS * 4
 }
 
 bool PolyphonicSession::learning_cc(int t, int parameter) const {
-    return learn_track_ == seq.project.tracks[t].id && learn_parameter_ == parameter;
+    const int address = control_address(t, parameter);
+    return address >= 0 && learn_track_ == seq.project.tracks[t].id && learn_address_ == address;
 }
 
 void PolyphonicSession::learn_cc(int t, int parameter) {
-    if (unsigned(parameter) >= engine_control_count(t)) {
-        parameter_status_ = "MIDI learn is available for engine controls";
-        return;
+    if (!control_available(t, parameter)) return;
+    const bool cancel = learning_cc(t, parameter);
+    learn_track_ = cancel ? 0 : seq.project.tracks[t].id;
+    learn_address_ = control_address(t, parameter);
+    parameter_status_ = cancel ? "MIDI learn cancelled" : "Move a CC on the track channel";
+}
+
+void PolyphonicSession::cancel_learn(int t) {
+    if (learn_track_ && learn_track_ == seq.project.tracks[t].id) {
+        learn_track_ = 0;
+        parameter_status_ = "";
     }
-    const auto id = seq.project.tracks[t].id;
-    learn_track_ = learn_track_ == id && learn_parameter_ == parameter ? 0 : id;
-    learn_parameter_ = parameter;
-    parameter_status_ = !learn_track_ ? "MIDI learn cancelled" : "Move a CC on the track channel";
 }
 
 void PolyphonicSession::clear_cc(int t, int parameter) {
-    if (unsigned(parameter) >= engine_control_count(t) || !control_available(t, parameter)) return;
-    if (is_plugin(t)) {
-        tracks->parts[t].plugin_controls[parameter].cc = 0;
-        ++seq.revision;
-        learn_track_ = 0;
-        return;
-    }
-    auto& binding = editable_bank(t).cc[parameter];
-    if (binding) { binding = 0; ++seq.revision; }
-    learn_track_ = 0;
+    const int address = control_address(t, parameter);
+    if (address < 0) return;
+    const auto clear = [&](auto& binding) {
+        if (binding) { binding = 0; ++seq.revision; }
+    };
+    if (address >= track_fx_base) {
+        const int relative = address - track_fx_base;
+        clear(tracks->parts[t].fx_cc[relative / instrument::kFxMaxParams][relative % instrument::kFxMaxParams]);
+    } else if (is_plugin(t)) clear(tracks->parts[t].plugin_controls[parameter].cc);
+    else clear(editable_bank(t).cc[parameter]);
+    cancel_learn(t);
     parameter_status_ = "MIDI assignment cleared";
 }
 
@@ -565,7 +572,7 @@ void PolyphonicSession::apply_midi_cc(int channel, int cc, int value, uint32_t e
     auto& p = s.seq.project;
     const int learned = lab_track_find(&p, s.learn_track_);
     if (learned >= 0 && !s.sample_pending()) {
-        const int t = learned, index = s.learn_parameter_;
+        const int t = learned, index = s.control_index(t, s.learn_address_);
         if (excluded_tracks & (uint32_t{1} << t)) return;
         if (channel != p.tracks[t].channel) { s.parameter_status_ = "Use the selected track channel"; return; }
         if (!lab_cc_allowed(cc)) { s.parameter_status_ = "CC reserved for MIDI notes"; return; }
@@ -574,22 +581,24 @@ void PolyphonicSession::apply_midi_cc(int channel, int cc, int value, uint32_t e
             s.parameter_status_ = "CC already assigned on this channel";
             return;
         }
-        if (s.is_plugin(t)) {
-            s.tracks->parts[t].plugin_controls[index].cc = cc + 1;
-            ++s.seq.revision;
-            s.learn_track_ = 0;
-            s.parameter_status_ = "MIDI CC assigned";
-            return;
+        const auto assign = [&](auto& binding) {
+            if (binding != cc + 1) { binding = cc + 1; ++s.seq.revision; }
+        };
+        if (s.learn_address_ >= track_fx_base) {
+            const int relative = s.learn_address_ - track_fx_base;
+            assign(s.tracks->parts[t].fx_cc[relative / instrument::kFxMaxParams][relative % instrument::kFxMaxParams]);
+        } else if (s.is_plugin(t)) assign(s.tracks->parts[t].plugin_controls[index].cc);
+        else {
+            auto& binding = s.editable_bank(t).cc[index];
+            const auto before = binding;
+            binding = cc + 1;
+            if (!lab_cc_valid(&p)) {
+                binding = before;
+                s.parameter_status_ = "CC already assigned on this channel";
+                return;
+            }
+            if (binding != before) ++s.seq.revision;
         }
-        auto& binding = s.editable_bank(t).cc[index];
-        const auto before = binding;
-        binding = cc + 1;
-        if (!lab_cc_valid(&p)) {
-            binding = before;
-            s.parameter_status_ = "CC already assigned on this channel";
-            return;
-        }
-        if (binding != before) ++s.seq.revision;
         s.learn_track_ = 0;
         s.parameter_status_ = "MIDI CC assigned";
         return;
@@ -601,8 +610,17 @@ void PolyphonicSession::apply_midi_cc(int channel, int cc, int value, uint32_t e
         if (s.tracks) {
             for (unsigned index = 0; index < s.control_count(t); ++index) {
                 if (s.control_cc(t, index) != cc + 1 || !s.control_available(t, index)) continue;
-                if (const auto* parameter = s.plugin_parameter(t, index))
-                    s.set_control(t, index, parameter->from_normal(value / 127.f));
+                const int address = s.control_address(t, index);
+                const float amount = value / 127.f;
+                if (const auto* fx = s.internal_fx_parameter(t, address)) {
+                    const float native = fx->logarithmic && fx->minimum > 0
+                        ? fx->minimum * std::pow(fx->maximum / fx->minimum, amount)
+                        : fx->minimum + amount * (fx->maximum - fx->minimum);
+                    s.set_control(t, index, fx->clamp(native));
+                } else if (const auto* parameter = address >= track_fx_base
+                    ? s.lv2_fx_parameter(t, address) : s.plugin_parameter(t, index)) {
+                    s.set_control(t, index, parameter->from_normal(amount));
+                }
                 else {
                     const auto& d = s.descriptor(t).parameters[index];
                     s.set_control(t, index, d.minimum + (value * (d.maximum - d.minimum) + 63) / 127);
@@ -845,7 +863,12 @@ unsigned PolyphonicSession::bank(int t) const {
     return is_plugin(t) ? tracks->parts[t].plugin_bank : control_bank(t).bank;
 }
 int PolyphonicSession::control_cc(int t, int index) const {
-    if (index < 0 || unsigned(index) >= engine_control_count(t)) return 0;
+    const int address = control_address(t, index);
+    if (address < 0) return 0;
+    if (address >= track_fx_base) {
+        const int relative = address - track_fx_base;
+        return tracks->parts[t].fx_cc[relative / instrument::kFxMaxParams][relative % instrument::kFxMaxParams];
+    }
     return is_plugin(t) ? tracks->parts[t].plugin_controls[index].cc : control_bank(t).cc[index];
 }
 bool PolyphonicSession::control_available(int t, int index, bool automate) const {
@@ -860,6 +883,9 @@ bool PolyphonicSession::cc_in_use(int slot, int index, int cc) const {
         if (!seq.project.tracks[t].id || seq.project.tracks[t].channel != seq.project.tracks[slot].channel) continue;
         for (unsigned i = 0; i < control_count(t); ++i)
             if ((t != slot || int(i) != index) && control_cc(t, i) == cc + 1) return true;
+        if (tracks && !audio_track(t))
+            for (const auto& row : tracks->parts[t].fx_cc)
+                if (std::find(row.begin(), row.end(), cc + 1) != row.end()) return true;
     }
     return false;
 }
@@ -1094,6 +1120,7 @@ bool PolyphonicSession::install_tracks(const LabProject& settings, TrackProject 
     auto prepared = std::make_unique<TrackProject>(std::move(project));
     if (!install_settings(settings)) return false;
     tracks = std::move(prepared);
+    learn_track_ = 0;
     sample_slot_ = -1;
     sample_candidate_ = {};
     sample_bytes_.clear();

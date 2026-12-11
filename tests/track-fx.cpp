@@ -170,16 +170,17 @@ static void persistence(const std::filesystem::path& dir) {
     assert(legacy_pattern.point_at(3 * LAB_STEP, AMY_PARAM_PAN, 56));
     const auto legacy_source = dir / "legacy-source.ztrack";
     assert(!track_file_save(legacy_source, legacy_settings, legacy, false));
-    for (int version : {6, 7, 8}) {
+    for (int version : {6, 7, 8, 9}) {
         const auto legacy_path = dir / ("legacy-" + std::to_string(version) + ".ztrack");
         {
             std::ifstream in(legacy_source);
             std::ofstream out(legacy_path);
             std::string line;
-            assert(std::getline(in, line) && line == "ZEROACID TRACKS 9");
+            assert(std::getline(in, line) && line == "ZEROACID TRACKS 10");
             out << "ZEROACID TRACKS " << version << '\n';
             while (std::getline(in, line)) {
-                if (line.rfind("fx ", 0) == 0 || line.rfind("macro ", 0) == 0) continue;
+                if (line.rfind("fx_cc ", 0) == 0) continue;
+                if (version < 9 && (line.rfind("fx ", 0) == 0 || line.rfind("macro ", 0) == 0)) continue;
                 if (version < 8 && (line.rfind("capture ", 0) == 0 || line.rfind("timing ", 0) == 0)) continue;
                 if (version < 8 && line.rfind("point ", 0) == 0) {
                     std::istringstream point(line.substr(6));
@@ -386,14 +387,168 @@ static void routing() {
     assert(session.capture_fx_state(slot, saved, error) && saved[2].lv2_state == state);
 }
 
+static void macro_routing(const std::filesystem::path& dir) {
+    using namespace model;
+    using Source = MacroBinding::Source;
+    LabProject settings{};
+    lab_project_init(&settings);
+    settings.midi = 1;
+    PolyphonicSession session(make_amy());
+    assert(session.prepare() && session.install_tracks(settings, track_project_blank(settings)));
+    constexpr int t = 0;
+    std::string error;
+    assert(session.set_fx_slot(t, 0, internal(InternalFxId::DriveSaturator), error));
+    assert(session.set_fx_slot(t, 1, internal(InternalFxId::SvfFilter), error));
+    for (int i = 0; i < LAB_ENCODERS; ++i) {
+        const int slot = i / 4;
+        assert(session.set_macro_binding(t, i, {Source::FxSlot, uint8_t(slot), uint16_t(i % 4)}));
+        assert(session.macro_control(t, i) == session.fx_slot_parameter(t, slot, i % 4));
+    }
+
+    session.select_encoder_track(t);
+    std::array<int32_t, LAB_ENCODERS> previous{};
+    uint8_t frame[4 * LAB_ENCODERS]{};
+    std::array<float, LAB_ENCODERS> expected{};
+    for (int i = 0; i < LAB_ENCODERS; ++i) {
+        const int index = session.macro_control(t, i);
+        const float base = session.control_base(t, index);
+        expected[i] = session.control_adjust(t, index, base, 1);
+        frame[i * 4] = 1;
+    }
+    session.encoder_frame(frame, previous, true);
+    for (int i = 0; i < LAB_ENCODERS; ++i)
+        assert(session.control_base(t, session.macro_control(t, i)) == expected[i]);
+    frame[0] = 0;
+    session.encoder_frame(frame, previous, false);
+
+    const int drums = LAB_DRUM;
+    assert(lab_control_bank_count(&session.seq.project, drums) > 1);
+    const int first = session.macro_control(drums, 0);
+    session.change_bank(drums, 1);
+    assert(session.bank(drums) == 1 && session.macro_control(drums, 0) != first);
+    session.change_bank(drums, -1);
+
+    const int drive = session.macro_control(t, 0);
+    const float base = session.control_base(t, drive);
+    session.history.reset(session, true);
+    frame[0] = 20;
+    session.select_encoder_track(t);
+    session.encoder_frame(frame, previous, false);
+    assert(previous[0] == 20 && session.control_base(t, drive) == base);
+
+    session.adjust_macro(t, 0, 2);  // Shared with the Alt and page 2 commands.
+    session.prepare_realtime();
+    const float adjusted = session.control_adjust(t, drive, base, 2);
+    assert(session.control_base(t, drive) == adjusted && session.control_value(t, drive) == adjusted);
+    assert(session.history.restore(session, false, error));
+    frame[0] = 21;
+    session.encoder_frame(frame, previous, true);
+    frame[0] = 22;
+    session.encoder_frame(frame, previous, true);
+    assert(std::abs(session.control_base(t, drive) - adjusted) < 0.0001f);
+    assert(session.control_value(t, drive) == session.control_base(t, drive));
+    assert(session.history.restore(session, false, error));
+    assert(session.control_base(t, drive) == base);
+
+    const int other = session.seq.project.order[1];
+    session.select_encoder_track(other);
+    const int other_control = session.macro_control(other, 0);
+    assert(session.control_available(other, other_control));
+    const float other_base = session.control_base(other, other_control);
+    frame[0] = 23;
+    session.encoder_frame(frame, previous, true);
+    assert(session.control_base(t, drive) == base);
+    assert(session.control_base(other, other_control) == session.control_adjust(other, other_control, other_base, 1));
+    session.select_encoder_track(t);
+
+    const uint8_t status = 0xb0 | (session.seq.project.tracks[t].channel - 1);
+    auto cc = [&](uint8_t channel, uint8_t number, uint8_t amount) {
+        const uint8_t bytes[]{channel, number, amount};
+        session.midi(bytes, sizeof bytes, "macro fixture");
+        std::array<int16_t, PHRASE_BLOCK * 2> audio{};
+        session.render(audio.data(), PHRASE_BLOCK, 2);
+        session.prepare_realtime();
+    };
+    session.learn_cc(t, drive);
+    cc(status ^ 1, 74, 127);
+    cc(status, 64, 127);
+    cc(status, 120, 127);
+    assert(session.learning_cc(t, drive) && session.control_cc(t, drive) == 0);
+    cc(status, 74, 127);
+    assert(!session.learning_cc(t, drive) && session.control_cc(t, drive) == 75);
+    assert(session.control_base(t, drive) == base);
+    cc(status, 74, 127);
+    assert(session.control_base(t, drive) == 36);
+    const int mix = session.macro_control(t, 3);
+    session.learn_cc(t, mix);
+    cc(status, 74, 0);
+    assert(session.learning_cc(t, mix) && session.control_cc(t, mix) == 0);
+    session.cancel_learn(t);
+
+    assert(session.move_fx_slot(t, 0, 3, &error));
+    session.history.describe("Move FX slot");
+    session.prepare_realtime();
+    const int moved = session.macro_control(t, 0);
+    assert(moved == session.fx_slot_parameter(t, 3, 0) && session.control_cc(t, moved) == 75);
+    cc(status, 74, 0);
+    assert(session.control_base(t, moved) == 0);
+
+    assert(session.set_macro_binding(t, 1, {Source::FxSlot, 3, 0}));
+    session.history.describe("Assign macro target");
+    session.prepare_realtime();
+    assert(session.clear_macro(t, 1));
+    session.history.describe("Clear macro");
+    session.prepare_realtime();
+    assert(session.macro_control(t, 1) == -1 && session.control_cc(t, moved) == 0);
+    session.learn_cc(t, -1);
+    session.adjust_macro(t, 1, 10);
+    assert(!session.learning_cc(t, -1) && session.control_base(t, moved) == 0);
+    assert(session.history.restore(session, false, error));
+    assert(session.macro_control(t, 1) == moved && session.control_cc(t, moved) == 75);
+    assert(session.clear_macro(t, 7));
+    session.history.describe("Clear macro");
+    session.prepare_realtime();
+    assert(session.reset_macros(t));
+    session.history.describe("Restore macro defaults");
+    session.prepare_realtime();
+    assert(session.tracks->parts[t].macros[0].source == Source::Auto && session.control_cc(t, moved) == 75);
+    assert(session.history.restore(session, false, error));
+    assert(session.macro_control(t, 0) == moved && session.macro_control(t, 7) == -1);
+
+    auto invalid = *session.tracks;
+    invalid.parts[t].fx_cc[3][1] = 75;  // Same channel and CC as Drive.
+    assert(!invalid.valid(session.seq.project));
+    invalid.parts[t].fx_cc[3][1] = 65;
+    assert(!invalid.valid(session.seq.project));
+    invalid.parts[t].fx_cc[3][1] = 0;
+    invalid.parts[t].fx_cc[2][0] = 76;  // Empty slot.
+    assert(!invalid.valid(session.seq.project));
+    assert(session.set_macro_binding(t, 6, {Source::FxSlot, 2, 0}));
+    assert(!session.control_available(t, session.macro_control(t, 6)));
+    const auto path = dir / "macro-project.ztrack";
+    assert(!track_file_save(path, session.seq.project, *session.tracks, false));
+    TrackProject loaded;
+    assert(!track_file_load(path, settings, loaded));
+    assert(session.install_tracks(settings, std::move(loaded)));
+    cc(status, 74, 127);
+    assert(session.control_base(t, session.macro_control(t, 0)) == 36 && session.macro_control(t, 7) == -1);
+    assert(session.tracks->parts[t].macros[6].source == Source::FxSlot && session.macro_control(t, 6) == -1);
+    assert(session.set_fx_slot(t, 3, internal(InternalFxId::BitcrushEq), error));
+    assert(session.control_cc(t, session.fx_slot_parameter(t, 3, 0)) == 0);
+    assert(session.set_fx_slot(t, 1, {}, error));
+    assert(session.tracks->valid(session.seq.project));
+}
+
 int main(int argc, char** argv) {
     assert(argc == 2);
     built_ins();
     gate();
     std::cout << "Seven stereo effects, bit-identical bypass, buffer lifetime and 64-block tail gate passed\n";
     persistence(argv[1]);
-    std::cout << "TRACKS 6–9 migration, FX state, asset caps and macro round-trip passed\n";
+    std::cout << "TRACKS 6–10 migration, FX state, asset caps and macro round-trip passed\n";
     session_controls();
+    macro_routing(argv[1]);
+    std::cout << "Eight macros, encoder seed/switch/undo, MIDI Learn and FX CC persistence passed\n";
     routing();
     std::cout << "FX move and undo/redo with bound automation, clipboard, recall, AMY, drum and LV2 inserts passed\n";
 }

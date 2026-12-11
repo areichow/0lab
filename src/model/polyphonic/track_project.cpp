@@ -369,6 +369,16 @@ bool valid_fx_slot(const instrument::FxSlotConfig& fx, size_t& asset_total) {
 
 bool TrackProject::valid(const LabProject& settings) const {
     if (!lab_project_valid(&settings) || !next_pattern || sections.size() > LAB_ENTRIES) return false;
+    std::array<std::bitset<128>, 17> used_cc{};
+    for (int t = 0; t < LAB_TRACKS; ++t) {
+        const auto& track = settings.tracks[t];
+        if (!track.id) continue;
+        auto& used = used_cc[track.channel];
+        for (const auto& control : parts[t].plugin_controls)
+            if (control.cc > 0 && lab_cc_allowed(control.cc - 1)) used.set(control.cc - 1);
+        for (auto cc : lab_control_bank(&settings, t)->cc)
+            if (cc) used.set(cc - 1);
+    }
     std::vector<PatternId> ids;
     size_t content = 0, asset_total = 0;
     for (int t = 0; t < LAB_TRACKS; ++t) {
@@ -391,12 +401,23 @@ bool TrackProject::valid(const LabProject& settings) const {
                 if (control.symbol.empty() || control.symbol.size() > 128 ||
                     control.symbol.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") != std::string::npos ||
                     !symbols.insert(control.symbol).second || (control.base && !std::isfinite(*control.base)) ||
-                    (control.cc && (!lab_cc_allowed(control.cc - 1) || cc.test(control.cc - 1)))) return false;
+                    (control.cc && (control.cc < 0 || !lab_cc_allowed(control.cc - 1) || cc.test(control.cc - 1)))) return false;
                 if (control.cc) cc.set(control.cc - 1);
             }
             if (!valid_lv2_state(part.plugin_state, asset_total)) return false;
         } else if (!part.plugin_controls.empty() || !part.plugin_state.properties.empty() || !part.plugin_state.assets.empty()) return false;
-        for (const auto& fx : part.fx_slots) if (!valid_fx_slot(fx, asset_total)) return false;
+        for (size_t slot = 0; slot < part.fx_slots.size(); ++slot) {
+            const auto& fx = part.fx_slots[slot];
+            if (!valid_fx_slot(fx, asset_total)) return false;
+            auto& used = used_cc[track.channel];
+            for (size_t param = 0; param < part.fx_cc[slot].size(); ++param) {
+                const int cc = part.fx_cc[slot][param] - 1;
+                if (cc < 0) continue;
+                if (param >= fx.params.size() ||
+                    !lab_cc_allowed(cc) || used.test(cc)) return false;
+                used.set(cc);
+            }
+        }
         for (const auto& macro : part.macros) if (!valid_macro(macro)) return false;
         std::array<bool, 128> used_pitches{};
         const auto* descriptor = lab_descriptor(&settings, t);

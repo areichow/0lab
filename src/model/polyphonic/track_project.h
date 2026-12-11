@@ -87,7 +87,7 @@ struct PluginControl {
     int cc = 0; // MIDI CC + 1, zero when unassigned.
 };
 struct MacroBinding {
-    enum class Source : uint8_t { Auto, Engine, FxSlot };
+    enum class Source : uint8_t { Auto, Engine, FxSlot, Unmapped };
     Source source = Source::Auto;
     uint8_t slot = 0;
     uint16_t param = 0;
@@ -98,7 +98,7 @@ struct MacroBinding {
 
 inline bool valid_macro(const MacroBinding& macro) {
     using Source = MacroBinding::Source;
-    return macro.source <= Source::FxSlot && macro.slot < instrument::kTrackFxSlots &&
+    return macro.source <= Source::Unmapped && macro.slot < instrument::kTrackFxSlots &&
         macro.param < (macro.source == Source::FxSlot ? instrument::kFxMaxParams : track_engine_parameters_max);
 }
 bool valid_fx_slot(const instrument::FxSlotConfig&, size_t& asset_total);
@@ -117,6 +117,8 @@ struct TrackPart {
     // Playback cursors keep pointers while the editor appends patterns.
     std::deque<TrackPattern> patterns;
     std::array<instrument::FxSlotConfig, instrument::kTrackFxSlots> fx_slots{};
+    // MIDI CC + 1, addressed by slot and parameter. Zero is unassigned.
+    std::array<std::array<uint8_t, instrument::kFxMaxParams>, instrument::kTrackFxSlots> fx_cc{};
     std::array<MacroBinding, LAB_ENCODERS> macros{};
     std::vector<ChainEntry> chain;
     TrackPattern* find(PatternId);

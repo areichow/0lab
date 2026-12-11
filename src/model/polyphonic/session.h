@@ -54,6 +54,9 @@ public:
     int control_index(int track, int address) const;
     bool set_macro_binding(int track, int macro, MacroBinding);
     int macro_control(int track, int macro) const;
+    bool clear_macro(int track, int macro);
+    bool reset_macros(int track);
+    void adjust_macro(int track, int macro, int steps);
     unsigned control_count(int) const;
     unsigned bank(int) const;
     int control_cc(int, int) const;
@@ -115,6 +118,7 @@ public:
     void learn_cc(int track, int parameter);
     bool learning_cc(int track, int parameter) const;
     void clear_cc(int track, int parameter);
+    void cancel_learn(int track);
     void set_write(bool enabled);
     void prepare_realtime();
     void resume_automation();
@@ -212,7 +216,7 @@ private:
     int sample_status_slot_ = -1;
     std::chrono::steady_clock::time_point sample_deadline_;
     std::chrono::steady_clock::time_point sample_poll_;
-    int live_pattern_ = -1, learn_parameter_ = -1;
+    int live_pattern_ = -1, learn_address_ = -1;
     uint32_t encoder_track_ = 1, learn_track_ = 0;
     const char* parameter_status_ = "";
     std::array<int, LAB_KIT_BANKS> tempo_{};

@@ -12,7 +12,8 @@
 
 namespace model {
 namespace {
-constexpr char header[] = "ZEROACID TRACKS 9\n";
+constexpr char header[] = "ZEROACID TRACKS 10\n";
+constexpr char fx_header[] = "ZEROACID TRACKS 9\n";
 constexpr char expressive_header[] = "ZEROACID TRACKS 8\n";
 constexpr char lv2_header[] = "ZEROACID TRACKS 7\n";
 constexpr char legacy_header[] = "ZEROACID TRACKS 6\n";
@@ -95,7 +96,7 @@ bool read_plugin(Reader& r, TrackPart& part, size_t& combined_assets) {
     return read_state(r, part.plugin_state, properties, assets, combined_assets);
 }
 
-bool read_fx(Reader& r, TrackPart& part, size_t& asset_bytes) {
+bool read_fx(Reader& r, TrackPart& part, size_t& asset_bytes, bool macro_cc) {
     for (auto& fx : part.fx_slots) {
         unsigned kind, id, count, properties, assets;
         if (!r.row("fx") || !r.read(kind, id, std::quoted(fx.lv2_uri), fx.bypassed, count, properties, assets) ||
@@ -107,16 +108,18 @@ bool read_fx(Reader& r, TrackPart& part, size_t& asset_bytes) {
         for (auto& value : fx.params) if (!r.read(value) || !std::isfinite(value)) return false;
         if (!r.fields() || !read_state(r, fx.lv2_state, properties, assets, asset_bytes)) return false;
     }
+    if (macro_cc) for (auto& row : part.fx_cc)
+        if (!r.row("fx_cc") || !r.midi_map(row)) return false;
     for (auto& macro : part.macros) {
         unsigned source, slot, param;
-        if (!r.row("macro") || !r.fields(source, slot, param) || source > unsigned(MacroBinding::Source::FxSlot) ||
+        if (!r.row("macro") || !r.fields(source, slot, param) || source > unsigned(macro_cc ? MacroBinding::Source::Unmapped : MacroBinding::Source::FxSlot) ||
             slot >= instrument::kTrackFxSlots || param >= track_engine_parameters_max) return false;
         macro = {static_cast<MacroBinding::Source>(source), uint8_t(slot), uint16_t(param)};
     }
     return true;
 }
 
-bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool legacy, bool expressive, bool fx) {
+bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool legacy, bool expressive, bool fx, bool macro_cc) {
     Reader r(file);
     int song, loop;
     if (!r.row("timeline") || !r.fields(p.next_pattern, song, loop) || song < 0 || song > 1 || loop < 0 || loop > 1) return false;
@@ -142,7 +145,7 @@ bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool le
             if (legacy) for (int cc = 0; cc < LAB_MIDI_CCS; ++cc)
                 part.plugin_controls.push_back({"legacy_cc_" + std::to_string(cc), {}, 0});
         }
-        if (fx && !read_fx(r, part, asset_bytes)) return false;
+        if (fx && !read_fx(r, part, asset_bytes, macro_cc)) return false;
         for (int i = 0; i < patterns; ++i) {
             TrackPattern pattern;
             int notes, points;
@@ -247,6 +250,11 @@ bool write_parts(FILE* file, const LabProject& settings, const TrackProject& p) 
             out << '\n';
             if (!write_state(fx.lv2_state)) return false;
         }
+        for (const auto& row : part.fx_cc) {
+            out << "fx_cc";
+            for (auto cc : row) out << ' ' << int(cc);
+            out << '\n';
+        }
         for (const auto& macro : part.macros)
             out << "macro " << int(macro.source) << ' ' << int(macro.slot) << ' ' << macro.param << '\n';
         for (const auto& pattern : part.patterns) {
@@ -280,10 +288,11 @@ const char* track_file_load(const std::filesystem::path& path, LabProject& setti
     TrackProject timeline;
     if (!std::fgets(first, sizeof first, file.get())) return "Empty track project";
     const bool legacy = !std::strcmp(first, legacy_header);
-    const bool fx = !std::strcmp(first, header);
+    const bool macro_cc = !std::strcmp(first, header);
+    const bool fx = macro_cc || !std::strcmp(first, fx_header);
     const bool expressive = fx || !std::strcmp(first, expressive_header);
-    if (!legacy && !expressive && std::strcmp(first, lv2_header)) return "Expected a v6, v7, v8 or v9 track project";
-    if (!lab_read_track_settings(file.get(), &candidate) || !read_parts(file.get(), candidate, timeline, legacy, expressive, fx) ||
+    if (!legacy && !expressive && std::strcmp(first, lv2_header)) return "Expected a v6 through v10 track project";
+    if (!lab_read_track_settings(file.get(), &candidate) || !read_parts(file.get(), candidate, timeline, legacy, expressive, fx, macro_cc) ||
         !timeline.valid(candidate)) return "Invalid track project";
     timeline.prepare();
     if (!lab_project_copy(&settings, &candidate)) return "Out of memory";
