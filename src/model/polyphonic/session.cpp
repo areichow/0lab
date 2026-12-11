@@ -565,11 +565,16 @@ void PolyphonicSession::clear_cc(int t, int parameter) {
 }
 
 void PolyphonicSession::midi_cc(void* context, int channel, int cc, int value) {
-    auto& s = *static_cast<PolyphonicSession*>(context);
+    static_cast<PolyphonicSession*>(context)->apply_midi_cc(channel, cc, value, 0);
+}
+
+void PolyphonicSession::apply_midi_cc(int channel, int cc, int value, uint32_t excluded_tracks) {
+    auto& s = *this;
     auto& p = s.seq.project;
     const int learned = lab_track_find(&p, s.learn_track_);
     if (learned >= 0 && !s.sample_pending()) {
         const int t = learned, index = s.learn_parameter_;
+        if (excluded_tracks & (uint32_t{1} << t)) return;
         if (channel != p.tracks[t].channel) { s.parameter_status_ = "Use the selected track channel"; return; }
         if (!lab_cc_allowed(cc)) { s.parameter_status_ = "CC reserved for MIDI notes"; return; }
         if (!s.control_available(t, index)) { s.learn_track_ = 0; return; }
@@ -599,7 +604,7 @@ void PolyphonicSession::midi_cc(void* context, int channel, int cc, int value) {
     }
     if (!lab_cc_allowed(cc)) return;
     for (int t = 0; t < LAB_TRACKS; ++t) {
-        if (!p.tracks[t].id || channel != p.tracks[t].channel ||
+        if ((excluded_tracks & (uint32_t{1} << t)) || !p.tracks[t].id || channel != p.tracks[t].channel ||
             (p.tracks[t].engine == ENGINE_MIDI && !s.is_plugin(t) && s.seq.playback[t].monitor_blocked)) continue;
         if (s.tracks) {
             for (unsigned index = 0; index < s.control_count(t); ++index) {
@@ -1319,6 +1324,8 @@ void PolyphonicSession::panic() {
     lab_midi_disconnect(&seq, &parser_);
     for (int t = 0; t < LAB_TRACKS; ++t) lab_panic_track(&seq, t);
     read_ = write_;
+    midi_excluded_tracks_ = 0;
+    midi_explicit_status_ = false;
     recover_ = false;
     position_ = PHRASE_BLOCK;
     tail_end_ = 0;
@@ -1381,11 +1388,13 @@ void PolyphonicSession::release_engine_auditions(int slot) {
     track_transport.release_track_source(*tracks, slot, TrackTransport::Keyboard);
     track_transport.release_track_source(*tracks, slot, TrackTransport::Midi);
     const auto owner = seq.project.tracks[slot].id;
-    // The queue resolves stable track IDs at render time. Discard key events
-    // for this owner before the slot starts routing them to the new instance.
+    // Keep queued MIDI bytes in order for the parser and the other tracks.
+    const auto excluded = is_plugin(slot) ? uint32_t{1} << slot : 0;
+    if (parser_.count || midi_explicit_status_) midi_excluded_tracks_ |= excluded;
     for (auto i = read_; i != write_; ++i) {
         auto& event = events_[i % events_.size()];
         if (event.kind == Event::Key && event.track == owner) event.track = 0;
+        if (event.kind == Event::Byte) event.excluded_tracks |= excluded;
     }
 }
 
@@ -1402,18 +1411,29 @@ void PolyphonicSession::release_keyboard() { queue({Event::KeyboardLost, 0, 0, 0
 void PolyphonicSession::track_disconnect() {
     track_transport.release(*tracks, TrackTransport::Midi);
     parser_ = {};
+    midi_excluded_tracks_ = 0;
+    midi_explicit_status_ = false;
 }
 
-void PolyphonicSession::track_midi_byte(uint8_t byte) {
+void PolyphonicSession::track_midi_byte(uint8_t byte, uint32_t excluded_tracks) {
+    if (!seq.project.midi || byte >= 0xf8) return;
+    // An explicit status starts a message. Running status survives completion,
+    // but the exclusions belong only to the message that carried them.
+    if (byte & 0x80) {
+        midi_explicit_status_ = byte < 0xf0;
+        midi_excluded_tracks_ = excluded_tracks;
+    } else if (parser_.status) midi_excluded_tracks_ |= excluded_tracks;
     MidiBytesMessage message;
-    if (!seq.project.midi || !midi_bytes_feed(&parser_, byte, &message)) return;
+    if (!midi_bytes_feed(&parser_, byte, &message)) return;
+    excluded_tracks = std::exchange(midi_excluded_tracks_, 0);
+    midi_explicit_status_ = false;
     const int channel = (message.status & 15) + 1;
     const int kind = message.status & 0xf0;
     if (kind == 0xb0 && message.first < 120 && message.first != 64)
-        midi_cc(this, channel, message.first, message.second);
+        apply_midi_cc(channel, message.first, message.second, excluded_tracks);
     for (int t = 0; t < LAB_TRACKS; ++t) {
         const auto& track = seq.project.tracks[t];
-        if (!track.id || track.channel != channel) continue;
+        if ((excluded_tracks & (uint32_t{1} << t)) || !track.id || track.channel != channel) continue;
         const bool monitor = is_plugin(t) || track.engine != ENGINE_MIDI || (track.monitor && track.output[0] &&
                              std::strcmp(track.output, midi_input_port_.data()));
         if (kind == 0xb0) {
@@ -1458,7 +1478,7 @@ void PolyphonicSession::consume() {
         auto event = events_[read_++ % events_.size()];
         if (tracks) {
             switch (event.kind) {
-                case Event::Byte: track_midi_byte(event.value); break;
+                case Event::Byte: track_midi_byte(event.value, event.excluded_tracks); break;
                 case Event::MidiLost: track_disconnect(); break;
                 case Event::KeyboardLost: track_transport.release(*tracks, TrackTransport::Keyboard); break;
                 case Event::Key: {

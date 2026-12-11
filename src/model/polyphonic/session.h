@@ -167,10 +167,11 @@ private:
     void reset_external_parameters(int track);
     void refresh_midi_monitor(int track);
     static void midi_cc(void*, int channel, int cc, int value);
+    void apply_midi_cc(int channel, int cc, int value, uint32_t excluded_tracks);
     LabControlBank& editable_bank(int track);
     void clear_live();
     static void track_output(void*, LabSound, int, int, int);
-    void track_midi_byte(uint8_t);
+    void track_midi_byte(uint8_t, uint32_t excluded_tracks);
     void track_disconnect();
     void release_engine_auditions(int slot);
     static void output(void*, LabSound, int, int, int);
@@ -178,6 +179,7 @@ private:
         enum Kind { Byte, Key, MidiLost, KeyboardLost } kind;
         uint32_t track;
         int pitch, value;
+        uint32_t excluded_tracks = 0;
     };
     void queue(Event);
     void consume();
@@ -217,6 +219,8 @@ private:
 
     std::unique_ptr<instrument::Instrument> engine_;
     MidiBytesParser parser_{};
+    uint32_t midi_excluded_tracks_ = 0;
+    bool midi_explicit_status_ = false;
     std::array<Event, 512> events_{};
     unsigned read_ = 0, write_ = 0, overflows_ = 0;
     bool recover_ = false;

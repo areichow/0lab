@@ -819,11 +819,17 @@ static void lv2_releases_held_eng_notes(const std::filesystem::path& scratch) {
     probe->silent = true;
     auto session = std::make_unique<model::PolyphonicSession>(std::move(engine));
     assert(session->prepare());
+    settings->midi = 1;
     assert(session->install_tracks(*settings, std::move(project)));
 
     constexpr int target = 0, other = 1;
     const auto owner = settings->tracks[target].id;
     const auto other_owner = settings->tracks[other].id;
+    const auto target_status = uint8_t(0x90 + settings->tracks[target].channel - 1);
+    const auto other_status = uint8_t(0x90 + settings->tracks[other].channel - 1);
+    const auto midi = [&](std::initializer_list<uint8_t> bytes) {
+        session->midi(bytes.begin(), bytes.size(), "ar4-test-input");
+    };
     std::string error;
     assert(session->replace_plugin(target, "http://distrho.sf.net/plugins/Nekobi", true, error));
 
@@ -836,9 +842,9 @@ static void lv2_releases_held_eng_notes(const std::filesystem::path& scratch) {
         }
         return sound;
     };
-    const auto other_note = [&](int velocity) {
+    const auto other_note = [&](int pitch, int velocity) {
         return std::any_of(probe->events.begin(), probe->events.end(), [&](const auto& event) {
-            return std::get<1>(event) == other && std::get<2>(event) == 67 && std::get<3>(event) == velocity;
+            return std::get<1>(event) == other && std::get<2>(event) == pitch && std::get<3>(event) == velocity;
         });
     };
     const auto load_sample = [&](const auto& path) {
@@ -857,19 +863,25 @@ static void lv2_releases_held_eng_notes(const std::filesystem::path& scratch) {
         probe->events.clear();
         // Sound keyboard and MIDI on distinct pitches before queuing another key.
         session->keys_for_track(owner, 60, 95);
-        session->track_transport.live(*session->tracks, target, model::TrackTransport::Midi, 64, 90);
+        midi({target_status, 64, 90});
         assert(audible(8));
         begin();
         session->keys_for_track(owner, 62, 95);
         session->keys_for_track(other_owner, 67, 95);
+        midi({target_status, 63, 95, other_status, 69, 93, target_status, 65});
         publish();
-        assert(!audible(8) && !other_note(0) && other_note(95));
+        midi({0xf8, 95});  // Complete the pre-handoff message after publication.
+        assert(!audible(8));
+        assert(!other_note(67, 0) && other_note(67, 95));
+        assert(!other_note(69, 0) && other_note(69, 93));
 
         // The queued key's eventual release must be harmless, while the other
         // track still receives its paired release.
         session->keys_for_track(owner, 62, 0);
         session->keys_for_track(other_owner, 67, 0);
-        assert(!audible(8) && other_note(0));
+        midi({63, 0, 65, 0});  // Running-status releases for the discarded attacks.
+        midi({other_status, 69, 0});
+        assert(!audible(8) && other_note(67, 0) && other_note(69, 0));
         // A fresh attack on each previously sounding pitch proves that the old
         // source gates were cleared at the handoff.
         session->keys_for_track(owner, 60, 95);
@@ -877,9 +889,14 @@ static void lv2_releases_held_eng_notes(const std::filesystem::path& scratch) {
         session->keys_for_track(owner, 60, 0);
         audible(350);
         assert(!audible(8));
-        session->track_transport.live(*session->tracks, target, model::TrackTransport::Midi, 64, 90);
+        midi({target_status, 64, 90});
         assert(audible(8));
-        session->track_transport.live(*session->tracks, target, model::TrackTransport::Midi, 64, 0);
+        midi({64, 0});
+        audible(350);
+        assert(!audible(8));
+        midi({63, 95, 65, 95});  // Fresh attacks with the status already established.
+        assert(audible(8));
+        midi({63, 0, 65, 0});
         audible(350);
         assert(!audible(8));
         std::printf("LV2 %s: outgoing auditions released and other track preserved\n", name);
@@ -889,6 +906,16 @@ static void lv2_releases_held_eng_notes(const std::filesystem::path& scratch) {
         assert(session->replace_plugin(target, "http://synthv1.sourceforge.net/lv2", true, error));
     });
     check_handoff("reset", [] {}, [&] { assert(session->reset_plugin_state(target, error)); });
+    midi({target_status, 65});
+    assert(!audible(1));  // Consume the incomplete message before a second reset.
+    assert(session->reset_plugin_state(target, error));
+    midi({95});
+    assert(!audible(8));
+    midi({65, 95});
+    assert(audible(8));
+    midi({65, 0});
+    audible(350);
+    assert(!audible(8));
 
     const auto write_wave = [&](const char* name, int amplitude) {
         const auto path = scratch / name;
