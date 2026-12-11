@@ -36,7 +36,7 @@ public:
     void release_all();
     TrackView snapshot();
 private:
-    enum class Browser { None, Add, Assign };
+    enum class Browser { None, Add, Assign, NativeEngine, NativeVoice };
     enum class Prompt { None, Open, Save, Pattern, Duplicate, RenamePattern, RenameTrack, Synth, Drum, Midi, Sample };
     void install(LabProject&, model::TrackProject, std::string name, bool clean);
     void example(bool dense, bool blank = false, bool mc101 = false, bool sparse_long = false);
@@ -64,6 +64,17 @@ private:
     void pattern_bank_view(TrackView&, const model::TrackPart&, model::PatternId playing, model::PatternId queued) const;
     void automation_view(TrackView&, const model::PolyphonicSession&, int slot);
     void page_pattern_bank(int direction);
+    bool native_eng_input(app::InputCommand);
+    void native_picker_action(int key);
+    void native_picker_view(TrackView&);
+    void engine_view(TrackView&, const model::PolyphonicSession&, int slot);
+    void replace_native(model::TrackId, EngineId previous, int old_patch, EngineId, int patch);
+    struct EngineFocus {
+        int voice = 0, page = 0, card = 0;
+    } engine_focus_;
+    model::TrackId native_picker_track_ = 0;
+    int native_choice_ = 0;
+    std::string engine_notice_;
 
     model::Screen page_ = model::Screen::Seq, previous_screen_ = model::Screen::Tracks;
     model::Screen time_underlay_ = model::Screen::Seq;

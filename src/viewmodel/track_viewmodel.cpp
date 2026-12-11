@@ -198,6 +198,9 @@ void TrackViewModel::paste_text(std::string_view text) {
 
 void TrackViewModel::select(const LabProject& p, int slot) {
     selected_ = p.tracks[slot].id;
+    engine_focus_ = {};
+    engine_notice_.clear();
+    if (page_ == Screen::Eng) second_pane_ = false;
     step_ = chain_ = parameter_ = lane_ = field_ = 0;
     pattern_bank_ = cc_lane_ = ribbon_selection_ = -1;
     prop_target_ = p.tracks[slot].kind == TRACK_DRUM ? PropTarget::Velocity : PropTarget::Gate;
@@ -206,7 +209,7 @@ void TrackViewModel::select(const LabProject& p, int slot) {
 void TrackViewModel::install(LabProject& settings, TrackProject p, std::string name, bool clean) {
     release_all();
     if (!app_.install_track_project(settings, std::move(p))) { status_ = "Cannot prepare track project"; return; }
-    selected_ = settings.tracks[settings.order[0]].id;
+    select(settings, settings.order[0]);
     page_ = Screen::Seq;
     previous_screen_ = Screen::Tracks;
     overdub_ = second_pane_ = false;
@@ -1005,7 +1008,9 @@ void TrackViewModel::note(int key, int offset) {
         const auto& cursor = s.track_transport.cursor(slot);
         const bool active = cursor.active == pattern.id;
         const bool live_dub = transport && overdub_ && active;
-        if (page_ == Screen::Play || !transport || active) {
+        const bool native_eng = page_ == Screen::Eng &&
+            (part.engine.type == TrackType::Synth || part.engine.type == TrackType::Drums);
+        if (page_ == Screen::Play || native_eng || !transport || active) {
             const auto h = std::find_if(held_.begin(), held_.end(), [](auto v) { return !v.key; });
             if (h == held_.end()) return;
             *h = {key, pitch, selected_};
@@ -1066,6 +1071,10 @@ TrackView TrackViewModel::snapshot() {
         constexpr const char* scopes[] = {"", "Beat", "Bar", "Pattern"};
         v.status = std::string("Scope: ") + scopes[static_cast<unsigned>(scope_)];
         if (range_.end) v.status += " " + musical_position(range_.first) + " - " + musical_position(range_.end);
+    }
+    if ((browser_ == Browser::NativeEngine || browser_ == Browser::NativeVoice) && !confirming()) {
+        native_picker_view(v);
+        return v;
     }
     if (browsing() && !confirming()) {
         const auto& list = instrument::lv2_instruments();
@@ -1156,6 +1165,10 @@ TrackView TrackViewModel::snapshot() {
             v.rows = {"P Q A E R L    Track ribbon", "T I S W O U    Global views",
                       "F Z X C steer    K B N M adjust", "G GO   V scope   0 DUB / TAKE",
                       "Shift KEYB    Alt PERF", "Ctrl+Esc panic    Hold Esc to quit", "Esc returns"};
+            return;
+        }
+        if (v.screen == Screen::Eng && (v.type == TrackType::Synth || v.type == TrackType::Drums)) {
+            engine_view(v, s, slot);
             return;
         }
         switch (v.screen) {

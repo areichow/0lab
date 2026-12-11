@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <string_view>
 
 namespace screen {
@@ -126,6 +127,8 @@ void header(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
     else if (top == Layer::Scope) {
         constexpr std::string_view scopes[]{"", "V:BEAT", "V:BAR", "V:PAT"};
         c.badge(136, 3, 46, scopes[int(v.scope)], p.peachDim, p.peach);
+    } else if (v.engine.valid && !v.engine.notice.empty()) {
+        c.label(136, 4, v.taking || v.overdub ? 48 : 86, v.engine.notice, p.peach);
     } else if (ribbon < 0) {
         c.box(136, 3, 44, 12, p.card, p.border);
         c.label(137, 4, 42, "GLOBAL", p.mint, GfxFont::kDinaCompact, Align::Center);
@@ -153,6 +156,24 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
         const int focus = v.ribbon_selection >= 0 ? v.ribbon_selection : ribbon;
         for (int i = 0; i < 6; ++i)
             c.badge(4 + 52 * i, 20, 48, names[i], i == focus ? p.yellowDim : p.card, i == focus ? p.yellow : p.borderStrong);
+        return;
+    }
+    if (v.engine.valid) {
+        const auto& engine = v.engine;
+        const bool drum = v.mode == model::SeqViewMode::Drum;
+        if (drum) {
+            c.label(4, 21, 60, engine.info, p.muted);
+            c.label(66, 21, 43, engine.previous_scope, p.muted);
+            c.badge(111, 20, 94, engine.scope, engine.scope_focus ? p.peachDim : p.card,
+                engine.scope_focus ? p.peach : p.borderStrong);
+            c.label(208, 21, 49, engine.next_scope, p.muted);
+        } else {
+            c.box(4, 20, 117, 12, engine.scope_focus ? p.cyanDim : p.card,
+                engine.scope_focus ? p.cyan : p.border);
+            c.label(7, 21, 111, engine.scope, engine.scope_focus ? p.cyan : p.text);
+            c.label(126, 21, 130, engine.info, p.muted);
+        }
+        c.badge(260, 20, 56, v.pager, p.card, p.borderStrong);
         return;
     }
     int x = 4;
@@ -203,6 +224,8 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
 void softkeys(const Canvas& c, const TrackView& v, Layer top) {
     const auto& p = c.p;
     auto keys = base_keys[int(v.screen)];
+    if (v.engine.valid) keys = {v.mode == model::SeqViewMode::Drum ? "4 KIT" : "4 ENG",
+        "5 VCE", "6 LRN", "7 INT", "8 RTE"};
     auto fill = p.card, border = p.border, text = p.text;
     if (top == Layer::Go) {
         keys = v.global_places && v.go ? Keys{"4 TRK","5 MXR","6 SNG","7 TIM","8 FIL"} : Keys{"4 PAT","5 SEQ","6 AUT","7 ENG","8 FX"};
@@ -476,6 +499,28 @@ void automation(const Canvas& c, const TrackView& v) {
     if (view.override) c.label(288, 141, 24, "OVR", p.yellow);
 }
 
+void engine_cards(const Canvas& c, const EngineView& v, bool drum) {
+    const auto& p = c.p;
+    for (size_t i = 0; i < v.cards.size(); ++i) {
+        const auto& card = v.cards[i];
+        if (card.index < 0) continue;
+        const int x = 6 + int(i % 2) * 156, y = 37 + (57 * int(i / 2) + 1) / 2;
+        const bool selected = int(i) == v.focus;
+        c.box(x, y, 152, 26, p.card, selected ? p.text : p.border);
+        c.gfx.setFont(GfxFont::kDinaCompact);
+        const int value_width = std::min(62, int(card.value.size()) * c.gfx.textWidth("M"));
+        c.label(x + 5, y + 4, 138 - value_width, card.name, selected ? p.peach : p.muted);
+        c.label(x + 146 - value_width, y + 4, value_width, card.value, p.text,
+            GfxFont::kDinaCompact, Align::Right);
+        c.gfx.fillRect(x + 5, y + 17, 142, 5, p.bg);
+        const int base = std::lround(142 * card.base);
+        if (base) c.gfx.fillRect(x + 5, y + 17, base, 5, drum ? p.peach : p.cyan);
+        const int tick = std::min(140, int(std::lround(142 * card.effective)));
+        c.gfx.fillRect(x + 5 + tick, y + 15, 2, 9, p.text);
+    }
+    if (v.cards.front().index < 0) c.label(12, 45, 296, "No available controls", p.muted);
+}
+
 void hud(const Canvas& c, const TrackView& v, Layer top) {
     const auto& p = c.p;
     if (top == Layer::Time) {
@@ -489,7 +534,7 @@ void hud(const Canvas& c, const TrackView& v, Layer top) {
             c.label(x + 5, y + 1, 88, labels[i], p.muted);
             c.label(x + 5, y + 10, 88, v.time_fields[i], i == 0 ? p.peach : p.text, GfxFont::kDinaBold, Align::Right);
         }
-    } else if (top == Layer::Shift) {
+    } else if (top == Layer::Shift && !v.engine.valid) {
         c.box(2, 114, 316, 40, p.panel, p.purple);
         c.label(8, 117, 304, v.mode == model::SeqViewMode::Drum ? "SHIFT KEYB   A..K / Q..I PADS" :
             "SHIFT KEYB   A..K / Q..I NOTES", p.purple, GfxFont::kDinaBold);
@@ -583,6 +628,7 @@ void draw_tracks(IGfx& gfx, const TrackView& v, bool dark) {
         else piano(c, v.seq);
     } else if (v.body_ready && v.screen == Screen::Pat) patterns(c, v);
     else if (v.body_ready && v.screen == Screen::Auto) automation(c, v);
+    else if (v.engine.valid) engine_cards(c, v.engine, v.mode == model::SeqViewMode::Drum);
     else fallback(c, v);
     if (v.modal.kind != ModalKind::None) modal(c, v.modal);
     else hud(c, v, top);

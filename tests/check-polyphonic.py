@@ -49,7 +49,9 @@ class DesktopKeyboard:
         os.close(self.fd)
 
     def keys(self, *keys):
-        special = {"right": 0x4000004f, "up": 0x40000052, "down": 0x40000051, "escape": 27, "backspace": 8, "return": 13, "space": 32}
+        special = {"right": 0x4000004f, "up": 0x40000052, "down": 0x40000051,
+                   "printscreen": 0x40000046, "escape": 27, "backspace": 8,
+                   "tab": 9, "return": 13, "space": 32}
         for combo in keys:
             *modifiers, key = combo.lower().split("+")
             mod = sum({"ctrl": 0x0040, "alt": 0x0100, "shift": 1}[item] for item in modifiers)

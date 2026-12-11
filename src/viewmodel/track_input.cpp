@@ -97,6 +97,10 @@ void TrackViewModel::page_pattern_bank(int direction) {
 
 void TrackViewModel::steer(int key) {
     if (help_) return;
+    if (browser_ == Browser::NativeEngine || browser_ == Browser::NativeVoice) {
+        native_picker_action(key);
+        return;
+    }
     if (browsing()) {
         browser_action(key == 'z' ? "a" : key == 'c' ? "d" :
                        key == '\n' ? "enter" : key == '\b' ? "backspace" : "f", false);
@@ -393,6 +397,9 @@ void TrackViewModel::music(int key) {
 }
 
 void TrackViewModel::input(app::InputCommand command) {
+    if (command.action == InputAction::Project &&
+        (browser_ == Browser::NativeEngine || browser_ == Browser::NativeVoice)) return;
+    if (native_eng_input(command)) return;
     const int key = command.value;
     const char ch = static_cast<char>(key);
     const auto literal = std::string_view(&ch, 1);
@@ -424,6 +431,7 @@ void TrackViewModel::input(app::InputCommand command) {
             if (!command.argument) name_key(key == LV_KEY_PREV ? '\t' : key);
             break;
         case InputAction::Screen:
+            if (command.screen == Screen::Eng) second_pane_ = false;
             show(command.screen == Screen::TimeDrawer && page_ == Screen::TimeDrawer ? time_underlay_ : command.screen);
             break;
         case InputAction::PreviousScreen: show(previous_screen_); break;

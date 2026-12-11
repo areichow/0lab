@@ -382,7 +382,7 @@ uint32_t TrackTransport::capture_tick(int slot) const {
 }
 
 bool TrackTransport::record_point(int slot, int parameter, float value) {
-    if (take_slot_ != slot || take_armed_ || !playing_) return false;
+    if (!recording_points(slot)) return false;
     if (take_points_.size() == track_points_max) take_full_ = true;
     else take_points_.push_back({take_tick(false), uint16_t(parameter), value});
     return true;

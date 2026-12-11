@@ -779,8 +779,35 @@ static void track_history_and_clipboard() {
     std::puts("Track history, save tokens, reference restoration and independent clipboard passed");
 }
 
+static void patch_releases_held_eng_notes() {
+    auto settings = std::make_unique<LabProject>();
+    auto project = model::track_project_example(*settings);
+    auto engine = std::make_unique<Probe>();
+    auto* probe = engine.get();
+    auto session = std::make_unique<model::PolyphonicSession>(std::move(engine));
+    assert(session->prepare());
+    assert(session->install_tracks(*settings, std::move(project)));
+    const auto owner = settings->tracks[0].id;
+    session->keys_for_track(owner, 51, 95);
+    int16_t audio[PHRASE_BLOCK]{};
+    session->render(audio, PHRASE_BLOCK);
+    const auto has_note = [&](int pitch, int velocity) {
+        return std::any_of(probe->events.begin(), probe->events.end(), [&](const auto& event) {
+            return std::get<1>(event) == 0 && std::get<2>(event) == pitch && std::get<3>(event) == velocity;
+        });
+    };
+    assert(has_note(51, 95));
+    session->keys_for_track(owner, 52, 95);
+    session->learn_cc(0, AMY_PARAM_CUTOFF);
+    assert(session->change_track_patch(0, 135, true));
+    assert(has_note(51, 0) && !session->learning_cc(0, AMY_PARAM_CUTOFF));
+    session->render(audio, PHRASE_BLOCK);
+    assert(!has_note(52, 95));
+}
+
 int main(int argc, char** argv) {
     track_history_and_clipboard();
+    patch_releases_held_eng_notes();
     for (const auto* name : {"large-groove", "external-16", "mixed-32"}) {
         LabProject example{};
         const char* error = poly_file_load("assets/projects", name, &example);

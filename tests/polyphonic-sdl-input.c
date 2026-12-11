@@ -33,7 +33,7 @@ int SDL_PollEvent(SDL_Event *event)
     event->key.repeat = packet.state == 2;
     event->key.keysym.sym = packet.key;
     event->key.keysym.mod = packet.modifiers;
-    if (!packet.state && !packet.modifiers && packet.key > ' ' && packet.key < 127)
+    if (!packet.state && !(packet.modifiers & ~KMOD_SHIFT) && packet.key > ' ' && packet.key < 127)
         text = packet.key;
     return 1;
 }

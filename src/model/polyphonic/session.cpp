@@ -54,9 +54,12 @@ void PolyphonicSession::discard_inactive_kits() {
 }
 
 bool PolyphonicSession::delete_track(int slot) {
+    if (slot < 0 || slot >= LAB_TRACKS) return false;
     if (tracks && (playing() || track_transport.taking() || track_transport.pending_take())) return false;
     if (tracks) track_transport.panic(*tracks);
+    const auto owner = seq.project.tracks[slot].id;
     if (!lab_delete_track(&seq, slot)) return false;
+    if (learn_track_ == owner) learn_track_ = 0;
     if (tracks) tracks->erase(slot);
     plugins_[slot] = {};
     fx_racks_[slot] = {};
@@ -72,7 +75,7 @@ bool PolyphonicSession::change_kit(int slot, EngineId kit) {
 
 bool PolyphonicSession::change_track_patch(int t, int patch, bool discard) {
     if (!tracks) return lab_change_patch(&seq, t, patch);
-    if (playing() || track_transport.taking() || track_transport.pending_take()) return false;
+    if (playing() || track_transport.taking() || track_transport.pending_take() || sample_pending()) return false;
     auto& part = tracks->parts[t];
     const auto incompatible = [&](const TrackPoint& point) {
         return point.parameter < track_fx_base && !amy_parameter_available(patch, point.parameter);
@@ -81,6 +84,10 @@ bool PolyphonicSession::change_track_patch(int t, int patch, bool discard) {
         return std::any_of(pattern.points.begin(), pattern.points.end(), incompatible);
     })) return false;
     if (!lab_change_patch(&seq, t, patch)) return false;
+    if (learn_track_ == seq.project.tracks[t].id) {
+        learn_track_ = 0;
+        parameter_status_ = "";
+    }
     for (auto& pattern : part.patterns) {
         pattern.points.erase(std::remove_if(pattern.points.begin(), pattern.points.end(), incompatible), pattern.points.end());
         pattern.prepare();
@@ -133,6 +140,15 @@ void PolyphonicSession::output(void* context, LabSound event, int track, int ite
         case LAB_PANIC: engine.release(track); break;
         case LAB_RELEASE: engine.note_off(track, item); break;
         case LAB_PATCH:
+            if (session.tracks) {
+                auto& transport = session.track_transport;
+                transport.release_track_source(*session.tracks, track, TrackTransport::Keyboard);
+                transport.release_track_source(*session.tracks, track, TrackTransport::Midi);
+                for (auto i = session.read_; i != session.write_; ++i) {
+                    auto& event = session.events_[i % session.events_.size()];
+                    if (event.kind == Event::Key && event.track == target.id) event.track = 0;
+                }
+            }
             engine.allocate(track, item, velocity);
             session.parameters_[track].step = -2;
             session.parameters_[track].level = -1;
@@ -361,6 +377,35 @@ void PolyphonicSession::reset_parameters(int t, int index) {
     ++seq.revision;
 }
 
+bool PolyphonicSession::reset_parameters(int t, const std::vector<int>& indices) {
+    if (!tracks || seq.project.tracks[t].engine == ENGINE_MIDI) return false;
+    auto& p = seq.project;
+    auto& track = p.tracks[t];
+    auto* bases = track.kind == TRACK_DRUM ? p.base[lab_kit_bank(&track)] : p.synth_base[t];
+    const auto revision = seq.revision;
+    bool changed = false;
+    for (const int index : indices) {
+        if (unsigned(index) >= engine_control_count(t) || !control_available(t, index)) continue;
+        track_overrides_[t].set.reset(index);
+        const auto& param = descriptor(t).parameters[index];
+        if (param.native_control == MIX_NATIVE_LEVEL) {
+            if (track.level != param.initial) {
+                lab_level(&seq, t, param.initial);
+                changed = true;
+            }
+        } else if (param.native_control == MIX_NATIVE_PAN) {
+            changed |= track.pan != param.initial - 50;
+            track.pan = param.initial - 50;
+        } else {
+            changed |= bases[index] != 0;
+            bases[index] = 0;
+        }
+    }
+    parameters_[t].step = -2;
+    if (changed && seq.revision == revision) ++seq.revision;
+    return changed;
+}
+
 bool PolyphonicSession::overridden(int track, int index) const {
     if (tracks) return track_override(track, index);
     return seq.playing && live_cycle_ == seq.cycle && live_pattern_ == seq.sound && live_[track][index] >= 0;
@@ -475,6 +520,10 @@ void PolyphonicSession::encoder_frame(const uint8_t (&counters)[LAB_ENCODERS * 4
         if (parameter >= 0)
             set_parameter(t, parameter, parameter_value(t, parameter) + std::clamp(delta, -32, 32));
     }
+}
+
+bool PolyphonicSession::learning_cc(int t, int parameter) const {
+    return learn_track_ == seq.project.tracks[t].id && learn_parameter_ == parameter;
 }
 
 void PolyphonicSession::learn_cc(int t, int parameter) {

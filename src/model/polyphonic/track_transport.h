@@ -34,6 +34,7 @@ public:
     void live(const TrackProject&, int slot, Source, int pitch, int velocity, bool monitor = true);
     void record_cc(int slot, int cc, int value);
     bool record_point(int slot, int parameter, float value);
+    bool recording_points(int slot) const { return take_slot_ == slot && !take_armed_ && playing_; }
     uint32_t capture_tick(int slot) const;
     void refresh(const TrackProject&, const LabProject&, int slot, bool notes = true);
     void pedal(const TrackProject&, int slot, bool down);

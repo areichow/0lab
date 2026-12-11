@@ -48,6 +48,16 @@ int main() {
     using A = InputAction;
     {
         Fixture f;
+        f.context.overlay = true;
+        f.key('\n', 100, false, true); f.idle();
+        f.key('\n', 110); f.expect(A::Steer, '\n');
+        f.key('x', 120, false, true); f.expect(A::Steer, 'x');
+        f.key('7', 130); f.idle();
+        f.context.confirming = true;
+        f.key(kKeyPrintScreen, 140); f.expect(A::System, kKeyPrintScreen);
+    }
+    {
+        Fixture f;
         f.key(27, 100);
         f.key(27, 350, false, true);
         f.tick(799);

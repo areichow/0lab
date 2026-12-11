@@ -260,6 +260,10 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
         if (!event.released && (event.key != kKeyMute || !event.repeat)) emit(InputAction::System, key);
         return;
     }
+    if (key == static_cast<int>(kKeyPrintScreen)) {
+        if (!event.released && !event.repeat) emit(InputAction::System, key);
+        return;
+    }
     if (key == esc && event.ctrl && !event.released && !event.repeat) {
         clear();
         emit(InputAction::Panic);
@@ -329,7 +333,7 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
         if (!event.repeat) emit(InputAction::QuitRequested);
         return;
     }
-    if (key == static_cast<int>(kKeyHelp) || key == static_cast<int>(kKeyPrintScreen)) {
+    if (key == static_cast<int>(kKeyHelp)) {
         if (!event.repeat) emit(InputAction::System, key);
         return;
     }
@@ -342,7 +346,8 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
         return;
     }
     if (context.overlay) {
-        if (index("fzxc\n\b", key) >= 0) emit(InputAction::Steer, key);
+        if (index("fzxc\n\b", key) >= 0 && (!event.repeat || (key != enter && key != '\b')))
+            emit(InputAction::Steer, key);
         return;
     }
     if ((event.shift && !shift_suppressed_until_release_) && alt_mode_ != AltMode::Off) {

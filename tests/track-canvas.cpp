@@ -221,6 +221,42 @@ static void home_and_overlays(bool dark) {
     }
 }
 
+static void engine_cards(bool dark) {
+    using namespace viewmodel;
+    TrackView view;
+    view.screen = model::Screen::Eng;
+    view.engine.valid = true;
+    view.engine.scope = "Synth Bass I";
+    view.engine.info = "MONO 1 5/32V 30/208O";
+    view.pager = "PG2/2";
+    view.engine.cards[0] = {1, "Cutoff offset", "24st", .25f, .75f};
+    view.engine.cards[7] = {10, "Pan", "50", .5f, .5f};
+    view.engine.focus = 0;
+    Framebuffer frame;
+    const auto text = dark ? 0xeef2f7u : 0x1f2225u;
+    const auto bg = dark ? 0x0f131au : 0xffffffu;
+    const auto cyan = dark ? 0x22d3eeu : 0x0284c7u;
+    const auto peach = dark ? 0xf4a27eu : 0xc2410cu;
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(6, 37) == text);
+    assert(frame.at(20, 55) == cyan && frame.at(85, 55) == bg);
+    assert(frame.at(118, 52) == text);
+    assert(frame.at(162, 37) == bg && frame.at(6, 66) == bg && frame.at(6, 94) == bg);
+    assert(frame.at(171, 141) == cyan);
+    view.shift = true;
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(171, 141) == cyan); // Audition leaves the bottom row visible.
+    view.shift = false;
+    view.mode = model::SeqViewMode::Drum;
+    view.type = model::TrackType::Drums;
+    view.engine.scope = "1 Kick";
+    view.engine.scope_focus = true;
+    view.engine.focus = -1;
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(111, 20) == peach && frame.at(20, 55) == peach);
+    assert(frame.at(6, 37) != text);
+}
+
 int main() {
     chrome(true);
     chrome(false);
@@ -228,5 +264,7 @@ int main() {
     sequencers(false);
     home_and_overlays(true);
     home_and_overlays(false);
+    engine_cards(true);
+    engine_cards(false);
     std::cout << "Both palettes, chrome, three sequencer grids, PAT, AUTO, HUDs and all four modals passed\n";
 }

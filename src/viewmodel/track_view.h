@@ -53,6 +53,18 @@ struct AutomationView {
     bool writing = false, override = false, valid = false;
 };
 
+struct EngineView {
+    struct Control {
+        int index = -1;
+        std::string name, value;
+        float base = 0, effective = 0;
+    };
+    std::array<Control, 8> cards;
+    std::string scope, previous_scope, next_scope, info, notice;
+    int focus = -1;
+    bool valid = false, scope_focus = false;
+};
+
 enum class ModalKind { None, Confirm, Clear, Quantize, Text };
 struct TrackModalView {
     ModalKind kind = ModalKind::None;
@@ -65,6 +77,7 @@ struct TrackView {
     SequencerView seq;
     PatternBankView bank;
     AutomationView automation;
+    EngineView engine;
     TrackModalView modal;
     std::array<bool, LAB_TRACKS> muted{};
     std::array<std::string, 6> time_fields;
