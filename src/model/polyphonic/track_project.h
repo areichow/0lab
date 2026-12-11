@@ -103,6 +103,13 @@ inline bool valid_macro(const MacroBinding& macro) {
 }
 bool valid_fx_slot(const instrument::FxSlotConfig&, size_t& asset_total);
 
+struct DrumMidiRoute {
+    std::array<char, LAB_MIDI_PORT> port{};
+    uint8_t channel = 1;
+    // Zero uses the kit note. Otherwise MIDI output pitch + 1 by kit lane.
+    std::array<uint8_t, DRUM_LANES> notes{};
+};
+
 struct TrackPart {
     TrackId owner = 0;
     EngineAssignment engine;
@@ -114,6 +121,7 @@ struct TrackPart {
     bool use_chain = false, quantized = false;
     // Zero uses the kit note. Otherwise MIDI input pitch + 1 by kit lane.
     std::array<uint8_t, DRUM_LANES> drum_input{};
+    DrumMidiRoute drum_route;
     // Playback cursors keep pointers while the editor appends patterns.
     std::deque<TrackPattern> patterns;
     std::array<instrument::FxSlotConfig, instrument::kTrackFxSlots> fx_slots{};

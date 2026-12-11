@@ -108,7 +108,11 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
             }
             return;
         }
-        if (action == InputAction::Softkey && key == 8) { show(Screen::RouteFx); return; }
+        if (action == InputAction::Softkey && key == 8) {
+            if (d.kind == TRACK_DRUM) show_routing(true);
+            else show(Screen::RouteFx);
+            return;
+        }
 
         if (second_pane_ && action == InputAction::Steer) {
             if (key == 'z' || key == 'c')

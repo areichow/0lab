@@ -158,6 +158,12 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
             c.badge(4 + 52 * i, 20, 48, names[i], i == focus ? p.yellowDim : p.card, i == focus ? p.yellow : p.borderStrong);
         return;
     }
+    if (v.routing.visible) {
+        c.label(6, 21, 249, v.routing.notice.empty() ? v.routing.summary : v.routing.notice,
+            v.routing.notice.empty() ? p.purple : p.peach);
+        c.label(262, 21, 53, v.pager, p.text, GfxFont::kDinaCompact, Align::Center);
+        return;
+    }
     if (v.macros.focus >= 0) {
         c.label(6, 21, 248, v.status.empty() ? v.macros.route : v.status, v.status.empty() ? p.text : p.peach);
         c.badge(260, 20, 56, v.pager, p.card, p.borderStrong);
@@ -253,6 +259,13 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
         keys = {"4 PLG", "5 VCE", "6 LRN", "7 SMP", "8 INT"};
     else if (v.engine.valid) keys = {v.mode == model::SeqViewMode::Drum ? "4 KIT" : "4 ENG",
         "5 VCE", "6 LRN", "7 INT", "8 RTE"};
+    else if (v.routing.visible) {
+        if (v.screen == model::Screen::Eng) keys = {"4 PRT", "5 CHN", "6 CC#", "7 SNC", "8 RTE"};
+        else if (v.type == model::TrackType::Midi) keys = {"4 PRT", "5 CHN", "6 THR", "7 SNC", "8 CC#"};
+        else if (v.type == model::TrackType::Drums)
+            keys = {"4 PRT", "5 CHN", "", "7 SNC", v.routing.drum_map ? "8 IN/OUT" : ""};
+        else keys = {"", "5 CHN", "", "7 SNC", ""};
+    }
     else if (v.macros.focus >= 0) keys = {"4 TGT", "5 LRN", "6 CLR", "7 8EN", "8 DEF"};
     else if (v.fx.visible && !v.fx.routing_only && v.fx.choice < 0 && v.fx.destination < 0)
         keys = {"4 BYP", "5 LOD", "6 MOV", "7 INT", "8 REM"};
@@ -564,6 +577,34 @@ void engine_cards(const Canvas& c, const EngineView& v, bool drum) {
     if (v.cards.front().index < 0 && !v.cards.back().asset) c.label(12, 45, 296, "No available controls", p.muted);
 }
 
+void routing_cards(const Canvas& c, const RoutingView& route) {
+    const auto& p = c.p;
+    if (route.drum_map) {
+        constexpr std::string_view keys = "ASDFGHJKQWERTYUI";
+        for (int i = 0; i < int(route.pads.size()); ++i) {
+            const int x = 4 + (i % 8) * 39, y = i < 8 ? 94 : 40;
+            const auto& pad = route.pads[i];
+            const bool enabled = !pad.name.empty(), selected = enabled && i == route.focus;
+            c.box(x, y, 37, 48, enabled ? p.card : p.cellOff, selected ? p.text : p.border);
+            c.label(x + 3, y + 3, 31, keys.substr(i, 1), selected ? p.peach : p.muted);
+            if (!enabled) continue;
+            c.label(x + 3, y + 14, 31, pad.name, p.text);
+            c.label(x + 3, y + 25, 31, "I" + std::to_string(pad.input),
+                selected && !route.output_map ? p.peach : p.muted);
+            c.label(x + 3, y + 36, 31, "O" + std::to_string(pad.output),
+                selected && route.output_map ? p.peach : p.muted);
+        }
+        return;
+    }
+    const IGfxColor colors[]{p.purple, p.purple, p.cyan, p.mint, p.peach, p.cyan, p.mint, p.cyan};
+    for (int i = 0; i < int(route.cards.size()); ++i) {
+        const auto& card = route.cards[i];
+        if (card.index < 0) continue;
+        const int x = 6 + (i % 2) * 156, y = 37 + (57 * (i / 2) + 1) / 2;
+        slider(c, card, x, y, 152, 26, i == route.focus, p.card, p.bg, colors[i]);
+    }
+}
+
 void macro_cards(const Canvas& c, const TrackView& v) {
     const auto& p = c.p;
     constexpr std::string_view labels[]{
@@ -676,7 +717,7 @@ void hud(const Canvas& c, const TrackView& v, Layer top) {
             c.label(x + 5, y + 1, 88, labels[i], p.muted);
             c.label(x + 5, y + 10, 88, v.time_fields[i], i == 0 ? p.peach : p.text, GfxFont::kDinaBold, Align::Right);
         }
-    } else if (top == Layer::Shift && !v.engine.valid) {
+    } else if (top == Layer::Shift && !v.engine.valid && !v.routing.visible) {
         c.box(2, 114, 316, 40, p.panel, p.purple);
         c.label(8, 117, 304, v.mode == model::SeqViewMode::Drum ? "SHIFT KEYB   A..K / Q..I PADS" :
             "SHIFT KEYB   A..K / Q..I NOTES", p.purple, GfxFont::kDinaBold);
@@ -771,6 +812,7 @@ void draw_tracks(IGfx& gfx, const TrackView& v, bool dark) {
         else piano(c, v.seq);
     } else if (v.body_ready && v.screen == Screen::Pat) patterns(c, v);
     else if (v.body_ready && v.screen == Screen::Auto) automation(c, v);
+    else if (v.routing.visible) routing_cards(c, v.routing);
     else if (v.engine.valid) engine_cards(c, v.engine, v.mode == model::SeqViewMode::Drum);
     else if (v.macros.focus >= 0) macro_cards(c, v);
     else if (v.fx.visible) fx_rack(c, v.fx);

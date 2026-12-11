@@ -85,6 +85,18 @@ struct FxRackView {
     bool more_above = false, more_below = false;
 };
 
+struct RoutingView {
+    struct Pad {
+        std::string name;
+        int input = 0, output = 0;
+    };
+    std::array<EngineView::Control, 8> cards;
+    std::array<Pad, 16> pads;
+    std::string summary, notice;
+    int focus = -1;
+    bool visible = false, drum_map = false, output_map = false;
+};
+
 enum class ModalKind { None, Confirm, Clear, Quantize, Text };
 struct TrackModalView {
     ModalKind kind = ModalKind::None;
@@ -99,6 +111,7 @@ struct TrackView {
     AutomationView automation;
     EngineView engine;
     FxRackView fx;
+    RoutingView routing;
     struct {
         std::array<EngineView::Control, LAB_ENCODERS> cards;
         std::array<std::string, LAB_ENCODERS> cc;

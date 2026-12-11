@@ -31,7 +31,7 @@ public:
     void panic(const TrackProject&);
     void silence(const TrackProject&, int slot);
     bool queue(const TrackProject&, int slot, PatternId, std::optional<LaunchQuantize> = {});
-    void live(const TrackProject&, int slot, Source, int pitch, int velocity, bool monitor = true);
+    void live(const TrackProject&, int slot, Source, int pitch, int velocity, bool monitor = true, bool mirror_drums = true);
     void record_cc(int slot, int cc, int value);
     bool record_point(int slot, int parameter, float value);
     bool recording_points(int slot) const { return take_slot_ == slot && !take_armed_ && playing_; }
@@ -63,6 +63,7 @@ private:
         bool pedal = false, sequence_pedal = false;
         int mono = -1;
     };
+    void drum_hit(const TrackProject&, int, Source, int, int, bool);
     void set(const TrackProject&, int, Source, int, int, bool);
     void reconcile(const TrackProject&, int, int);
     void clear(const TrackProject&, int, Source);

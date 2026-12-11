@@ -109,8 +109,7 @@ public:
         pattern_.with_polyphonic([&](auto& session) {
             const auto& p = session.seq.project;
             for (int t = 0; t < LAB_TRACKS; ++t)
-                if (p.tracks[t].engine == ENGINE_MIDI)
-                    std::copy_n(p.tracks[t].output, LAB_MIDI_PORT, active[t].begin());
+                std::strncpy(active[t].data(), session.midi_destination(t), LAB_MIDI_PORT - 1);
             if (p.sync_mode) std::copy_n(p.sync_output, LAB_MIDI_PORT, active.back().begin());
             overflows = session.midi_output_overflows();
             while (count < packets.size() && session.pop_midi_output(frame, packets[count])) ++count;

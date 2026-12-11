@@ -305,6 +305,7 @@ bool TrackProject::assign(TrackId owner, EngineAssignment engine, bool discard) 
     part->plugin_bank = 0;
     for (auto& macro : part->macros) if (macro.source == MacroBinding::Source::Engine) macro = {};
     part->drum_input.fill(0);
+    part->drum_route = {};
     if (part->engine.type == TrackType::Drums) part->voice = VoiceMode::Poly;
     return true;
 }
@@ -421,8 +422,14 @@ bool TrackProject::valid(const LabProject& settings) const {
         for (const auto& macro : part.macros) if (!valid_macro(macro)) return false;
         std::array<bool, 128> used_pitches{};
         const auto* descriptor = lab_descriptor(&settings, t);
+        const auto& route = part.drum_route;
+        if (!lab_port_valid(route.port.data()) || route.channel < 1 || route.channel > 16 ||
+            (part.engine.type != TrackType::Drums && (route.port[0] || route.channel != 1))) return false;
         for (unsigned lane = 0; lane < part.drum_input.size(); ++lane) {
             const int mapped = part.drum_input[lane];
+            const int output = route.notes[lane];
+            if (output && (part.engine.type != TrackType::Drums || lane >= descriptor->voice_count ||
+                           output > 128)) return false;
             if (mapped && (lane >= descriptor->voice_count || mapped > 128)) return false;
             if (lane >= descriptor->voice_count) continue;
             const int pitch = mapped ? mapped - 1 : descriptor->voices[lane].note;

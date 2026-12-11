@@ -93,12 +93,17 @@ bool TrackViewModel::fx_input(app::InputCommand command) {
     }
     if (page_ != Screen::RouteFx || confirming() || naming() || help_ || browsing()) return false;
     if (action == InputAction::PageStep) {
-        fx_page_ = std::clamp(fx_page_ + key, 0, 2);
+        const int next = std::clamp(fx_page_ + key, 0, 2);
+        if (fx_page_ != next) {
+            routing_cc_ = false;
+            routing_notice_.clear();
+        }
+        fx_page_ = next;
         second_pane_ = fx_page_ == 2;
         fx_notice_.clear();
         return true;
     }
-    if (action == InputAction::Unwind && fx_page_ == 2) { show(Screen::Seq); return true; }
+
     if (fx_page_ == 1) return macro_input(command);
     if (fx_page_ != 0) return false;
     if (action == InputAction::Edit) return true;

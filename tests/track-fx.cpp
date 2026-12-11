@@ -170,16 +170,17 @@ static void persistence(const std::filesystem::path& dir) {
     assert(legacy_pattern.point_at(3 * LAB_STEP, AMY_PARAM_PAN, 56));
     const auto legacy_source = dir / "legacy-source.ztrack";
     assert(!track_file_save(legacy_source, legacy_settings, legacy, false));
-    for (int version : {6, 7, 8, 9}) {
+    for (int version : {6, 7, 8, 9, 10}) {
         const auto legacy_path = dir / ("legacy-" + std::to_string(version) + ".ztrack");
         {
             std::ifstream in(legacy_source);
             std::ofstream out(legacy_path);
             std::string line;
-            assert(std::getline(in, line) && line == "ZEROACID TRACKS 10");
+            assert(std::getline(in, line) && line == "ZEROACID TRACKS 11");
             out << "ZEROACID TRACKS " << version << '\n';
             while (std::getline(in, line)) {
-                if (line.rfind("fx_cc ", 0) == 0) continue;
+                if (line.rfind("drum_port ", 0) == 0 || line.rfind("drum_output ", 0) == 0) continue;
+                if (version < 10 && line.rfind("fx_cc ", 0) == 0) continue;
                 if (version < 9 && (line.rfind("fx ", 0) == 0 || line.rfind("macro ", 0) == 0)) continue;
                 if (version < 8 && (line.rfind("capture ", 0) == 0 || line.rfind("timing ", 0) == 0)) continue;
                 if (version < 8 && line.rfind("point ", 0) == 0) {
@@ -196,6 +197,7 @@ static void persistence(const std::filesystem::path& dir) {
         assert(loaded.parts[0].fx_slots == PolyphonicSession::FxChain{});
         assert(loaded.parts[0].macros == (std::array<MacroBinding, LAB_ENCODERS>{}));
         assert(loaded.parts[0].patterns.front().points == legacy_pattern.points);
+        assert(!loaded.parts[LAB_DRUM].drum_route.port[0] && loaded.parts[LAB_DRUM].drum_route.channel == 1);
     }
 }
 
@@ -545,7 +547,7 @@ int main(int argc, char** argv) {
     gate();
     std::cout << "Seven stereo effects, bit-identical bypass, buffer lifetime and 64-block tail gate passed\n";
     persistence(argv[1]);
-    std::cout << "TRACKS 6–10 migration, FX state, asset caps and macro round-trip passed\n";
+    std::cout << "TRACKS 6–11 migration, FX state, asset caps and macro round-trip passed\n";
     session_controls();
     macro_routing(argv[1]);
     std::cout << "Eight macros, encoder seed/switch/undo, MIDI Learn and FX CC persistence passed\n";

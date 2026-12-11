@@ -12,7 +12,8 @@
 
 namespace model {
 namespace {
-constexpr char header[] = "ZEROACID TRACKS 10\n";
+constexpr char header[] = "ZEROACID TRACKS 11\n";
+constexpr char macro_header[] = "ZEROACID TRACKS 10\n";
 constexpr char fx_header[] = "ZEROACID TRACKS 9\n";
 constexpr char expressive_header[] = "ZEROACID TRACKS 8\n";
 constexpr char lv2_header[] = "ZEROACID TRACKS 7\n";
@@ -119,7 +120,7 @@ bool read_fx(Reader& r, TrackPart& part, size_t& asset_bytes, bool macro_cc) {
     return true;
 }
 
-bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool legacy, bool expressive, bool fx, bool macro_cc) {
+bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool legacy, bool expressive, bool fx, bool macro_cc, bool drum_out) {
     Reader r(file);
     int song, loop;
     if (!r.row("timeline") || !r.fields(p.next_pattern, song, loop) || song < 0 || song > 1 || loop < 0 || loop > 1) return false;
@@ -140,6 +141,16 @@ bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool le
         part.use_chain = chain;
         if (expressive && (!r.row("capture") || !r.fields(part.quantized))) return false;
         if (!r.row("drum_input") || !r.midi_map(part.drum_input)) return false;
+        if (drum_out) {
+            std::string port;
+            int channel;
+            auto& route = part.drum_route;
+            if (!r.row("drum_port") || !r.fields(std::quoted(port), channel) ||
+                port.size() >= route.port.size() || port.find('\0') != port.npos || channel < 1 || channel > 16 ||
+                !r.row("drum_output") || !r.midi_map(route.notes)) return false;
+            std::copy(port.begin(), port.end(), route.port.begin());
+            route.channel = channel;
+        }
         if (part.engine.type == TrackType::Plugin) {
             if (!legacy && !read_plugin(r, part, asset_bytes)) return false;
             if (legacy) for (int cc = 0; cc < LAB_MIDI_CCS; ++cc)
@@ -232,6 +243,9 @@ bool write_parts(FILE* file, const LabProject& settings, const TrackProject& p) 
         out << "capture " << part.quantized << '\n';
         out << "drum_input";
         for (auto input : part.drum_input) out << ' ' << int(input);
+        out << "\ndrum_port " << std::quoted(part.drum_route.port.data()) << ' ' << int(part.drum_route.channel);
+        out << "\ndrum_output";
+        for (auto output : part.drum_route.notes) out << ' ' << int(output);
         out << '\n';
         if (part.engine.type == TrackType::Plugin) {
             const auto& state = part.plugin_state;
@@ -288,11 +302,12 @@ const char* track_file_load(const std::filesystem::path& path, LabProject& setti
     TrackProject timeline;
     if (!std::fgets(first, sizeof first, file.get())) return "Empty track project";
     const bool legacy = !std::strcmp(first, legacy_header);
-    const bool macro_cc = !std::strcmp(first, header);
+    const bool drum_out = !std::strcmp(first, header);
+    const bool macro_cc = drum_out || !std::strcmp(first, macro_header);
     const bool fx = macro_cc || !std::strcmp(first, fx_header);
     const bool expressive = fx || !std::strcmp(first, expressive_header);
-    if (!legacy && !expressive && std::strcmp(first, lv2_header)) return "Expected a v6 through v10 track project";
-    if (!lab_read_track_settings(file.get(), &candidate) || !read_parts(file.get(), candidate, timeline, legacy, expressive, fx, macro_cc) ||
+    if (!legacy && !expressive && std::strcmp(first, lv2_header)) return "Expected a v6 through v11 track project";
+    if (!lab_read_track_settings(file.get(), &candidate) || !read_parts(file.get(), candidate, timeline, legacy, expressive, fx, macro_cc, drum_out) ||
         !timeline.valid(candidate)) return "Invalid track project";
     timeline.prepare();
     if (!lab_project_copy(&settings, &candidate)) return "Out of memory";

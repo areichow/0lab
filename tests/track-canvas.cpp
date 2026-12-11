@@ -336,6 +336,44 @@ static void macro_cards(bool dark) {
     assert(frame.at(14, 38) == cyan && frame.at(20, 55) == cyan);
 }
 
+static void routing_cards(bool dark) {
+    viewmodel::TrackView view;
+    auto& route = view.routing;
+    view.screen = model::Screen::Eng;
+    view.type = model::TrackType::Midi;
+    view.pager = "PG 1/1";
+    route.visible = true;
+    route.summary = "CH345:0>CH4 IN:CH4 THRU:OFF";
+    route.cards[0] = {0, "OUT PORT", "CH345:0", 1, 1};
+    route.cards[7] = {7, "CC93", "127", 1, 1};
+    route.focus = 7;
+    const auto border = dark ? 0x2e384bu : 0xcbd5e1u;
+    const auto text = dark ? 0xeef2f7u : 0x1f2225u;
+    Framebuffer frame;
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(6, 37) == border && frame.at(162, 123) == text);
+    assert(frame.at(302, 140) != frame.at(302, 139));
+
+    view.screen = model::Screen::RouteFx;
+    view.type = model::TrackType::Drums;
+    view.pager = "PG 3/3";
+    route.drum_map = true;
+    route.focus = 0;
+    route.pads[0] = {"Kick", 0, 127};
+    route.pads[8] = {"Clap", 39, 1};
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(4, 94) == text && frame.at(4, 40) == border);
+    assert(frame.at(313, 141) == border && frame.at(40, 87) == border);
+    const auto input_focus = frame.pixels;
+    route.output_map = true;
+    screen::draw_tracks(frame, view, dark);
+    for (int row : {119, 130}) {
+        const auto start = row * 320 + 7;
+        assert(!std::equal(input_focus.begin() + start, input_focus.begin() + start + 8 * 320,
+                           frame.pixels.begin() + start));
+    }
+}
+
 int main() {
     chrome(true);
     chrome(false);
@@ -349,5 +387,7 @@ int main() {
     fx_slots(false);
     macro_cards(true);
     macro_cards(false);
+    routing_cards(true);
+    routing_cards(false);
     std::cout << "Both palettes, chrome, three sequencer grids, PAT, AUTO, ENG, FX, HUDs and all four modals passed\n";
 }

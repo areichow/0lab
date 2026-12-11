@@ -22,6 +22,13 @@ void TrackViewModel::show(Screen screen) {
         second_pane_ = false;
     }
     if (screen == page_) return;
+    if (screen != Screen::TimeDrawer && page_ != Screen::TimeDrawer) {
+        routing_card_ = 0;
+        routing_channel_ = ChannelField::Send;
+        routing_cc_ = routing_pads_ = routing_out_ = false;
+        routing_pad_ = 0;
+        routing_notice_.clear();
+    }
     if (screen == Screen::TimeDrawer) time_underlay_ = page_;
     previous_screen_ = page_;
     page_ = screen;
@@ -404,7 +411,7 @@ void TrackViewModel::music(int key) {
 void TrackViewModel::input(app::InputCommand command) {
     if (fx_input(command)) return;
     if (browsing() && (command.action == InputAction::Project || command.action == InputAction::Transport)) return;
-    if (native_eng_input(command)) return;
+    if (routing_input(command) || native_eng_input(command)) return;
     const int key = command.value;
     const char ch = static_cast<char>(key);
     const auto literal = std::string_view(&ch, 1);
@@ -415,7 +422,8 @@ void TrackViewModel::input(app::InputCommand command) {
             dialog_ = {};
             prompt_ = Prompt::None;
             browser_ = Browser::None;
-            fx_notice_ = "PANIC - ALL SOUND OFF";
+            fx_notice_ = routing_notice_ = "PANIC - ALL SOUND OFF";
+            routing_cc_ = false;
             help_ = overdub_ = false;
             app_.with_polyphonic([](auto& s) { s.panic(); });
             app_.set_playing(false);

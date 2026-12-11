@@ -6,7 +6,7 @@
 namespace model {
 void TrackTransport::reconcile(const TrackProject& p, int t, int pitch) {
     auto& gates = gates_[t];
-    if (p.parts[t].voice == VoiceMode::Mono) {
+    if (p.parts[t].voice == VoiceMode::Mono && p.parts[t].engine.type != TrackType::Drums) {
         int next = -1, velocity = 0;
         uint64_t newest = 0;
         for (const auto& source : gates.held) for (int key = 0; key < 128; ++key) {
@@ -28,7 +28,9 @@ void TrackTransport::reconcile(const TrackProject& p, int t, int pitch) {
         if (source[pitch].count) velocity = source[pitch].velocity;
     if (gates.sounding[pitch] == (velocity != 0)) return;
     gates.sounding[pitch] = velocity != 0;
-    send_(context_, velocity ? LAB_ATTACK : LAB_RELEASE, t, pitch, velocity);
+    if (p.parts[t].engine.type == TrackType::Drums) {
+        if (!velocity) send_(context_, LAB_DRUM_MIDI_OFF, t, pitch, 0);
+    } else send_(context_, velocity ? LAB_ATTACK : LAB_RELEASE, t, pitch, velocity);
 }
 
 void TrackTransport::set(const TrackProject& p, int t, Source source, int pitch, int velocity, bool stacked) {
@@ -54,7 +56,7 @@ void TrackTransport::clear(const TrackProject& p, int t, Source source) {
         }
     }
     auto& held = gates.held[source];
-    if (p.parts[t].voice == VoiceMode::Mono) {
+    if (p.parts[t].voice == VoiceMode::Mono && p.parts[t].engine.type != TrackType::Drums) {
         for (auto& key : held) key.count = 0;
         reconcile(p, t, 0);
     } else {
@@ -76,7 +78,17 @@ void TrackTransport::panic(const TrackProject& p) {
     for (int t = 0; t < LAB_TRACKS; ++t) gates_[t] = {};
 }
 
-void TrackTransport::live(const TrackProject& p, int t, Source source, int pitch, int velocity, bool monitor) {
+void TrackTransport::drum_hit(const TrackProject& p, int t, Source source, int pitch, int velocity, bool mirror) {
+    if (velocity) {
+        send_(context_, LAB_ATTACK, t, pitch, velocity);
+        if (mirror && p.parts[t].drum_route.port[0]) {
+            set(p, t, source, pitch, velocity, source == Sequence);
+            send_(context_, LAB_DRUM_MIDI_ON, t, pitch, velocity);
+        }
+    } else set(p, t, source, pitch, 0, source == Sequence);
+}
+
+void TrackTransport::live(const TrackProject& p, int t, Source source, int pitch, int velocity, bool monitor, bool mirror_drums) {
     if (t < 0 || t >= LAB_TRACKS || !p.parts[t].owner) return;
     if (pitch < 0 || pitch > 127 || velocity < 0 || velocity > 127) {
         if (take_slot_ == t && !take_armed_ && source != Sequence) take_full_ = true;
@@ -85,7 +97,7 @@ void TrackTransport::live(const TrackProject& p, int t, Source source, int pitch
     capture(p, t, source, pitch, velocity);
     if (!monitor) return;
     if (p.parts[t].engine.type == TrackType::Drums) {
-        if (velocity) send_(context_, LAB_ATTACK, t, pitch, velocity);
+        drum_hit(p, t, source, pitch, velocity, mirror_drums);
         return;
     }
     auto& gates = gates_[t];
@@ -106,7 +118,7 @@ void TrackTransport::pedal(const TrackProject& p, int t, bool down) {
         if (!gates.midi_down[pitch]) gates.held[Midi][pitch].count = 0;
         if (p.parts[t].voice == VoiceMode::Poly) reconcile(p, t, pitch);
     }
-    if (p.parts[t].voice == VoiceMode::Mono) reconcile(p, t, 0);
+    if (p.parts[t].voice == VoiceMode::Mono && p.parts[t].engine.type != TrackType::Drums) reconcile(p, t, 0);
 }
 
 void TrackTransport::enter(const TrackProject& p, int t, PatternId id, uint64_t origin) {
@@ -273,7 +285,9 @@ void TrackTransport::track_until(TrackProject& p, const LabProject& settings, in
                     gates.sequence_up.reset(e.item);
                     set(p, t, Sequence, e.item, int(e.value), true);
                 }
-            } else if (e.kind == TrackEvent::Attack && audible) send_(context_, LAB_ATTACK, t, e.item, int(e.value));
+            } else if (e.kind == TrackEvent::Release || audible) {
+                drum_hit(p, t, Sequence, e.item, int(e.value), true);
+            }
         }
         const uint64_t next = queued_boundary ? *c.launch_at : c.origin + pattern.duration();
         if (!due(next)) {
@@ -433,6 +447,7 @@ void TrackTransport::refresh(const TrackProject& p, const LabProject& settings, 
     const auto type = p.parts[slot].engine.type;
     auto& gates = gates_[slot];
     const bool rebuild = notes && type != TrackType::Drums;
+    if (notes && type == TrackType::Drums && p.parts[slot].drum_route.port[0]) clear(p, slot, Sequence);
     const bool previous_pedal = gates.sequence_pedal;
     if (rebuild) {
         gates.sequence_up.reset();

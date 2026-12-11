@@ -79,6 +79,9 @@ private:
         instrument::InternalFxId internal_id = instrument::InternalFxId::None;
         std::string uri;
     };
+    bool routing_input(app::InputCommand);
+    void routing_view(TrackView&, model::PolyphonicSession&, int) const;
+    void show_routing(bool pads);
     bool fx_input(app::InputCommand);
     void fx_view(TrackView&, const model::PolyphonicSession&, int track) const;
     void fx_softkey(model::PolyphonicSession&, int track, int key);
@@ -93,6 +96,11 @@ private:
     model::TrackId macro_owner_ = 0;
     std::vector<model::MacroBinding> macro_choices_;
     void load_fx(FxTarget, instrument::FxSlotConfig);
+    enum class ChannelField { Send, Receive, Thru };
+    ChannelField routing_channel_ = ChannelField::Send;
+    int routing_card_ = 0, routing_pad_ = 0;
+    bool routing_pads_ = false, routing_cc_ = false, routing_out_ = false;
+    std::string routing_notice_;
     int fx_page_ = 0, fx_slot_ = 0, fx_parameter_ = 0, fx_destination_ = -1;
     bool fx_parameter_focus_ = false;
     FxTarget fx_target_;

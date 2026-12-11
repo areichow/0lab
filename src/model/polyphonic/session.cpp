@@ -112,6 +112,13 @@ void PolyphonicSession::track_output(void* context, LabSound event, int t, int i
         if (event == LAB_CC) plugin->cc(item, velocity);
         return;
     }
+    if (event == LAB_DRUM_MIDI_ON || event == LAB_DRUM_MIDI_OFF) {
+        const int lane = instrument_voice(&self.descriptor(t), item);
+        if (lane >= 0 && (event == LAB_DRUM_MIDI_OFF ||
+                          !(self.seq.project.tracks[t].lane_mutes & (1u << drum_lane(item)))))
+            self.drum_midi_event(t, lane, velocity);
+        return;
+    }
     if (event == LAB_ATTACK) {
         const auto& track = self.seq.project.tracks[t];
         if (track.kind == TRACK_DRUM) {
@@ -205,10 +212,7 @@ void PolyphonicSession::parameters(int t, int step) {
     cursor.automation_dirty = false;
     if (track.engine == ENGINE_MIDI) {
         const auto channel = track.send_channel - 1;
-        if (track.program && sent_program_[t] != track.program) {
-            midi_output(track.output, track.id, frame_, 0xc0 | channel, track.program - 1);
-            sent_program_[t] = track.program;
-        }
+        if (sent_program_[t] != track.program) send_program(t);
         const int external_step = lab_sequence_audible(&seq.project, t) ? step : -1;
         evaluate(pattern.levels[t], seq.project.synth_base[t], LAB_MIDI_CCS, external_step);
         for (int i = 0; i < LAB_MIDI_CCS; ++i) {
@@ -1249,6 +1253,7 @@ bool PolyphonicSession::change_track_type(int slot, EngineId engine, bool discar
     }
     if (track_type(t) == track_type(old) && t.kind == TRACK_DRUM) {
         changed.parts[slot].drum_input.fill(0);
+        changed.parts[slot].drum_route.notes.fill(0);
         // Native parameter indices cannot be translated between different kits.
         auto& part = changed.parts[slot];
         const auto engine_point = [](const TrackPoint& point) { return point.parameter < track_fx_base; };
@@ -1333,6 +1338,13 @@ void PolyphonicSession::panic() {
         track_transport.cancel_take();
         track_write_count_ = 0;
         for (auto& plugin : plugins_) if (plugin.instance) plugin.instance->all_notes_off();
+        for (int t = 0; t < LAB_TRACKS; ++t) {
+            const auto& route = tracks->parts[t].drum_route;
+            if (!route.port[0]) continue;
+            const int status = 0xb0 | (route.channel - 1);
+            midi_output(route.port.data(), seq.project.tracks[t].id, frame_, status, 123, 0);
+            midi_output(route.port.data(), seq.project.tracks[t].id, frame_, status, 120, 0);
+        }
     }
     clear_live();
     write_automation_ = false;
@@ -1343,6 +1355,7 @@ void PolyphonicSession::panic() {
     lab_midi_disconnect(&seq, &parser_);
     for (int t = 0; t < LAB_TRACKS; ++t) lab_panic_track(&seq, t);
     read_ = write_;
+    drum_input_held_ = {};
     midi_excluded_tracks_ = 0;
     midi_explicit_status_ = false;
     recover_ = false;
@@ -1386,7 +1399,8 @@ void PolyphonicSession::enable_midi() {
 void PolyphonicSession::change_channel(int track, int channel) {
     auto& current = seq.project.tracks[track].channel;
     const auto old = current;
-    if (channel == old) return;
+    parameter_status_ = "";
+    if (channel == old || channel < 1 || channel > 16) return;
     for (int t = 0; t < LAB_TRACKS; ++t)
         if (t != track && seq.project.tracks[t].id && seq.project.tracks[t].channel == channel) {
             parameter_status_ = "Receive channel already assigned";
@@ -1398,8 +1412,10 @@ void PolyphonicSession::change_channel(int track, int channel) {
         parameter_status_ = "Channel conflicts with a CC assignment";
         return;
     }
-    if (tracks) track_transport.release_track_source(*tracks, track, TrackTransport::Midi);
-    else lab_release_source(&seq, track, LAB_MIDI);
+    if (tracks) {
+        track_transport.release_track_source(*tracks, track, TrackTransport::Midi);
+        drum_input_held_[track].fill(0);
+    } else lab_release_source(&seq, track, LAB_MIDI);
     ++seq.revision;
 }
 
@@ -1429,6 +1445,7 @@ void PolyphonicSession::release_keyboard() { queue({Event::KeyboardLost, 0, 0, 0
 
 void PolyphonicSession::track_disconnect() {
     track_transport.release(*tracks, TrackTransport::Midi);
+    drum_input_held_ = {};
     parser_ = {};
     midi_excluded_tracks_ = 0;
     midi_explicit_status_ = false;
@@ -1462,25 +1479,39 @@ void PolyphonicSession::track_midi_byte(uint8_t byte, uint32_t excluded_tracks) 
         }
         if (kind == 0x90 || kind == 0x80) {
             int pitch = message.first;
+            const int velocity = kind == 0x90 ? message.second : 0;
+            bool mirror = true;
             if (track.kind == TRACK_DRUM) {
-                const auto& descriptor = *lab_descriptor(&seq.project, t);
-                const auto& part = tracks->parts[t];
-                pitch = -1;
-                for (unsigned lane = 0; lane < descriptor.voice_count; ++lane) {
-                    const int mapped = part.drum_input[lane];
-                    if (message.first == (mapped ? mapped - 1 : descriptor.voices[lane].note)) {
-                        pitch = descriptor.voices[lane].note;
-                        break;
-                    }
+                const auto& descriptor = this->descriptor(t);
+                auto& input_notes = drum_input_held_[t];
+                auto& held = input_notes[message.first];
+                mirror = std::strcmp(midi_destination(t), midi_input_port_.data()) != 0;
+                const auto still_held = [&](int note) {
+                    return std::find(input_notes.begin(), input_notes.end(), note + 1) != input_notes.end();
+                };
+                if (!velocity) {
+                    if (!held) continue;
+                    pitch = std::exchange(held, 0) - 1;
+                    if (still_held(pitch)) continue;
+                } else {
+                    pitch = -1;
+                    for (unsigned lane = 0; lane < descriptor.voice_count; ++lane)
+                        if (message.first == drum_input_note(t, lane)) {
+                            pitch = descriptor.voices[lane].note;
+                            break;
+                        }
+                    if (pitch < 0) continue;
+                    const int previous = std::exchange(held, pitch + 1) - 1;
+                    if (previous >= 0 && previous != pitch && !still_held(previous))
+                        track_transport.live(*tracks, t, TrackTransport::Midi, previous, 0);
                 }
-                if (pitch < 0) continue;
             }
-            track_transport.live(*tracks, t, TrackTransport::Midi, pitch,
-                                 kind == 0x90 ? message.second : 0, monitor);
+            track_transport.live(*tracks, t, TrackTransport::Midi, pitch, velocity, monitor, mirror);
         } else if (kind == 0xb0 && message.first == 64) {
             track_transport.pedal(*tracks, t, message.second >= 64);
         } else if (kind == 0xb0 && message.first >= 120 && message.first <= 123) {
             track_transport.release_track_source(*tracks, t, TrackTransport::Midi);
+            drum_input_held_[t].fill(0);
         }
     }
 }
@@ -1560,9 +1591,14 @@ void PolyphonicSession::reset_midi_output(const char* port) {
         auto& event = midi_output_queue_[i % midi_output_queue_.size()];
         if (!std::strcmp(port, event.port.data())) event.size = 0;
     }
-    for (int t = 0; t < LAB_TRACKS; ++t)
-        if (seq.project.tracks[t].engine == ENGINE_MIDI && !std::strcmp(port, seq.project.tracks[t].output))
-            reset_external_parameters(t);
+    for (int t = 0; t < LAB_TRACKS; ++t) {
+        if (std::strcmp(port, midi_destination(t))) continue;
+        if (seq.project.tracks[t].engine == ENGINE_MIDI) reset_external_parameters(t);
+        else {
+            drum_output_held_[t].fill(0);
+            output_notes_[t].reset();
+        }
+    }
 }
 
 void PolyphonicSession::reset_external_parameters(int t) {
@@ -1579,7 +1615,8 @@ void PolyphonicSession::refresh_midi_monitor(int t) {
 
 bool PolyphonicSession::change_output(int t, const char* port, int channel, bool monitor) {
     auto& track = seq.project.tracks[t];
-    if (track.engine != ENGINE_MIDI || std::strlen(port) >= sizeof track.output) return false;
+    if (track.engine != ENGINE_MIDI || std::strlen(port) >= sizeof track.output ||
+        channel < 1 || channel > 16) return false;
     const auto old = track;
     LabTrack proposed = track;
     std::strcpy(proposed.output, port);
@@ -1589,18 +1626,22 @@ bool PolyphonicSession::change_output(int t, const char* port, int channel, bool
     const bool valid = lab_output_valid(&seq.project, t);
     track = old;
     if (!valid) return false;
-    if (std::strcmp(old.output, proposed.output) || old.send_channel != channel) {
+    const bool destination_changed = std::strcmp(old.output, proposed.output) || old.send_channel != channel;
+    if (!destination_changed && old.monitor == monitor) return true;
+    if (destination_changed) {
         if (tracks) {
             track_transport.silence(*tracks, t);
             track_transport.release_track_source(*tracks, t, TrackTransport::Midi);
             track_transport.release_track_source(*tracks, t, TrackTransport::Keyboard);
         }
         lab_panic_track(&seq, t);
+    } else if (!monitor) {
+        if (tracks) track_transport.release_track_source(*tracks, t, TrackTransport::Midi);
+        else lab_release_source(&seq, t, LAB_MIDI);
     }
-    else if (old.monitor != monitor) lab_release_source(&seq, t, LAB_MIDI);
     track = proposed;
     refresh_midi_monitor(t);
-    reset_external_parameters(t);
+    if (destination_changed) reset_external_parameters(t);
     ++seq.revision;
     return true;
 }
@@ -1610,48 +1651,175 @@ bool PolyphonicSession::change_output_cc(int t, int index, int delta) {
     if (index < 0 || index >= LAB_MIDI_CCS || track.engine != ENGINE_MIDI || !delta) return false;
     auto& cc = track.send_cc[index];
     const int before = cc;
-    do cc = (cc + delta + 120) % 120; while (!lab_output_valid(&seq.project, t));
+    int candidate = (before + delta % 120 + 120) % 120;
+    const int direction = delta < 0 ? -1 : 1;
+    for (int attempts = 0; attempts < 120; ++attempts) {
+        cc = candidate;
+        if (lab_output_valid(&seq.project, t)) break;
+        cc = before;
+        candidate = (candidate + direction + 120) % 120;
+    }
     if (before == cc) return false;
     reset_external_parameters(t);
     ++seq.revision;
     return true;
 }
 
-void PolyphonicSession::change_program(int track, int program) {
-    seq.project.tracks[track].program = lab_clamp(program, 0, 128);
-    reset_external_parameters(track);
+void PolyphonicSession::change_program(int t, int program) {
+    auto& track = seq.project.tracks[t];
+    program = lab_clamp(program, 0, 128);
+    if (track.engine != ENGINE_MIDI || track.program == program) return;
+    track.program = program;
+    parameters_[t].step = -2;
+    sent_program_[t] = -1;
     ++seq.revision;
+}
+
+bool PolyphonicSession::send_program(int t) {
+    const auto& track = seq.project.tracks[t];
+    if (track.engine != ENGINE_MIDI || !track.output[0] || !track.program) return false;
+    midi_output(track.output, track.id, frame_, 0xc0 | (track.send_channel - 1), track.program - 1);
+    sent_program_[t] = track.program;
+    return true;
+}
+
+int PolyphonicSession::drum_input_note(int t, int lane) const {
+    const int mapped = tracks->parts[t].drum_input[lane];
+    return mapped ? mapped - 1 : descriptor(t).voices[lane].note;
+}
+
+bool PolyphonicSession::change_drum_input(int t, int lane, int pitch) {
+    if (!tracks || tracks->parts[t].engine.type != TrackType::Drums || lane < 0 ||
+        lane >= descriptor(t).voice_count || pitch < 0 || pitch > 127) return false;
+    for (int other = 0; other < descriptor(t).voice_count; ++other)
+        if (other != lane && drum_input_note(t, other) == pitch) return false;
+    auto& mapped = tracks->parts[t].drum_input[lane];
+    const auto next = pitch == descriptor(t).voices[lane].note ? 0 : pitch + 1;
+    if (mapped != next) {
+        mapped = next;
+        ++seq.revision;
+    }
+    return true;
+}
+
+int PolyphonicSession::drum_output_note(int t, int lane) const {
+    const int mapped = tracks->parts[t].drum_route.notes[lane];
+    return mapped ? mapped - 1 : descriptor(t).voices[lane].note;
+}
+
+bool PolyphonicSession::change_drum_output_note(int t, int lane, int pitch) {
+    if (!tracks || tracks->parts[t].engine.type != TrackType::Drums || lane < 0 ||
+        lane >= descriptor(t).voice_count || pitch < 0 || pitch > 127) return false;
+    auto& mapped = tracks->parts[t].drum_route.notes[lane];
+    const auto next = pitch == descriptor(t).voices[lane].note ? 0 : pitch + 1;
+    if (mapped != next) {
+        mapped = next;
+        ++seq.revision;
+    }
+    return true;
+}
+
+bool PolyphonicSession::change_drum_destination(int t, const char* port, int channel) {
+    if (!tracks || tracks->parts[t].engine.type != TrackType::Drums ||
+        std::strlen(port) >= LAB_MIDI_PORT || channel < 1 || channel > 16) return false;
+    auto& route = tracks->parts[t].drum_route;
+    std::array<char, LAB_MIDI_PORT> destination{};
+    std::strcpy(destination.data(), port);
+    if (!lab_port_valid(destination.data())) return false;
+    if (route.port == destination && route.channel == channel) return true;
+    for (int lane = 0; lane < DRUM_LANES; ++lane) drum_midi_event(t, lane, 0);
+    route.port = destination;
+    route.channel = channel;
+    ++seq.revision;
+    return true;
+}
+
+const char* PolyphonicSession::midi_destination(int t) const {
+    const auto& track = seq.project.tracks[t];
+    if (track.engine == ENGINE_MIDI) return track.output;
+    if (tracks && tracks->parts[t].engine.type == TrackType::Drums)
+        return tracks->parts[t].drum_route.port.data();
+    return "";
+}
+
+int PolyphonicSession::midi_send_channel(int t) const {
+    if (seq.project.tracks[t].engine == ENGINE_MIDI) return seq.project.tracks[t].send_channel;
+    return tracks ? tracks->parts[t].drum_route.channel : 1;
+}
+
+bool PolyphonicSession::shares_midi_destination(int t, int other) const {
+    const auto* port = midi_destination(t);
+    return other != t && port[0] && midi_send_channel(other) == midi_send_channel(t) &&
+        !std::strcmp(midi_destination(other), port);
+}
+
+bool PolyphonicSession::other_midi_owner(int t, int pitch) const {
+    for (int other = 0; other < LAB_TRACKS; ++other)
+        if (output_notes_[other][pitch] && shares_midi_destination(t, other)) return true;
+    return false;
+}
+
+void PolyphonicSession::drum_midi_event(int t, int lane, int velocity) {
+    auto& held = drum_output_held_[t];
+    const auto* port = midi_destination(t);
+    const int channel = midi_send_channel(t) - 1;
+    const auto owner = seq.project.tracks[t].id;
+    if (velocity && port[0]) {
+        if (!held[lane]) held[lane] = drum_output_note(t, lane) + 1;
+        const int note = held[lane] - 1;
+        if (!other_midi_owner(t, note)) {
+            // A repeated drum strike retriggers the wire note. The final release
+            // still belongs to the last source holding any lane mapped to it.
+            if (output_notes_[t][note]) midi_output(port, owner, frame_, 0x80 | channel, note, 0);
+            midi_output(port, owner, frame_, 0x90 | channel, note, velocity);
+        }
+        output_notes_[t].set(note);
+    } else if (held[lane]) {
+        const int key = std::exchange(held[lane], 0);
+        if (std::find(held.begin(), held.end(), key) != held.end()) return;
+        const int note = key - 1;
+        output_notes_[t].reset(note);
+        if (!other_midi_owner(t, note)) midi_output(port, owner, frame_, 0x80 | channel, note, 0);
+    }
+}
+
+bool PolyphonicSession::change_sync(const char* port, int mode) {
+    if (mode < 0 || mode > 2) return false;
+    char destination[LAB_MIDI_PORT]{};
+    if (mode) {
+        if (!port[0] || std::strlen(port) >= sizeof destination) return false;
+        std::strcpy(destination, port);
+        if (!lab_port_valid(destination)) return false;
+    }
+    auto& project = seq.project;
+    if (project.sync_mode == mode && !std::strcmp(project.sync_output, destination)) return false;
+    if (playing()) transport_output(this, false, -1);
+    project.sync_mode = mode;
+    std::strcpy(project.sync_output, destination);
+    if (playing()) transport_output(this, true, seq.position >= LAB_STEP ? 1 : -1);
+    ++seq.revision;
+    return true;
 }
 
 void PolyphonicSession::external_event(LabSound event, int t, int item, int velocity) {
     const auto& track = seq.project.tracks[t];
     const auto channel = track.send_channel - 1;
-    const auto shares_destination = [&](int other) {
-        const auto& candidate = seq.project.tracks[other];
-        return other != t && track.output[0] && candidate.id && candidate.engine == ENGINE_MIDI &&
-               candidate.send_channel == track.send_channel && !std::strcmp(candidate.output, track.output);
-    };
-    const auto other_owns = [&](int pitch) {
-        for (int other = 0; other < LAB_TRACKS; ++other)
-            if (output_notes_[other][pitch] && shares_destination(other)) return true;
-        return false;
-    };
     switch (event) {
     case LAB_ATTACK:
         parameters(t, tracks ? track_transport.cursor(t).step : lab_playing_step(&seq, t));
         activity_until_[t] = frame_ + 6615;
         output_notes_[t][item] = true;
-        if (!other_owns(item)) midi_output(track.output, track.id, frame_, 0x90 | channel, item, velocity);
+        if (!other_midi_owner(t, item)) midi_output(track.output, track.id, frame_, 0x90 | channel, item, velocity);
         break;
     case LAB_RELEASE:
         output_notes_[t][item] = false;
-        if (!other_owns(item)) midi_output(track.output, track.id, frame_, 0x80 | channel, item, 0);
+        if (!other_midi_owner(t, item)) midi_output(track.output, track.id, frame_, 0x80 | channel, item, 0);
         break;
     case LAB_PANIC:
         // The sequencer has already released this track's sources. A channel-wide
         // panic would cut off notes still owned by another track.
         for (int other = 0; other < LAB_TRACKS; ++other)
-            if (shares_destination(other)) return;
+            if (shares_midi_destination(t, other)) return;
         for (unsigned i = midi_output_read_; i != midi_output_write_; ++i) {
             auto& packet = midi_output_queue_[i % midi_output_queue_.size()];
             if (packet.track == track.id && (packet.bytes[0] & 0xf0) == 0x90) packet.size = 0;

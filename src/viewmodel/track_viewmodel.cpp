@@ -203,6 +203,11 @@ void TrackViewModel::select(const LabProject& p, int slot) {
         fx_notice_.clear();
         close_fx_overlay();
     }
+    routing_channel_ = ChannelField::Send;
+    routing_card_ = routing_pad_ = 0;
+    routing_cc_ = routing_out_ = false;
+    routing_notice_.clear();
+    if (p.tracks[slot].kind != TRACK_DRUM) routing_pads_ = false;
     selected_ = p.tracks[slot].id;
     engine_focus_ = {};
     plugin_group_.clear();
@@ -233,6 +238,7 @@ void TrackViewModel::install(LabProject& settings, TrackProject p, std::string n
     browser_ = Browser::None;
     close_fx_overlay();
     fx_page_ = fx_slot_ = fx_parameter_ = 0;
+    routing_pads_ = false;
     fx_parameter_focus_ = false;
     fx_notice_.clear();
     name_ = std::move(name);
@@ -975,27 +981,9 @@ void TrackViewModel::action(std::string_view key, bool shift) {
                 if (!confirmed_) destructive("Replace track instrument", track.name, "Incompatible notes or points removed");
                 else status_ = "Track type change unavailable";
             }
-        } else if (key == "f" || key == "previous_field") field_ = wrap(field_ + (key == "f" ? 1 : -1), s.is_plugin(slot) ? 1 : track.engine == ENGINE_MIDI ? 9 : 5);
+        } else if (key == "f" || key == "previous_field") field_ = wrap(field_ + (key == "f" ? 1 : -1), s.is_plugin(slot) ? 1 : 5);
         else if (delta) {
-            if (s.is_plugin(slot)) { receive(); }
-            else if (track.engine == ENGINE_MIDI) {
-                if (field_ == 0) receive();
-                else if (field_ == 1) s.change_output(slot, track.output, wrap(track.send_channel - 1 + delta, 16) + 1, false);
-                else if (field_ == 2) {
-                    auto ports = app_.external_status().midi_ports;
-                    ports.insert(ports.begin(), "");
-                    const auto pos = std::find(ports.begin(), ports.end(), track.output);
-                    s.change_output(slot, ports[wrap(int(pos - ports.begin()) + delta, ports.size())].c_str(), track.send_channel, false);
-                } else if (field_ == 3) s.change_program(slot, track.program + delta);
-                else if (field_ == 4) {
-                    const int mode = wrap(settings.sync_mode + delta, 3);
-                    if (!mode || track.output[0]) {
-                        settings.sync_mode = mode;
-                        std::snprintf(settings.sync_output, LAB_MIDI_PORT, "%s", mode ? track.output : "");
-                        dirty();
-                    } else status_ = "Select an output first";
-                } else s.change_output_cc(slot, field_ - 5, delta);
-            } else if (field_ == 0) receive();
+            if (s.is_plugin(slot) || field_ == 0) receive();
             else if (field_ == 1) lab_level(&s.seq, slot, lab_clamp(track.level + delta * 5, 0, 100));
             else if (field_ == 2) { track.pan = lab_clamp(track.pan + delta * 5, -50, 50); dirty(); }
             else if (track.engine == ENGINE_AMY && field_ == 3) {
@@ -1200,8 +1188,9 @@ TrackView TrackViewModel::snapshot() {
                       "Shift KEYB    Alt PERF", "Ctrl+Esc panic    Hold Esc to quit", "Esc returns"};
             return;
         }
-        if (v.screen == Screen::Eng && (v.type == TrackType::Synth || v.type == TrackType::Drums || v.type == TrackType::Plugin)) {
-            engine_view(v, s, slot);
+        if (v.screen == Screen::Eng) {
+            if (v.type == TrackType::Midi) routing_view(v, s, slot);
+            else engine_view(v, s, slot);
             return;
         }
         switch (v.screen) {
@@ -1252,7 +1241,8 @@ TrackView TrackViewModel::snapshot() {
             case Screen::RouteFx: {
                 if (fx_page_ == 0) { fx_view(v, s, slot); break; }
                 if (fx_page_ == 1) { macro_view(v, s, slot); break; }
-                [[fallthrough]];
+                routing_view(v, s, slot);
+                break;
             }
             default: {
                 const auto& d = s.descriptor(slot);
@@ -1272,19 +1262,10 @@ TrackView TrackViewModel::snapshot() {
                     }
                     break;
                 }
-                if (part.engine.type == TrackType::Midi) {
-                    const std::string info[] = {"Receive " + std::to_string(track.channel), "Send " + std::to_string(track.send_channel),
-                        track.output[0] ? track.output : "Output off", "Program " + std::to_string(track.program)};
-                    if (field_ < 4) v.rows[3] = info[field_];
-                    else if (field_ == 4) v.rows[3] = std::string("Sync ") + (settings.sync_mode == 2 ? "Clock + transport" :
-                        settings.sync_mode == 1 ? "Clock" : "Off");
-                    else v.rows[3] = "CC " + std::to_string(field_ - 4) + " = " + std::to_string(track.send_cc[field_ - 5]);
-                } else {
-                    const auto* patch = track.kind == TRACK_DRUM ? nullptr : lab_patch(track.patch);
-                    const std::string info[] = {"Receive channel " + std::to_string(track.channel), "Level " + std::to_string(track.level),
-                        "Pan " + std::to_string(track.pan), "Voices " + std::to_string(track.voices), patch ? patch->name : d.name};
-                    v.rows[3] = info[field_ % 5];
-                }
+                const auto* patch = track.kind == TRACK_DRUM ? nullptr : lab_patch(track.patch);
+                const std::string info[] = {"Receive channel " + std::to_string(track.channel), "Level " + std::to_string(track.level),
+                    "Pan " + std::to_string(track.pan), "Voices " + std::to_string(track.voices), patch ? patch->name : d.name};
+                v.rows[3] = info[field_ % 5];
                 v.rows[4] = "F/X field   K/B/N/M value";
                 if (v.screen != Screen::RouteFx) {
                     v.rows[5] = "P add LV2  B assign LV2  X type";

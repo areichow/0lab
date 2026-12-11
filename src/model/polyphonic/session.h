@@ -103,6 +103,14 @@ public:
     bool change_output(int track, const char* port, int channel, bool monitor);
     bool change_output_cc(int track, int index, int delta);
     void change_program(int track, int program);
+    bool send_program(int track);
+    int drum_input_note(int track, int lane) const;
+    bool change_drum_input(int track, int lane, int pitch);
+    int drum_output_note(int track, int lane) const;
+    bool change_drum_output_note(int track, int lane, int pitch);
+    bool change_drum_destination(int track, const char* port, int channel);
+    const char* midi_destination(int track) const;
+    bool change_sync(const char* port, int mode);
     void disconnect_midi();
     void enable_midi();
     int parameter_value(int track, int index) const;
@@ -174,6 +182,10 @@ private:
     void midi_output(const char* port, uint32_t track, uint64_t frame,
                      uint8_t status, uint8_t a = 0, uint8_t b = 0);
     void external_event(LabSound, int track, int item, int velocity);
+    void drum_midi_event(int track, int lane, int velocity);
+    int midi_send_channel(int track) const;
+    bool shares_midi_destination(int track, int other) const;
+    bool other_midi_owner(int track, int pitch) const;
     void reset_external_parameters(int track);
     void refresh_midi_monitor(int track);
     static void midi_cc(void*, int channel, int cc, int value);
@@ -240,6 +252,9 @@ private:
     std::array<GrooveMidiPacket, 2048> midi_output_queue_{};
     unsigned midi_output_read_ = 0, midi_output_write_ = 0, midi_output_overflows_ = 0;
     std::array<std::bitset<128>, LAB_TRACKS> output_notes_{};
+    // MIDI releases use the original kit pitch on input and original wire pitch on output.
+    std::array<std::array<uint8_t, 128>, LAB_TRACKS> drum_input_held_{};
+    std::array<std::array<uint8_t, DRUM_LANES>, LAB_TRACKS> drum_output_held_{};
     std::array<int, LAB_TRACKS> sent_program_{};
     std::array<std::array<int, LAB_MIDI_CCS>, LAB_TRACKS> sent_cc_{};
     int16_t block_[2 * PHRASE_BLOCK]{};

@@ -479,6 +479,48 @@ static void verify_pan_and_voice_ownership() {
     std::puts("AMY channel isolation and per-track voice stealing passed");
 }
 
+static void verify_drum_route() {
+    using namespace model;
+    auto session = std::make_unique<PolyphonicSession>(std::make_unique<Probe>());
+    auto settings = std::make_unique<LabProject>();
+    lab_project_init(settings.get());
+    settings->midi = 1;
+    auto project = track_project_blank(*settings);
+    assert(session->prepare() && session->install_tracks(*settings, std::move(project)));
+    constexpr int drum = LAB_DRUM;
+    assert(session->change_drum_input(drum, 0, 127));
+    assert(!session->change_drum_input(drum, 1, 127));
+    assert(session->change_drum_output_note(drum, 0, 0));
+    assert(session->change_drum_destination(drum, "DrumTest:0", 16));
+    const auto channel = session->seq.project.tracks[drum].channel - 1;
+    const auto message = [&](int status, int pitch, int value) {
+        uint8_t bytes[]{uint8_t(status | channel), uint8_t(pitch), uint8_t(value)};
+        session->midi(bytes, sizeof bytes, "DrumInput:0");
+        int16_t pcm[PHRASE_BLOCK];
+        session->render(pcm, PHRASE_BLOCK);
+    };
+    GrooveMidiPacket packet;
+    const auto expect = [&](uint8_t status, int pitch, int velocity) {
+        assert(session->pop_midi_output(100000, packet));
+        assert(packet.port.data() == std::string_view("DrumTest:0") &&
+               packet.bytes == (std::array<uint8_t, 3>{status, uint8_t(pitch), uint8_t(velocity)}));
+    };
+
+    message(0x90, 127, 100);
+    expect(0x9f, 0, 100);
+    assert(session->change_drum_input(drum, 0, 0) && session->change_drum_output_note(drum, 0, 127));
+    message(0x80, 127, 0);
+    expect(0x8f, 0, 0);
+    message(0x90, 0, 98);
+    expect(0x9f, 127, 98);
+    assert(session->change_drum_destination(drum, "DrumTest:1", 1));
+    expect(0x8f, 127, 0);
+    message(0x90, 0, 0);
+    assert(!session->pop_midi_output(100000, packet));
+    assert(session->tracks->valid(session->seq.project));
+    std::puts("Drum route boundaries, ambiguous input rejection and held note release passed");
+}
+
 static void verify_external_scheduler(const char* directory) {
     auto session = std::make_unique<model::PolyphonicSession>(std::make_unique<Probe>());
     assert(session->prepare());
@@ -953,6 +995,7 @@ int main(int argc, char** argv) {
     assert(argc == 2);
     verify_track_collection(argv[1]);
     verify_external_scheduler(argv[1]);
+    verify_drum_route();
     verify_pan_and_voice_ownership();
     verify_stereo();
     verify_bank();
