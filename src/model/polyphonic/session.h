@@ -76,7 +76,7 @@ public:
     bool start_track_at(int slot, PatternId, int step);
     void toggle_transport();
     bool song_ready() const;
-    bool change_track_type(int slot, EngineId, bool discard, const std::string& uri = {});
+    bool change_track_type(int slot, EngineId, bool discard, const std::string& uri = {}, int patch = -1);
     bool rename_track(TrackId, const std::string&);
     bool move_track(TrackId, int delta);
     bool set_voice_mode(TrackId, VoiceMode);

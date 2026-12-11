@@ -72,7 +72,7 @@ private:
     void native_picker_action(int key);
     void native_picker_view(TrackView&);
     void engine_view(TrackView&, const model::PolyphonicSession&, int slot) const;
-    void replace_native(model::TrackId, EngineId previous, int old_patch, EngineId, int patch);
+    void replace_native(model::TrackId, EngineId previous, int old_patch, const std::string& previous_uri, EngineId, int patch);
     struct FxTarget {
         model::TrackId owner = 0;
         int slot = 0;

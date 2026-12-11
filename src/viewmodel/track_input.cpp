@@ -113,6 +113,12 @@ void TrackViewModel::steer(int key) {
         native_picker_action(key);
         return;
     }
+    if (browser_ == Browser::Assign && page_ == Screen::Eng && key == '\b') {
+        native_picker_track_ = selected_;
+        native_choice_ = 0;
+        browser_ = Browser::NativeEngine;
+        return;
+    }
     if (browsing()) {
         browser_action(key == 'f' ? "a" : key == 'x' ? "d" :
                        key == '\n' ? "enter" : key == 'z' || key == 'c' ? "f" : "", false);
@@ -417,6 +423,11 @@ void TrackViewModel::input(app::InputCommand command) {
 
 void TrackViewModel::dispatch_input(app::InputCommand command) {
     if (fx_input(command)) return;
+    if (command.action == InputAction::Transport && page_ == Screen::Eng && !confirming() &&
+        (browser_ == Browser::Assign || browser_ == Browser::NativeEngine || browser_ == Browser::NativeVoice)) {
+        app_.toggle_playback();
+        return;
+    }
     if (browsing() && (command.action == InputAction::Project || command.action == InputAction::Transport)) return;
     if (routing_input(command) || native_eng_input(command)) return;
     const int key = command.value;

@@ -1094,10 +1094,11 @@ TrackView TrackViewModel::snapshot() {
     }
     if (browsing() && browser_ != Browser::Fx && browser_ != Browser::Macro && !confirming()) {
         const auto& list = instrument::lv2_instruments();
+        const bool eng_picker = browser_ == Browser::Assign && page_ == Screen::Eng;
         v.title = browser_ == Browser::Add ? "Add LV2 track" : "Assign LV2 instrument";
         if (list.empty()) {
             v.rows[2] = "No installed LV2 instruments";
-            v.rows[6] = "Esc returns";
+            v.rows[6] = eng_picker ? "Bksp engines   Space play/stop" : "Esc returns";
             return v;
         }
         const auto& item = list[plugin_index_];
@@ -1110,7 +1111,7 @@ TrackView TrackViewModel::snapshot() {
         v.rows[5] = "F/X browse  Z/C scroll details";
         if (browser_ == Browser::Add) v.rows[5] = std::string(new_quantized_ ? "Quantized" : "Unquantized") +
             "  Ctrl+Shift+G capture  F/X browse";
-        v.rows[6] = "Enter select   Esc returns";
+        v.rows[6] = eng_picker ? "Enter select   Bksp engines   Space play/stop" : "Enter select   Esc returns";
         return v;
     }
     app_.with_polyphonic([&](auto& s) {

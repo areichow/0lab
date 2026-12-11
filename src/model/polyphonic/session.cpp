@@ -1242,7 +1242,7 @@ bool PolyphonicSession::set_voice_mode(TrackId id, VoiceMode mode) {
     return true;
 }
 
-bool PolyphonicSession::change_track_type(int slot, EngineId engine, bool discard, const std::string& uri) {
+bool PolyphonicSession::change_track_type(int slot, EngineId engine, bool discard, const std::string& uri, int patch) {
     const auto* descriptor = instrument_descriptor(engine);
     if (!tracks || playing() || track_transport.pending_take() || track_transport.taking() || sample_pending() || !descriptor ||
         slot < 0 || slot >= LAB_TRACKS || !seq.project.tracks[slot].id) return false;
@@ -1262,7 +1262,7 @@ bool PolyphonicSession::change_track_type(int slot, EngineId engine, bool discar
     t.solo = old.solo;
     t.engine = engine;
     t.kind = descriptor->kind;
-    t.patch = descriptor->patches[0].id;
+    t.patch = patch < 0 ? descriptor->patches[0].id : patch;
     std::fill_n(settings->synth_base[slot], AMY_PARAMS, 0);
     settings->synth_controls[slot] = {};
     if (engine == ENGINE_AMY) t.voices = 1;

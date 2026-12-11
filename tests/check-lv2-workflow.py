@@ -102,6 +102,42 @@ def instrument_workflow(trial, root, midi, index, uri):
         trial.keys("ctrl+s")
         trial.wait(lambda: "Tracks Saved LV2ENG" in trial.log.read_text(), "LV2 resave")
         assert project.read_bytes() == saved
+        # Both ENG pickers own input while Space still controls playback.
+        trial.keys("e", "space", "5", "x", "return", "space", "escape")
+        trial.keys("space", "4", "backspace", "x", "return", "return")
+        screenshot(trial, "native-replacement-blocked-while-playing")
+        trial.keys("space", "escape", "ctrl+s")
+        trial.wait(lambda: trial.log.read_text().count("Tracks Saved LV2ENG") == 2, "blocked engine and voice save")
+        assert project.read_bytes() == saved
+        trial.keys("4", "backspace", "x", "return", "space", "escape", "escape", "ctrl+s")
+        trial.wait(lambda: trial.log.read_text().count("Tracks Saved LV2ENG") == 3, "cancel native replacement")
+        assert project.read_bytes() == saved
+
+        trial.keys("4", "backspace", *(["x"] * 6), "return", "return", "ctrl+s")
+        trial.wait(lambda: trial.log.read_text().count("Tracks Saved LV2ENG") == 4, "return to 6W6")
+        drum = project.read_bytes()
+        assert uri.encode() not in drum and b"track a drum 6w6 " in drum
+        assert [row.split()[1] for row in drum.splitlines() if row.startswith(b"pattern ")] == [
+            row.split()[1] for row in saved.splitlines() if row.startswith(b"pattern ")
+        ]
+        assert b"\nnote " not in drum
+        trial.keys("ctrl+z", "ctrl+s")
+        trial.wait(lambda: trial.log.read_text().count("Tracks Saved LV2ENG") == 5, "undo return to 6W6")
+        assert project.read_bytes() == saved
+
+        trial.keys("4", "backspace", "x", "return", "return", "ctrl+s")
+        trial.wait(lambda: trial.log.read_text().count("Tracks Saved LV2ENG") == 6, "return to selected AMY patch")
+        native = project.read_bytes()
+        assert uri.encode() not in native and b"track a melody amy 18 " in native
+        for prefix in (b"pattern ", b"note "):
+            assert [row for row in native.splitlines() if row.startswith(prefix)] == [
+                row for row in saved.splitlines() if row.startswith(prefix)
+            ]
+        trial.keys("ctrl+o", "4", *"lv2eng", "return")
+        trial.wait(lambda: trial.log.read_text().count("Tracks Opened LV2ENG") == 2, "reopen returned native patch")
+        trial.keys("ctrl+s")
+        trial.wait(lambda: trial.log.read_text().count("Tracks Saved LV2ENG") == 7, "resave native patch")
+        assert project.read_bytes() == native
         trial.keys("ctrl+q")
     print(f"LV2 ENG picker, Base, Learn and persistence passed in {root}", flush=True)
 

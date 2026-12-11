@@ -178,20 +178,23 @@ void TrackViewModel::adjust_engine_control(PolyphonicSession& s, int slot, int i
     }
 }
 
-void TrackViewModel::replace_native(TrackId owner, EngineId previous, int old_patch, EngineId engine, int patch) {
+void TrackViewModel::replace_native(TrackId owner, EngineId previous, int old_patch,
+                                    const std::string& previous_uri, EngineId engine, int patch) {
     app_.with_polyphonic([&](auto& s) {
         const int slot = lab_track_find(&s.seq.project, owner);
-        if (owner != selected_ || !native_engine(s, slot)) return;
+        if (owner != selected_ || slot < 0 || !s.tracks ||
+            s.tracks->parts[slot].engine.plugin_uri != previous_uri) return;
         const auto& track = s.seq.project.tracks[slot];
         if (track.engine != previous || track.patch != old_patch) return;
         if (s.playing() || s.track_transport.taking() || s.track_transport.pending_take() || s.sample_pending()) {
             status_ = "Stop playback and finish pending work";
             return;
         }
-        const bool changed = engine == previous ? s.change_track_patch(slot, patch, true) :
-            s.change_track_type(slot, engine, true);
+        const bool patch_only = previous_uri.empty() && engine == previous;
+        const bool changed = patch_only ? s.change_track_patch(slot, patch, true) :
+            s.change_track_type(slot, engine, true, {}, patch);
         if (!changed) { status_ = "Engine or voice budget unavailable"; return; }
-        s.history.describe(engine == previous ? "Change AMY patch" : "Replace native engine");
+        s.history.describe(patch_only ? "Change AMY patch" : "Replace native engine");
         for (auto& held : held_)
             if (held.track == owner) held = {};
         select(s.seq.project, slot);
@@ -223,21 +226,23 @@ void TrackViewModel::native_picker_action(int key) {
                 browser_ = Browser::Assign;
                 return;
             }
-            if (choice.engine == track.engine && (track.kind == TRACK_DRUM || choice.patch == track.patch)) {
+            if (!plugin && choice.engine == track.engine && (track.kind == TRACK_DRUM || choice.patch == track.patch)) {
                 browser_ = Browser::None;
                 return;
             }
-            const bool patch_only = choice.engine == track.engine;
+            const bool patch_only = !plugin && choice.engine == track.engine;
             const bool drum_conversion = (track.kind == TRACK_DRUM) != (instrument_descriptor(choice.engine)->kind == TRACK_DRUM);
             const bool new_kit = !patch_only && track.kind == TRACK_DRUM && !drum_conversion;
             ask(patch_only ? "Change AMY patch" : new_kit ? "Replace drum kit" : "Replace engine",
                 std::string(track.name) + " > " + choice.name,
+                plugin && drum_conversion ? "Notes, LV2 state, assets, controls and mappings lost" :
+                plugin ? "LV2 state, assets, controls and mappings lost" :
                 patch_only ? "Patch Base and incompatible automation lost" :
                 drum_conversion ? "Notes, engine Base, automation and mappings lost" :
                 new_kit ? "Unmapped hits, Base, automation and mappings lost" :
                 "Engine Base, automation and CC/macro mappings lost",
-                [this, owner = track.id, previous = track.engine, old_patch = track.patch, choice] {
-                    replace_native(owner, previous, old_patch, choice.engine, choice.patch);
+                [this, owner = track.id, previous = track.engine, old_patch = track.patch, uri = part.engine.plugin_uri, choice] {
+                    replace_native(owner, previous, old_patch, uri, choice.engine, choice.patch);
                 });
             dialog_.scope_label = "Track and its patterns";
             return;
@@ -290,7 +295,7 @@ void TrackViewModel::native_picker_view(TrackView& v) {
             std::string label;
             if (engine_picker) {
                 const auto& item = choices[i];
-                const bool current = item.engine == track.engine && (track.kind == TRACK_DRUM || item.patch == track.patch);
+                const bool current = !s.is_plugin(slot) && item.engine == track.engine && (track.kind == TRACK_DRUM || item.patch == track.patch);
                 label = item.name + std::string(current ? "  [CURRENT]" : "");
             } else if (i < 2) {
                 label = i ? "Poly" : "Mono retrigger";
@@ -301,7 +306,7 @@ void TrackViewModel::native_picker_view(TrackView& v) {
             } else label = part.find(part.selected)->quantized ? "Capture: Q16 > FREE" : "Capture: FREE > Q16";
             v.rows[row + 1] = (i == native_choice_ ? "> " : "  ") + label;
         }
-        v.rows[6] = "F/X browse   Enter select   Esc returns";
+        v.rows[6] = "F/X browse   Enter select   Space play/stop";
     });
 }
 
@@ -438,7 +443,7 @@ bool TrackViewModel::plugin_eng_input(app::InputCommand command, PolyphonicSessi
     const bool pending = s.sample_pending();
     engine_notice_.clear();
     if (softkey(4)) {
-        if (pending || s.playing() || s.track_transport.taking() || s.track_transport.pending_take()) {
+        if (pending || s.track_transport.taking() || s.track_transport.pending_take()) {
             engine_notice_ = pending ? "SAMPLE PENDING" : "STOP TO REPLACE";
             return true;
         }
