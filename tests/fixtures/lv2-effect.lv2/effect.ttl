@@ -4,6 +4,7 @@
 @prefix midi: <http://lv2plug.in/ns/ext/midi#> .
 @prefix time: <http://lv2plug.in/ns/ext/time#> .
 @prefix urid: <http://lv2plug.in/ns/ext/urid#> .
+@prefix state: <http://lv2plug.in/ns/ext/state#> .
 
 <urn:zeroacid:test:mono-effect> a lv2:Plugin ;
     doap:name "Mono Effect Fixture" ;
@@ -14,6 +15,7 @@
 <urn:zeroacid:test:stereo-effect> a lv2:Plugin ;
     doap:name "Stereo Effect Fixture" ;
     lv2:requiredFeature urid:map ;
+    lv2:extensionData state:interface ;
     lv2:port
         [ a lv2:InputPort, lv2:AudioPort ; lv2:index 0 ; lv2:symbol "left" ; lv2:name "Left" ],
         [ a lv2:InputPort, lv2:AudioPort ; lv2:index 1 ; lv2:symbol "right" ; lv2:name "Right" ],

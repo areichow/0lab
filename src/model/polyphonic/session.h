@@ -42,8 +42,10 @@ public:
     bool is_plugin(int track) const { return tracks && tracks->parts[track].engine.type == TrackType::Plugin; }
     // Replacing a slot with a different effect clears its automation and macro bindings.
     bool set_fx_slot(int track, int slot, instrument::FxSlotConfig, std::string& error);
-    bool bypass_fx_slot(int track, int slot, bool bypass);
-    bool move_fx_slot(int track, int from, int to);
+    bool bypass_fx_slot(int track, int slot, bool bypass, std::string* error = nullptr);
+    bool move_fx_slot(int track, int from, int to, std::string* error = nullptr);
+    bool reset_fx_slot(int track, int slot, std::string& error);
+    bool fx_slot_available(int track, int slot) const;
     using FxChain = std::array<instrument::FxSlotConfig, instrument::kTrackFxSlots>;
     bool recall_fx(const LabProject& from, const std::array<FxChain, LAB_TRACKS>&, std::string& error);
     bool capture_fx_state(int track, FxChain&, std::string&);
@@ -134,7 +136,11 @@ private:
     bool audio_track(int) const;
     void apply_fx_parameters(int);
     bool fx_editable(int) const;
-    size_t fx_asset_bytes(int track, int omit_slot) const;
+    size_t fx_asset_bytes(int track, int first, int end) const;
+    bool capture_fx_state(int track, FxChain&, std::string&, int first, int end);
+    bool capture_fx_edit_state(int track, int first, int end, std::optional<FxChain>&, std::string&);
+    void remember_fx_state(int track, std::optional<FxChain>&);
+    bool reset_fx_parameter(int track, int address);
     const instrument::FxParamDescriptor* internal_fx_parameter(int track, int address) const;
     const instrument::Lv2Parameter* lv2_fx_parameter(int track, int address) const;
     static void amy_bus_fx(int track, float*, float*, uint16_t, void*);

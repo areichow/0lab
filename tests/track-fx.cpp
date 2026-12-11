@@ -245,11 +245,16 @@ static void session_controls() {
         return index;
     };
     assert(check_drive(0) == drive_index);
+    assert(session.set_control(t, drive_index, base));
+    assert(session.control_overridden(t, drive_index));
     assert(session.move_fx_slot(t, 0, 3));
     session.history.describe("Move FX slot");
     session.prepare_realtime();
     session.render(audio.data(), PHRASE_BLOCK, 2);
     assert(session.playing());
+    const int destination = session.control_index(t, track_fx_parameter(3, 0));
+    assert(session.control_overridden(t, destination) && session.control_value(t, destination) == base);
+    session.resume_automation();
     const int moved = check_drive(3);
     assert(moved != drive_index);
     assert(session.tracks->parts[t].fx_slots[1].internal_id == InternalFxId::JunoChorus);
@@ -280,8 +285,15 @@ static void session_controls() {
     rejected[t][3].internal_id = InternalFxId::None;
     rejected[t][3].lv2_uri = "urn:zeroacid:test:absent";
     const LabProject snapshot_settings = session.seq.project;
+    const auto revision = session.seq.revision;
+    assert(!session.set_fx_slot(t, 3, rejected[t][3], error));
+    assert(session.seq.revision == revision && session.tracks->parts[t].fx_slots == effects[t]);
     assert(!session.recall_fx(snapshot_settings, rejected, error));
     assert(session.tracks->parts[t].fx_slots == effects[t]);
+    assert(session.reset_fx_slot(t, 3, error) && session.seq.revision == revision + 1);
+    assert(session.control_base(t, moved) == internal_fx(InternalFxId::DriveSaturator)->parameters[0].initial);
+    assert(session.macro_control(t, 1) == moved && session.tracks->parts[t].fx_slots[3].bypassed);
+    assert(session.tracks->parts[t].find(pattern)->points.front().parameter == track_fx_parameter(3, 0));
     assert(session.set_control(t, moved, 7));
     assert(session.recall_fx(snapshot_settings, effects, error));
     assert(session.control_value(t, moved) == base);
@@ -357,6 +369,21 @@ static void routing() {
     assert(session.bypass_fx_slot(slot, 0, true));
     session.render(audio.data(), PHRASE_BLOCK, 2);
     assert(audio[2] > 10 && audio[2] == audio[3]);
+
+    auto saved = session.tracks->parts[slot].fx_slots;
+    assert(session.capture_fx_state(slot, saved, error) && !saved[0].lv2_state.properties.empty());
+    const auto state = saved[0].lv2_state;
+    session.history.reset(session, true);
+    assert(session.move_fx_slot(slot, 0, 2));
+    session.history.describe("Move LV2 effect");
+    session.prepare_realtime();
+    assert(session.tracks->parts[slot].fx_slots[2].lv2_state == state);
+    assert(session.history.restore(session, false, error));
+    saved = session.tracks->parts[slot].fx_slots;
+    assert(session.capture_fx_state(slot, saved, error) && saved[0].lv2_state == state);
+    assert(session.history.restore(session, true, error));
+    saved = session.tracks->parts[slot].fx_slots;
+    assert(session.capture_fx_state(slot, saved, error) && saved[2].lv2_state == state);
 }
 
 int main(int argc, char** argv) {

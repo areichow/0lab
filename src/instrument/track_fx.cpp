@@ -392,9 +392,14 @@ const Lv2Parameter* TrackFxRack::lv2_parameter(int index, int param) const {
     if (!slot || !slot->plugin || unsigned(param) >= slot->plugin->plugin().parameters.size()) return nullptr;
     return &slot->plugin->plugin().parameters[param];
 }
+bool TrackFxRack::available(int index) const {
+    if (unsigned(index) >= slots_.size()) return false;
+    const auto& slot = slots_[index];
+    return slot && (!slot->plugin || !slot->plugin->failed());
+}
 bool TrackFxRack::capture_state(int index, Lv2State& state, std::string& error) {
     if (unsigned(index) >= kTrackFxSlots) return false;
     const auto& slot = slots_[index];
-    return !slot || !slot->plugin || slot->plugin->save(state, error);
+    return !slot || !slot->plugin || slot->plugin->failed() || slot->plugin->save(state, error);
 }
 }

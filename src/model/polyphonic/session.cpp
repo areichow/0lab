@@ -337,15 +337,7 @@ void PolyphonicSession::reset_parameters(int t, int index) {
     const int address = control_address(t, index);
     if (address < 0) return;
     if (address >= track_fx_base) {
-        const auto* internal = internal_fx_parameter(t, address);
-        const auto* plugin = lv2_fx_parameter(t, address);
-        if (!internal && !plugin) return;
-        const int relative = address - track_fx_base;
-        auto& fx = tracks->parts[t].fx_slots[relative / instrument::kFxMaxParams];
-        fx.params[relative % instrument::kFxMaxParams] = internal ? internal->initial : plugin->initial;
-        track_overrides_[t].set.reset(address);
-        parameters_[t].step = -2;
-        ++seq.revision;
+        if (reset_fx_parameter(t, address)) ++seq.revision;
         return;
     }
     if (is_plugin(t)) {

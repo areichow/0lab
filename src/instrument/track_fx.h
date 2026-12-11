@@ -55,6 +55,7 @@ public:
     void bypass(int slot, bool);
     void move(int from, int to);
     void parameter(int slot, int param, float value);
+    bool available(int slot) const;
     bool enabled() const { return enabled_ != 0; }
     void process(float* left, float* right, uint64_t frame, double beat, bool playing, float bpm);
     size_t delay_bytes(int slot) const;

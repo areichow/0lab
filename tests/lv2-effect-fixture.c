@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include <lv2/core/lv2.h>
 #include <lv2/atom/atom.h>
+#include <lv2/state/state.h>
 #include <lv2/time/time.h>
 #include <lv2/urid/urid.h>
 #include <math.h>
@@ -11,7 +12,8 @@ typedef struct {
     const float *left, *right;
     float *out_left, *out_right;
     const LV2_Atom_Sequence *events;
-    LV2_URID position;
+    LV2_URID position, state_key, state_type;
+    int32_t blocks;
     int stereo;
 } Effect;
 
@@ -27,6 +29,8 @@ static LV2_Handle open_effect(const LV2_Descriptor *d, double rate, const char *
         if (!strcmp((*features)->URI, LV2_URID__map)) {
             const LV2_URID_Map *map = (*features)->data;
             fx->position = map->map(map->handle, LV2_TIME__Position);
+            fx->state_key = map->map(map->handle, "urn:zeroacid:test:effect-blocks");
+            fx->state_type = map->map(map->handle, LV2_ATOM__Int);
         }
     }
     return fx;
@@ -50,6 +54,7 @@ static void connect(LV2_Handle handle, uint32_t port, void *buffer)
 static void render_effect(LV2_Handle handle, uint32_t size)
 {
     Effect *fx = handle;
+    ++fx->blocks;
     float scale = .5f;
     if (fx->events && fx->events->atom.size >= sizeof(LV2_Atom_Sequence_Body) + sizeof(LV2_Atom_Event) + sizeof(LV2_Atom_Object_Body)) {
         const LV2_Atom_Event *event = (const LV2_Atom_Event *)(&fx->events->body + 1);
@@ -60,6 +65,35 @@ static void render_effect(LV2_Handle handle, uint32_t size)
         fx->out_left[i] = scale * fx->left[i];
         if (fx->stereo) fx->out_right[i] = i == 0 ? NAN : -scale * fx->right[i];
     }
+}
+
+static LV2_State_Status save(LV2_Handle handle, LV2_State_Store_Function store, LV2_State_Handle state,
+                             uint32_t flags, const LV2_Feature *const *features)
+{
+    (void)flags;
+    (void)features;
+    const Effect *fx = handle;
+    return store(state, fx->state_key, &fx->blocks, sizeof fx->blocks, fx->state_type,
+                 LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE);
+}
+
+static LV2_State_Status restore(LV2_Handle handle, LV2_State_Retrieve_Function retrieve, LV2_State_Handle state,
+                                uint32_t flags, const LV2_Feature *const *features)
+{
+    (void)flags;
+    (void)features;
+    Effect *fx = handle;
+    size_t size = 0;
+    uint32_t type = 0;
+    const void *value = retrieve(state, fx->state_key, &size, &type, NULL);
+    if (value && size == sizeof fx->blocks && type == fx->state_type) memcpy(&fx->blocks, value, size);
+    return LV2_STATE_SUCCESS;
+}
+
+static const void *extension(const char *uri)
+{
+    static const LV2_State_Interface state = {save, restore};
+    return !strcmp(uri, LV2_STATE__interface) ? &state : NULL;
 }
 
 static void connect_instrument(LV2_Handle handle, uint32_t port, void *buffer)
@@ -76,7 +110,7 @@ static void render_instrument(LV2_Handle handle, uint32_t size)
 
 static const LV2_Descriptor descriptors[] = {
     {"urn:zeroacid:test:mono-effect", open_effect, connect, NULL, render_effect, NULL, free, NULL},
-    {"urn:zeroacid:test:stereo-effect", open_effect, connect, NULL, render_effect, NULL, free, NULL},
+    {"urn:zeroacid:test:stereo-effect", open_effect, connect, NULL, render_effect, NULL, free, extension},
     {"urn:zeroacid:test:instrument", open_effect, connect_instrument, NULL, render_instrument, NULL, free, NULL},
 };
 
