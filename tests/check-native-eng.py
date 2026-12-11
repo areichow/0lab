@@ -32,6 +32,7 @@ def capture(trial, label):
     trial.wait(lambda: shot.read_bytes().endswith(b"IEND\xaeB`\x82"), f"{label} complete PNG")
     assert struct.unpack(">II", shot.read_bytes()[16:24]) == (320, 170)
     shot.rename(trial.root / f"{label}.png")
+    return (trial.root / f"{label}.png").read_bytes()
 
 
 def hold_f(trial):
@@ -52,6 +53,25 @@ for dark in (True, False):
         trial = workflow["Trial"](root, args.binary, keyboard, None, os.ttyname(slave))
         if not dark:
             trial.config.write_text(trial.config.read_text().replace("dark_mode=1", "dark_mode=0"))
+        focus_project = root / "data/zeroacid/tracks/ENGFOCUS.ztrack"
+        with trial.launch("native-focus"):
+            trial.wait(lambda: "ZeroAcid v2 boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
+            trial.keys("e", "c")
+            cutoff = capture(trial, "cutoff-before-paging")
+            trial.keys("9", "c", "x")
+            pan = capture(trial, "pan-before-paging")
+            assert capture(trial, "pan-after-repaint") == pan
+            trial.keys("3")
+            assert capture(trial, "cutoff-after-paging") == cutoff
+            trial.keys("9")
+            assert capture(trial, "pan-after-paging") == pan
+            trial.keys("3", "b", "ctrl+s", *"engfocus", "return")
+            trial.wait(focus_project.exists, "save the restored Cutoff edit")
+            saved = focus_project.read_text()
+            assert "base cutoff 0 47\n" in saved
+            assert [line for line in saved.splitlines() if line.startswith("base ")] == ["base cutoff 0 47"]
+            assert "track a melody amy 31 100 0 " in saved
+            trial.keys("ctrl+q")
         project = root / "data/zeroacid/tracks/ENGTEST.ztrack"
         with trial.launch("native-eng"):
             trial.wait(lambda: "ZeroAcid v2 boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
@@ -60,7 +80,10 @@ for dark in (True, False):
             trial.keys("9", "c", "x")
             capture(trial, "partial-page")
             trial.keys("3")
-            trial.keys("a", "4", "n", "e", "z", "f", "c", "space")
+            trial.keys("q", "shift+f", "z", "a", "4", "n")
+            trial.keys("p", "4", *"other", "return", "z", "space", "c")
+            capture(trial, "different-editing-pattern")
+            trial.keys("e", "z", "f", "c")
             capture(trial, "automated")
             trial.keys("m")
             capture(trial, "override")
@@ -90,7 +113,10 @@ for dark in (True, False):
             assert "part 1 0 0 " in small  # AMY is now in Poly mode.
             assert "base cutoff 0 49\n" in small
             assert "cc cutoff 0 71\n" in small
-            assert "point 0 1 58\n" in small
+            playing, editing = small.split('pattern 4 16 0 0 "other"\n', 1)
+            assert "point 0 1 58\n" in playing and "\nnote 0 " in playing
+            assert "part 1 0 0 4 1 " in playing  # EDIT=4, launch=1.
+            assert editing.startswith("timing ")
             assert "base bd_tune 36 50\n" in small and "base sd_tune 38 80\n" in small
             trial.keys("4", "x", "x", "return")
             capture(trial, "replace-kit-confirm")

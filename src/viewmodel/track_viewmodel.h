@@ -64,13 +64,13 @@ private:
     void pattern_bank_view(TrackView&, const model::TrackPart&, model::PatternId playing, model::PatternId queued) const;
     void automation_view(TrackView&, const model::PolyphonicSession&, int slot);
     void page_pattern_bank(int direction);
-    void plugin_engine_view(TrackView&, const model::PolyphonicSession&, int);
+    void plugin_engine_view(TrackView&, const model::PolyphonicSession&, int) const;
     bool plugin_eng_input(app::InputCommand, model::PolyphonicSession&, int);
     void adjust_engine_control(model::PolyphonicSession&, int, int, int);
     bool native_eng_input(app::InputCommand);
     void native_picker_action(int key);
     void native_picker_view(TrackView&);
-    void engine_view(TrackView&, const model::PolyphonicSession&, int slot);
+    void engine_view(TrackView&, const model::PolyphonicSession&, int slot) const;
     void replace_native(model::TrackId, EngineId previous, int old_patch, EngineId, int patch);
     struct EngineFocus {
         int voice = 0, page = 0, card = 0;

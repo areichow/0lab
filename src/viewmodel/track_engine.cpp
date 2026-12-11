@@ -121,13 +121,14 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
         const int first = focus.page * cards_per_page;
         const int count = std::min(cards_per_page, int(indices.size()) - first);
         if (count <= 0) return;
-        focus.card = std::min(focus.card, count - 1);
-        const int index = indices[first + focus.card];
+        const int card = std::min(focus.card, count - 1);
+        const int index = indices[first + card];
 
         if (action == InputAction::Steer) {
-            const int row = std::clamp(focus.card / 2 + (key == 'x') - (key == 'f'), 0, (count - 1) / 2);
-            const int col = std::clamp(focus.card % 2 + (key == 'c') - (key == 'z'), 0, 1);
-            focus.card = std::min(2 * row + col, count - 1);
+            const int row = std::clamp(card / 2 + (key == 'x') - (key == 'f'), 0, (count - 1) / 2);
+            const int col = std::clamp(card % 2 + (key == 'c') - (key == 'z'), 0, 1);
+            const int next = std::min(2 * row + col, count - 1);
+            if (next != card) focus.card = next;
         } else if (action == InputAction::Property && !second_pane_) {
             adjust_engine_control(s, slot, index, key);
         } else if (action == InputAction::Softkey && key == 6 && !second_pane_) {
@@ -294,25 +295,23 @@ void TrackViewModel::native_picker_view(TrackView& v) {
     });
 }
 
-void TrackViewModel::engine_view(TrackView& v, const PolyphonicSession& s, int slot) {
+void TrackViewModel::engine_view(TrackView& v, const PolyphonicSession& s, int slot) const {
     if (s.is_plugin(slot)) { plugin_engine_view(v, s, slot); return; }
     auto& view = v.engine;
     const auto& track = s.seq.project.tracks[slot];
     const auto& d = s.descriptor(slot);
-    auto& focus = engine_focus_;
+    const auto& focus = engine_focus_;
     const int voice = focus.voice ? instrument_voice(&d, focus.voice) : -1;
-    if (focus.voice && voice < 0) focus = {};
-    auto indices = scope_controls(s, slot, focus.voice);
+    const auto indices = scope_controls(s, slot, voice < 0 ? 0 : focus.voice);
     const int pages = scope_page_count(indices);
-    focus.page = std::clamp(focus.page, 0, pages - 1);
-    const int first = focus.page * cards_per_page;
+    const int page = std::clamp(focus.page, 0, pages - 1);
+    const int first = page * cards_per_page;
     const int count = std::min(cards_per_page, int(indices.size()) - first);
-    focus.card = std::clamp(focus.card, 0, std::max(0, count - 1));
 
     view.valid = true;
     view.scope_focus = v.second_pane;
-    view.focus = v.second_pane || count == 0 ? -1 : focus.card;
-    v.pager = "PG" + std::to_string(focus.page + 1) + "/" + std::to_string(pages);
+    view.focus = v.second_pane || count == 0 ? -1 : std::min(focus.card, count - 1);
+    v.pager = "PG" + std::to_string(page + 1) + "/" + std::to_string(pages);
     if (d.kind == TRACK_DRUM) {
         view.info = d.name;
         view.scope = scope_name(d, voice);
@@ -505,7 +504,7 @@ bool TrackViewModel::plugin_eng_input(app::InputCommand command, PolyphonicSessi
     return true;
 }
 
-void TrackViewModel::plugin_engine_view(TrackView& v, const PolyphonicSession& s, int slot) {
+void TrackViewModel::plugin_engine_view(TrackView& v, const PolyphonicSession& s, int slot) const {
     const auto& part = s.tracks->parts[slot];
     const auto* info = instrument::lv2_plugin(part.engine.plugin_uri);
     const auto cards = plugin_cards(s, slot);
