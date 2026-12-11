@@ -66,6 +66,25 @@ struct EngineView {
     bool valid = false, scope_focus = false;
 };
 
+struct FxRackView {
+    static constexpr size_t detail_columns = 46;
+    struct Slot {
+        std::string name, signal, label;
+        bool active = false;
+    };
+    struct Choice {
+        std::string name, label;
+        bool available = false;
+    };
+    std::array<Slot, instrument::kTrackFxSlots> slots;
+    std::array<EngineView::Control, 3> sliders;
+    std::array<Choice, 5> choices;
+    std::string state, notice, browser_position, detail;
+    int selected = 0, focus = -1, destination = -1, choice = -1;
+    bool visible = false, routing_only = false, parameter_focus = false;
+    bool more_above = false, more_below = false;
+};
+
 enum class ModalKind { None, Confirm, Clear, Quantize, Text };
 struct TrackModalView {
     ModalKind kind = ModalKind::None;
@@ -79,6 +98,7 @@ struct TrackView {
     PatternBankView bank;
     AutomationView automation;
     EngineView engine;
+    FxRackView fx;
     TrackModalView modal;
     std::array<bool, LAB_TRACKS> muted{};
     std::array<std::string, 6> time_fields;

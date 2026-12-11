@@ -269,6 +269,50 @@ static void engine_cards(bool dark) {
     assert(frame.at(20, 55) == cyan && frame.at(118, 52) == text);
 }
 
+static void fx_slots(bool dark) {
+    viewmodel::TrackView view;
+    view.screen = model::Screen::RouteFx;
+    view.pager = "PG 1/3";
+    view.fx.visible = true;
+    view.fx.slots[0] = {"Drive Saturator", "SAT", "INT", true};
+    view.fx.slots[1] = {"Juno Chorus", "CHR", "BYP", false};
+    view.fx.slots[2] = view.fx.slots[3] = {"Empty", "---", "--", false};
+    view.fx.state = "ACTIVE";
+    view.fx.sliders[0] = {6, "Drive", "18 dB", .5f, .75f};
+    view.fx.sliders[1] = {7, "Tone", "6500 Hz", .7f, .7f};
+    view.fx.sliders[2] = {8, "Bias", "0.1", .6f, .6f};
+    const auto text = dark ? 0xeef2f7u : 0x1f2225u;
+    const auto border = dark ? 0x2e384bu : 0xcbd5e1u;
+    const auto cyan = dark ? 0x22d3eeu : 0x0284c7u;
+    const auto yellow = dark ? 0xfacc15u : 0xb45309u;
+    Framebuffer frame;
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(6, 38) == text && frame.at(6, 66) == border && frame.at(6, 122) == border);
+    assert(frame.at(134, 38) == border && frame.at(313, 146) == border);
+    assert(frame.at(139, 57) == border && frame.at(139, 86) == border && frame.at(139, 115) == border);
+    assert(frame.at(144, 74) == cyan && frame.at(264, 73) == text);
+
+    view.fx.parameter_focus = true;
+    view.fx.focus = 1;
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(6, 38) != text && frame.at(139, 86) == text);
+    view.fx.destination = 3;
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(6, 122) == yellow && frame.at(139, 86) != text);
+
+    view.fx.destination = -1;
+    view.fx.choice = 0;
+    view.fx.choices[0] = {"Unavailable Fixture", "LV2", false};
+    view.fx.detail = "Requires a feature the host does not support";
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(14, 38) == cyan && frame.at(20, 55) == cyan);
+
+    view.fx.choice = -1;
+    view.fx.routing_only = true;
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(6, 122) == border && frame.at(6, 38) == border);
+}
+
 int main() {
     chrome(true);
     chrome(false);
@@ -278,5 +322,7 @@ int main() {
     home_and_overlays(false);
     engine_cards(true);
     engine_cards(false);
-    std::cout << "Both palettes, chrome, three sequencer grids, PAT, AUTO, HUDs and all four modals passed\n";
+    fx_slots(true);
+    fx_slots(false);
+    std::cout << "Both palettes, chrome, three sequencer grids, PAT, AUTO, ENG, FX, HUDs and all four modals passed\n";
 }

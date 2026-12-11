@@ -197,6 +197,12 @@ void TrackViewModel::paste_text(std::string_view text) {
 }
 
 void TrackViewModel::select(const LabProject& p, int slot) {
+    if (selected_ != p.tracks[slot].id) {
+        fx_slot_ = fx_parameter_ = 0;
+        fx_parameter_focus_ = false;
+        fx_notice_.clear();
+        close_fx_overlay();
+    }
     selected_ = p.tracks[slot].id;
     engine_focus_ = {};
     plugin_group_.clear();
@@ -225,6 +231,10 @@ void TrackViewModel::install(LabProject& settings, TrackProject p, std::string n
     help_ = false;
     dialog_ = {};
     browser_ = Browser::None;
+    close_fx_overlay();
+    fx_page_ = fx_slot_ = fx_parameter_ = 0;
+    fx_parameter_focus_ = false;
+    fx_notice_.clear();
     name_ = std::move(name);
     app_.with_polyphonic([&](auto& s) {
         s.history.reset(s, clean);
@@ -485,7 +495,7 @@ void TrackViewModel::action(std::string_view key, bool shift) {
     if (key == "files") { page_ = Screen::Files; return; }
     if (key == "automation") { page_ = Screen::Auto; return; }
     if (key == "sequencer") { page_ = Screen::Seq; return; }
-    if (key == "controls") { page_ = Screen::RouteFx; return; }
+    if (key == "controls") { show(Screen::RouteFx); return; }
     if (key == "mixer") { page_ = Screen::Mixer; field_ = 0; return; }
     if (key == "patterns") { page_ = Screen::Pat; return; }
     if (key == "song") { page_ = Screen::Song; return; }
@@ -519,7 +529,9 @@ void TrackViewModel::action(std::string_view key, bool shift) {
                 select(s.seq.project, next);
                 s.select_encoder_track(next);
                 section_ = 0;
+                fx_parameter_ = 0;
             }
+            if (page_ == Screen::RouteFx) fx_notice_ = status_;
             return;
         }
         const bool selection = page_ == Screen::Seq || page_ == Screen::Mixer || page_ == Screen::Tracks;
@@ -1092,7 +1104,7 @@ TrackView TrackViewModel::snapshot() {
         native_picker_view(v);
         return v;
     }
-    if (browsing() && !confirming()) {
+    if (browsing() && browser_ != Browser::Fx && !confirming()) {
         const auto& list = instrument::lv2_instruments();
         v.title = browser_ == Browser::Add ? "Add LV2 track" : "Assign LV2 instrument";
         if (list.empty()) {
@@ -1152,6 +1164,10 @@ TrackView TrackViewModel::snapshot() {
             step_ = std::clamp(step_, 0, pattern.steps - 1);
             v.pager = "B" + std::to_string(step_ / 16 + 1) + "/" + std::to_string((pattern.steps + 15) / 16);
         }
+        if (v.screen == Screen::RouteFx) {
+            v.context = fx_page_ == 0 ? "FX Slots" : fx_page_ == 1 ? "Macros / 8Enc" : "MIDI I/O";
+            v.pager = "PG " + std::to_string(fx_page_ + 1) + "/3";
+        }
         v.title = std::to_string(lab_track_position(&settings, slot) + 1) + "/" +
                   std::to_string(settings.track_count) + " " + track.name + "  " + page_name(page_);
         v.rows[0] = "Edit " + pattern.name + " (" + std::to_string(pattern.steps) + ")  " +
@@ -1197,22 +1213,6 @@ TrackView TrackViewModel::snapshot() {
                 v.body_ready = true;
                 automation_view(v, s, slot);
                 break;
-            case Screen::RouteFx: {
-                const auto count = s.control_count(slot);
-                if (!count) { v.rows[2] = "No controls"; break; }
-                parameter_ = std::min(parameter_, int(count) - 1);
-                v.rows[2] = std::to_string(parameter_ + 1) + "/" + std::to_string(count) + " " + s.control_name(slot, parameter_);
-                if (!s.control_available(slot, parameter_)) { v.rows[3] = "Control unavailable"; break; }
-                v.rows[3] = s.control_text(slot, parameter_, s.control_value(slot, parameter_));
-                if (const auto* param = s.plugin_parameter(slot, parameter_)) v.rows[3] += "  " + param->group;
-                v.rows[4] = "Bank " + std::to_string(s.bank(slot) + 1) +
-                    (s.control_cc(slot, parameter_) ? "  CC " + std::to_string(s.control_cc(slot, parameter_) - 1) : "  CC unassigned") +
-                    (s.writing() ? "  WRITE" : "");
-                v.rows[5] = "Z/C control  K/B/N/M value";
-                v.rows[6] = "Tab controls / routing";
-                if (*s.parameter_status()) v.status = s.parameter_status();
-                break;
-            }
             case Screen::Mixer:
                 v.rows[2] = std::string(mixer_prop_ == PropTarget::Level ? "> " : "  ") + "Level " + std::to_string(track.level);
                 v.rows[3] = std::string(mixer_prop_ == PropTarget::Pan ? "> " : "  ") + "Pan " + std::to_string(track.pan);
@@ -1249,6 +1249,26 @@ TrackView TrackViewModel::snapshot() {
                 v.rows[2] = name_.empty() ? "Untitled track project" : name_;
                 v.rows[3] = "4 Load   5 Save   6 New   7 WAV";
                 break;
+            case Screen::RouteFx: {
+                if (fx_page_ == 0) { fx_view(v, s, slot); break; }
+                if (fx_page_ == 1) {
+                    const auto count = s.control_count(slot);
+                    if (!count) { v.rows[2] = "No controls"; break; }
+                    parameter_ = std::min(parameter_, int(count) - 1);
+                    v.rows[2] = std::to_string(parameter_ + 1) + "/" + std::to_string(count) + " " + s.control_name(slot, parameter_);
+                    if (!s.control_available(slot, parameter_)) { v.rows[3] = "Control unavailable"; break; }
+                    v.rows[3] = s.control_text(slot, parameter_, s.control_value(slot, parameter_));
+                    if (const auto* param = s.plugin_parameter(slot, parameter_)) v.rows[3] += "  " + param->group;
+                    v.rows[4] = "Bank " + std::to_string(s.bank(slot) + 1) +
+                        (s.control_cc(slot, parameter_) ? "  CC " + std::to_string(s.control_cc(slot, parameter_) - 1) : "  CC unassigned") +
+                        (s.writing() ? "  WRITE" : "");
+                    v.rows[5] = "Z/C control  K/B/N/M value";
+                    v.rows[6] = "3 FX Slots  9 MIDI I/O";
+                    if (*s.parameter_status()) v.status = s.parameter_status();
+                    break;
+                }
+                [[fallthrough]];
+            }
             default: {
                 const auto& d = s.descriptor(slot);
                 v.rows[2] = std::string(d.name) + "  " + (d.kind == TRACK_DRUM ? "Multi-lane" :
@@ -1260,9 +1280,11 @@ TrackView TrackViewModel::snapshot() {
                     v.rows[3] = "RX " + std::to_string(track.channel) + (part.voice == VoiceMode::Mono ? "  Mono retrigger" : "  Poly") +
                         (s.plugin_error(slot).empty() ? "" : "  Unavailable");
                     if (!s.plugin_error(slot).empty()) v.status = s.plugin_error(slot);
-                    v.rows[4] = "K/B/N/M RX   5 Voice";
-                    v.rows[5] = "4 Assign   7 Sample file";
-                    v.rows[6] = "8 Routing";
+                    v.rows[4] = v.screen == Screen::RouteFx ? "K/B/N/M RX" : "K/B/N/M RX   5 Voice";
+                    if (v.screen != Screen::RouteFx) {
+                        v.rows[5] = "4 Assign   7 Sample file";
+                        v.rows[6] = "8 Routing";
+                    }
                     break;
                 }
                 if (part.engine.type == TrackType::Midi) {
@@ -1279,8 +1301,10 @@ TrackView TrackViewModel::snapshot() {
                     v.rows[3] = info[field_ % 5];
                 }
                 v.rows[4] = "F/X field   K/B/N/M value";
-                v.rows[5] = "P add LV2  B assign LV2  X type";
-                v.rows[6] = "Backspace deletes track";
+                if (v.screen != Screen::RouteFx) {
+                    v.rows[5] = "P add LV2  B assign LV2  X type";
+                    v.rows[6] = "Backspace deletes track";
+                }
                 break;
             }
         }

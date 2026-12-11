@@ -158,6 +158,21 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
             c.badge(4 + 52 * i, 20, 48, names[i], i == focus ? p.yellowDim : p.card, i == focus ? p.yellow : p.borderStrong);
         return;
     }
+    if (v.fx.visible && !v.fx.routing_only) {
+        c.label(5, 21, 14, "IN", p.muted);
+        for (int i = 0; i < int(v.fx.slots.size()); ++i) {
+            const int x = 32 + i * 51;
+            const auto& slot = v.fx.slots[i];
+            const bool selected = i == v.fx.selected;
+            const auto ink = selected ? p.peach : slot.active ? p.mint : p.muted;
+            c.label(x - 12, 21, 8, ">", p.muted);
+            c.badge(x, 20, 37, std::to_string(i + 1) + ":" + slot.signal, selected ? p.peachDim : p.card, ink);
+        }
+        c.label(227, 21, 8, ">", p.muted);
+        c.label(237, 21, 21, "MIX", p.muted);
+        c.badge(261, 20, 55, v.pager, p.card, p.borderStrong);
+        return;
+    }
     if (v.engine.valid) {
         const auto& engine = v.engine;
         const bool drum = v.mode == model::SeqViewMode::Drum;
@@ -233,6 +248,8 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
         keys = {"4 PLG", "5 VCE", "6 LRN", "7 SMP", "8 INT"};
     else if (v.engine.valid) keys = {v.mode == model::SeqViewMode::Drum ? "4 KIT" : "4 ENG",
         "5 VCE", "6 LRN", "7 INT", "8 RTE"};
+    else if (v.fx.visible && !v.fx.routing_only && v.fx.choice < 0 && v.fx.destination < 0)
+        keys = {"4 BYP", "5 LOD", "6 MOV", "7 INT", "8 REM"};
     auto fill = p.card, border = p.border, text = p.text;
     if (top == Layer::Go) {
         keys = v.global_places && v.go ? Keys{"4 TRK","5 MXR","6 SNG","7 TIM","8 FIL"} : Keys{"4 PAT","5 SEQ","6 AUT","7 ENG","8 FX"};
@@ -506,6 +523,23 @@ void automation(const Canvas& c, const TrackView& v) {
     if (view.override) c.label(288, 141, 24, "OVR", p.yellow);
 }
 
+void slider(const Canvas& c, const EngineView::Control& control, int x, int y, int width, int height,
+            bool selected, IGfxColor fill, IGfxColor trough, IGfxColor bar) {
+    const auto& p = c.p;
+    c.box(x, y, width, height, fill, selected ? p.text : p.border);
+    c.gfx.setFont(GfxFont::kDinaCompact);
+    const int value_width = std::min(62, int(control.value.size()) * c.gfx.textWidth("M"));
+    c.label(x + 5, y + 4, width - 14 - value_width, control.name, selected ? p.peach : p.muted);
+    c.label(x + width - 6 - value_width, y + 4, value_width, control.value, p.text,
+        GfxFont::kDinaCompact, Align::Right);
+    const int bar_width = width - 10;
+    c.gfx.fillRect(x + 5, y + 17, bar_width, 5, trough);
+    const int base = std::lround(bar_width * control.base);
+    if (base) c.gfx.fillRect(x + 5, y + 17, base, 5, bar);
+    const int tick = std::min(bar_width - 2, int(std::lround(bar_width * control.effective)));
+    c.gfx.fillRect(x + 5 + tick, y + 15, 2, 9, p.text);
+}
+
 void engine_cards(const Canvas& c, const EngineView& v, bool drum) {
     const auto& p = c.p;
     for (size_t i = 0; i < v.cards.size(); ++i) {
@@ -513,24 +547,84 @@ void engine_cards(const Canvas& c, const EngineView& v, bool drum) {
         if (card.index < 0 && !card.asset) continue;
         const int x = 6 + int(i % 2) * 156, y = 37 + (57 * int(i / 2) + 1) / 2;
         const bool selected = int(i) == v.focus;
-        c.box(x, y, 152, 26, p.card, selected ? p.text : p.border);
-        c.gfx.setFont(GfxFont::kDinaCompact);
         if (card.asset) {
+            c.box(x, y, 152, 26, p.card, selected ? p.text : p.border);
             c.label(x + 5, y + 3, 142, card.name, selected ? p.mint : p.muted);
             c.label(x + 5, y + 14, 142, card.value, p.text);
             continue;
         }
-        const int value_width = std::min(62, int(card.value.size()) * c.gfx.textWidth("M"));
-        c.label(x + 5, y + 4, 138 - value_width, card.name, selected ? p.peach : p.muted);
-        c.label(x + 146 - value_width, y + 4, value_width, card.value, p.text,
-            GfxFont::kDinaCompact, Align::Right);
-        c.gfx.fillRect(x + 5, y + 17, 142, 5, p.bg);
-        const int base = std::lround(142 * card.base);
-        if (base) c.gfx.fillRect(x + 5, y + 17, base, 5, drum ? p.peach : p.cyan);
-        const int tick = std::min(140, int(std::lround(142 * card.effective)));
-        c.gfx.fillRect(x + 5 + tick, y + 15, 2, 9, p.text);
+        slider(c, card, x, y, 152, 26, selected, p.card, p.bg, drum ? p.peach : p.cyan);
     }
     if (v.cards.front().index < 0 && !v.cards.back().asset) c.label(12, 45, 296, "No available controls", p.muted);
+}
+
+void fx_rack(const Canvas& c, const FxRackView& fx) {
+    const auto& p = c.p;
+    if (fx.routing_only) {
+        c.box(6, 38, 308, 109, p.card, p.border);
+        c.label(14, 50, 292, "EXTERNAL MIDI", p.purple, GfxFont::kDinaBold);
+        c.label(14, 73, 292, "This track sends MIDI only.", p.text);
+        c.label(14, 86, 292, "Audio inserts need an audio track.", p.text);
+        c.label(14, 125, 292, "3 / 9  Hub pages", p.muted);
+        return;
+    }
+    for (int i = 0; i < int(fx.slots.size()); ++i) {
+        const int y = 38 + i * 28;
+        const auto& slot = fx.slots[i];
+        const bool selected = i == fx.selected, destination = i == fx.destination;
+        const auto border = destination ? p.yellow : selected ? (fx.parameter_focus ? p.borderStrong : p.text) : p.border;
+        c.box(6, y, 124, 25, destination ? p.yellowDim : selected ? p.card : p.panel, border);
+        c.gfx.fillRect(10, y + 10, 5, 5, slot.active ? p.mint : p.muted);
+        c.label(19, y + 8, 82, std::to_string(i + 1) + " " + slot.name, slot.active || selected ? p.text : p.muted);
+        c.label(103, y + 8, 22, slot.label, slot.active ? p.peach : p.muted, GfxFont::kDinaCompact, Align::Right);
+    }
+    c.box(134, 38, 180, 109, p.card, fx.parameter_focus && fx.destination < 0 ? p.borderStrong : p.border);
+    const auto selected = std::to_string(fx.selected + 1) + " " + fx.slots[fx.selected].name;
+    if (fx.destination >= 0) {
+        c.label(140, 42, 169, selected, p.cyan);
+        c.label(140, 67, 169, "SLOT " + std::to_string(fx.selected + 1) + " > SLOT " +
+            std::to_string(fx.destination + 1), p.yellow, GfxFont::kDinaBold);
+        c.label(140, 89, 169, "F/X choose destination", p.text);
+        c.label(140, 123, 169, "ESC CANCEL  ENTER MOVE", p.muted);
+        return;
+    }
+    const int state_width = int(fx.state.size()) * 6;
+    c.label(140, 42, 163 - state_width, selected, p.cyan);
+    c.label(309 - state_width, 42, state_width, fx.state, fx.slots[fx.selected].active ? p.mint : p.muted);
+    for (int i = 0; i < int(fx.sliders.size()); ++i) {
+        const auto& control = fx.sliders[i];
+        if (control.index < 0) break;
+        slider(c, control, 139, 57 + i * 29, 170, 25, i == fx.focus, p.bg, p.panel, i == fx.focus ? p.peach : p.cyan);
+    }
+    if (fx.more_above) c.label(309, 54, 6, "^", p.peach);
+    if (fx.more_below) c.label(309, 129, 6, "v", p.peach);
+    if (!fx.notice.empty()) c.label(140, 140, 170, fx.notice, p.peach);
+    else if (fx.sliders.front().index < 0)
+        c.label(140, 70, 169, fx.state == "EMPTY" ? "5 LOD to load an effect" : "No available parameters", p.muted);
+}
+
+void fx_browser(const Canvas& c, const FxRackView& fx) {
+    const auto& p = c.p;
+    c.box(14, 38, 292, 112, p.panel, p.cyan);
+    c.label(20, 40, 204, "LOAD FX / SLOT " + std::to_string(fx.selected + 1), p.cyan, GfxFont::kDinaBold);
+    c.label(230, 41, 68, fx.browser_position, p.muted, GfxFont::kDinaCompact, Align::Right);
+    for (int i = 0; i < int(fx.choices.size()); ++i) {
+        const auto& choice = fx.choices[i];
+        if (choice.name.empty()) break;
+        const int y = 55 + 12 * i;
+        const bool selected = i == fx.choice;
+        c.box(20, y, 280, 12, selected ? p.cyanDim : p.card, selected ? p.cyan : p.border);
+        c.label(24, y + 1, 227, choice.name, choice.available ? p.text : p.muted);
+        c.label(255, y + 1, 41, choice.label, p.peach, GfxFont::kDinaCompact, Align::Right);
+    }
+    const auto& selected = fx.choices[fx.choice];
+    const std::string_view detail = fx.notice.empty() ? fx.detail : fx.notice;
+    constexpr size_t line = FxRackView::detail_columns;
+    const auto detail_color = selected.available && fx.notice.empty() ? p.muted : p.peach;
+    c.label(21, 116, 276, detail.substr(0, line), detail_color);
+    if (detail.size() > line) c.label(21, 127, 276, detail.substr(line, line), detail_color);
+    c.label(21, 138, 276, selected.available ? "F/X Browse Z/C Details  ESC CANCEL  ENTER LOAD" :
+        "F/X Browse Z/C Details  ESC CANCEL", p.text);
 }
 
 void hud(const Canvas& c, const TrackView& v, Layer top) {
@@ -629,7 +723,8 @@ void fallback(const Canvas& c, const TrackView& v) {
 
 void draw_tracks(IGfx& gfx, const TrackView& v, bool dark) {
     const Canvas c{gfx, dark ? dark_palette : light_palette};
-    const auto top = v.modal.kind == ModalKind::None ? layer(v) : Layer::Normal;
+    const bool overlay = v.fx.choice >= 0 || v.fx.destination >= 0 || v.modal.kind != ModalKind::None;
+    const auto top = overlay ? Layer::Normal : layer(v);
     const int ribbon = v.screen <= Screen::Play ? int(v.screen) : -1;
     gfx.clear(c.p.bg);
     header(c, v, top, ribbon);
@@ -641,8 +736,10 @@ void draw_tracks(IGfx& gfx, const TrackView& v, bool dark) {
     } else if (v.body_ready && v.screen == Screen::Pat) patterns(c, v);
     else if (v.body_ready && v.screen == Screen::Auto) automation(c, v);
     else if (v.engine.valid) engine_cards(c, v.engine, v.mode == model::SeqViewMode::Drum);
+    else if (v.fx.visible) fx_rack(c, v.fx);
     else fallback(c, v);
     if (v.modal.kind != ModalKind::None) modal(c, v.modal);
+    else if (v.fx.choice >= 0) fx_browser(c, v.fx);
     else hud(c, v, top);
     softkeys(c, v, top);
 }

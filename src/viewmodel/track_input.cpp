@@ -11,11 +11,16 @@ using app::InputAction;
 using app::Scope;
 
 app::InputContext TrackViewModel::input_context() {
-    return {confirming(), naming(), browsing() || help_, page_ == Screen::Play,
+    return {confirming(), naming(), browsing() || help_ || fx_destination_ >= 0, page_ == Screen::Play,
             seq_view_mode() == SeqViewMode::Drum};
 }
 
 void TrackViewModel::show(Screen screen) {
+    if (screen == Screen::RouteFx && page_ != Screen::TimeDrawer) {
+        fx_page_ = 0;
+        fx_notice_.clear();
+        second_pane_ = false;
+    }
     if (screen == page_) return;
     if (screen == Screen::TimeDrawer) time_underlay_ = page_;
     previous_screen_ = page_;
@@ -24,7 +29,7 @@ void TrackViewModel::show(Screen screen) {
     if (page_ == Screen::Pat) pattern_bank_ = -1;
     if (page_ == Screen::Mixer) mixer_prop_ = PropTarget::Level;
     field_ = 0;
-    second_pane_ = false;
+    second_pane_ = screen == Screen::RouteFx && fx_page_ == 2;
 }
 
 SeqViewMode TrackViewModel::seq_view_mode() {
@@ -397,6 +402,7 @@ void TrackViewModel::music(int key) {
 }
 
 void TrackViewModel::input(app::InputCommand command) {
+    if (fx_input(command)) return;
     if (browsing() && (command.action == InputAction::Project || command.action == InputAction::Transport)) return;
     if (native_eng_input(command)) return;
     const int key = command.value;
@@ -409,6 +415,7 @@ void TrackViewModel::input(app::InputCommand command) {
             dialog_ = {};
             prompt_ = Prompt::None;
             browser_ = Browser::None;
+            fx_notice_ = "PANIC - ALL SOUND OFF";
             help_ = overdub_ = false;
             app_.with_polyphonic([](auto& s) { s.panic(); });
             app_.set_playing(false);
@@ -431,6 +438,7 @@ void TrackViewModel::input(app::InputCommand command) {
             break;
         case InputAction::Screen:
             if (command.screen == Screen::Eng) second_pane_ = false;
+            if (command.screen == Screen::RouteFx) fx_page_ = 0;
             show(command.screen == Screen::TimeDrawer && page_ == Screen::TimeDrawer ? time_underlay_ : command.screen);
             break;
         case InputAction::PreviousScreen: show(previous_screen_); break;
@@ -456,7 +464,7 @@ void TrackViewModel::input(app::InputCommand command) {
         case InputAction::Property: property(key); break;
         case InputAction::Pane:
             if (page_ == Screen::Seq) ribbon_selection_ = ribbon_selection_ >= 0 ? -1 : int(page_);
-            else second_pane_ = !second_pane_;
+            else if (page_ != Screen::RouteFx) second_pane_ = !second_pane_;
             break;
         case InputAction::Transport: action("play"); break;
         case InputAction::Dub:

@@ -36,7 +36,7 @@ public:
     void release_all();
     TrackView snapshot();
 private:
-    enum class Browser { None, Add, Assign, NativeEngine, NativeVoice };
+    enum class Browser { None, Add, Assign, NativeEngine, NativeVoice, Fx };
     enum class Prompt { None, Open, Save, Pattern, Duplicate, RenamePattern, RenameTrack, Synth, Drum, Midi, Sample };
     void install(LabProject&, model::TrackProject, std::string name, bool clean);
     void example(bool dense, bool blank = false, bool mc101 = false, bool sparse_long = false);
@@ -72,6 +72,26 @@ private:
     void native_picker_view(TrackView&);
     void engine_view(TrackView&, const model::PolyphonicSession&, int slot) const;
     void replace_native(model::TrackId, EngineId previous, int old_patch, EngineId, int patch);
+    struct FxTarget {
+        model::TrackId owner = 0;
+        int slot = 0;
+        instrument::FxKind kind = instrument::FxKind::None;
+        instrument::InternalFxId internal_id = instrument::InternalFxId::None;
+        std::string uri;
+    };
+    bool fx_input(app::InputCommand);
+    void fx_view(TrackView&, const model::PolyphonicSession&, int track) const;
+    void fx_softkey(model::PolyphonicSession&, int track, int key);
+    int fx_track(const model::PolyphonicSession&, const FxTarget&) const;
+    void fx_overlay_key(int key);
+    void close_fx_overlay();
+    void load_fx(FxTarget, instrument::FxSlotConfig);
+    int fx_page_ = 0, fx_slot_ = 0, fx_parameter_ = 0, fx_destination_ = -1;
+    bool fx_parameter_focus_ = false;
+    FxTarget fx_target_;
+    int fx_choice_ = 0;
+    size_t fx_detail_offset_ = 0;
+    std::string fx_notice_;
     struct EngineFocus {
         int voice = 0, page = 0, card = 0;
     } engine_focus_;
