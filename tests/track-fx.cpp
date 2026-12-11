@@ -206,7 +206,7 @@ static void session_controls() {
     PolyphonicSession session(make_amy());
     assert(session.prepare() && session.install_tracks(settings, std::move(project)));
     const int t = 0;
-    auto& part = session.tracks->parts[t];
+    const auto pattern = session.tracks->parts[t].launch;
     std::string error;
     const auto engine_count = session.control_count(t);
     assert(session.set_fx_slot(t, 0, internal(InternalFxId::DriveSaturator), error));
@@ -228,18 +228,49 @@ static void session_controls() {
     session.encoder_frame(encoders, previous, true);
     const auto base = session.control_adjust(t, drive_index, 18, 3);
     assert(session.control_value(t, drive_index) == base);
-    assert(session.pattern_control(t, part.launch, 0, drive_index, 27.5f));
-    assert(session.move_fx_slot(t, 0, 3));
-    const auto moved = session.fx_slot_parameter(t, 3, 0);
-    assert(moved != drive_index && session.macro_control(t, 1) == moved);
-    assert(session.control_value(t, moved) == base);
+    constexpr float automated_drive = 27.5f;
+    assert(session.pattern_control(t, pattern, 0, drive_index, automated_drive));
+    session.history.reset(session, true);
     assert(session.start_entry(0));
     std::array<int16_t, PHRASE_BLOCK * 2> audio{};
     session.render(audio.data(), PHRASE_BLOCK, 2);
-    assert(session.automated(t, moved) && session.control_value(t, moved) == 27.5f);
+
+    const auto check_drive = [&](int slot) {
+        const int address = track_fx_parameter(slot, 0);
+        const int index = session.control_index(t, address);
+        assert(session.tracks->parts[t].fx_slots[slot].internal_id == InternalFxId::DriveSaturator);
+        assert(index >= 0 && session.control_address(t, index) == address);
+        assert(session.macro_control(t, 1) == index && session.control_base(t, index) == base);
+        assert(session.automated(t, index) && session.control_value(t, index) == automated_drive);
+        return index;
+    };
+    assert(check_drive(0) == drive_index);
+    assert(session.move_fx_slot(t, 0, 3));
+    session.history.describe("Move FX slot");
+    session.prepare_realtime();
+    session.render(audio.data(), PHRASE_BLOCK, 2);
+    assert(session.playing());
+    const int moved = check_drive(3);
+    assert(moved != drive_index);
+    assert(session.tracks->parts[t].fx_slots[1].internal_id == InternalFxId::JunoChorus);
     assert(!session.track_transport.cursor(t).has_automation[track_fx_parameter(0, 0)]);
+    session.panic();
+
+    assert(session.history.restore(session, false, error));
+    assert(session.tracks->parts[t].fx_slots[2].internal_id == InternalFxId::JunoChorus);
+    assert(session.start_entry(0));
+    session.render(audio.data(), PHRASE_BLOCK, 2);
+    assert(check_drive(0) == drive_index);
+    assert(!session.track_transport.cursor(t).has_automation[track_fx_parameter(3, 0)]);
+    session.panic();
+
+    assert(session.history.restore(session, true, error));
+    assert(session.start_entry(0));
+    session.render(audio.data(), PHRASE_BLOCK, 2);
+    assert(check_drive(3) == moved);
+    const auto params = session.tracks->parts[t].fx_slots[3].params;
     assert(session.bypass_fx_slot(t, 3, true));
-    assert(part.fx_slots[3].bypassed);
+    assert(session.tracks->parts[t].fx_slots[3].bypassed && session.tracks->parts[t].fx_slots[3].params == params);
     session.panic();
 
     std::array<PolyphonicSession::FxChain, LAB_TRACKS> effects;
@@ -250,7 +281,7 @@ static void session_controls() {
     rejected[t][3].lv2_uri = "urn:zeroacid:test:absent";
     const LabProject snapshot_settings = session.seq.project;
     assert(!session.recall_fx(snapshot_settings, rejected, error));
-    assert(part.fx_slots == effects[t]);
+    assert(session.tracks->parts[t].fx_slots == effects[t]);
     assert(session.set_control(t, moved, 7));
     assert(session.recall_fx(snapshot_settings, effects, error));
     assert(session.control_value(t, moved) == base);
@@ -337,5 +368,5 @@ int main(int argc, char** argv) {
     std::cout << "TRACKS 6–9 migration, FX state, asset caps and macro round-trip passed\n";
     session_controls();
     routing();
-    std::cout << "Track/configuration clipboard, FX recall, macro routing, automation, AMY, drum and LV2 inserts passed\n";
+    std::cout << "FX move and undo/redo with bound automation, clipboard, recall, AMY, drum and LV2 inserts passed\n";
 }
