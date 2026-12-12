@@ -44,3 +44,16 @@ git ci -m "<brief description of the change>"
 Every implementation or fix prompt for Imp or a future worker must explicitly say to verify each coherent change, stage its changed paths with `git add --`, commit it with `git ci -m "<brief change comment>"`, and report the commit hashes. Include this instruction even when the recipient has access to this file.
 
 Planning and review tasks that produce only a chat response require no commit. When the user requests a repository artifact, commit the artifact.
+
+### Reasoning and investigation discipline
+
+Perform only the investigation necessary for the assigned role and objective.
+
+- Planning and triage do not require exhaustive root-cause analysis of every defect.
+- Do not duplicate investigations already documented in the repository.
+- Delegate implementation-level diagnosis to Imp unless an architectural decision is required.
+- Prefer targeted source inspection over repository-wide exploration.
+- Do not repeat successful verification procedures without a concrete reason.
+- When sufficient evidence exists to complete the assignment, update the canonical documentation and stop.
+
+Optimize for accepted project progress per unit of reasoning and usage, not the comprehensiveness of the investigation.
