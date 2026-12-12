@@ -108,13 +108,77 @@ int main(int argc, char** argv) {
         assert(transport.queue(project, 0, destination, quantize));
         if (quantize != LaunchQuantize::Imm) {
             const auto boundary = quantize == LaunchQuantize::Beat ? unsigned(PHRASE_BEAT) : unsigned(LAB_BAR);
+            const auto saved = transport.launch_state(0);
+            assert(transport.queue(project, 0, 0));
             transport.advance(project, timing, boundary - 1);
             assert(transport.cursor(0).active == original);
+            transport.restore_launch(project, 0, saved);
             transport.advance(project, timing, boundary);
             assert(transport.cursor(0).origin == unsigned(boundary));
+            transport.restore_launch(project, 0, saved);
+            assert(transport.cursor(0).active == original);
+            assert(transport.cursor(0).launch_at == 2 * boundary);
+            transport.advance(project, timing, 2 * boundary);
         }
         assert(transport.cursor(0).active == destination);
         assert(part.selected == original && part.launch == original);
+    }
+
+    for (const int bars : {0, 1, 2}) {
+        for (const bool running : {false, true}) {
+            if (running && !bars) continue; // Uncounted live takes still wait for the next cycle.
+            LabProject timing{};
+            lab_project_init(&timing);
+            auto project = track_project_blank(timing);
+            auto& part = project.parts[0];
+            auto& pattern = *part.find(part.selected);
+            assert(pattern.resize(64, false));
+            std::vector<Hit> played;
+            TrackTransport transport(&played, output);
+            if (running) {
+                assert(transport.start(project, timing, 0));
+                transport.advance(project, timing, LAB_STEP);
+            }
+            assert(transport.arm(project, 0, pattern.id, bars * LAB_BAR));
+            if (!running) assert(transport.start(project, timing, 0));
+            const unsigned first_tick = bars * LAB_BAR + (running ? PHRASE_BEAT : 0);
+            if (bars) {
+                transport.advance(project, timing, first_tick - 1);
+                assert(transport.counting_in());
+                transport.live(project, 0, TrackTransport::Keyboard, 60, 90);
+                transport.live(project, 0, TrackTransport::Keyboard, 60, 0);
+            }
+            transport.advance(project, timing, first_tick);
+            assert(!transport.counting_in() && transport.cursor(0).origin == first_tick);
+            transport.live(project, 0, TrackTransport::Keyboard, 64, 100);
+            transport.advance(project, timing, first_tick + LAB_STEP);
+            transport.live(project, 0, TrackTransport::Keyboard, 64, 0);
+            transport.advance(project, timing, first_tick + pattern.duration());
+            transport.stop(project);
+            assert(transport.commit_take(project));
+            assert(pattern.notes.size() == 1 && pattern.notes[0].pitch == 64 &&
+                   pattern.notes[0].start == 0 && pattern.notes[0].duration == LAB_STEP);
+        }
+    }
+
+    for (const int override_swing : {0, 50, 75}) {
+        LabProject timing{};
+        lab_project_init(&timing);
+        timing.swing = 65;
+        timing.tracks[0].swing = override_swing;
+        auto project = track_project_blank(timing);
+        auto& part = project.parts[0];
+        auto& pattern = *part.find(part.selected);
+        pattern.notes = {{LAB_STEP, LAB_STEP, 64, 95}};
+        pattern.prepare();
+        std::vector<Hit> played;
+        TrackTransport transport(&played, output);
+        assert(transport.start(project, timing, 0));
+        const double onset = phrase_warp(LAB_STEP, override_swing ? override_swing : timing.swing);
+        transport.advance(project, timing, onset - 1);
+        assert(played.empty());
+        transport.advance(project, timing, onset);
+        assert((played == std::vector<Hit>{{LAB_ATTACK, 0, 64, 95}}));
     }
 
     {

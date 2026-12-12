@@ -1382,6 +1382,8 @@ int PolyphonicSession::add_track(EngineId engine, const char* name, int source) 
 }
 
 void PolyphonicSession::panic() {
+    dub_click_ = false;
+    click_left_ = 0;
     if (tracks) {
         track_transport.stop(*tracks);
         track_transport.panic(*tracks);
@@ -1920,6 +1922,33 @@ void PolyphonicSession::midi_clock() {
     }
 }
 
+void PolyphonicSession::mix_metronome() {
+    if (!tracks || !playing() || metronome_ == MetronomeMode::Off ||
+        (metronome_ == MetronomeMode::Record && !dub_click_ && !track_transport.taking())) {
+        click_left_ = 0;
+        return;
+    }
+    constexpr unsigned length = 264;
+    const double frames_per_tick = 44100.0 * 60 / (PHRASE_BEAT * seq.project.bpm);
+    const auto beat = uint64_t(std::max(0.0, std::ceil((seq.position - 0.5 / frames_per_tick) / PHRASE_BEAT)));
+    const auto onset = int64_t(seq.anchor_frame) + std::llround((beat * PHRASE_BEAT - seq.anchor) * frames_per_tick);
+    const auto offset = onset - int64_t(frame_);
+    const bool starts_in_block = offset >= 0 && offset < PHRASE_BLOCK;
+    if (!click_left_ && !starts_in_block) return;
+    for (unsigned i = 0; i < PHRASE_BLOCK; ++i) {
+        if (starts_in_block && i == unsigned(offset)) {
+            click_left_ = length;
+            click_period_ = beat % (LAB_BAR / PHRASE_BEAT) == 0 ? 28 : 44;
+        }
+        if (!click_left_) continue;
+        const float phase = float((length - click_left_) % click_period_) / click_period_;
+        const float envelope = float(click_left_--) / length;
+        const float click = .20f * (1.f - 4.f * std::abs(phase - .5f)) * envelope * envelope;
+        synth_left_[i] += click;
+        synth_right_[i] += click;
+    }
+}
+
 bool PolyphonicSession::render(int16_t* output, size_t frames, unsigned channels) {
     constexpr uint64_t tail_frames = ((44100 + PHRASE_BLOCK - 1) / PHRASE_BLOCK) * PHRASE_BLOCK;
     bool capture_end = false;
@@ -1999,6 +2028,7 @@ bool PolyphonicSession::render(int16_t* output, size_t frames, unsigned channels
                 mix.left = left;
                 mix.right = right;
             }
+            mix_metronome();
             peak_ *= .94f;
             for (unsigned i = 0; i < PHRASE_BLOCK; ++i) {
                 const float peak = std::max(std::abs(synth_left_[i]), std::abs(synth_right_[i]));

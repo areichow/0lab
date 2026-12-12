@@ -43,12 +43,12 @@ void InputRouter::set_scope(Scope scope) {
     emit(InputAction::ScopeChanged, static_cast<int>(scope_));
 }
 
-void InputRouter::release_mutes(uint32_t now, int token) {
+void InputRouter::release_mutes(uint32_t now, int token, bool restore) {
     for (auto& mute : mutes_) {
         if (!mute.token || (token && mute.token != token)) continue;
-        InputCommand command{mute.action, mute.target, mute.mode == 1};
+        InputCommand command{mute.action, mute.target, mute.solo};
         command.token = mute.token;
-        command.mute_phase = mute.mode == 2 || now - mute.down_ms >= mute_ms
+        command.mute_phase = restore || mute.mode == 2 || now - mute.down_ms >= mute_ms
             ? MutePhase::Restore : MutePhase::Finish;
         sink_(command);
         mute = {};
@@ -56,15 +56,7 @@ void InputRouter::release_mutes(uint32_t now, int token) {
 }
 
 void InputRouter::clear() {
-    for (auto& mute : mutes_) {
-        if (mute.token) {
-            InputCommand command{mute.action, mute.target, mute.mode == 1};
-            command.token = mute.token;
-            command.mute_phase = MutePhase::Restore;
-            sink_(command);
-        }
-        mute = {};
-    }
+    release_mutes(0, 0, true);
     notes_ = {};
     alt_mode_ = AltMode::Off;
     alt_down_ms_.reset();
@@ -73,21 +65,24 @@ void InputRouter::clear() {
     esc_down_ms_.reset();
     rec_down_ms_.reset();
     go_active_ = false;
+    go_places_ = false;
     go_buffer_.clear();
     set_scope(Scope::None);
 }
 
 void InputRouter::unwind(InputContext context) {
     if (context.overlay) emit(InputAction::Unwind);
-    else if (scope_ != Scope::None && !context.playing_keys) set_scope(Scope::None);
-    else if (go_active_) { go_active_ = false; go_buffer_.clear(); }
     else if (alt_mode_ != AltMode::Off) {
+        release_mutes(0, 0, true);
         alt_mode_ = AltMode::Off;
         alt_down_ms_.reset();
-    } else if (context.playing_keys) {
+    } else if (context.playing_keys && !go_active_) {
         shift_suppressed_until_release_ = shift_down_;
         emit(InputAction::Unwind);
     } else if (shift_down_ && !shift_suppressed_until_release_) shift_suppressed_until_release_ = true;
+    else if (go_active_) { go_active_ = false; go_buffer_.clear(); }
+    else if (context.time_drawer) emit(InputAction::Unwind);
+    else if (scope_ != Scope::None) set_scope(Scope::None);
     else emit(InputAction::Unwind);
 }
 
@@ -120,16 +115,18 @@ void InputRouter::alt_key(int key, int token, const platform::KeyboardEvent& eve
     const bool track_mute = track >= 0 && !pattern_queue_;
     const bool pad_mute = drums && pad >= 0;
     alt_used_ = true;
-    if ((track_mute || pad_mute) && !event.repeat) {
+    if (event.repeat && (track >= 0 || pad_mute)) return;
+    if (track_mute || pad_mute) {
         const auto action = track_mute ? InputAction::TrackMute : InputAction::PadMute;
         const int target = track_mute ? mute_bank_ * 8 + track : pad;
-        const int mode = track_mute && (solo_ || event.shift) ? 1 : momentary_ ? 2 : 0;
-        InputCommand command{action, target, mode == 1};
+        const bool solo = (event.shift && !shift_suppressed_until_release_) || (track_mute && solo_);
+        const int mode = momentary_ ? 2 : 0;
+        InputCommand command{action, target, solo};
         if (alt_pressed_ || mode == 2) {
             if (std::any_of(mutes_.begin(), mutes_.end(), [token](auto m) { return m.token == token; })) return;
             const auto first = std::find_if(mutes_.begin(), mutes_.end(), [](auto m) { return !m.token; });
             if (first == mutes_.end()) return;
-            *first = {token, action, target, mode, event.timestamp_ms};
+            *first = {token, action, target, mode, event.timestamp_ms, solo};
             command.token = token;
             command.mute_phase = MutePhase::Begin;
         }
@@ -170,28 +167,50 @@ bool InputRouter::music_key(int key, int token, bool repeat, bool drums) {
     return true;
 }
 
-void InputRouter::finish_go() {
+std::optional<InputCommand> InputRouter::go_command() const {
     std::string_view text(go_buffer_);
+    if (text.empty()) return {};
     const bool has_track = !text.empty() && digit(text.front());
     const int track = number(text);
+    if (has_track && (track < 1 || track > 32)) return {};
     InputCommand command{InputAction::Go, track};
-    if ((!has_track || (track >= 1 && track <= 32)) && !go_buffer_.empty()) {
-        if (text.empty()) sink_(command);
-        else {
-            const int place = index(screens, text.front());
-            const char suffix = text.front();
-            text.remove_prefix(1);
-            if (suffix == 'p' && !text.empty() && digit(text.front())) {
-                command.pattern = number(text);
-                if (text.empty() && command.pattern >= 1 && command.pattern <= 32) sink_(command);
-            } else if (place >= 0 && text.empty()) {
-                command.screen = places[place];
-                command.argument = 1;
-                sink_(command);
-            }
-        }
+    if (text.empty()) return command;
+    const int place = index(screens, text.front());
+    const char suffix = text.front();
+    text.remove_prefix(1);
+    if (suffix == 'p' && !text.empty() && digit(text.front())) {
+        command.pattern = number(text);
+        if (text.empty() && command.pattern >= 1 && command.pattern <= 32) return command;
+    } else if (place >= 0 && text.empty()) {
+        command.screen = places[place];
+        command.argument = 1;
+        return command;
     }
+    return {};
+}
+
+std::string InputRouter::go_destination() const {
+    const auto command = go_command();
+    if (!command) return go_buffer_.empty() ? "" : "ENTER TRACK / PATTERN";
+    std::string target;
+    if (command->value)
+        target = std::string(command->value < 10 ? "T-0" : "T-") + std::to_string(command->value);
+    if (command->pattern)
+        return target.empty() ? "QUEUE P" + std::to_string(command->pattern) :
+            target + " EDIT P" + std::to_string(command->pattern);
+    if (command->argument) {
+        constexpr std::string_view names[]{"PAT", "SEQ", "AUTO", "ENG", "FX", "PLAY",
+                                           "TRACKS", "MIXER", "SONG", "TIME", "FILES", "SETUP"};
+        if (!target.empty()) target += " ";
+        target += names[int(command->screen)];
+    }
+    return target;
+}
+
+void InputRouter::finish_go() {
+    if (const auto command = go_command()) sink_(*command);
     go_active_ = false;
+    go_places_ = false;
     go_buffer_.clear();
 }
 
@@ -249,14 +268,17 @@ void InputRouter::tick(uint32_t now, InputContext context) {
         rec_fired_ = true;
         emit(InputAction::Take);
     }
-    if (go_active_ && !go_buffer_.empty() && !context.confirming && !context.naming &&
+    if (go_active_ && !go_buffer_.empty() && alt_mode_ == AltMode::Off && !shift_active() &&
+        !context.confirming && !context.naming && !context.overlay &&
         now - go_changed_ms_ >= go_pause_ms && go_buffer_.front() != 'p') finish_go();
 }
 
 void InputRouter::route(const platform::KeyboardEvent& event, InputContext context) {
     using namespace platform;
     const auto symbol = event.key == '\r' ? kKeyEnter : event.key;
-    const int key = symbol >= 'A' && symbol <= 'Z' ? symbol + 'a' - 'A' : symbol;
+    int key = symbol >= 'A' && symbol <= 'Z' ? symbol + 'a' - 'A' : symbol;
+    const int shifted_digit = event.shift ? index("!@#$%^&*()", key) : -1;
+    if (shifted_digit >= 0) key = "1234567890"[shifted_digit];
     const int token = event.physical_key ? event.physical_key : key;
     if (event.reset) { clear(); emit(InputAction::Reset); return; }
     if (event.released && token) {
@@ -305,7 +327,7 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
             esc_down_ms_.reset();
             if (!esc_quit_fired_ && !context.confirming && !context.naming) unwind(context);
         }
-        if (key == '0' && rec_down_ms_) {
+        if (rec_down_ms_ && token == rec_token_) {
             tick(event.timestamp_ms, context);
             rec_down_ms_.reset();
             if (!rec_fired_ && !context.confirming && !context.naming) emit(InputAction::Dub);
@@ -358,24 +380,45 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
             emit(InputAction::Steer, key);
         return;
     }
-    if ((event.shift && !shift_suppressed_until_release_) && alt_mode_ != AltMode::Off) {
-        constexpr std::string_view shifted_digits = "!@#$%^&*";
-        const int digit_key = index(shifted_digits, key);
-        if (digit_key >= 0) { alt_key('1' + digit_key, token, event, context); return; }
-    }
     const bool shifted_music = shift_down_ && !shift_suppressed_until_release_;
-    if (key == '0' && (!go_active_ || shifted_music || context.playing_keys) &&
-        (alt_mode_ == AltMode::Off || context.playing_keys)) {
-        if (!event.repeat && !rec_down_ms_) { rec_down_ms_ = event.timestamp_ms; rec_fired_ = false; }
+    if (key == '0' && (!go_active_ || shifted_music || context.playing_keys || alt_mode_ != AltMode::Off)) {
+        if (alt_mode_ != AltMode::Off && !event.repeat) {
+            alt_used_ = true;
+            if (alt_mode_ == AltMode::OneShot) alt_mode_ = AltMode::Off;
+        }
+        if (!event.repeat && !rec_down_ms_) {
+            rec_down_ms_ = event.timestamp_ms;
+            rec_token_ = token;
+            rec_fired_ = false;
+        }
         return;
     }
     if (alt_mode_ != AltMode::Off) { alt_key(key, token, event, context); return; }
     if (shifted_music || context.playing_keys) {
         if (music_key(key, token, event.repeat, context.drums)) return;
-        if (!context.playing_keys) return;
+        if (shifted_music) {
+            if (key == '1' || key == '2') emit(InputAction::TrackStep, key == '1' ? -1 : 1);
+            else if (key == '3' || key == '9') emit(InputAction::PageStep, key == '3' ? -1 : 1);
+            else if (key >= '4' && key <= '8' && (!event.repeat || key == '7'))
+                emit(InputAction::MusicSoftkey, key - '0');
+            return;
+        }
     }
     if (go_active_) {
         if (!event.repeat) leader_key(key, event.timestamp_ms);
+        return;
+    }
+    if (context.time_drawer) {
+        if (key == 'w' && !event.repeat) sink_({InputAction::Screen, 0, 0, Screen::TimeDrawer});
+        else if (index("fzxc", key) >= 0) emit(InputAction::Steer, key);
+        else if (key == kKeyLeft) emit(InputAction::Steer, 'z');
+        else if (key == kKeyRight) emit(InputAction::Steer, 'c');
+        else if (key == kKeyUp) emit(InputAction::Steer, 'f');
+        else if (key == kKeyDown) emit(InputAction::Steer, 'x');
+        else if (index("kbnm", key) >= 0) emit(InputAction::Property, key);
+        else if (!event.repeat && key >= '4' && key <= '8') emit(InputAction::Softkey, key - '0');
+        else if (!event.repeat && (key == kKeyTab || key == kKeyBackTab)) emit(InputAction::Pane);
+        else if (!event.repeat && key == 'g') { go_active_ = true; go_places_ = false; go_buffer_.clear(); }
         return;
     }
     if (key == 'v') {
@@ -391,8 +434,9 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
         if (!event.repeat) emit(InputAction::ScopeEdit, "ydm\b"[key - '5']);
         return;
     }
-    if (steer == InputAction::ScopeEdit && index("fzxcdyj\b\177knbm4oh", key) >= 0) {
-        emit(InputAction::ScopeEdit, key);
+    if (steer == InputAction::ScopeEdit && index("fzxcdyj\b\177knbm4ohaqr12", key) >= 0) {
+        if (!event.repeat || index("fzxcknbmr", key) >= 0)
+            emit(InputAction::ScopeEdit, key == 'q' ? '4' : key == 'r' ? 'm' : key);
         return;
     }
     if (key == 'g') {

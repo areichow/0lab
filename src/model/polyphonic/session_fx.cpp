@@ -155,15 +155,15 @@ bool PolyphonicSession::replace_fx_slot(int t, FxReplacement& replacement, std::
     return true;
 }
 
-bool PolyphonicSession::recall_fx(const LabProject& from, const std::array<FxChain, LAB_TRACKS>& saved,
-                                std::string& error) {
+std::unique_ptr<PreparedFxRecall> PolyphonicSession::prepare_fx_recall(const LabProject& from,
+    const std::array<FxChain, LAB_TRACKS>& saved, std::string& error) const {
     if (!tracks || sample_pending() || track_transport.taking() || track_transport.pending_take()) {
         error = "FX slots unavailable";
-        return false;
+        return {};
     }
-    std::array<std::optional<FxChain>, LAB_TRACKS> changed;
-    std::array<instrument::TrackFxRack, LAB_TRACKS> staged;
-    std::bitset<LAB_TRACKS> rebuild;
+    auto prepared = std::make_unique<PreparedFxRecall>();
+    prepared->project_ = tracks.get();
+    prepared->revision_ = seq.revision;
     size_t assets = 0;
     for (int t = 0; t < LAB_TRACKS; ++t) {
         const auto& part = tracks->parts[t];
@@ -173,36 +173,163 @@ bool PolyphonicSession::recall_fx(const LabProject& from, const std::array<FxCha
         const auto& chain = source >= 0 ? saved[source] : part.fx_slots;
         for (const auto& fx : chain) if (!valid_fx_slot(fx, assets)) {
             error = "Invalid FX configuration or asset limit exceeded";
-            return false;
+            return {};
         }
         if (chain == part.fx_slots) continue;
-        changed[t] = chain;
-        if (!audio_track(t)) continue;
         const bool same_instances = std::equal(chain.begin(), chain.end(), part.fx_slots.begin(), [](const auto& a, const auto& b) {
             return same_effect(a, b) && a.lv2_state == b.lv2_state;
         });
-        if (same_instances) continue;
-        rebuild.set(t);
-        for (int s = 0; s < instrument::kTrackFxSlots; ++s)
-            if (!staged[t].configure(s, (*changed[t])[s], error)) return false;
+        prepared->changed_[t] = PreparedFxRecall::Change{chain, audio_track(t) && !same_instances};
     }
-    for (int t = 0; t < LAB_TRACKS; ++t) if (changed[t]) {
-        auto& chain = tracks->parts[t].fx_slots;
-        if (rebuild[t]) fx_racks_[t] = std::move(staged[t]);
+    return prepared;
+}
+
+bool PreparedFxRecall::prepare(std::string& error) {
+    ready_ = false;
+    for (int t = 0; t < LAB_TRACKS; ++t) {
+        auto& change = changed_[t];
+        if (!change || !change->rebuild) continue;
+        for (int slot = 0; slot < instrument::kTrackFxSlots; ++slot)
+            if (!racks_[t].configure(slot, change->config[slot], error)) return false;
+    }
+    ready_ = true;
+    return true;
+}
+
+bool PolyphonicSession::publish_fx_recall(PreparedFxRecall& prepared, std::string& error) {
+    if (!prepared.ready_ || tracks.get() != prepared.project_ || seq.revision != prepared.revision_ ||
+        sample_pending() || track_transport.taking() || track_transport.pending_take()) {
+        error = "Performance target changed";
+        return false;
+    }
+    for (int t = 0; t < LAB_TRACKS; ++t) if (auto& change = prepared.changed_[t]) {
+        auto& part = tracks->parts[t];
+        auto& chain = part.fx_slots;
+        if (change->rebuild) std::swap(fx_racks_[t], prepared.racks_[t]);
         else for (int s = 0; s < instrument::kTrackFxSlots; ++s)
-            if (chain[s].bypassed != (*changed[t])[s].bypassed)
-                fx_racks_[t].bypass(s, (*changed[t])[s].bypassed);
-        auto& cc = tracks->parts[t].fx_cc;
+            if (chain[s].bypassed != change->config[s].bypassed)
+                fx_racks_[t].bypass(s, change->config[s].bypassed);
         for (int slot = 0; slot < instrument::kTrackFxSlots; ++slot) {
-            const auto& next = (*changed[t])[slot];
-            if (!same_effect(chain[slot], next)) cc[slot] = {};
-            else for (size_t param = next.params.size(); param < cc[slot].size(); ++param) cc[slot][param] = 0;
+            const auto& next = change->config[slot];
+            if (!same_effect(chain[slot], next)) {
+                part.fx_cc[slot] = {};
+                if (learn_address_ >= track_fx_base && slot_of(learn_address_) == slot) cancel_learn(t);
+            } else for (size_t param = next.params.size(); param < part.fx_cc[slot].size(); ++param)
+                part.fx_cc[slot][param] = 0;
         }
-        cancel_learn(t);
-        chain = std::move(*changed[t]);
+        std::swap(chain, change->config);
         refresh_performance_controls(t);
         ++seq.revision;
     }
+    prepared.ready_ = false;
+    return true;
+}
+
+bool PolyphonicSession::recall_fx(const LabProject& from, const std::array<FxChain, LAB_TRACKS>& saved,
+                                std::string& error) {
+    auto prepared = prepare_fx_recall(from, saved, error);
+    return prepared && prepared->prepare(error) && publish_fx_recall(*prepared, error);
+}
+
+std::shared_ptr<const PerformanceState> PolyphonicSession::PerformanceCapture::finish(std::string& error) {
+    for (int t = 0; t < LAB_TRACKS; ++t)
+        if (effects[t] && !effects[t]->save(error, &state->effects[t])) return {};
+    return std::move(state);
+}
+
+PolyphonicSession::PerformanceCapture PolyphonicSession::performance_capture() {
+    PerformanceCapture capture;
+    capture.state = std::make_shared<PerformanceState>();
+    auto& snapshot = *capture.state;
+    snapshot.settings = seq.project;
+    snapshot.playing = playing();
+    for (int i = 0; i < LAB_TRACKS; ++i) {
+        const auto& part = tracks->parts[i];
+        if (!part.owner) continue;
+        auto& saved = snapshot.parts[i];
+        saved.plugin = part.engine.plugin_uri;
+        saved.controls = part.plugin_controls;
+        saved.macros = part.macros;
+        saved.fx_cc = part.fx_cc;
+        saved.launch = part.launch;
+        saved.chain = part.use_chain;
+        saved.live = track_transport.launch_state(i);
+        const auto& overrides = track_overrides_[i];
+        if (snapshot.playing && saved.live.active && overrides.origin == track_transport.cursor(i).origin)
+            saved.overrides = overrides;
+        snapshot.effects[i] = part.fx_slots;
+        capture.effects[i] = fx_capture(i, 0, instrument::kTrackFxSlots);
+    }
+    return capture;
+}
+
+std::shared_ptr<const PerformanceState> PolyphonicSession::capture_performance(std::string& error) {
+    return performance_capture().finish(error);
+}
+
+bool PolyphonicSession::restore_performance(const PerformanceState& snapshot, std::string& error,
+                                            PreparedFxRecall* prepared) {
+    if (prepared ? !publish_fx_recall(*prepared, error) : !recall_fx(snapshot.settings, snapshot.effects, error))
+        return false;
+    auto& settings = seq.project;
+    if (settings.bpm != snapshot.settings.bpm) lab_tempo(&seq, snapshot.settings.bpm);
+    std::array<int, LAB_TRACKS> fx_bindings;
+    fx_bindings.fill(-1);
+    for (int i = 0; i < LAB_TRACKS; ++i) {
+        auto& track = settings.tracks[i];
+        const int from = lab_track_find(&snapshot.settings, track.id);
+        if (!track.id || from < 0) continue;
+        const auto& saved = snapshot.settings.tracks[from];
+        const auto& state = snapshot.parts[from];
+        auto& part = tracks->parts[i];
+        track.mute = saved.mute;
+        track.solo = saved.solo;
+        track.pan = saved.pan;
+        if (track.level != saved.level) lab_level(&seq, i, saved.level);
+        const bool same_engine = saved.engine == track.engine && part.engine.plugin_uri == state.plugin;
+        if (same_engine) {
+            track.lane_mutes = saved.lane_mutes;
+            if (track.kind == TRACK_DRUM) {
+                std::copy_n(snapshot.settings.base[lab_kit_bank(&saved)], DRUM_CONTROLS,
+                    settings.base[lab_kit_bank(&track)]);
+            } else std::copy_n(snapshot.settings.synth_base[from], AMY_PARAMS, settings.synth_base[i]);
+            for (auto& control : part.plugin_controls) {
+                const auto match = std::find_if(state.controls.begin(), state.controls.end(),
+                    [&](const auto& stored) { return stored.symbol == control.symbol; });
+                if (match != state.controls.end()) control.base = match->base;
+            }
+            part.macros = state.macros;
+        }
+        if (audio_track(i) && track.channel == saved.channel) {
+            part.fx_cc = {};
+            fx_bindings[i] = from;
+        }
+        if (part.find(state.launch)) {
+            part.launch = state.launch;
+            part.use_chain = state.chain && !part.chain.empty();
+        }
+        const auto launch = snapshot.playing ? state.live : TrackTransport::LaunchState{part.launch};
+        track_transport.restore_launch(*tracks, i, launch);
+        refresh_performance_controls(i);
+        if (same_engine && playing() && track_transport.cursor(i).active == launch.active) {
+            track_overrides_[i] = state.overrides;
+            track_overrides_[i].origin = track_transport.cursor(i).origin;
+        }
+    }
+    for (int t = 0; t < LAB_TRACKS; ++t) if (fx_bindings[t] >= 0) {
+        auto& bindings = tracks->parts[t].fx_cc;
+        const auto& saved = snapshot.parts[fx_bindings[t]].fx_cc;
+        for (int slot = 0; slot < instrument::kTrackFxSlots; ++slot) {
+            for (size_t param = 0; param < tracks->parts[t].fx_slots[slot].params.size(); ++param) {
+                const int cc = saved[slot][param];
+                const int index = fx_slot_parameter(t, slot, param);
+                if (cc && !cc_in_use(t, index, cc - 1)) bindings[slot][param] = cc;
+            }
+        }
+    }
+    for (int i = 0; i < LAB_TRACKS; ++i)
+        if (settings.tracks[i].id && !lab_sequence_audible(&settings, i)) track_transport.silence(*tracks, i);
+    ++seq.revision;
     return true;
 }
 

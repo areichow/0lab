@@ -55,9 +55,14 @@ private:
     void select_pattern(int track, int pattern, bool queue);
     void scope_edit(int key);
     void performance(app::InputCommand);
+    void performance_snapshot(bool recall);
+    bool performance_history(bool redo);
     void softkey(int key);
     void steer(int key);
     void property(int key);
+    void adjust_time(int field, int delta);
+    void arm_take(model::PolyphonicSession&, model::TrackId, model::PatternId);
+    void music_softkey(int key);
     void music(int key, bool shifted);
     void play_view(TrackView&, const model::PolyphonicSession&, int slot) const;
     void play_softkey(int key);
@@ -127,7 +132,8 @@ private:
     model::PropTarget prop_target_ = model::PropTarget::Gate, mixer_prop_ = model::PropTarget::Level;
     model::LaunchQuantize launch_quantize_ = model::LaunchQuantize::Bar;
     model::LaunchQuantize last_quantized_ = model::LaunchQuantize::Bar;
-    bool metronome_ = false, count_in_ = false;
+    int time_field_ = 0, count_in_bars_ = 0;
+    bool time_mode_blocked_ = false;
     bool overdub_ = false, accent_ = false, chord_stack_ = false, follow_ = false, second_pane_ = false;
     int cursor_pitch_ = 60, micro_ = 0;
     size_t text_cursor_ = std::string::npos;
@@ -144,17 +150,10 @@ private:
         model::TrackId track = 0;
         int lane = -1;
         bool solo = false, original = false;
+        uint32_t changed_lanes = 0;
     };
     std::array<MuteGesture, 24> mute_gestures_{};
-    struct PerformanceSnapshot {
-        LabProject settings;
-        std::array<std::vector<model::PluginControl>, LAB_TRACKS> controls;
-        std::array<model::PatternId, LAB_TRACKS> playing{};
-        std::array<std::string, LAB_TRACKS> plugins;
-        std::array<std::array<instrument::FxSlotConfig, instrument::kTrackFxSlots>, LAB_TRACKS> effects;
-        std::array<std::array<model::MacroBinding, LAB_ENCODERS>, LAB_TRACKS> macros;
-    };
-    std::optional<PerformanceSnapshot> performance_snapshot_;
+    std::shared_ptr<const model::PerformanceState> performance_snapshot_;
     int step_ = 0, chain_ = 0, section_ = 0, parameter_ = 0, lane_ = 0, field_ = 0;
     int pattern_bank_ = -1, cc_lane_ = -1, ribbon_selection_ = -1;
     int octave_ = 3, velocity_ = 95, length_ = LAB_STEP;

@@ -266,8 +266,32 @@ bool TrackTransport::queue(const TrackProject& p, int t, PatternId id,
     } else {
         const unsigned unit = *quantize == LaunchQuantize::Beat ? PHRASE_BEAT : LAB_BAR;
         cursor.launch_at = (uint64_t(now_) / unit + 1) * unit;
+        cursor.launch_quantize = *quantize;
     }
     return true;
+}
+
+TrackTransport::LaunchState TrackTransport::launch_state(int slot) const {
+    const auto& c = cursors_[slot];
+    return {c.active, c.queued, c.launch_at, c.chain, c.repeat, c.launch_quantize};
+}
+
+void TrackTransport::restore_launch(const TrackProject& p, int slot, LaunchState launch) {
+    const auto& part = p.parts[slot];
+    if (!playing_ || (launch.active && !part.find(launch.active))) return;
+    auto& c = cursors_[slot];
+    if (c.active != launch.active) enter(p, slot, launch.active, uint64_t(now_));
+    c.queued = part.find(launch.queued) ? launch.queued : 0;
+    c.launch_at.reset();
+    if (c.queued && launch.launch_at) {
+        const unsigned unit = launch.quantize == LaunchQuantize::Beat ? PHRASE_BEAT : LAB_BAR;
+        c.launch_at = *launch.launch_at > now_ ? *launch.launch_at : (uint64_t(now_) / unit + 1) * unit;
+        c.launch_quantize = launch.quantize;
+    }
+    const bool chained = unsigned(launch.chain) < part.chain.size() &&
+        part.chain[launch.chain].pattern == c.active;
+    c.chain = chained ? launch.chain : -1;
+    c.repeat = chained ? std::min(launch.repeat, part.chain[c.chain].repeats - 1) : 0;
 }
 
 void TrackTransport::track_until(TrackProject& p, const LabProject& settings, int t, double ticks, bool inclusive) {
@@ -289,10 +313,14 @@ void TrackTransport::track_until(TrackProject& p, const LabProject& settings, in
             const double warped = phrase_warp(double(tick), swing);
             return inclusive ? warped <= ticks : warped < ticks;
         };
-        const bool queued_boundary = c.queued && c.launch_at && *c.launch_at <= c.origin + pattern.duration();
+        const uint64_t cycle_end = c.origin + pattern.duration();
+        const bool queued_boundary = c.queued && c.launch_at && *c.launch_at <= cycle_end;
+        auto next = queued_boundary ? *c.launch_at : cycle_end;
+        const bool take_boundary = take_armed_ && take_count_in_ && take_slot_ == t && take_not_before_ <= next;
+        if (take_boundary) next = take_not_before_;
         while (c.event < pattern.events.size()) {
             const auto& e = pattern.events[c.event];
-            if (queued_boundary && c.origin + e.tick >= *c.launch_at) break;
+            if ((queued_boundary || take_boundary) && c.origin + e.tick >= next) break;
             if (!due(c.origin + e.tick)) break;
             ++c.event;
             if (e.kind == TrackEvent::Point && track_cc_parameter(e.item)) {
@@ -325,15 +353,14 @@ void TrackTransport::track_until(TrackProject& p, const LabProject& settings, in
                 drum_hit(p, t, Sequence, e.item, int(e.value), true);
             }
         }
-        const uint64_t next = queued_boundary ? *c.launch_at : c.origin + pattern.duration();
         if (!due(next)) {
             c.step = std::clamp(int((phrase_unwarp(ticks, swing) - c.origin) / LAB_STEP), 0, pattern.steps - 1);
             break;
         }
         if (take_slot_ == t && !take_armed_) finish_take();
         auto id = pattern.id;
-        if (queued_boundary || (c.queued && !c.launch_at)) {
-            id = c.queued;
+        if (take_boundary || queued_boundary || (c.queued && !c.launch_at)) {
+            id = take_boundary ? take_pattern_ : c.queued;
             c.queued = 0;
             c.launch_at.reset();
             c.chain = -1;
@@ -414,7 +441,10 @@ bool TrackTransport::arm(const TrackProject& p, int slot, PatternId id, unsigned
     take_full_ = false;
     take_pattern_ = id;
     take_length_ = pattern->duration();
-    take_not_before_ = (playing_ ? uint64_t(now_) : 0) + count_in_ticks;
+    take_count_in_ = count_in_ticks != 0;
+    // A count-in starts at the next beat if the transport is already running.
+    const auto at = playing_ ? (uint64_t(now_) / PHRASE_BEAT + 1) * PHRASE_BEAT : 0;
+    take_not_before_ = (take_count_in_ ? at : playing_ ? uint64_t(now_) : 0) + count_in_ticks;
     return true;
 }
 uint32_t TrackTransport::take_tick(bool endpoint) const {

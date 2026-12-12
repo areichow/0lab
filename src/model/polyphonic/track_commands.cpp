@@ -42,6 +42,18 @@ size_t settings_storage(const LabProject& settings) {
     return bytes;
 }
 
+size_t performance_storage(const std::shared_ptr<const PerformanceState>& state) {
+    if (!state) return 0;
+    size_t bytes = sizeof(*state) + settings_storage(state->settings);
+    for (const auto& part : state->parts) {
+        bytes += part.plugin.capacity() + part.controls.capacity() * sizeof(PluginControl);
+        for (const auto& control : part.controls) bytes += control.symbol.capacity();
+    }
+    for (const auto& chain : state->effects) for (const auto& fx : chain)
+        bytes += fx.lv2_uri.capacity() + fx.params.capacity() * sizeof(float) + state_storage(fx.lv2_state);
+    return bytes;
+}
+
 void omit_playback_events(TrackPart& part) {
     for (auto& pattern : part.patterns) std::vector<TrackEvent>().swap(pattern.events);
 }
@@ -56,6 +68,7 @@ TrackHistory::Entry::Entry(const PolyphonicSession& session, std::string descrip
 void TrackHistory::reset(const PolyphonicSession& session, bool clean) {
     entries_.clear();
     pending_native_ = {};
+    pending_performance_ = {};
     cursor_ = bytes_ = 0;
     pending_.clear();
     gesture_.clear();
@@ -73,8 +86,15 @@ bool TrackHistory::dirty() const { return token() != saved_; }
 
 void TrackHistory::describe(std::string label, std::string gesture) {
     pending_native_ = {};
+    pending_performance_ = {};
     pending_ = std::move(label);
     gesture_ = std::move(gesture);
+}
+
+void TrackHistory::describe_performance(std::shared_ptr<const PerformanceState> before,
+                                        std::shared_ptr<const PerformanceState> after) {
+    describe("Recall performance snapshot");
+    pending_performance_ = {std::move(before), std::move(after)};
 }
 
 void TrackHistory::describe_native_base(TrackId owner, std::vector<int> controls, std::string label, std::string gesture) {
@@ -98,7 +118,10 @@ void TrackHistory::collect(const PolyphonicSession& session) {
         }
         entries_.emplace_back(session, std::move(pending_), next_++);
         entries_.back().native = std::move(pending_native_);
-        entries_.back().bytes += entries_.back().native.controls.capacity() * sizeof(int);
+        entries_.back().performance = std::move(pending_performance_);
+        const auto& e = entries_.back();
+        entries_.back().bytes += e.native.controls.capacity() * sizeof(int) +
+            performance_storage(e.performance.before) + performance_storage(e.performance.after);
         bytes_ += entries_.back().bytes;
         cursor_ = entries_.size() - 1;
         enforce_budget();
@@ -107,6 +130,7 @@ void TrackHistory::collect(const PolyphonicSession& session) {
         previous_gesture_ = gesture_;
     }
     pending_native_ = {};
+    pending_performance_ = {};
     pending_.clear();
     gesture_.clear();
 }
@@ -154,7 +178,8 @@ void TrackHistory::update_state_bytes() {
     auto& e = entries_[cursor_];
     bytes_ -= e.bytes;
     e.bytes = sizeof(Entry) + project_storage(e.project) + settings_storage(e.settings) + e.label.capacity() +
-              e.native.controls.capacity() * sizeof(int);
+              e.native.controls.capacity() * sizeof(int) +
+              performance_storage(e.performance.before) + performance_storage(e.performance.after);
     bytes_ += e.bytes;
     enforce_budget();
 }
@@ -164,7 +189,12 @@ void TrackHistory::mark_saved(uint64_t token) {
     previous_gesture_.clear();
 }
 
-bool TrackHistory::restore(PolyphonicSession& session, bool redo, std::string& message) {
+std::shared_ptr<const PerformanceState> TrackHistory::performance_target(bool redo) const {
+    if (redo) return cursor_ + 1 < entries_.size() ? entries_[cursor_ + 1].performance.after : nullptr;
+    return cursor_ > 0 ? entries_[cursor_].performance.before : nullptr;
+}
+
+bool TrackHistory::restore(PolyphonicSession& session, bool redo, std::string& message, PreparedFxRecall* prepared) {
     const auto operation = label(redo);
     if (operation.empty()) { message = redo ? "Nothing to redo" : "Nothing to undo"; return false; }
     if (session.track_transport.taking() || session.track_transport.pending_take() || session.sample_pending()) {
@@ -173,9 +203,12 @@ bool TrackHistory::restore(PolyphonicSession& session, bool redo, std::string& m
     }
     const auto next = redo ? cursor_ + 1 : cursor_ - 1;
     const auto& entry = entries_[next];
-    if (session.playing()) {
-        const auto& edit = entries_[redo ? next : cursor_].native;
-        if (!edit.owner || !session.restore_native_base(entry.settings, edit.owner, edit.controls)) {
+    const auto& edit = entries_[redo ? next : cursor_];
+    const auto& performance = redo ? edit.performance.after : edit.performance.before;
+    if (performance) {
+        if (!session.restore_performance(*performance, message, prepared)) return false;
+    } else if (session.playing()) {
+        if (!edit.native.owner || !session.restore_native_base(entry.settings, edit.native.owner, edit.native.controls)) {
             message = "Stop before restoring this edit";
             return false;
         }

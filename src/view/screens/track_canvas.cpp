@@ -74,11 +74,12 @@ struct Canvas {
 };
 
 Layer layer(const TrackView& v) {
-    if (v.go || v.ribbon_focus) return Layer::Go;
     if (v.alt != app::AltMode::Off) return Layer::Alt;
     if (v.shift) return Layer::Shift;
+    if (v.go) return Layer::Go;
     if (v.time_drawer || v.screen == Screen::TimeDrawer) return Layer::Time;
     if (v.scope != app::Scope::None && v.screen != Screen::Play) return Layer::Scope;
+    if (v.ribbon_focus) return Layer::Go;
     return Layer::Normal;
 }
 
@@ -95,7 +96,7 @@ constexpr Keys base_keys[] = {
     {"4 ADD","5 DUP","6 MUT","7 SLO","8 ORD"},
     {"4 MUT","5 SLO","6 PAN","7 ALL","8 WAV"},
     {"4 SCT","5 ASN","6 MOD","7 LOP","8 WAV"},
-    {"4 TAP","5 MTR","6 CNT","7 QNT","8 MOD"},
+    {"4 TAP","5 MTR","6 CNT","7 QNT","8 MODE"},
     {"4 LOAD","5 SAVE","6 NEW","7 WAV","8 SET"},
     {"4 THEME","","","",""}
 };
@@ -153,9 +154,12 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
     c.gfx.fillRect(0, 33, 320, 1, p.border);
     if (top == Layer::Go) {
         constexpr std::string_view names[]{"P:PAT","Q:SEQ","A:AUT","E:ENG","R:FX","L:PLY"};
+        constexpr std::string_view global[]{"T:TRK","I:MXR","S:SNG","W:TIME","O:FILE","U:SET"};
+        const auto& places = v.go && v.global_places ? global : names;
         const int focus = v.ribbon_selection >= 0 ? v.ribbon_selection : ribbon;
         for (int i = 0; i < 6; ++i)
-            c.badge(4 + 52 * i, 20, 48, names[i], i == focus ? p.yellowDim : p.card, i == focus ? p.yellow : p.borderStrong);
+            c.badge(4 + 52 * i, 20, 48, places[i], i == focus ? p.yellowDim : p.card,
+                    i == focus ? p.yellow : p.borderStrong);
         return;
     }
     if (v.screen == Screen::Play && v.body_ready) {
@@ -285,22 +289,31 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
     else if (v.fx.visible && !v.fx.routing_only && v.fx.choice < 0 && v.fx.destination < 0)
         keys = {"4 BYP", "5 LOD", "6 MOV", "7 INT", "8 REM"};
     else if (v.screen == Screen::Play && v.keyboard.drums) keys[0] = keys[1] = "";
+    std::array<std::string, 5> alt_keys;
     auto fill = p.card, border = p.border, text = p.text;
     if (top == Layer::Go) {
-        keys = v.global_places && v.go ? Keys{"4 TRK","5 MXR","6 SNG","7 TIM","8 FIL"} : Keys{"4 PAT","5 SEQ","6 AUT","7 ENG","8 FX"};
+        if (v.go && !v.go_places) keys = {"4 TRK#","5 TRK#","6 TRK#","7 TRK#","8 TRK#"};
+        else keys = v.global_places && v.go ? Keys{"4 TRK","5 MXR","6 SNG","7 TIM","8 FIL"} : Keys{"4 PAT","5 SEQ","6 AUT","7 ENG","8 FX"};
         fill = p.yellowDim; border = text = p.yellow;
     } else if (top == Layer::Alt) {
-        keys = {"4 ALL","5 SLO","6 SNP","7 BCK","8 Q:B"};
-        keys[4] = v.launch_quantize == model::LaunchQuantize::Imm ? "8 Q:I" :
-            v.launch_quantize == model::LaunchQuantize::Beat ? "8 Q:Bt" : "8 Q:B";
+        for (int i = 0; i < 5; ++i) {
+            const int key = i + 4;
+            const int target = v.pattern_queue ? key : v.mute_bank * 8 + key;
+            const bool exists = target <= (v.pattern_queue ? v.pattern_count : v.track_count);
+            alt_keys[i] = std::to_string(key) + " " +
+                (exists ? (v.pattern_queue ? "P" : "T") + std::to_string(target) : "--");
+            keys[i] = alt_keys[i];
+        }
         fill = p.mintDim; border = text = p.mint;
-    } else if (top == Layer::Shift && v.screen != Screen::Play) {
+    } else if (top == Layer::Shift) {
         keys = {"4 SCL","5 ROT","6 CHD","7 STP","8 VEL"};
+        if (v.mode == model::SeqViewMode::Drum) keys[0] = keys[1] = "";
         fill = p.purpleDim; border = text = p.purple;
     } else if (top == Layer::Scope) {
         keys = {"4 QNT","5 CPY","6 DUP","7 ROT","8 CLR"};
         fill = p.peachDim; border = text = p.peach;
     } else if (top == Layer::Time) {
+        keys = base_keys[int(Screen::TimeDrawer)];
         fill = p.cyanDim; border = text = p.cyan;
     }
     c.gfx.fillRect(0, 154, 320, 16, p.panel);
@@ -309,7 +322,7 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
     c.label(1, 157, 18, "<3", p.peach, GfxFont::kDinaCompact, Align::Center);
     for (int i = 0; i < 5; ++i) {
         const int x = 21 + i * 57;
-        const bool play = v.screen == Screen::Play && (top == Layer::Normal || top == Layer::Shift);
+        const bool play = v.screen == Screen::Play && top == Layer::Normal;
         const bool active = (keys[i] == "7 FLW" && v.follow) ||
             (play && ((i == 2 && v.keyboard.latch) || (i == 4 && !v.keyboard.meters)));
         const bool focused = play && i + 4 == v.keyboard.focus;
@@ -317,7 +330,7 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
         c.label(x, 157, 55, keys[i], active ? p.cyan : text, GfxFont::kDinaCompact, Align::Center);
     }
     c.box(306, 156, 13, 12, p.card, p.border);
-    c.label(306, 157, 13, "9>", p.peach, GfxFont::kDinaCompact, Align::Center);
+    c.label(306, 157, 13, top == Layer::Alt ? "9" : "9>", p.peach, GfxFont::kDinaCompact, Align::Center);
 }
 
 void live_keys(const Canvas& c, const PlayView& play) {
@@ -776,39 +789,48 @@ void fx_browser(const Canvas& c, const FxRackView& fx) {
 void hud(const Canvas& c, const TrackView& v, Layer top) {
     const auto& p = c.p;
     if (top == Layer::Time) {
-        c.box(2, 74, 316, 80, p.panel, p.cyan);
-        c.label(8, 76, 224, "TIME & TRANSPORT [W]", p.cyan, GfxFont::kDinaBold);
-        c.label(235, 77, 77, "ESC CLOSE", p.muted, GfxFont::kDinaCompact, Align::Right);
+        c.box(2, 74, 316, 79, p.panel, p.cyan);
+        c.label(8, 78, 224, v.time_mode_blocked ? "STOP TO CHANGE MODE" :
+            "TIME & TRANSPORT DRAWER [W]", v.time_mode_blocked ? p.peach : p.cyan, GfxFont::kDinaBold);
+        c.label(235, 78, 77, "ESC CLOSE", p.muted, GfxFont::kDinaCompact, Align::Right);
         constexpr std::string_view labels[]{"BPM","SNG SWG","TRK SWG","METRO","CNT-IN","LAUNCH Q"};
         for (int i = 0; i < 6; ++i) {
             const int x = 8 + (i % 3) * 102, y = 94 + (i / 3) * 28;
-            c.box(x, y, 98, 24, p.card, i == 0 ? p.text : p.border);
-            c.label(x + 5, y + 1, 88, labels[i], p.muted);
-            c.label(x + 5, y + 10, 88, v.time_fields[i], i == 0 ? p.peach : p.text, GfxFont::kDinaBold, Align::Right);
+            const bool focused = i == v.time_focus;
+            c.box(x, y, 98, 24, p.card, focused ? p.text : p.border);
+            c.label(x + 5, y + 3, 88, labels[i], p.muted);
+            c.label(x + 5, y + 11, 88, v.time_fields[i], focused ? p.peach : p.text, GfxFont::kDinaBold, Align::Right);
         }
-    } else if (top == Layer::Shift && v.screen != Screen::Play && !v.engine.valid && !v.routing.visible) {
-        c.box(2, 114, 316, 40, p.panel, p.purple);
-        c.label(8, 117, 304, v.mode == model::SeqViewMode::Drum ? "SHIFT KEYB   A..K / Q..I PADS" :
-            "SHIFT KEYB   A..L / Q..P NOTES", p.purple, GfxFont::kDinaBold);
-        c.label(8, 132, 304, "Z/C STEP  V/B OCT:" + std::to_string(v.octave) + "  VEL:" + std::to_string(v.velocity), p.text);
-        c.label(8, 143, 304, std::string("X ACC:") + (v.accent ? "ON" : "OFF") + "  N STACK:" +
-            (v.chord_stack ? "ON" : "OFF") + "  M TIE  ENTER AUDITION", p.muted);
+    } else if (top == Layer::Shift) {
+        c.box(2, 120, 316, 33, p.panel, p.purple);
+        c.label(8, 124, 304, v.mode == model::SeqViewMode::Drum ? "SHIFT KEYB  A..K/Q..I PADS  X ACCENT" :
+            "SHIFT KEYB  A..L/Q..P NOTES  X ACCENT", p.purple, GfxFont::kDinaBold);
+        c.label(8, 138, 304, "Z/C STEP V/B OCT:" + std::to_string(v.octave) +
+            (v.chord_stack ? " N CHD:ON" : " N CHD:OFF") + " M TIE ENTER AUD", p.text);
     } else if (top == Layer::Alt) {
-        c.box(2, 114, 316, 40, p.panel, p.mint);
+        c.box(2, 114, 316, 39, p.panel, p.mint);
         c.label(8, 117, 304, v.mode == model::SeqViewMode::Drum && !v.kit_macros ?
-            "ALT PERF   A..K / Q..I MUTE PADS" : "ALT PERF   Q/A..I/K MACROS", p.mint, GfxFont::kDinaBold);
+            "ALT PERF  A..K/Q..I PADS  SHIFT SOLO" : "ALT PERF  Q/A..I/K MACROS  B/N/M BPM", p.mint, GfxFont::kDinaBold);
         for (int i = 0; i < 8; ++i) {
-            const auto x = 8 + i * 20;
-            const bool muted = v.muted[v.mute_bank * 8 + i];
-            c.badge(x, 132, 19, std::to_string(i + 1) + (muted ? "x" : ""), muted ? p.redDim : p.card, muted ? p.red : p.borderStrong);
+            const int track = v.mute_bank * 8 + i;
+            const bool exists = v.pattern_queue ? i < v.pattern_count : track < v.track_count;
+            const bool muted = !v.pattern_queue && v.muted[track];
+            const bool solo = !v.pattern_queue && v.soloed[track];
+            const auto target = v.pattern_queue ? "P" + std::to_string(i + 1) :
+                (track < 9 ? "0" : "") + std::to_string(track + 1) + (muted ? "X" : solo ? "S" : "");
+            c.badge(8 + i * 24, 130, 23, exists ? target : "-",
+                muted ? p.redDim : p.card, muted ? p.red : solo ? p.mint : p.borderStrong);
         }
-        c.label(172, 132, 140, "ENTER SNAP  BKSP BACK", p.text);
-        c.label(172, 143, 140, "Z-V BANK  B/M BPM", p.muted);
+        const auto launch = v.launch_quantize == model::LaunchQuantize::Imm ? "IMM" :
+            v.launch_quantize == model::LaunchQuantize::Beat ? "BEAT" : "BAR";
+        c.label(203, 131, 107, (v.pattern_queue ? "QUEUE " + std::string(launch) :
+            "BANK " + std::to_string(v.mute_bank + 1)), p.text);
+        c.label(8, 142, 304, "9 ALL  P QUEUE  L QUANT  ENTER SNAP  BKSP BACK", p.text);
     } else if (top == Layer::Go && v.go) {
-        c.box(2, 114, 316, 40, p.panel, p.yellow);
-        c.label(8, 117, 304, "GO: " + v.go_buffer + "_", p.yellow, GfxFont::kDinaBold);
-        c.label(8, 131, 304, v.global_places ? "4-8 GLOBAL   3/9 RIBBON" : "4-8 RIBBON   3/9 GLOBAL", p.text);
-        c.label(8, 142, 304, "ENTER GO / QUEUE   G G LAST SCREEN", p.muted);
+        c.box(2, 118, 316, 35, p.panel, p.yellow);
+        c.label(8, 122, 304, "GO: [" + v.go_buffer + "_]   " + v.go_destination, p.yellow, GfxFont::kDinaBold);
+        c.label(8, 138, 304, v.go_places ? "4-8 PLACE  ENTER GO  G G LAST SCREEN" :
+            "3/9 THEN 4-8 PLACES  ENTER GO  G G LAST", p.text);
     }
 }
 
@@ -869,7 +891,7 @@ void fallback(const Canvas& c, const TrackView& v) {
 
 void draw_tracks(IGfx& gfx, const TrackView& v, bool dark) {
     const Canvas c{gfx, dark ? dark_palette : light_palette};
-    const bool overlay = v.fx.choice >= 0 || v.fx.destination >= 0 || v.modal.kind != ModalKind::None;
+    const bool overlay = v.input_overlay || v.fx.choice >= 0 || v.fx.destination >= 0 || v.modal.kind != ModalKind::None;
     const auto top = overlay ? Layer::Normal : layer(v);
     const int ribbon = v.screen <= Screen::Play ? int(v.screen) : -1;
     gfx.clear(c.p.bg);

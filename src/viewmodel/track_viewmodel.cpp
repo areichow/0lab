@@ -227,6 +227,7 @@ void TrackViewModel::install(LabProject& settings, TrackProject p, std::string n
     page_ = Screen::Seq;
     previous_screen_ = Screen::Tracks;
     overdub_ = second_pane_ = false;
+    app_.with_polyphonic([](auto& s) { s.set_dub_click(false); });
     pattern_bank_ = cc_lane_ = ribbon_selection_ = -1;
     performance_snapshot_.reset();
     mute_gestures_ = {};
@@ -666,10 +667,18 @@ void TrackViewModel::action(std::string_view key, bool shift) {
         if (key == "take") {
             if (p.song && !s.track_transport.taking()) { status_ = "Use Pattern mode for a replacement take"; return; }
             if (!s.track_transport.taking() && !s.track_transport.pending_take() &&
-                (!pattern.notes.empty() || !pattern.points.empty()) &&
-                !destructive("Record replacement take", pattern.name, "Captured notes and written lanes replace old data")) return;
-            if (s.track_transport.arm(p, slot, part.selected, count_in_ ? unsigned(LAB_BAR) : 0U)) {
-                status_ = s.track_transport.taking() ? (count_in_ ? "TAKE armed with count-in" : "TAKE armed") : "Take cancelled";
+                (!pattern.notes.empty() || !pattern.points.empty())) {
+                const auto owner = track.id;
+                const auto id = pattern.id;
+                ask("Record replacement take", std::string(track.name) + " / " + pattern.name,
+                    std::to_string(pattern.notes.size()) + " notes and " +
+                    std::to_string(pattern.points.size()) + " automation points",
+                    [this, owner, id] {
+                        app_.with_polyphonic([&](auto& session) { arm_take(session, owner, id); });
+                    });
+                dialog_.scope_label = "Entire pattern";
+            } else {
+                arm_take(s, track.id, part.selected);
             }
             return;
         }
@@ -1024,6 +1033,15 @@ void TrackViewModel::action(std::string_view key, bool shift) {
     });
 }
 
+void TrackViewModel::arm_take(PolyphonicSession& session, TrackId owner, PatternId id) {
+    const int slot = lab_track_find(&session.seq.project, owner);
+    if (slot < 0 || !session.tracks->parts[slot].find(id)) { status_ = "Pattern no longer exists"; return; }
+    if (session.track_transport.arm(*session.tracks, slot, id, count_in_bars_ * unsigned(LAB_BAR))) {
+        status_ = session.track_transport.taking() ?
+            (count_in_bars_ ? "TAKE armed with count-in" : "TAKE armed") : "Take cancelled";
+    }
+}
+
 void TrackViewModel::note(int token, int key_index) {
     if (help_ || browsing() || confirming() || naming() || unsigned(key_index) >= musical_keys.size()) return;
     const auto key = musical_keys[key_index];
@@ -1042,8 +1060,9 @@ void TrackViewModel::note(int token, int key_index) {
         const auto& cursor = s.track_transport.cursor(slot);
         const bool active = cursor.active == pattern.id;
         const bool live_dub = transport && overdub_ && active;
-        const bool engine_audition = page_ == Screen::Eng && part.engine.type != TrackType::Midi;
-        const bool play = page_ == Screen::Play;
+        const auto body = page_ == Screen::TimeDrawer ? time_underlay_ : page_;
+        const bool engine_audition = body == Screen::Eng && part.engine.type != TrackType::Midi;
+        const bool play = body == Screen::Play;
         if (play || engine_audition || !transport || active) {
             auto h = std::find_if(held_.begin(), held_.end(), [token](const auto& held) { return held.token == token; });
             if (h != held_.end() && h->down) return;
@@ -1055,7 +1074,7 @@ void TrackViewModel::note(int token, int key_index) {
             *h = {token, pitch, key_index, selected_, play, true};
             s.keys_for_track(selected_, pitch, velocity, key_slot);
         }
-        if ((page_ != Screen::Seq && !live_dub) || s.sample_pending() || s.track_transport.protects(pattern.id)) return;
+        if ((body != Screen::Seq && !live_dub) || s.sample_pending() || s.track_transport.protects(pattern.id)) return;
         if (!s.tracks->content_room()) { status_ = "Project content capacity reached"; return; }
         cursor_pitch_ = pitch;
         if (d.kind == TRACK_DRUM) lane_ = key.lane();
@@ -1113,6 +1132,7 @@ void TrackViewModel::release_all() {
 
 TrackView TrackViewModel::snapshot() {
     TrackView v;
+    v.input_overlay = browsing() || help_ || fx_destination_ >= 0;
     v.time_drawer = page_ == Screen::TimeDrawer;
     v.screen = v.time_drawer ? time_underlay_ : page_;
     v.octave = octave_;
@@ -1208,13 +1228,22 @@ TrackView TrackViewModel::snapshot() {
         v.rows[1] = "Play " + (cursor.pattern ? cursor.pattern->name + " @" + std::to_string(cursor.step + 1) : "-") +
                     (cursor.queued ? " > " + part.find(cursor.queued)->name : "") +
                     (s.track_transport.taking() ? " REC" : s.track_transport.pending_take() ? " TAKE QUEUED" : "");
-        for (int i = 0; i < settings.track_count; ++i) v.muted[i] = settings.tracks[settings.order[i]].mute != 0;
+        v.track_count = settings.track_count;
+        v.pattern_count = int(part.patterns.size());
+        for (int i = 0; i < settings.track_count; ++i) {
+            v.muted[i] = settings.tracks[settings.order[i]].mute != 0;
+            v.soloed[i] = settings.tracks[settings.order[i]].solo != 0;
+        }
         if (v.time_drawer) {
             const auto launch = launch_quantize_ == LaunchQuantize::Imm ? "IMM" :
                 launch_quantize_ == LaunchQuantize::Beat ? "1 BEAT" : "1 BAR";
-            v.time_fields = {std::to_string(settings.bpm), std::to_string(settings.swing) + "%",
+            constexpr const char* metro[]{"OFF", "REC", "ON"};
+            constexpr const char* count[]{"OFF", "1 BAR", "2 BARS"};
+            v.time_focus = time_field_;
+            v.time_mode_blocked = time_mode_blocked_ && (v.taking || v.playing);
+            v.time_fields = {std::to_string(settings.bpm) + ".0", std::to_string(settings.swing) + "%",
                 track.swing ? std::to_string(track.swing) + "%" : "INH",
-                metronome_ ? "ON" : "OFF", count_in_ ? "1 BAR" : "OFF", launch};
+                metro[int(s.metronome())], count[count_in_bars_], launch};
         }
         if (naming()) {
             v.modal.kind = ModalKind::Text;

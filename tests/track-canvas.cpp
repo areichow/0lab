@@ -3,18 +3,24 @@
 #include "track_view.h"
 #include "display.h"
 #include "dina_bitmap.h"
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cstdlib>
 #include <iostream>
 #include <string_view>
+#include <vector>
 
 class Framebuffer final : public IGfx {
 public:
     std::array<uint32_t, 320 * 170> pixels{};
+    std::vector<std::string> labels;
     uint32_t at(int x, int y) const { return pixels.at(y * 320 + x); }
+    bool says(std::string_view text) const {
+        return std::find(labels.begin(), labels.end(), text) != labels.end();
+    }
     void begin() override {}
-    void clear(IGfxColor color) override { pixels.fill(color.color24()); }
+    void clear(IGfxColor color) override { pixels.fill(color.color24()); labels.clear(); }
     void drawPixel(int x, int y, IGfxColor color) override {
         assert(x >= 0 && x < width() && y >= 0 && y < height());
         pixels.at(y * 320 + x) = color.color24();
@@ -30,6 +36,7 @@ public:
         fillRect(x + w - 1, y, 1, h, color);
     }
     void drawText(int x, int y, const char* text) override {
+        labels.emplace_back(text);
         for (unsigned char letter : std::string_view(text)) {
             assert(letter >= 32 && letter <= 126);
             for (int dy = 0; dy < fontHeight(); ++dy) {
@@ -184,23 +191,45 @@ static void home_and_overlays(bool dark) {
     const auto base = frame.pixels;
     view.shift = true;
     screen::draw_tracks(frame, view, dark);
-    assert(frame.at(2, 114) == purple && frame.pixels != base);
+    assert(frame.at(2, 120) == purple && frame.pixels != base && frame.says("7 STP"));
     view.shift = false;
     view.alt = app::AltMode::Locked;
+    view.track_count = 12;
     view.muted[2] = true;
     screen::draw_tracks(frame, view, dark);
-    assert(frame.at(2, 114) == mint && frame.at(48, 132) == red);
+    assert(frame.at(2, 114) == mint && frame.at(56, 130) == red && frame.says("4 T4"));
+    view.mute_bank = 1;
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.says("BANK 2") && frame.says("4 T12") && frame.says("5 --"));
+    view.pattern_queue = true;
+    view.pattern_count = 5;
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.says("QUEUE BAR") && frame.says("4 P4") && frame.says("5 P5") && frame.says("6 --"));
     view.alt = app::AltMode::Off;
     view.go = true;
     view.global_places = true;
     view.go_buffer = "3p4";
+    view.go_destination = "T-03 EDIT P4";
     screen::draw_tracks(frame, view, dark);
-    assert(frame.at(2, 114) == yellow && frame.at(249, 156) == yellow);
+    assert(frame.at(2, 118) == yellow && frame.at(249, 156) == yellow);
+    assert(frame.says("GO: [3p4_]   T-03 EDIT P4") && frame.says("5 TRK#"));
+    view.go_places = true;
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.says("5 MXR"));
     view.go = false;
     view.time_drawer = true;
-    view.time_fields = {"120", "50%", "INH", "OFF", "1 BAR", "1 BAR"};
-    screen::draw_tracks(frame, view, dark);
-    assert(frame.at(2, 74) == cyan && frame.at(2, 153) == cyan);
+    view.time_fields = {"120.0", "54%", "INH", "REC", "2 BARS", "1 BEAT"};
+    const auto text = dark ? 0xeef2f7u : 0x1f2225u;
+    const auto border = dark ? 0x2e384bu : 0xcbd5e1u;
+    for (int focus = 0; focus < 6; ++focus) {
+        view.time_focus = focus;
+        screen::draw_tracks(frame, view, dark);
+        assert(frame.at(2, 74) == cyan && frame.at(2, 152) == cyan);
+        for (int field = 0; field < 6; ++field)
+            assert(frame.at(8 + 102 * (field % 3), 94 + 28 * (field / 3)) == (focus == field ? text : border));
+        for (auto label : {"4 TAP", "5 MTR", "6 CNT", "7 QNT", "8 MODE"}) assert(frame.says(label));
+        for (const auto& value : view.time_fields) assert(frame.says(value));
+    }
     const auto time = frame.pixels;
     view.modal.title = "CLEAR RANGE";
     view.modal.target = "T-01 BASS / A2";
@@ -245,8 +274,10 @@ static void engine_cards(bool dark) {
     assert(frame.at(171, 141) == cyan);
     view.shift = true;
     screen::draw_tracks(frame, view, dark);
-    assert(frame.at(171, 141) == cyan); // Audition leaves the bottom row visible.
+    assert(frame.at(6, 37) == text && frame.at(2, 120) == (dark ? 0xc084fc : 0x9333ea));
     view.shift = false;
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(171, 141) == cyan);
     view.mode = model::SeqViewMode::Drum;
     view.type = model::TrackType::Drums;
     view.engine.scope = "1 Kick";

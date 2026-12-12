@@ -11,6 +11,47 @@
 
 namespace model {
 
+enum class MetronomeMode { Off, Record, On };
+
+struct TrackOverrides {
+    uint64_t origin = UINT64_MAX;
+    std::bitset<track_parameters_max> set;
+    std::array<float, track_parameters_max> values{};
+};
+
+struct PerformanceState {
+    LabProject settings;
+    struct Track {
+        std::string plugin;
+        std::vector<PluginControl> controls;
+        decltype(TrackPart::macros) macros;
+        decltype(TrackPart::fx_cc) fx_cc;
+        PatternId launch = 0;
+        bool chain = false;
+        TrackTransport::LaunchState live;
+        TrackOverrides overrides;
+    };
+    std::array<Track, LAB_TRACKS> parts{};
+    std::array<decltype(TrackPart::fx_slots), LAB_TRACKS> effects;
+    bool playing = false;
+};
+
+class PreparedFxRecall {
+public:
+    bool prepare(std::string& error);
+private:
+    friend class PolyphonicSession;
+    struct Change {
+        decltype(TrackPart::fx_slots) config;
+        bool rebuild;
+    };
+    const TrackProject* project_ = nullptr;
+    unsigned revision_ = 0;
+    bool ready_ = false;
+    std::array<std::optional<Change>, LAB_TRACKS> changed_;
+    std::array<instrument::TrackFxRack, LAB_TRACKS> racks_;
+};
+
 struct GrooveMidiPacket {
     std::array<char, LAB_MIDI_PORT> port{};
     std::array<uint8_t, 3> bytes{};
@@ -72,6 +113,18 @@ public:
     bool reset_fx_slot(int track, int slot, std::string& error, FxCapture* = nullptr);
     bool fx_slot_available(int track, int slot) const;
     bool recall_fx(const LabProject& from, const std::array<FxChain, LAB_TRACKS>&, std::string& error);
+    std::unique_ptr<PreparedFxRecall> prepare_fx_recall(const LabProject&,
+        const std::array<FxChain, LAB_TRACKS>&, std::string& error) const;
+    struct PerformanceCapture {
+        std::shared_ptr<const PerformanceState> finish(std::string& error);
+    private:
+        friend class PolyphonicSession;
+        std::shared_ptr<PerformanceState> state;
+        std::array<std::optional<FxCapture>, LAB_TRACKS> effects;
+    };
+    PerformanceCapture performance_capture();
+    std::shared_ptr<const PerformanceState> capture_performance(std::string& error);
+    bool restore_performance(const PerformanceState&, std::string& error, PreparedFxRecall* prepared = nullptr);
     bool capture_fx_state(int track, FxChain&, std::string&);
     int fx_slot_parameter(int track, int slot, int param) const;
     int control_address(int track, int index) const;
@@ -120,6 +173,9 @@ public:
     void keys_for_track(uint32_t id, int note, int velocity, int key_slot = -1);
     void panic();
     bool render(int16_t*, size_t, unsigned channels = 1);
+    MetronomeMode metronome() const { return metronome_; }
+    void set_metronome(MetronomeMode mode) { metronome_ = mode; }
+    void set_dub_click(bool enabled) { dub_click_ = enabled; }
     void midi(const uint8_t*, size_t, const char* source = "");
     void align_midi_output(uint32_t rendered);
     bool pop_midi_output(uint32_t presented, GrooveMidiPacket&);
@@ -171,6 +227,10 @@ public:
 
 private:
     std::array<instrument::TrackFxRack, LAB_TRACKS> fx_racks_;
+    void mix_metronome();
+    MetronomeMode metronome_ = MetronomeMode::Off;
+    bool dub_click_ = false;
+    unsigned click_left_ = 0, click_period_ = 0;
     unsigned engine_control_count(int) const;
     bool audio_track(int) const;
     void apply_fx_parameters(int);
@@ -178,6 +238,7 @@ private:
     size_t fx_asset_bytes(int track, int first, int end) const;
     bool capture_fx_state(int track, FxChain&, std::string&, int first, int end);
     bool remember_fx_state(int track, int first, int end, FxCapture*, std::string& error);
+    bool publish_fx_recall(PreparedFxRecall&, std::string& error);
     bool reset_fx_parameter(int track, int address);
     const instrument::FxParamDescriptor* internal_fx_parameter(int track, int address) const;
     const instrument::Lv2Parameter* lv2_fx_parameter(int track, int address) const;
@@ -192,11 +253,6 @@ private:
     static std::unique_ptr<PreparedTracks> prepare_tracks(const LabProject&, TrackProject,
         const PolyphonicSession* previous, int required_plugin, bool restore_state);
     bool install_settings(const LabProject&);
-    struct TrackOverrides {
-        uint64_t origin = UINT64_MAX;
-        std::bitset<track_parameters_max> set;
-        std::array<float, track_parameters_max> values{};
-    };
     struct WritePoint { int slot; PatternId pattern; uint32_t tick; int index; float value; };
     std::array<PluginSlot, LAB_TRACKS> plugins_;
     std::array<TrackOverrides, LAB_TRACKS> track_overrides_{};

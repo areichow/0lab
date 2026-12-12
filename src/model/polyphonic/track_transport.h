@@ -14,6 +14,7 @@ public:
         PatternId active = 0, queued = 0;
         uint64_t origin = 0;
         std::optional<uint64_t> launch_at;
+        LaunchQuantize launch_quantize = LaunchQuantize::Bar;
         size_t event = 0;
         int chain = -1, repeat = 0, step = -1;
         int swing = 50;
@@ -32,6 +33,14 @@ public:
     void panic(const TrackProject&);
     void silence(const TrackProject&, int slot);
     bool queue(const TrackProject&, int slot, PatternId, std::optional<LaunchQuantize> = {});
+    struct LaunchState {
+        PatternId active = 0, queued = 0;
+        std::optional<uint64_t> launch_at;
+        int chain = -1, repeat = 0;
+        LaunchQuantize quantize = LaunchQuantize::Bar;
+    };
+    LaunchState launch_state(int slot) const;
+    void restore_launch(const TrackProject&, int slot, LaunchState);
     void live(const TrackProject&, int slot, Source, int pitch, int velocity, bool monitor = true,
               bool mirror_drums = true, int key_slot = -1);
     void record_cc(int slot, int cc, int value);
@@ -46,6 +55,7 @@ public:
     bool commit_take(TrackProject&);
     void cancel_take();
     bool taking() const { return take_slot_ >= 0; }
+    bool counting_in() const { return taking() && take_armed_ && take_count_in_; }
     bool protects(PatternId id) const { return id == take_pattern_ && (taking() || pending_take()); }
     bool pending_take() const { return take_ready_ || staged_take_; }
     bool take_published() { return std::exchange(published_take_, false); }
@@ -99,6 +109,7 @@ private:
     int take_slot_ = -1;
     PatternId take_pattern_ = 0;
     bool take_armed_ = false, take_ready_ = false, take_full_ = false;
+    bool take_count_in_ = false;
     uint64_t take_origin_ = 0, take_not_before_ = 0;
     uint32_t take_length_ = 0;
     int take_swing_ = 50;

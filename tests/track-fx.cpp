@@ -394,6 +394,93 @@ static void live_drum_control() {
     }
 }
 
+static void metronome_pcm() {
+    using namespace model;
+    const auto render = [](MetronomeMode mode, bool dub, int count_in_bars) {
+        LabProject settings{};
+        lab_project_init(&settings);
+        settings.bpm = 120;
+        auto project = track_project_blank(settings);
+        PolyphonicSession session(make_amy());
+        assert(session.prepare() && session.install_tracks(settings, std::move(project)));
+        session.set_metronome(mode);
+        session.set_dub_click(dub);
+        if (count_in_bars) assert(session.track_transport.arm(*session.tracks, 0,
+            session.tracks->parts[0].selected, count_in_bars * LAB_BAR));
+        assert(session.start_entry(0));
+        std::vector<int16_t> pcm(2 * (44100 * 5));
+        session.render(pcm.data(), pcm.size() / 2, 2);
+        return pcm;
+    };
+    const auto off = render(MetronomeMode::Off, true, 1);
+    assert(std::all_of(off.begin(), off.end(), [](auto sample) { return sample == 0; }));
+    assert(render(MetronomeMode::Record, false, 0) == off);
+    const auto on = render(MetronomeMode::On, false, 0);
+    assert(render(MetronomeMode::Record, true, 0) == on);
+    assert(render(MetronomeMode::Record, false, 2) == on);
+    for (size_t beat = 0; beat < 10; ++beat) {
+        const size_t frame = beat * 22050;
+        assert(std::abs(on[2 * frame]) > 5000);
+        for (size_t i = frame; i < frame + 22050; ++i) {
+            assert(on[2 * i] == on[2 * i + 1]);
+            if (i >= frame + 264) assert(on[2 * i] == 0);
+        }
+    }
+    assert(on[28] != on[2 * (22050 + 14)]); // Accented downbeat.
+}
+
+static void live_performance_history() {
+    using namespace model;
+    LabProject settings{};
+    lab_project_init(&settings);
+    auto project = track_project_blank(settings);
+    const int track = settings.order[0];
+    const auto owner = project.parts[track].owner;
+    const auto original = project.parts[track].launch;
+    const auto alternate = project.create(owner, "Next", 16);
+    project.parts[track].selected = alternate;
+    assert(project.parts[track].find(original)->point_at(0, AMY_PARAM_CUTOFF, 72));
+    PolyphonicSession session(make_amy());
+    assert(session.prepare() && session.install_tracks(settings, std::move(project)));
+    std::string error;
+    assert(session.set_macro_binding(track, 0, {MacroBinding::Source::Engine, 0, AMY_PARAM_CUTOFF}));
+    session.history.reset(session, true);
+    assert(session.start_entry(0));
+    std::array<int16_t, PHRASE_BLOCK * 2> block{};
+    session.render(block.data(), PHRASE_BLOCK, 2);
+    const auto initial = session.capture_performance(error);
+    assert(initial && session.control_value(track, AMY_PARAM_CUTOFF) == 72);
+
+    session.seq.project.tracks[LAB_DRUM].mute = true;
+    session.seq.project.tracks[LAB_DRUM].lane_mutes = 1;
+    ++session.seq.revision;
+    session.adjust_macro(track, 0, 3);
+    const auto changed = session.control_base(track, AMY_PARAM_CUTOFF);
+    assert(session.control_value(track, AMY_PARAM_CUTOFF) == changed);
+    assert(session.track_transport.queue(*session.tracks, track, alternate, LaunchQuantize::Bar));
+    session.history.collect(session);
+    const auto previous = session.capture_performance(error);
+    assert(previous && session.restore_performance(*initial, error));
+    session.history.describe_performance(previous, initial);
+    session.history.collect(session);
+    const auto position = session.track_transport.position();
+    const auto verify = [&](bool undone) {
+        const auto& drum = session.seq.project.tracks[LAB_DRUM];
+        assert(drum.mute == int(undone) && drum.lane_mutes == unsigned(undone));
+        assert(session.control_value(track, AMY_PARAM_CUTOFF) == (undone ? changed : 72));
+        assert(session.control_overridden(track, AMY_PARAM_CUTOFF) == undone);
+        assert(session.track_transport.cursor(track).active == original);
+        assert(session.track_transport.cursor(track).queued == (undone ? alternate : 0));
+        assert(session.tracks->parts[track].selected == alternate);
+        assert(session.playing() && session.track_transport.position() == position);
+    };
+    verify(false);
+    assert(session.history.restore(session, false, error));
+    verify(true);
+    assert(session.history.restore(session, true, error));
+    verify(false);
+}
+
 static void routing() {
     using namespace model;
     std::string error;
@@ -686,6 +773,9 @@ int main(int argc, char** argv) {
     std::cout << "Eight macros, encoder seed/switch/undo, MIDI Learn and FX CC persistence passed\n";
     live_native_history();
     live_drum_control();
+    metronome_pcm();
+    live_performance_history();
+    std::cout << "Beat-aligned stereo metronome and live performance recall/undo/redo passed\n";
     routing();
     std::cout << "FX move and undo/redo with bound automation, clipboard, recall, AMY, drum and LV2 inserts passed\n";
 }

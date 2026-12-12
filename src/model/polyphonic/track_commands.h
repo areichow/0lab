@@ -3,9 +3,12 @@
 #include "track_project.h"
 #include <chrono>
 #include <deque>
+#include <memory>
 
 namespace model {
 class PolyphonicSession;
+struct PerformanceState;
+class PreparedFxRecall;
 
 class TrackHistory {
 public:
@@ -13,18 +16,24 @@ public:
     void collect(const PolyphonicSession&);
     void describe(std::string label, std::string gesture = {});
     void describe_native_base(TrackId owner, std::vector<int> controls, std::string label, std::string gesture = {});
+    void describe_performance(std::shared_ptr<const PerformanceState> before,
+                              std::shared_ptr<const PerformanceState> after);
     void save_state(const PolyphonicSession&);
     void save_fx_state(const PolyphonicSession&, int track, int first, int end);
-    bool restore(PolyphonicSession&, bool redo, std::string& message);
+    std::shared_ptr<const PerformanceState> performance_target(bool redo) const;
+    bool restore(PolyphonicSession&, bool redo, std::string& message, PreparedFxRecall* prepared = nullptr);
     bool dirty() const;
     uint64_t token() const;
     void mark_saved(uint64_t token);
     std::string label(bool redo) const;
 private:
     struct NativeEdit { TrackId owner = 0; std::vector<int> controls; };
+    struct PerformanceEdit { std::shared_ptr<const PerformanceState> before, after; };
     NativeEdit pending_native_;
+    PerformanceEdit pending_performance_;
     struct Entry {
         NativeEdit native;
+        PerformanceEdit performance;
         LabProject settings;
         TrackProject project;
         std::string label;

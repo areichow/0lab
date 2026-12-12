@@ -36,6 +36,9 @@ struct Fixture {
     InputCommand expect(InputAction action, int value = 0) {
         assert(!commands.empty());
         const auto command = commands.front();
+        if (command.action != action || command.value != value)
+            std::cerr << "Expected " << int(action) << ":" << value << ", received "
+                      << int(command.action) << ":" << command.value << '\n';
         assert(command.action == action);
         assert(command.value == value);
         commands.erase(commands.begin());
@@ -131,6 +134,8 @@ int main() {
         f.key('i', 2400, true); f.idle();
         f.mod(ModKey::Alt, 3000); f.key('p', 3010); f.key('8', 3020);
         f.expect(A::PatternQueue, 8);
+        f.key('8', 3021, false, true);
+        f.key('8', 3022, true); f.idle();
         f.key('o', 3030); f.key('a', 3040); assert(f.expect(A::Macro).argument == -1);
         f.key('\n', 3050); f.expect(A::CaptureSnapshot);
         f.key('\b', 3060); f.expect(A::RecallSnapshot);
@@ -144,6 +149,10 @@ int main() {
         };
         go("g"); f.expect(A::PreviousScreen);
         go("12"); f.tick(599); f.idle(); f.tick(600); f.expect(A::Go, 12);
+        go("4"); assert(!f.router.go_places() && f.router.go_destination() == "T-04");
+        f.key('\n'); f.expect(A::Go, 4);
+        go("3"); assert(f.router.go_places() && f.router.go_destination() == "T-03");
+        f.key('\n'); f.expect(A::Go, 3);
         go("3p1\n"); assert(f.expect(A::Go, 3).pattern == 1);
         go("12r"); assert(f.expect(A::Go, 12).screen == Screen::RouteFx);
         go("p4"); f.tick(1000); f.idle(); f.key('\n');
@@ -154,6 +163,11 @@ int main() {
         for (int level : {1, 2, 3, 0}) { f.key('v'); f.expect(A::ScopeChanged, level); }
         f.key('v'); f.expect(A::ScopeChanged, 1);
         f.key('c'); f.expect(A::ScopeEdit, 'c');
+        f.key('a'); f.expect(A::ScopeEdit, 'a');
+        f.key('q'); f.expect(A::ScopeEdit, '4');
+        f.key('r'); f.expect(A::ScopeEdit, 'm');
+        f.key('1'); f.expect(A::ScopeEdit, '1');
+        f.key('2'); f.expect(A::ScopeEdit, '2');
         for (int key = '4'; key <= '8'; ++key) {
             f.key(key);
             f.expect(A::ScopeEdit, "4ydm\b"[key - '4']);
@@ -171,6 +185,73 @@ int main() {
         f.expect(A::ScopeChanged); f.expect(A::Reset);
         assert(f.router.alt_mode() == AltMode::Off && f.router.scope() == Scope::None);
         f.idle();
+    }
+    {
+        Fixture f;
+        f.key('v'); f.expect(A::ScopeChanged, 1);
+        f.key('w'); assert(f.expect(A::Screen).screen == Screen::TimeDrawer);
+        f.context.time_drawer = true;
+        for (const char key : std::string_view("fzxc")) {
+            f.key(key); f.expect(A::Steer, key);
+            f.key(key, 1, true); f.idle();
+        }
+        f.key(kKeyUp); f.expect(A::Steer, 'f');
+        for (const char key : std::string_view("bmnk")) { f.key(key); f.expect(A::Property, key); }
+        for (int key = '4'; key <= '8'; ++key) {
+            f.key(key); f.expect(A::Softkey, key - '0');
+            f.key(key, 1, false, true);
+            f.key(key, 2, true);
+            f.idle();
+        }
+        f.key(' '); f.expect(A::Transport);
+        f.key(kKeyTab); f.expect(A::Pane);
+        f.key('w'); assert(f.expect(A::Screen).screen == Screen::TimeDrawer);
+        f.key(27, 100); f.key(27, 120, true); f.expect(A::Unwind);
+        assert(f.router.scope() == Scope::Beat);
+        f.mod(ModKey::Shift, 150);
+        f.key('Q', 200, false, false, true, false, 40); f.expect(A::NoteDown, 40);
+        f.key('Q', 201, true, false, true, false, 40); f.expect(A::NoteUp, 40);
+        struct Binding { A action; char key; int value; };
+        for (const auto& [action, key, value] : {
+                 Binding{A::TrackStep, '!', -1}, {A::TrackStep, '@', 1},
+                 {A::PageStep, '#', -1}, {A::PageStep, '(', 1},
+                 {A::MusicSoftkey, '$', 4}, {A::MusicSoftkey, '%', 5},
+                 {A::MusicSoftkey, '^', 6}, {A::MusicSoftkey, '&', 7}, {A::MusicSoftkey, '*', 8}}) {
+            // The evdev symbol can change before release.
+            f.key(key, 210, false, false, true);
+            f.expect(action, value);
+            f.key(key, 211, true, false, true); f.idle();
+        }
+        f.key(')', 300, false, false, true, false, 11);
+        f.mod(ModKey::Shift, 310, true);
+        f.key('0', 749, true, false, false, false, 11); f.expect(A::Dub);
+        f.key(')', 800, false, false, true, false, 11);
+        f.tick(1249); f.idle();
+        f.tick(1250); f.expect(A::Take);
+        f.key('0', 1251, true, false, false, false, 11); f.idle();
+        f.mod(ModKey::Alt, 1300);
+        f.context.drums = true;
+        f.key('F', 1310, false, false, true, false, 33);
+        const auto solo = f.expect(A::PadMute, 3);
+        assert(solo.argument == 1 && solo.mute_phase == MutePhase::Begin);
+        f.key('F', 1320, false, true, true, false, 33); f.idle();
+        f.mod(ModKey::Alt, 1660, true);
+        const auto restore = f.expect(A::PadMute, 3);
+        assert(restore.argument == 1 && restore.mute_phase == MutePhase::Restore && restore.token == solo.token);
+        f.key('f', 1661, true, false, false, false, 33); f.idle();
+    }
+    for (int layer = 0; layer < 5; ++layer) {
+        Fixture f;
+        if (layer == 0) f.context.time_drawer = true;
+        if (layer == 1) f.mod(ModKey::Shift, 1);
+        if (layer == 2) f.mod(ModKey::Alt, 1);
+        if (layer == 3) f.key('g');
+        if (layer == 4) f.context.confirming = true;
+        f.mod(ModKey::Fn, 2);
+        f.key('u', 3, false, false, layer == 1); f.expect(A::System, kKeyBrightnessDown);
+        f.mod(ModKey::Fn, 4, true);
+        f.key(27, 5, false, false, layer == 1, true);
+        f.expect(A::ScopeChanged); f.expect(A::Panic); f.idle();
     }
     {
         Fixture f;

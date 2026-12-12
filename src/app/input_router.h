@@ -19,7 +19,7 @@ enum class InputAction {
     System, Reset, Panic, QuitRequested, Unwind, Confirm, Text, Project,
     Screen, PreviousScreen, Go, ScopeChanged, ScopeEdit,
     TrackStep, PageStep, Softkey, Steer, Property, Pane, Transport, Edit,
-    NoteDown, NoteUp, Music, Dub, Take,
+    NoteDown, NoteUp, Music, MusicSoftkey, Dub, Take,
     TrackMute, PadMute, UnmuteAll, Macro, PatternQueue, LaunchMode,
     Tempo, TapTempo, CaptureSnapshot, RecallSnapshot
 };
@@ -42,6 +42,7 @@ struct InputContext {
     bool overlay = false;
     bool playing_keys = false;
     bool drums = false;
+    bool time_drawer = false;
 };
 
 class InputRouter {
@@ -60,7 +61,10 @@ public:
     bool shift_active() const { return shift_down_ && !shift_suppressed_until_release_; }
     int mute_bank() const { return mute_bank_; }
     bool kit_macros() const { return kit_macros_; }
+    bool pattern_queue() const { return pattern_queue_; }
+    bool go_places() const { return go_places_ || go_buffer_ == "3" || go_buffer_ == "9"; }
     const std::string& go_buffer() const { return go_buffer_; }
+    std::string go_destination() const;
 
 private:
     void emit(InputAction, int value = 0, int argument = 0);
@@ -70,8 +74,9 @@ private:
     void alt_key(int key, int token, const platform::KeyboardEvent&, InputContext);
     bool music_key(int key, int token, bool repeat, bool drums);
     void leader_key(int key, uint32_t now);
+    std::optional<InputCommand> go_command() const;
     void finish_go();
-    void release_mutes(uint32_t now, int token = 0);
+    void release_mutes(uint32_t now, int token = 0, bool restore = false);
     void set_scope(Scope);
 
     Sink sink_;
@@ -79,6 +84,7 @@ private:
     Scope scope_ = Scope::None;
     std::optional<uint32_t> esc_down_ms_, rec_down_ms_, alt_down_ms_;
     uint32_t go_changed_ms_ = 0;
+    int rec_token_ = 0;
     bool esc_can_quit_ = false, esc_quit_fired_ = false, rec_fired_ = false;
     bool shift_down_ = false, shift_suppressed_until_release_ = false, sym_down_ = false, fn_down_ = false;
     bool alt_used_ = false, alt_unlock_on_release_ = false, alt_pressed_ = false;
@@ -92,6 +98,7 @@ private:
         InputAction action = InputAction::TrackMute;
         int target = 0, mode = 0;
         uint32_t down_ms = 0;
+        bool solo = false;
     };
     std::array<Mute, 24> mutes_{};
 };

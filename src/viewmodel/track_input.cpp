@@ -12,24 +12,31 @@ using app::Scope;
 
 app::InputContext TrackViewModel::input_context() {
     return {confirming(), naming(), browsing() || help_ || fx_destination_ >= 0, page_ == Screen::Play,
-            seq_view_mode() == SeqViewMode::Drum};
+            seq_view_mode() == SeqViewMode::Drum, page_ == Screen::TimeDrawer};
 }
 
 void TrackViewModel::show(Screen screen) {
-    if (screen == Screen::RouteFx && page_ != Screen::TimeDrawer) {
+    if (page_ == Screen::TimeDrawer) {
+        page_ = time_underlay_;
+        if (screen == Screen::TimeDrawer || screen == page_) return;
+    } else if (screen == Screen::TimeDrawer) {
+        time_underlay_ = page_;
+        page_ = screen;
+        time_field_ = 0;
+        time_mode_blocked_ = false;
+        return;
+    }
+    if (screen == Screen::RouteFx) {
         fx_page_ = 0;
         fx_notice_.clear();
         second_pane_ = false;
     }
     if (screen == page_) return;
-    if (screen != Screen::TimeDrawer && page_ != Screen::TimeDrawer) {
-        routing_card_ = 0;
-        routing_channel_ = ChannelField::Send;
-        routing_cc_ = routing_pads_ = routing_out_ = false;
-        routing_pad_ = 0;
-        routing_notice_.clear();
-    }
-    if (screen == Screen::TimeDrawer) time_underlay_ = page_;
+    routing_card_ = 0;
+    routing_channel_ = ChannelField::Send;
+    routing_cc_ = routing_pads_ = routing_out_ = false;
+    routing_pad_ = 0;
+    routing_notice_.clear();
     previous_screen_ = page_;
     page_ = screen;
     ribbon_selection_ = -1;
@@ -124,6 +131,12 @@ void TrackViewModel::steer(int key) {
                        key == '\n' ? "enter" : key == 'z' || key == 'c' ? "f" : "", false);
         return;
     }
+    if (page_ == Screen::TimeDrawer) {
+        const int row = std::clamp(time_field_ / 3 + (key == 'x') - (key == 'f'), 0, 1);
+        const int col = std::clamp(time_field_ % 3 + (key == 'c') - (key == 'z'), 0, 2);
+        time_field_ = 3 * row + col;
+        return;
+    }
     if (page_ == Screen::Play) {
         if (play_controls_ && (key == 'z' || key == 'c')) {
             const int first = seq_view_mode() == SeqViewMode::Drum ? 6 : 4;
@@ -175,8 +188,11 @@ void TrackViewModel::steer(int key) {
 
 void TrackViewModel::property(int key) {
     const bool coarse = key == 'k' || key == 'n';
+    if (page_ == Screen::TimeDrawer) {
+        adjust_time(time_field_, (key == 'b' || key == 'n' ? -1 : 1) * (coarse ? 10 : 1));
+        return;
+    }
     const int delta = key == 'b' || key == 'k' ? -1 : 1;
-    if (page_ == Screen::TimeDrawer) { action(delta < 0 ? "tempo_down" : "tempo_up", coarse); return; }
     if (page_ != Screen::Seq && page_ != Screen::Mixer) { action(delta < 0 ? "7" : "8", coarse); return; }
     app_.with_polyphonic([&](auto& s) {
         const int slot = lab_track_find(&s.seq.project, selected_);
@@ -261,6 +277,43 @@ void TrackViewModel::property(int key) {
     });
 }
 
+void TrackViewModel::adjust_time(int field, int delta) {
+    const int direction = delta > 0 ? 1 : -1;
+    if (field == 4) { count_in_bars_ = (count_in_bars_ + direction + 3) % 3; return; }
+    if (field == 5) {
+        launch_quantize_ = static_cast<LaunchQuantize>((int(launch_quantize_) + direction + 3) % 3);
+        if (launch_quantize_ != LaunchQuantize::Imm) last_quantized_ = launch_quantize_;
+        return;
+    }
+    app_.with_polyphonic([&](auto& s) {
+        auto& settings = s.seq.project;
+        if (field == 3) {
+            s.set_metronome(static_cast<MetronomeMode>((int(s.metronome()) + direction + 3) % 3));
+            return;
+        }
+        if (field == 0) {
+            const int bpm = std::clamp(settings.bpm + delta, 40, 240);
+            if (bpm != settings.bpm) {
+                s.history.describe("Adjust tempo", "performance/tempo");
+                lab_tempo(&s.seq, bpm);
+            }
+            return;
+        }
+        const int slot = lab_track_find(&settings, selected_);
+        if (slot < 0) return;
+        const bool track_field = field == 2;
+        auto& swing = track_field ? settings.tracks[slot].swing : settings.swing;
+        // Track Inherit sits just below the lowest explicit swing value.
+        const int next = std::clamp((swing ? swing : 49) + delta, track_field ? 49 : 50, 75);
+        if ((next == 49 ? 0 : next) == swing) return;
+        swing = next == 49 ? 0 : next;
+        lab_swing(&s.seq);
+        s.history.describe(track_field ? "Track swing" : "Song swing",
+            track_field ? "swing/" + std::to_string(selected_) : "swing/song");
+        ++s.seq.revision;
+    });
+}
+
 void TrackViewModel::toggle_step() {
     if (seq_view_mode() != SeqViewMode::Drum) { action("audition_at"); return; }
     app_.with_polyphonic([&](auto& s) {
@@ -327,16 +380,12 @@ void TrackViewModel::softkey(int key) {
         if (key == 7) follow_ = !follow_;
         if (key == 8) cc_lane_ = cc_lane_ < 0 ? 74 : -1;
     } else if (page_ == Screen::TimeDrawer) {
+        time_mode_blocked_ = false;
         if (key == 4) performance({InputAction::TapTempo, static_cast<int>(lv_tick_get())});
-        if (key == 5) metronome_ = !metronome_;
-        if (key == 6) count_in_ = !count_in_;
-        if (key == 7) {
-            launch_quantize_ = static_cast<LaunchQuantize>((static_cast<int>(launch_quantize_) + 1) % 3);
-            if (launch_quantize_ != LaunchQuantize::Imm) last_quantized_ = launch_quantize_;
-        }
+        if (key >= 5 && key <= 7) adjust_time(key - 2, 1);
         if (key == 8) app_.with_polyphonic([&](auto& s) {
             if (s.playing() || s.track_transport.taking() || s.track_transport.pending_take()) {
-                status_ = "Stop before changing transport mode";
+                time_mode_blocked_ = true;
                 return;
             }
             s.tracks->song = !s.tracks->song;
@@ -398,6 +447,16 @@ void TrackViewModel::play_softkey(int key) {
     }
 }
 
+void TrackViewModel::music_softkey(int key) {
+    if (key == 6) music('n', true);
+    else if (key == 7) music('c', true);
+    else {
+        const int control = play_control_;
+        play_softkey(key == 8 ? 7 : key);
+        play_control_ = control;
+    }
+}
+
 void TrackViewModel::music(int key, bool shifted) {
     if (page_ == Screen::Play && play_controls_ && !shifted) {
         if (key == 'z' || key == 'c') { steer(key); return; }
@@ -450,14 +509,15 @@ void TrackViewModel::music(int key, bool shifted) {
 }
 
 void TrackViewModel::input(app::InputCommand command) {
-    const auto eng_owner = page_ == Screen::Eng ? selected_ : TrackId{};
-    const bool was_play = page_ == Screen::Play;
+    const auto body = [this] { return page_ == Screen::TimeDrawer ? time_underlay_ : page_; };
+    const auto eng_owner = body() == Screen::Eng ? selected_ : TrackId{};
+    const bool was_play = body() == Screen::Play;
     dispatch_input(command);
-    if (was_play && page_ != Screen::Play) {
+    if (was_play && body() != Screen::Play) {
         release_play_keys(false);
         play_controls_ = false;
     }
-    if (eng_owner && (page_ != Screen::Eng || selected_ != eng_owner))
+    if (eng_owner && (body() != Screen::Eng || selected_ != eng_owner))
         app_.with_polyphonic([&](auto& session) { session.leave_eng(eng_owner); });
 }
 
@@ -476,6 +536,7 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
     switch (command.action) {
         case InputAction::Reset: release_all(); break;
         case InputAction::Panic:
+            if (page_ == Screen::TimeDrawer) show(time_underlay_);
             held_ = {};
             play_latch_ = false;
             dialog_ = {};
@@ -505,11 +566,15 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
             if (!command.argument) name_key(key == LV_KEY_PREV ? '\t' : key);
             break;
         case InputAction::Screen:
-            if (command.screen == Screen::Eng) second_pane_ = false;
-            if (command.screen == Screen::RouteFx) fx_page_ = 0;
-            show(command.screen == Screen::TimeDrawer && page_ == Screen::TimeDrawer ? time_underlay_ : command.screen);
+            if (page_ != Screen::TimeDrawer || command.screen != time_underlay_) {
+                if (command.screen == Screen::Eng) second_pane_ = false;
+                if (command.screen == Screen::RouteFx) fx_page_ = 0;
+            }
+            show(command.screen);
             break;
-        case InputAction::PreviousScreen: show(previous_screen_); break;
+        case InputAction::PreviousScreen:
+            show(page_ == Screen::TimeDrawer ? time_underlay_ : previous_screen_);
+            break;
         case InputAction::Go:
             select_pattern(key, command.pattern, !key);
             if (command.argument) show(command.screen);
@@ -527,26 +592,32 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
             else steer(key < 0 ? 'z' : 'c');
             break;
         case InputAction::Softkey:
-            if (ribbon_selection_ >= 0) show(static_cast<Screen>(key - 4));
-            else softkey(key);
-            ribbon_selection_ = -1;
+            if (page_ == Screen::TimeDrawer) softkey(key);
+            else {
+                if (ribbon_selection_ >= 0) show(static_cast<Screen>(key - 4));
+                else softkey(key);
+                ribbon_selection_ = -1;
+            }
             break;
         case InputAction::Steer: steer(key); break;
         case InputAction::Property: property(key); break;
         case InputAction::Pane:
-            if (page_ == Screen::Seq) ribbon_selection_ = ribbon_selection_ >= 0 ? -1 : int(page_);
+            if (page_ == Screen::TimeDrawer) time_field_ = (time_field_ + 3) % 6;
+            else if (page_ == Screen::Seq) ribbon_selection_ = ribbon_selection_ >= 0 ? -1 : int(page_);
             else if (page_ == Screen::Play) play_controls_ = !play_controls_;
             else if (page_ != Screen::RouteFx) second_pane_ = !second_pane_;
             break;
         case InputAction::Transport: action("play"); break;
         case InputAction::Dub:
             overdub_ = !overdub_;
+            app_.with_polyphonic([this](auto& s) { s.set_dub_click(overdub_); });
             status_ = overdub_ ? "DUB armed" : "DUB off";
             break;
         case InputAction::Take: action("take"); break;
         case InputAction::NoteDown: note(key, command.argument); break;
         case InputAction::NoteUp: release(key); break;
         case InputAction::Music: music(key, command.argument); break;
+        case InputAction::MusicSoftkey: music_softkey(key); break;
         case InputAction::Edit:
             if (key == '\n') {
                 if (ribbon_selection_ >= 0) {
@@ -572,7 +643,8 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
             if (key == 's') action("save");
             if (key == 'o') show(Screen::Files);
             if (key == 'n') discard_or("New project", [this] { example(false, true); });
-            if (key == 'z' || key == 'y') action(key == 'z' ? "undo" : "redo");
+            if ((key == 'z' || key == 'y') && !performance_history(key == 'y'))
+                action(key == 'z' ? "undo" : "redo");
             if (key == 'c' || key == 'x') {
                 if (page_ == Screen::Seq || scope_ != Scope::None) scope_edit('y');
                 else action("copy");
@@ -603,6 +675,13 @@ void TrackViewModel::scope_edit(int key) {
         auto* part = s.tracks->find(selected_);
         if (!part) return;
         auto& pattern = *part->find(part->selected);
+        if (key == 'a') { range_ = {0, pattern.duration()}; return; }
+        if (key == '1' || key == '2') {
+            const auto first = unsigned(step_) / LAB_STEPS * LAB_BAR + (key - '1') * PHRASE_BEAT;
+            if (first < pattern.duration())
+                range_ = {first, std::min(first + PHRASE_BEAT, pattern.duration())};
+            return;
+        }
         const uint32_t unit = scope_ == Scope::Pattern ? pattern.duration() :
             scope_ == Scope::Bar ? LAB_BAR : scope_ == Scope::Beat ? PHRASE_BEAT : LAB_STEP;
         if (!range_.end || range_.end > pattern.duration()) {
@@ -708,7 +787,7 @@ void TrackViewModel::scope_edit(int key) {
                 pattern.points.push_back(point);
             }
         } else if (key == 'k' || key == 'n') {
-            const int direction = key == 'k' ? -1 : 1;
+            const int direction = key == 'k' ? 1 : -1;
             if (part->engine.type == TrackType::Drums) {
                 const int slot = lab_track_find(&s.seq.project, selected_);
                 const auto& kit = s.descriptor(slot);
@@ -759,6 +838,10 @@ void TrackViewModel::scope_edit(int key) {
 
 void TrackViewModel::performance(app::InputCommand command) {
     const int key = command.value;
+    if (command.action == InputAction::CaptureSnapshot || command.action == InputAction::RecallSnapshot) {
+        performance_snapshot(command.action == InputAction::RecallSnapshot);
+        return;
+    }
     if (command.action == InputAction::PatternQueue) { select_pattern(0, key, true); return; }
     if (command.action == InputAction::LaunchMode) {
         launch_quantize_ = launch_quantize_ == LaunchQuantize::Imm ? last_quantized_ : LaunchQuantize::Imm;
@@ -782,7 +865,7 @@ void TrackViewModel::performance(app::InputCommand command) {
                 int target_slot = slot;
                 int lane = -1;
                 bool solo = command.argument != 0;
-                std::optional<bool> original;
+                std::optional<MuteGesture> restore;
                 if (command.mute_phase == MutePhase::Finish || command.mute_phase == MutePhase::Restore) {
                     const auto saved = std::find_if(mute_gestures_.begin(), mute_gestures_.end(), matches);
                     if (saved == mute_gestures_.end()) return;
@@ -793,7 +876,7 @@ void TrackViewModel::performance(app::InputCommand command) {
                     if (target_slot < 0) return;
                     lane = gesture.lane;
                     solo = gesture.solo;
-                    original = gesture.original;
+                    restore = gesture;
                 } else if (pad) {
                     const auto& kit = s.descriptor(slot);
                     if (track.kind != TRACK_DRUM || unsigned(key) >= kit.voice_count) return;
@@ -805,24 +888,39 @@ void TrackViewModel::performance(app::InputCommand command) {
                 }
                 auto& target = settings.tracks[target_slot];
                 int& track_flag = solo ? target.solo : target.mute;
-                const uint32_t mask = lane < 0 ? 0 : uint32_t(1) << lane;
-                const bool muted = pad ? (target.lane_mutes & mask) != 0 : track_flag != 0;
+                const bool muted = track_flag != 0;
+                uint32_t changed_lanes = 0;
+                if (pad) {
+                    if (restore) changed_lanes = restore->changed_lanes;
+                    else if (!solo) changed_lanes = uint32_t(1) << lane;
+                    else {
+                        uint32_t playable = 0;
+                        const auto& kit = s.descriptor(target_slot);
+                        for (unsigned i = 0; i < kit.voice_count; ++i) {
+                            const int own_lane = drum_lane(kit.voices[i].note);
+                            if (own_lane >= 0) playable |= uint32_t(1) << own_lane;
+                        }
+                        const uint32_t others = playable & ~(uint32_t(1) << lane);
+                        const uint32_t previous = target.lane_mutes & playable;
+                        changed_lanes = previous ^ (previous == others ? 0U : others);
+                    }
+                }
                 if (command.mute_phase == MutePhase::Begin) {
                     const auto empty = std::find_if(mute_gestures_.begin(), mute_gestures_.end(),
                         [](const auto& gesture) { return !gesture.token; });
                     if (empty == mute_gestures_.end()) return;
-                    *empty = {command.token, target.id, lane, solo, muted};
+                    *empty = {command.token, target.id, lane, solo, muted, changed_lanes};
                 }
-                const bool next = original.value_or(!muted);
-                if (muted == next) return;
                 if (pad) {
-                    target.lane_mutes ^= mask;
-                    s.refresh_performance_controls(target_slot);
+                    if (!changed_lanes || target.kind != TRACK_DRUM) return;
+                    target.lane_mutes ^= changed_lanes;
                 } else {
+                    const bool next = restore ? restore->original : !muted;
+                    if (muted == next) return;
                     track_flag = next;
                     silence_muted();
                 }
-                s.history.describe(pad ? "Pad mute" : "Track mute / solo", "performance/mute");
+                s.history.describe(pad ? (solo ? "Pad solo" : "Pad mute") : "Track mute / solo", "performance/mute");
                 ++s.seq.revision;
                 break;
             }
@@ -830,7 +928,6 @@ void TrackViewModel::performance(app::InputCommand command) {
                 for (auto& target : settings.tracks) if (target.id) {
                     target.mute = target.solo = 0;
                     target.lane_mutes = 0;
-                    s.refresh_performance_controls(int(&target - settings.tracks));
                 }
                 s.history.describe("Unmute all");
                 ++s.seq.revision;
@@ -854,88 +951,55 @@ void TrackViewModel::performance(app::InputCommand command) {
                 tap_ms_ = now;
                 break;
             }
-            case InputAction::CaptureSnapshot: {
-                PerformanceSnapshot snapshot;
-                snapshot.settings = settings;
-                std::string error;
-                for (int i = 0; i < LAB_TRACKS; ++i) {
-                    const auto& part = s.tracks->parts[i];
-                    snapshot.controls[i] = part.plugin_controls;
-                    snapshot.plugins[i] = part.engine.plugin_uri;
-                    snapshot.effects[i] = part.fx_slots;
-                    snapshot.macros[i] = part.macros;
-                    if (!s.capture_fx_state(i, snapshot.effects[i], error)) {
-                        status_ = std::move(error);
-                        return;
-                    }
-                    const auto active = s.track_transport.cursor(i).active;
-                    snapshot.playing[i] = active ? active : part.launch;
-                }
-                performance_snapshot_ = std::move(snapshot);
-                status_ = "Performance snapshot captured";
-                break;
-            }
-            case InputAction::RecallSnapshot: {
-                if (!performance_snapshot_) { status_ = "Capture a snapshot first"; return; }
-                if (s.track_transport.taking() || s.track_transport.pending_take() || s.sample_pending()) {
-                    status_ = "Finish the take or sample load before recalling a snapshot";
-                    return;
-                }
-                s.history.collect(s);
-                const auto& snapshot = *performance_snapshot_;
-                std::string error;
-                if (!s.recall_fx(snapshot.settings, snapshot.effects, error)) {
-                    status_ = std::move(error);
-                    return;
-                }
-                lab_tempo(&s.seq, snapshot.settings.bpm);
-                for (int i = 0; i < LAB_TRACKS; ++i) {
-                    auto& target = settings.tracks[i];
-                    const int saved_slot = lab_track_find(&snapshot.settings, target.id);
-                    if (!target.id || saved_slot < 0) continue;
-                    const auto& saved = snapshot.settings.tracks[saved_slot];
-                    target.mute = saved.mute;
-                    target.solo = saved.solo;
-                    target.lane_mutes = saved.lane_mutes;
-                    target.pan = saved.pan;
-                    lab_level(&s.seq, i, saved.level);
-                    auto& part = s.tracks->parts[i];
-                    if (saved.engine == target.engine && part.engine.plugin_uri == snapshot.plugins[saved_slot]) {
-                        if (target.kind == TRACK_DRUM) {
-                            const auto from = snapshot.settings.base[lab_kit_bank(&saved)];
-                            auto to = settings.base[lab_kit_bank(&target)];
-                            std::copy_n(from, DRUM_CONTROLS, to);
-                        } else {
-                            std::copy_n(snapshot.settings.synth_base[saved_slot], AMY_PARAMS, settings.synth_base[i]);
-                        }
-                        for (auto& control : part.plugin_controls) {
-                            const auto& controls = snapshot.controls[saved_slot];
-                            const auto match = std::find_if(controls.begin(), controls.end(),
-                                [&](const auto& stored) { return stored.symbol == control.symbol; });
-                            if (match != controls.end()) control.base = match->base;
-                        }
-                    }
-                    part.macros = snapshot.macros[saved_slot];
-                    const auto id = snapshot.playing[saved_slot];
-                    if (id && part.find(id)) {
-                        part.launch = id;
-                        part.use_chain = false;
-                        if (s.track_transport.cursor(i).active != id)
-                            s.track_transport.queue(*s.tracks, i, id, LaunchQuantize::Imm);
-                        else s.track_transport.queue(*s.tracks, i, 0);
-                    }
-                    s.refresh_performance_controls(i);
-                }
-                silence_muted();
-                s.history.describe("Recall performance snapshot");
-                ++s.seq.revision;
-                s.history.collect(s);
-                status_ = "Performance snapshot recalled";
-                break;
-            }
             default: break;
         }
     });
+}
+
+void TrackViewModel::performance_snapshot(bool recall) {
+    if (recall && !performance_snapshot_) { status_ = "Capture a snapshot first"; return; }
+    std::optional<PolyphonicSession::PerformanceCapture> capture;
+    std::unique_ptr<PreparedFxRecall> prepared;
+    std::string error;
+    app_.with_polyphonic([&](auto& s) {
+        if (s.track_transport.taking() || s.track_transport.pending_take() || s.sample_pending()) {
+            error = "Finish the take or sample load before using performance snapshots";
+            return;
+        }
+        capture = s.performance_capture();
+        if (recall) prepared = s.prepare_fx_recall(performance_snapshot_->settings, performance_snapshot_->effects, error);
+    });
+    if (!capture || (recall && !prepared)) { status_ = std::move(error); return; }
+    auto state = capture->finish(error);
+    if (!state) { status_ = std::move(error); return; }
+    if (!recall) {
+        performance_snapshot_ = std::move(state);
+        status_ = "Performance snapshot captured";
+        return;
+    }
+    if (!prepared->prepare(error)) { status_ = std::move(error); return; }
+    app_.with_polyphonic([&](auto& s) {
+        if (!s.restore_performance(*performance_snapshot_, status_, prepared.get())) return;
+        s.history.describe_performance(std::move(state), performance_snapshot_);
+        status_ = "Performance snapshot recalled";
+    });
+}
+
+bool TrackViewModel::performance_history(bool redo) {
+    std::shared_ptr<const PerformanceState> target;
+    std::unique_ptr<PreparedFxRecall> prepared;
+    app_.with_polyphonic([&](auto& s) {
+        target = s.history.performance_target(redo);
+        if (target) prepared = s.prepare_fx_recall(target->settings, target->effects, status_);
+    });
+    if (!target) return false;
+    if (!prepared || !prepared->prepare(status_)) return true;
+    app_.with_polyphonic([&](auto& s) {
+        if (target != s.history.performance_target(redo)) status_ = "Performance history changed";
+        else s.history.restore(s, redo, status_, prepared.get());
+        if (page_ == Screen::RouteFx) fx_notice_ = status_;
+    });
+    return true;
 }
 
 } // namespace viewmodel
