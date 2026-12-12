@@ -37,14 +37,15 @@ public:
     bool capture_plugin_state(int, instrument::Lv2State&, std::string&);
     std::string sample_status(int t) const { return t == sample_status_slot_ ? sample_status_ : std::string{}; }
     bool sample_pending() const { return sample_slot_ >= 0; }
-    bool save_plugin_states(TrackProject&, std::string&);
+    void cache_plugin_states(const TrackProject&);
     bool plugin_sample(int, const std::filesystem::path&, std::string&);
     const instrument::Lv2Parameter* plugin_parameter(int, int) const;
     std::string plugin_error(int track) const;
     unsigned plugin_overflows() const;
     bool is_plugin(int track) const { return tracks && tracks->parts[track].engine.type == TrackType::Plugin; }
+    using FxChain = std::array<instrument::FxSlotConfig, instrument::kTrackFxSlots>;
     struct FxCapture {
-        bool save(std::string& error);
+        bool save(std::string& error, FxChain* copy = nullptr);
     private:
         friend class PolyphonicSession;
         const TrackProject* project = nullptr;
@@ -70,7 +71,6 @@ public:
     bool move_fx_slot(int track, int from, int to, std::string* error = nullptr, FxCapture* = nullptr);
     bool reset_fx_slot(int track, int slot, std::string& error, FxCapture* = nullptr);
     bool fx_slot_available(int track, int slot) const;
-    using FxChain = std::array<instrument::FxSlotConfig, instrument::kTrackFxSlots>;
     bool recall_fx(const LabProject& from, const std::array<FxChain, LAB_TRACKS>&, std::string& error);
     bool capture_fx_state(int track, FxChain&, std::string&);
     int fx_slot_parameter(int track, int slot, int param) const;

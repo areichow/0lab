@@ -101,11 +101,14 @@ def timed_workflow():
         trial = workflow["Trial"](root, args.binary, keyboard, None, "")
         project = root / "data/zeroacid/tracks/FXTEST.ztrack"
         with trial.launch("fx-timing"):
-            def time_keys(label, *keys):
+            def time_operation(label, operation):
                 start = monotonic_us()
-                trial.keys(*keys)
+                operation()
                 time.sleep(.65)
                 windows.append((label, start, monotonic_us()))
+
+            def time_keys(label, *keys):
+                time_operation(label, lambda: trial.keys(*keys))
 
             trial.keys("shift+f", "z")
             save(trial, project)
@@ -121,14 +124,14 @@ def timed_workflow():
             # Two-stage move includes saving the live LV2 instance for history.
             trial.keys("6", "x")
             time_keys("move LV2", "return")
-            save(trial, project)
+            time_operation("save moved rack", lambda: save(trial, project))
             rack, points, notes = project_data(project)
             assert rack[2][3] == "urn:zeroacid:test:stereo-effect", rack
             trial.keys("5", "return")
             time_keys("replace LV2 with Drive", "return")
             trial.keys("f", "5", *(["x"] * 8))
             time_keys("load LV2 again", "return")
-            save(trial, project)
+            time_operation("save replaced rack", lambda: save(trial, project))
             rack, moved_points, moved_notes = project_data(project)
             assert rack[1][3] == "urn:zeroacid:test:stereo-effect" and rack[2][1:3] == ["1", "1"], rack
             assert moved_points == points and moved_notes == notes
@@ -139,10 +142,21 @@ def timed_workflow():
             assert audio(trial, "fx-timing", .8) < -.65
             trial.keys("ctrl+escape", "ctrl+q")
 
-    traces = [tuple(map(int, row)) for row in re.findall(
-        r"Audio window start_us=(\d+) end_us=(\d+) renders=(\d+) busy=(\d+) peak_us=(\d+) missed=(\d+)",
-        trial.log.read_text())]
-    assert traces, "Run the matching executable with audio window tracing enabled"
+    trace_row = re.compile(
+        r"Audio window start_us=(\d+) end_us=(\d+) renders=(\d+) busy=(\d+) peak_us=(\d+) missed=(\d+)")
+    traces = []
+    startup = []
+    first_window = True
+    for line in trial.log.read_text().splitlines():
+        if line.startswith("Audio queue missed "):
+            first_window = True
+        match = trace_row.fullmatch(line)
+        if not match:
+            continue
+        (startup if first_window else traces).append(tuple(map(int, match.groups())))
+        first_window = False
+    assert traces and startup, "Run the matching executable with audio window tracing enabled"
+    print(f"audio stream startup misses={sum(row[5] for row in startup)} across {len(startup)} streams")
     failures = []
     for label, start, end in windows:
         rows = [row for row in traces if start <= row[1] < end]

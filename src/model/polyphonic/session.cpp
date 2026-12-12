@@ -858,17 +858,13 @@ bool PolyphonicSession::capture_plugin_state(int t, instrument::Lv2State& state,
     return !slot.instance || slot.instance->failed() || slot.instance->save(state, error);
 }
 
-bool PolyphonicSession::save_plugin_states(TrackProject& copy, std::string& error) {
-    for (int t = 0; t < LAB_TRACKS; ++t)
-        if (!capture_plugin_state(t, copy.parts[t].plugin_state, error) ||
-            !capture_fx_state(t, copy.parts[t].fx_slots, error)) return false;
-    if (!copy.valid(seq.project)) { error = "Plugin state exceeds project limits"; return false; }
+void PolyphonicSession::cache_plugin_states(const TrackProject& copy) {
     for (int t = 0; t < LAB_TRACKS; ++t) {
         if (is_plugin(t)) tracks->parts[t].plugin_state = copy.parts[t].plugin_state;
-        for (int s = 0; s < instrument::kTrackFxSlots; ++s)
-            tracks->parts[t].fx_slots[s].lv2_state = copy.parts[t].fx_slots[s].lv2_state;
+        for (int slot = 0; slot < instrument::kTrackFxSlots; ++slot)
+            tracks->parts[t].fx_slots[slot].lv2_state = copy.parts[t].fx_slots[slot].lv2_state;
     }
-    return true;
+    history.save_state(*this);
 }
 
 std::string PolyphonicSession::plugin_error(int t) const {

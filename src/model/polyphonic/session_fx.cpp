@@ -50,11 +50,14 @@ std::optional<PolyphonicSession::FxCapture> PolyphonicSession::fx_capture(int t,
     return capture;
 }
 
-bool PolyphonicSession::FxCapture::save(std::string& error) {
+bool PolyphonicSession::FxCapture::save(std::string& error, FxChain* copy) {
     saved = false;
     for (int slot = first; slot < end; ++slot)
         if (sources[slot] && !sources[slot]->save_effect_state(states[slot], error)) return false;
-    saved = true;
+    if (copy) {
+        for (int slot = first; slot < end; ++slot)
+            if (sources[slot]) (*copy)[slot].lv2_state = std::move(states[slot]);
+    } else saved = true;
     return true;
 }
 

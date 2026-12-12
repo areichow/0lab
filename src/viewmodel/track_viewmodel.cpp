@@ -383,15 +383,28 @@ void TrackViewModel::save(const std::string& name, bool replace) {
     TrackProject project;
     uint64_t revision = 0;
     std::string failure;
+    std::array<std::optional<PolyphonicSession::FxCapture>, LAB_TRACKS> effects;
     app_.with_polyphonic([&](auto& s) {
+        if (s.track_transport.pending_take() || s.track_transport.taking() || s.sample_pending()) {
+            failure = "Finish the take or sample load before saving";
+            return;
+        }
         settings = s.seq.project;
         project = *s.tracks;
         revision = s.history.token();
-        if (s.track_transport.pending_take() || s.track_transport.taking() || s.sample_pending())
-            failure = "Finish the take or sample load before saving";
-        else if (s.save_plugin_states(project, failure)) s.history.save_state(s);
+        for (int track = 0; track < LAB_TRACKS; ++track) {
+            if (!s.capture_plugin_state(track, project.parts[track].plugin_state, failure)) return;
+            effects[track] = s.fx_capture(track, 0, instrument::kTrackFxSlots);
+        }
     });
     if (!failure.empty()) { status_ = std::move(failure); return; }
+    for (int track = 0; track < LAB_TRACKS; ++track) {
+        if (effects[track] && !effects[track]->save(failure, &project.parts[track].fx_slots)) {
+            status_ = std::move(failure);
+            return;
+        }
+    }
+    if (!project.valid(settings)) { status_ = "Plugin state exceeds project limits"; return; }
     std::error_code error;
     std::filesystem::create_directories(folder_, error);
     if (error || !lab_file_name(name.c_str())) { status_ = "Invalid save name or folder"; return; }
@@ -400,7 +413,10 @@ void TrackViewModel::save(const std::string& name, bool replace) {
         return;
     }
     name_ = name;
-    app_.with_polyphonic([&](auto& s) { s.history.mark_saved(revision); });
+    app_.with_polyphonic([&](auto& s) {
+        if (s.history.token() == revision) s.cache_plugin_states(project);
+        s.history.mark_saved(revision);
+    });
     prompt_ = Prompt::None;
     status_ = "Saved " + name;
     std::fprintf(stderr, "Tracks %s\n", status_.c_str());
