@@ -52,6 +52,8 @@ public:
 
     // Prepare or replace a slot away from the render path.
     bool configure(int slot, FxSlotConfig&, std::string& error);
+    void exchange_slot(int slot, TrackFxRack& prepared);
+    std::shared_ptr<Lv2Instance> state_source(int slot) const;
     void bypass(int slot, bool);
     void move(int from, int to);
     void parameter(int slot, int param, float value);

@@ -334,7 +334,7 @@ size_t TrackProject::content_room() const {
     return used >= track_content_max ? 0 : track_content_max - used;
 }
 
-static bool valid_lv2_state(const instrument::Lv2State& state, size_t& asset_total) {
+bool valid_lv2_state(const instrument::Lv2State& state, size_t& asset_total) {
     if (state.properties.size() > 1024 || state.assets.size() > 32) return false;
     size_t asset_bytes = 0, property_bytes = 0;
     for (size_t i = 0; i < state.assets.size(); ++i) {

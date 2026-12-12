@@ -958,6 +958,20 @@ bool Lv2Instance::sample(const std::filesystem::path& path, std::string& error) 
     return true;
 }
 bool Lv2Instance::save(Lv2State& output, std::string& error) {
+    return save_state(output, error, false);
+}
+
+bool Lv2Instance::save_effect_state(Lv2State& output, std::string& error) {
+    if (!impl_->info.is_effect || impl_->isolated) {
+        error = "FX state capture unavailable";
+        return false;
+    }
+    // LV2 State permits save during run. Effect saves avoid reading the
+    // render-owned sample request used by the instrument path.
+    return save_state(output, error, true);
+}
+
+bool Lv2Instance::save_state(Lv2State& output, std::string& error, bool effect) {
     error.clear();
     auto& host = *impl_;
     if (host.isolated) {
@@ -971,7 +985,7 @@ bool Lv2Instance::save(Lv2State& output, std::string& error) {
         return false;
     }
     if (!host.state || !host.state->save) return true;
-    if (!host.sample_request.empty() || (host.worker && (!host.worker->requests.empty() || !host.worker->responses.empty()))) {
+    if ((!effect && !host.sample_request.empty()) || (host.worker && (!host.worker->requests.empty() || !host.worker->responses.empty()))) {
         error = "LV2 work pending. Retry when ready.";
         return false;
     }
@@ -1107,6 +1121,7 @@ void Lv2Instance::all_notes_off() {}
 void Lv2Instance::run(float*, float*, const Lv2Position&) {}
 void Lv2Instance::run_effect(float*, float*, const Lv2Position&) {}
 bool Lv2Instance::save(Lv2State&, std::string&) { return false; }
+bool Lv2Instance::save_effect_state(Lv2State&, std::string&) { return false; }
 bool Lv2Instance::restore(const Lv2State&, std::string&) { return false; }
 bool Lv2Instance::sample(const std::filesystem::path&, std::string&) { return false; }
 unsigned Lv2Instance::overflows() const { return 0; }

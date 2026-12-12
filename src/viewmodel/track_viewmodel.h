@@ -87,6 +87,8 @@ private:
     void fx_view(TrackView&, const model::PolyphonicSession&, int track) const;
     void fx_softkey(model::PolyphonicSession&, int track, int key);
     int fx_track(const model::PolyphonicSession&, const FxTarget&) const;
+    void with_fx_capture(const FxTarget&, int first, int end,
+        const std::function<void(model::PolyphonicSession&, int, model::PolyphonicSession::FxCapture&)>&);
     void fx_overlay_key(int key);
     void close_fx_overlay();
     bool macro_input(app::InputCommand);

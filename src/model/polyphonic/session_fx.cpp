@@ -37,47 +37,94 @@ size_t PolyphonicSession::fx_asset_bytes(int track, int first, int end) const {
     return bytes;
 }
 
-bool PolyphonicSession::capture_fx_edit_state(int t, int first, int end,
-    std::optional<FxChain>& saved, std::string& error) {
-    const auto& chain = tracks->parts[t].fx_slots;
-    if (std::none_of(chain.begin() + first, chain.begin() + end,
-        [](const auto& slot) { return slot.kind == instrument::FxKind::Lv2Effect; })) return true;
-    saved = chain;
-    if (!capture_fx_state(t, *saved, error, first, end)) return false;
-    auto assets = fx_asset_bytes(t, first, end);
-    if (!std::all_of(saved->begin() + first, saved->begin() + end,
-        [&](const auto& config) { return valid_fx_slot(config, assets); })) {
-        error = "FX state exceeds project limits";
-        return false;
-    }
+std::optional<PolyphonicSession::FxCapture> PolyphonicSession::fx_capture(int t, int first, int end) const {
+    if (!fx_editable(t) || first < 0 || first >= end || end > instrument::kTrackFxSlots)
+        return std::nullopt;
+    FxCapture capture;
+    capture.project = tracks.get();
+    capture.owner = tracks->parts[t].owner;
+    capture.first = first;
+    capture.end = end;
+    for (int slot = first; slot < end; ++slot)
+        capture.sources[slot] = fx_racks_[t].state_source(slot);
+    return capture;
+}
+
+bool PolyphonicSession::FxCapture::save(std::string& error) {
+    saved = false;
+    for (int slot = first; slot < end; ++slot)
+        if (sources[slot] && !sources[slot]->save_effect_state(states[slot], error)) return false;
+    saved = true;
     return true;
 }
 
-void PolyphonicSession::remember_fx_state(int t, std::optional<FxChain>& saved) {
-    if (!saved) return;
-    auto& chain = tracks->parts[t].fx_slots;
-    bool changed = false;
-    for (int slot = 0; slot < instrument::kTrackFxSlots; ++slot) {
-        auto& state = chain[slot].lv2_state;
-        auto& captured = (*saved)[slot].lv2_state;
-        if (state == captured) continue;
-        state = std::move(captured);
-        changed = true;
+bool PolyphonicSession::remember_fx_state(int t, int first, int end, FxCapture* prepared, std::string& error) {
+    auto local = prepared ? std::nullopt : fx_capture(t, first, end);
+    if (!prepared) {
+        if (!local || !local->save(error)) return false;
+        prepared = &*local;
     }
-    if (changed) history.save_state(*this);
+    auto& part = tracks->parts[t];
+    if (!prepared->saved || prepared->project != tracks.get() || prepared->owner != part.owner ||
+        prepared->first != first || prepared->end != end) {
+        error = "FX target changed";
+        return false;
+    }
+    const auto& sources = prepared->sources;
+    auto assets = fx_asset_bytes(t, first, end);
+    for (int slot = first; slot < end; ++slot) {
+        if (sources[slot] != fx_racks_[t].state_source(slot)) {
+            error = "FX target changed";
+            return false;
+        }
+        const auto& state = sources[slot] ? prepared->states[slot] : part.fx_slots[slot].lv2_state;
+        if (!valid_lv2_state(state, assets)) {
+            error = "FX state exceeds project limits";
+            return false;
+        }
+    }
+    bool changed = false;
+    for (int slot = first; slot < end; ++slot) {
+        if (sources[slot] && !(part.fx_slots[slot].lv2_state == prepared->states[slot])) {
+            std::swap(part.fx_slots[slot].lv2_state, prepared->states[slot]);
+            changed = true;
+        }
+    }
+    prepared->saved = false;
+    if (changed) history.save_fx_state(*this, t, first, end);
+    return true;
+}
+
+bool PolyphonicSession::FxReplacement::prepare(int target, instrument::FxSlotConfig requested, std::string& error) {
+    slot = -1;
+    size_t assets = 0;
+    if (unsigned(target) >= instrument::kTrackFxSlots || !valid_fx_slot(requested, assets)) {
+        error = "Invalid FX slot or configuration";
+        return false;
+    }
+    if (!rack.configure(target, requested, error)) return false;
+    slot = target;
+    config = std::move(requested);
+    return true;
 }
 
 bool PolyphonicSession::set_fx_slot(int t, int slot, instrument::FxSlotConfig config, std::string& error) {
+    if (!fx_editable(t)) { error = "FX slot unavailable"; return false; }
+    FxReplacement replacement;
+    return replacement.prepare(slot, std::move(config), error) && replace_fx_slot(t, replacement, error);
+}
+
+bool PolyphonicSession::replace_fx_slot(int t, FxReplacement& replacement, std::string& error, FxCapture* capture) {
+    const int slot = replacement.slot;
     if (!fx_editable(t) || unsigned(slot) >= instrument::kTrackFxSlots) { error = "FX slot unavailable"; return false; }
+    auto& config = replacement.config;
     auto assets = fx_asset_bytes(t, slot, slot + 1);
     if (!valid_fx_slot(config, assets)) { error = "Invalid FX configuration or asset limit exceeded"; return false; }
     prepare_realtime();
+    if (!remember_fx_state(t, slot, slot + 1, capture, error)) return false;
     auto& part = tracks->parts[t];
     auto& current = part.fx_slots[slot];
-    std::optional<FxChain> saved;
-    if (!capture_fx_edit_state(t, slot, slot + 1, saved, error)) return false;
-    if (!fx_racks_[t].configure(slot, config, error)) return false;
-    remember_fx_state(t, saved);
+    fx_racks_[t].exchange_slot(slot, replacement.rack);
     if (!same_effect(current, config)) {
         for (auto& pattern : part.patterns) {
             auto& points = pattern.points;
@@ -96,7 +143,8 @@ bool PolyphonicSession::set_fx_slot(int t, int slot, instrument::FxSlotConfig co
     }
     for (size_t param = config.params.size(); param < part.fx_cc[slot].size(); ++param)
         part.fx_cc[slot][param] = 0;
-    current = std::move(config);
+    std::swap(current, config);
+    replacement.slot = -1;
     for (int param = 0; param < instrument::kFxMaxParams; ++param)
         track_overrides_[t].set.reset(track_fx_parameter(slot, param));
     if (playing()) track_transport.refresh(*tracks, seq.project, t, false);
@@ -155,15 +203,13 @@ bool PolyphonicSession::recall_fx(const LabProject& from, const std::array<FxCha
     return true;
 }
 
-bool PolyphonicSession::bypass_fx_slot(int t, int slot, bool bypass, std::string* error) {
+bool PolyphonicSession::bypass_fx_slot(int t, int slot, bool bypass, std::string* error, FxCapture* capture) {
     if (!fx_editable(t) || unsigned(slot) >= instrument::kTrackFxSlots) return false;
     auto& fx = tracks->parts[t].fx_slots[slot];
     if (fx.kind == instrument::FxKind::None) return false;
     if (fx.bypassed != bypass) {
         std::string ignored;
-        std::optional<FxChain> saved;
-        if (!capture_fx_edit_state(t, slot, slot + 1, saved, error ? *error : ignored)) return false;
-        remember_fx_state(t, saved);
+        if (!remember_fx_state(t, slot, slot + 1, capture, error ? *error : ignored)) return false;
         fx.bypassed = bypass;
         fx_racks_[t].bypass(slot, bypass);
         ++seq.revision;
@@ -171,7 +217,7 @@ bool PolyphonicSession::bypass_fx_slot(int t, int slot, bool bypass, std::string
     return true;
 }
 
-bool PolyphonicSession::move_fx_slot(int t, int from, int to, std::string* error) {
+bool PolyphonicSession::move_fx_slot(int t, int from, int to, std::string* error, FxCapture* capture) {
     if (!fx_editable(t) || unsigned(from) >= instrument::kTrackFxSlots || unsigned(to) >= instrument::kTrackFxSlots)
         return false;
     if (from == to) return true;
@@ -179,9 +225,7 @@ bool PolyphonicSession::move_fx_slot(int t, int from, int to, std::string* error
     auto& part = tracks->parts[t];
     const int first = std::min(from, to), last = std::max(from, to);
     std::string ignored;
-    std::optional<FxChain> saved;
-    if (!capture_fx_edit_state(t, first, last + 1, saved, error ? *error : ignored)) return false;
-    remember_fx_state(t, saved);
+    if (!remember_fx_state(t, first, last + 1, capture, error ? *error : ignored)) return false;
     const auto destination = [&](int slot) {
         if (slot == from) return to;
         return slot < first || slot > last ? slot : slot + (from < to ? -1 : 1);
@@ -228,11 +272,9 @@ bool PolyphonicSession::reset_fx_parameter(int t, int address) {
     return changed;
 }
 
-bool PolyphonicSession::reset_fx_slot(int t, int slot, std::string& error) {
+bool PolyphonicSession::reset_fx_slot(int t, int slot, std::string& error, FxCapture* capture) {
     if (!fx_editable(t) || !fx_slot_available(t, slot)) { error = "FX slot unavailable"; return false; }
-    std::optional<FxChain> saved;
-    if (!capture_fx_edit_state(t, slot, slot + 1, saved, error)) return false;
-    remember_fx_state(t, saved);
+    if (!remember_fx_state(t, slot, slot + 1, capture, error)) return false;
     const int count = tracks->parts[t].fx_slots[slot].params.size();
     bool changed = false;
     for (int param = 0; param < count; ++param) changed |= reset_fx_parameter(t, track_fx_parameter(slot, param));

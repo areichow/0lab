@@ -28,6 +28,9 @@ public:
     bool playing() const { return tracks ? track_transport.playing() : seq.playing; }
     bool install(const LabProject&);
     bool install_tracks(const LabProject&, TrackProject, bool reuse = false, int required_plugin = -1, bool restore_state = false);
+    class PreparedTracks;
+    static std::unique_ptr<PreparedTracks> prepare_tracks(const LabProject&, TrackProject);
+    bool install_tracks(const LabProject&, PreparedTracks&);
     int add_plugin(const std::string&, std::string&);
     bool replace_plugin(int, const std::string&, bool discard, std::string&);
     bool reset_plugin_state(int, std::string&);
@@ -40,11 +43,32 @@ public:
     std::string plugin_error(int track) const;
     unsigned plugin_overflows() const;
     bool is_plugin(int track) const { return tracks && tracks->parts[track].engine.type == TrackType::Plugin; }
-    // Replacing a slot with a different effect clears its automation and macro bindings.
+    struct FxCapture {
+        bool save(std::string& error);
+    private:
+        friend class PolyphonicSession;
+        const TrackProject* project = nullptr;
+        TrackId owner = 0;
+        int first = 0, end = 0;
+        std::array<std::shared_ptr<instrument::Lv2Instance>, instrument::kTrackFxSlots> sources;
+        std::array<instrument::Lv2State, instrument::kTrackFxSlots> states;
+        bool saved = false;
+    };
+    struct FxReplacement {
+        bool prepare(int slot, instrument::FxSlotConfig, std::string& error);
+    private:
+        friend class PolyphonicSession;
+        int slot = -1;
+        instrument::FxSlotConfig config;
+        instrument::TrackFxRack rack;
+    };
+    // Take sources under the session lock, then save/prepare before publishing.
+    std::optional<FxCapture> fx_capture(int track, int first, int end) const;
+    bool replace_fx_slot(int track, FxReplacement&, std::string& error, FxCapture* = nullptr);
     bool set_fx_slot(int track, int slot, instrument::FxSlotConfig, std::string& error);
-    bool bypass_fx_slot(int track, int slot, bool bypass, std::string* error = nullptr);
-    bool move_fx_slot(int track, int from, int to, std::string* error = nullptr);
-    bool reset_fx_slot(int track, int slot, std::string& error);
+    bool bypass_fx_slot(int track, int slot, bool bypass, std::string* error = nullptr, FxCapture* = nullptr);
+    bool move_fx_slot(int track, int from, int to, std::string* error = nullptr, FxCapture* = nullptr);
+    bool reset_fx_slot(int track, int slot, std::string& error, FxCapture* = nullptr);
     bool fx_slot_available(int track, int slot) const;
     using FxChain = std::array<instrument::FxSlotConfig, instrument::kTrackFxSlots>;
     bool recall_fx(const LabProject& from, const std::array<FxChain, LAB_TRACKS>&, std::string& error);
@@ -153,8 +177,7 @@ private:
     bool fx_editable(int) const;
     size_t fx_asset_bytes(int track, int first, int end) const;
     bool capture_fx_state(int track, FxChain&, std::string&, int first, int end);
-    bool capture_fx_edit_state(int track, int first, int end, std::optional<FxChain>&, std::string&);
-    void remember_fx_state(int track, std::optional<FxChain>&);
+    bool remember_fx_state(int track, int first, int end, FxCapture*, std::string& error);
     bool reset_fx_parameter(int track, int address);
     const instrument::FxParamDescriptor* internal_fx_parameter(int track, int address) const;
     const instrument::Lv2Parameter* lv2_fx_parameter(int track, int address) const;
@@ -166,6 +189,8 @@ private:
         std::string error;
     };
     static PluginSlot prepare_plugin(TrackPart&);
+    static std::unique_ptr<PreparedTracks> prepare_tracks(const LabProject&, TrackProject,
+        const PolyphonicSession* previous, int required_plugin, bool restore_state);
     bool install_settings(const LabProject&);
     struct TrackOverrides {
         uint64_t origin = UINT64_MAX;
@@ -263,5 +288,13 @@ private:
     std::array<std::array<int, LAB_MIDI_CCS>, LAB_TRACKS> sent_cc_{};
     int16_t block_[2 * PHRASE_BLOCK]{};
     size_t position_ = PHRASE_BLOCK;
+};class PolyphonicSession::PreparedTracks {
+    friend class PolyphonicSession;
+    std::unique_ptr<TrackProject> project;
+    std::array<PluginSlot, LAB_TRACKS> plugins;
+    std::array<instrument::TrackFxRack, LAB_TRACKS> racks;
+    std::bitset<LAB_TRACKS> retained_plugins, retained_racks;
 };
+
+
 }

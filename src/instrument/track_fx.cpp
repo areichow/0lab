@@ -125,7 +125,7 @@ struct TrackFxRack::Slot {
     std::array<float, 2> held{};
     float phase = 0, envelope = 0;
     int decimation = 0;
-    std::unique_ptr<Lv2Instance> plugin;
+    std::shared_ptr<Lv2Instance> plugin;
 
     void allocate() {
         switch (id) {
@@ -328,6 +328,18 @@ bool TrackFxRack::configure(int index, FxSlotConfig& config, std::string& error)
     count_enabled();
     return true;
 }
+void TrackFxRack::exchange_slot(int index, TrackFxRack& prepared) {
+    slots_[index].swap(prepared.slots_[index]);
+    count_enabled();
+    prepared.count_enabled();
+}
+
+std::shared_ptr<Lv2Instance> TrackFxRack::state_source(int index) const {
+    const auto& slot = slots_[index];
+    if (slot && slot->plugin && slot->plugin->plugin().state && !slot->plugin->failed()) return slot->plugin;
+    return {};
+}
+
 void TrackFxRack::count_enabled() {
     enabled_ = std::count_if(slots_.begin(), slots_.end(), [](const auto& slot) { return slot && !slot->bypassed; });
 }

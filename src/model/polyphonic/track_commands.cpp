@@ -139,6 +139,19 @@ void TrackHistory::save_state(const PolyphonicSession& session) {
         for (int s = 0; s < instrument::kTrackFxSlots; ++s)
             saved.fx_slots[s].lv2_state = current.fx_slots[s].lv2_state;
     }
+    update_state_bytes();
+}
+
+void TrackHistory::save_fx_state(const PolyphonicSession& session, int track, int first, int end) {
+    if (entries_.empty()) return;
+    auto& saved = entries_[cursor_].project.parts[track].fx_slots;
+    const auto& current = session.tracks->parts[track].fx_slots;
+    for (int slot = first; slot < end; ++slot) saved[slot].lv2_state = current[slot].lv2_state;
+    update_state_bytes();
+}
+
+void TrackHistory::update_state_bytes() {
+    auto& e = entries_[cursor_];
     bytes_ -= e.bytes;
     e.bytes = sizeof(Entry) + project_storage(e.project) + settings_storage(e.settings) + e.label.capacity() +
               e.native.controls.capacity() * sizeof(int);

@@ -64,6 +64,22 @@ int TrackViewModel::fx_track(const PolyphonicSession& s, const FxTarget& target)
         target.internal_id == config.internal_id && target.uri == config.lv2_uri ? track : -1;
 }
 
+void TrackViewModel::with_fx_capture(const FxTarget& target, int first, int end,
+    const std::function<void(PolyphonicSession&, int, PolyphonicSession::FxCapture&)>& apply) {
+    std::optional<PolyphonicSession::FxCapture> capture;
+    app_.with_polyphonic([&](auto& session) {
+        const int track = fx_track(session, target);
+        if (track >= 0) capture = session.fx_capture(track, first, end);
+    });
+    if (!capture) { fx_notice_ = "FX target unavailable"; return; }
+    if (!capture->save(fx_notice_)) return;
+    app_.with_polyphonic([&](auto& session) {
+        const int track = fx_track(session, target);
+        if (track >= 0) apply(session, track, *capture);
+        else fx_notice_ = "FX target changed";
+    });
+}
+
 void TrackViewModel::close_fx_overlay() {
     if (browser_ == Browser::Fx || browser_ == Browser::Macro) browser_ = Browser::None;
     macro_choices_.clear();
@@ -114,6 +130,7 @@ bool TrackViewModel::fx_input(app::InputCommand command) {
     if (action != InputAction::Steer && action != InputAction::Pane && action != InputAction::Softkey &&
         action != InputAction::Property) return false;
 
+    std::optional<FxTarget> bypass;
     app_.with_polyphonic([&](auto& s) {
         const int track = lab_track_find(&s.seq.project, selected_);
         if (track < 0 || !s.tracks || s.tracks->parts[track].engine.type == TrackType::Midi) return;
@@ -121,7 +138,13 @@ bool TrackViewModel::fx_input(app::InputCommand command) {
             fx_parameter_focus_ = !fx_parameter_focus_;
             return;
         }
-        if (action == InputAction::Softkey) { fx_softkey(s, track, key); return; }
+        if (action == InputAction::Softkey) {
+            if (key == 4) {
+                const auto& fx = s.tracks->parts[track].fx_slots[fx_slot_];
+                bypass = FxTarget{selected_, fx_slot_, fx.kind, fx.internal_id, fx.lv2_uri};
+            } else fx_softkey(s, track, key);
+            return;
+        }
         const int count = parameter_count(s, track, fx_slot_);
         if (action == InputAction::Steer && (key == 'f' || key == 'x')) {
             const int delta = key == 'f' ? -1 : 1;
@@ -148,6 +171,17 @@ bool TrackViewModel::fx_input(app::InputCommand command) {
             else fx_notice_ = s.writing() && !s.playing() ? "Play before writing" : "FX edit unavailable";
         }
     });
+    if (browser_ == Browser::Fx) lv2_effects();
+    if (bypass) {
+        fx_notice_.clear();
+        if (bypass->kind == FxKind::None) fx_notice_ = "Empty slot";
+        else with_fx_capture(*bypass, bypass->slot, bypass->slot + 1, [&](auto& s, int track, auto& capture) {
+            const bool enabled = !s.tracks->parts[track].fx_slots[bypass->slot].bypassed;
+            if (s.bypass_fx_slot(track, bypass->slot, enabled, &fx_notice_, &capture))
+                s.history.describe("Toggle FX bypass");
+            else if (fx_notice_.empty()) fx_notice_ = "FX slot unavailable";
+        });
+    }
     return true;
 }
 
@@ -157,8 +191,6 @@ void TrackViewModel::fx_softkey(PolyphonicSession& s, int track, int key) {
     const FxTarget target{selected_, fx_slot_, current.kind, current.internal_id, current.lv2_uri};
     fx_notice_.clear();
     if (key == 5) {
-        // Discover once at browser entry, before any snapshots display the list.
-        lv2_effects();
         fx_target_ = target;
         fx_choice_ = 0;
         fx_detail_offset_ = 0;
@@ -167,10 +199,6 @@ void TrackViewModel::fx_softkey(PolyphonicSession& s, int track, int key) {
     }
     if (current.kind == FxKind::None) { fx_notice_ = "Empty slot"; return; }
     switch (key) {
-        case 4:
-            if (s.bypass_fx_slot(track, target.slot, !current.bypassed, &fx_notice_)) s.history.describe("Toggle FX bypass");
-            else if (fx_notice_.empty()) fx_notice_ = "FX slot unavailable";
-            break;
         case 6:
             fx_target_ = target;
             fx_destination_ = target.slot;
@@ -180,10 +208,9 @@ void TrackViewModel::fx_softkey(PolyphonicSession& s, int track, int key) {
             if (!count) { fx_notice_ = "No available parameters"; return; }
             ask("Reset FX Base", slot_name(target.slot) + " / " + effect_name(current),
                 "Stored Base values replaced by factory defaults", [this, target] {
-                    app_.with_polyphonic([&](auto& session) {
-                        const int track = fx_track(session, target);
-                        if (track < 0) { fx_notice_ = "FX target changed"; return; }
-                        if (session.reset_fx_slot(track, target.slot, fx_notice_)) session.history.describe("Reset FX Base");
+                    with_fx_capture(target, target.slot, target.slot + 1, [&](auto& session, int track, auto& capture) {
+                        if (session.reset_fx_slot(track, target.slot, fx_notice_, &capture))
+                            session.history.describe("Reset FX Base");
                     });
                 });
             dialog_.scope_label = std::string(s.seq.project.tracks[track].name) + " / " + std::to_string(count) + " controls";
@@ -193,13 +220,14 @@ void TrackViewModel::fx_softkey(PolyphonicSession& s, int track, int key) {
             const auto loss = slot_loss(part, target.slot);
             ask("Remove FX", slot_name(target.slot) + " / " + effect_name(current),
                 "Effect state, " + loss.text(), [this, target, loss] {
-                    app_.with_polyphonic([&](auto& session) {
-                        const int track = fx_track(session, target);
-                        if (track < 0 || !(slot_loss(session.tracks->parts[track], target.slot) == loss)) {
+                    PolyphonicSession::FxReplacement replacement;
+                    if (!replacement.prepare(target.slot, {}, fx_notice_)) return;
+                    with_fx_capture(target, target.slot, target.slot + 1, [&](auto& session, int track, auto& capture) {
+                        if (!(slot_loss(session.tracks->parts[track], target.slot) == loss)) {
                             fx_notice_ = "FX target or automation changed";
                             return;
                         }
-                        if (session.set_fx_slot(track, target.slot, {}, fx_notice_)) {
+                        if (session.replace_fx_slot(track, replacement, fx_notice_, &capture)) {
                             session.history.describe("Remove FX slot");
                             fx_parameter_ = 0;
                         }
@@ -220,9 +248,9 @@ void TrackViewModel::fx_overlay_key(int key) {
         const int destination = fx_destination_;
         close_fx_overlay();
         if (target.slot == destination) return;
-        app_.with_polyphonic([&](auto& s) {
-            const int track = fx_track(s, target);
-            if (track >= 0 && s.move_fx_slot(track, target.slot, destination, &fx_notice_)) {
+        with_fx_capture(target, std::min(target.slot, destination), std::max(target.slot, destination) + 1,
+                        [&](auto& s, int track, auto& capture) {
+            if (s.move_fx_slot(track, target.slot, destination, &fx_notice_, &capture)) {
                 s.history.describe("Move FX slot");
                 fx_slot_ = destination;
             } else if (fx_notice_.empty()) fx_notice_ = "FX move unavailable";
@@ -256,42 +284,43 @@ void TrackViewModel::fx_overlay_key(int key) {
 }
 
 void TrackViewModel::load_fx(FxTarget target, FxSlotConfig config) {
+    const auto publish = [this, target](FxSlotConfig requested, FxLoss loss, bool replacing) {
+        PolyphonicSession::FxReplacement replacement;
+        if (!replacement.prepare(target.slot, std::move(requested), fx_notice_)) return;
+        with_fx_capture(target, target.slot, target.slot + 1, [&](auto& s, int track, auto& capture) {
+            if (!(slot_loss(s.tracks->parts[track], target.slot) == loss)) {
+                fx_notice_ = "FX target or automation changed";
+                return;
+            }
+            if (s.replace_fx_slot(track, replacement, fx_notice_, &capture)) {
+                s.history.describe(replacing ? "Replace FX slot" : "Load FX slot");
+                fx_parameter_ = 0;
+                close_fx_overlay();
+            }
+        });
+    };
+    std::optional<FxLoss> load;
     app_.with_polyphonic([&](auto& s) {
         const int track = fx_track(s, target);
         if (track < 0) { close_fx_overlay(); fx_notice_ = "FX target changed"; return; }
         const auto& part = s.tracks->parts[track];
         const auto& current = part.fx_slots[target.slot];
+        const auto loss = slot_loss(part, target.slot);
         if (current.kind == config.kind && current.internal_id == config.internal_id && current.lv2_uri == config.lv2_uri) {
             if (s.fx_slot_available(track, target.slot)) { close_fx_overlay(); fx_notice_.clear(); return; }
             config = current;
         } else if (current.kind != FxKind::None) {
-            const auto loss = slot_loss(part, target.slot);
             const auto incoming = effect_name(config);
             const auto outgoing = slot_name(target.slot) + " / " + effect_name(current);
             close_fx_overlay();
             ask("Replace FX", outgoing, "Effect state, " + loss.text(),
-                [this, target, loss, config = std::move(config)]() mutable {
-                    app_.with_polyphonic([&](auto& session) {
-                        const int track = fx_track(session, target);
-                        if (track < 0 || !(slot_loss(session.tracks->parts[track], target.slot) == loss)) {
-                            fx_notice_ = "FX target or automation changed";
-                            return;
-                        }
-                        if (session.set_fx_slot(track, target.slot, std::move(config), fx_notice_)) {
-                            session.history.describe("Replace FX slot");
-                            fx_parameter_ = 0;
-                        }
-                    });
-                });
+                [publish, loss, config = std::move(config)]() mutable { publish(std::move(config), loss, true); });
             dialog_.scope_label = std::string(s.seq.project.tracks[track].name) + " / load " + incoming;
             return;
         }
-        if (s.set_fx_slot(track, target.slot, std::move(config), fx_notice_)) {
-            s.history.describe("Load FX slot");
-            fx_parameter_ = 0;
-            close_fx_overlay();
-        }
+        load = loss;
     });
+    if (load) publish(std::move(config), *load, false);
 }
 
 void TrackViewModel::fx_view(TrackView& view, const PolyphonicSession& s, int track) const {

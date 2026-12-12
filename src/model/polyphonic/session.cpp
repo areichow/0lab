@@ -1130,50 +1130,62 @@ bool PolyphonicSession::install(const LabProject& settings) {
 bool PolyphonicSession::install_tracks(const LabProject& settings, TrackProject project, bool reuse, int required_plugin,
                                        bool restore_state) {
     if (sample_pending() && reuse) return false;
-    if (!project.valid(settings)) return false;
-    std::array<PluginSlot, LAB_TRACKS> staged;
-    std::array<instrument::TrackFxRack, LAB_TRACKS> staged_fx;
-    std::bitset<LAB_TRACKS> retained_fx;
-    std::bitset<LAB_TRACKS> retained;
+    auto prepared = prepare_tracks(settings, std::move(project), reuse ? this : nullptr, required_plugin, restore_state);
+    return prepared && install_tracks(settings, *prepared);
+}
+
+std::unique_ptr<PolyphonicSession::PreparedTracks> PolyphonicSession::prepare_tracks(const LabProject& settings,
+    TrackProject project) {
+    return prepare_tracks(settings, std::move(project), nullptr, -1, false);
+}
+
+std::unique_ptr<PolyphonicSession::PreparedTracks> PolyphonicSession::prepare_tracks(const LabProject& settings,
+    TrackProject project, const PolyphonicSession* previous, int required_plugin, bool restore_state) {
+    if (!project.valid(settings)) return {};
+    auto prepared = std::make_unique<PreparedTracks>();
     for (int t = 0; t < LAB_TRACKS; ++t) {
         auto& part = project.parts[t];
-        if (reuse && audio_track(t) && part.engine.type != TrackType::Midi &&
-            part.owner == tracks->parts[t].owner && part.fx_slots == tracks->parts[t].fx_slots) {
-            retained_fx.set(t);
+        if (previous && previous->audio_track(t) && part.engine.type != TrackType::Midi &&
+            part.owner == previous->tracks->parts[t].owner && part.fx_slots == previous->tracks->parts[t].fx_slots) {
+            prepared->retained_racks.set(t);
         } else if (part.owner && part.engine.type != TrackType::Midi) {
             for (int s = 0; s < instrument::kTrackFxSlots; ++s) {
                 std::string error;
                 // Keep an unavailable effect's configuration so a project can be reopened on another host.
-                staged_fx[t].configure(s, part.fx_slots[s], error);
+                prepared->racks[t].configure(s, part.fx_slots[s], error);
             }
         }
         if (part.engine.type != TrackType::Plugin) continue;
-        if (reuse && t != required_plugin && is_plugin(t) && tracks->parts[t].owner == part.owner &&
-            tracks->parts[t].engine.plugin_uri == part.engine.plugin_uri) {
-            const auto& old = tracks->parts[t].plugin_state;
+        if (previous && t != required_plugin && previous->is_plugin(t) && previous->tracks->parts[t].owner == part.owner &&
+            previous->tracks->parts[t].engine.plugin_uri == part.engine.plugin_uri) {
+            const auto& old = previous->tracks->parts[t].plugin_state;
             if (!restore_state || old == part.plugin_state) {
-                retained.set(t);
+                prepared->retained_plugins.set(t);
                 continue;
             }
         }
-        staged[t] = prepare_plugin(part);
-        if (!staged[t].instance) {
+        prepared->plugins[t] = prepare_plugin(part);
+        if (!prepared->plugins[t].instance) {
             const auto* descriptor = instrument::lv2_plugin(part.engine.plugin_uri);
-            if (t == required_plugin || (restore_state && descriptor && descriptor->unavailable.empty())) return false;
+            if (t == required_plugin || (restore_state && descriptor && descriptor->unavailable.empty())) return {};
         }
     }
     project.prepare();
-    auto prepared = std::make_unique<TrackProject>(std::move(project));
-    if (!install_settings(settings)) return false;
-    tracks = std::move(prepared);
+    prepared->project = std::make_unique<TrackProject>(std::move(project));
+    return prepared;
+}
+
+bool PolyphonicSession::install_tracks(const LabProject& settings, PreparedTracks& prepared) {
+    if (!prepared.project || !install_settings(settings)) return false;
+    tracks = std::move(prepared.project);
     learn_track_ = 0;
     sample_slot_ = -1;
     sample_candidate_ = {};
     sample_bytes_.clear();
     sample_status_.clear();
     for (int t = 0; t < LAB_TRACKS; ++t) {
-        if (!retained[t]) plugins_[t] = std::move(staged[t]);
-        if (!retained_fx[t]) fx_racks_[t] = std::move(staged_fx[t]);
+        if (!prepared.retained_plugins[t]) std::swap(plugins_[t], prepared.plugins[t]);
+        if (!prepared.retained_racks[t]) std::swap(fx_racks_[t], prepared.racks[t]);
     }
     for (auto& state : parameters_) state.step = -2;
     return true;

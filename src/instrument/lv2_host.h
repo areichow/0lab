@@ -79,6 +79,7 @@ public:
     void run(float* left, float* right, const Lv2Position&);
     void run_effect(float* left, float* right, const Lv2Position&);
     bool save(Lv2State&, std::string& error);
+    bool save_effect_state(Lv2State&, std::string& error);
     bool restore(const Lv2State&, std::string& error);
     bool sample(const std::filesystem::path&, std::string& error);
     unsigned overflows() const;
@@ -86,6 +87,7 @@ public:
 
 private:
     friend std::unique_ptr<Lv2Instance> make_lv2(const std::string&, std::string&, bool);
+    bool save_state(Lv2State&, std::string&, bool effect);
     struct Impl;
     explicit Lv2Instance(std::unique_ptr<Impl>);
     std::unique_ptr<Impl> impl_;

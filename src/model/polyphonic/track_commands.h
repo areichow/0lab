@@ -14,6 +14,7 @@ public:
     void describe(std::string label, std::string gesture = {});
     void describe_native_base(TrackId owner, std::vector<int> controls, std::string label, std::string gesture = {});
     void save_state(const PolyphonicSession&);
+    void save_fx_state(const PolyphonicSession&, int track, int first, int end);
     bool restore(PolyphonicSession&, bool redo, std::string& message);
     bool dirty() const;
     uint64_t token() const;
@@ -32,6 +33,7 @@ private:
         Entry(const PolyphonicSession&, std::string, uint64_t);
     };
     void enforce_budget();
+    void update_state_bytes();
     static constexpr size_t budget = 128 * 1024 * 1024;
     static constexpr size_t levels = 32;
     std::deque<Entry> entries_;

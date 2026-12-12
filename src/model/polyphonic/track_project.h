@@ -101,6 +101,7 @@ inline bool valid_macro(const MacroBinding& macro) {
     return macro.source <= Source::Unmapped && macro.slot < instrument::kTrackFxSlots &&
         macro.param < (macro.source == Source::FxSlot ? instrument::kFxMaxParams : track_engine_parameters_max);
 }
+bool valid_lv2_state(const instrument::Lv2State&, size_t& asset_total);
 bool valid_fx_slot(const instrument::FxSlotConfig&, size_t& asset_total);
 
 struct DrumMidiRoute {

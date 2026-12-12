@@ -465,6 +465,16 @@ static void routing() {
     assert(session.history.restore(session, true, error));
     saved = session.tracks->parts[slot].fx_slots;
     assert(session.capture_fx_state(slot, saved, error) && saved[2].lv2_state == state);
+
+    // Publish must validate the state source again after preparation.
+    auto capture = session.fx_capture(slot, 2, 3);
+    assert(capture && capture->save(error));
+    PolyphonicSession::FxReplacement replacement;
+    assert(replacement.prepare(2, internal(InternalFxId::DriveSaturator), error));
+    assert(session.move_fx_slot(slot, 2, 1));
+    const auto moved = session.tracks->parts[slot].fx_slots;
+    assert(!session.replace_fx_slot(slot, replacement, error, &*capture));
+    assert(session.tracks->parts[slot].fx_slots == moved);
 }
 
 static void macro_routing(const std::filesystem::path& dir) {
