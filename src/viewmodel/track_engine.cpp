@@ -236,8 +236,8 @@ void TrackViewModel::native_picker_action(int key) {
             const bool new_kit = !patch_only && track.kind == TRACK_DRUM && !drum_conversion;
             ask(patch_only ? "Change AMY patch" : new_kit ? "Replace drum kit" : "Replace engine",
                 std::string(track.name) + " > " + choice.name,
-                plugin && drum_conversion ? "Notes, LV2 state, assets, controls and mappings lost" :
-                plugin ? "LV2 state, assets, controls and mappings lost" :
+                plugin && drum_conversion ? "Notes, automation, LV2 state, assets, controls and mappings lost" :
+                plugin ? "Automation, LV2 state, assets, controls and mappings lost" :
                 patch_only ? "Patch Base and incompatible automation lost" :
                 drum_conversion ? "Notes, engine Base, automation and mappings lost" :
                 new_kit ? "Unmapped hits, Base, automation and mappings lost" :

@@ -11,6 +11,7 @@ from pathlib import Path
 import pty
 import pwd
 import struct
+import subprocess
 import sys
 import tempfile
 import time
@@ -40,10 +41,25 @@ def screenshot(trial, name):
     image = (set(folder.glob("*.png")) - before).pop()
     trial.wait(lambda: image.read_bytes().endswith(b"IEND\xaeB`\x82"), f"{name} complete")
     assert struct.unpack(">II", image.read_bytes()[16:24]) == (320, 170)
-    image.rename(trial.root / f"{name}.png")
+    return image.rename(trial.root / f"{name}.png")
 
 
-def instrument_workflow(trial, root, midi, index, uri):
+def check_replacement_disclosure(path, palette, language):
+    from PIL import Image, ImageOps
+
+    with Image.open(path) as image:
+        # Isolate the two LOSS lines so other UI labels cannot satisfy the check.
+        loss = ImageOps.autocontrast(image.convert("L").crop((30, 84, 290, 112)))
+        if palette == "dark":
+            loss = ImageOps.invert(loss)
+        scaled = loss.resize((1560, 168), Image.Resampling.NEAREST)
+        crop = path.with_name(f"{path.stem}-loss.png")
+        scaled.save(crop)
+    text = subprocess.check_output(["tesseract", str(crop), "stdout", "-l", language, "--psm", "6"], text=True)
+    assert "automation" in text.casefold(), f"Missing automation loss in {path}: {text!r}"
+
+
+def instrument_workflow(trial, root, midi, index, uri, ocr_language):
     project = root / "data/zeroacid/tracks/LV2ENG.ztrack"
     with trial.launch("lv2-eng"):
         enter_v2(trial)
@@ -109,35 +125,66 @@ def instrument_workflow(trial, root, midi, index, uri):
         trial.keys("space", "escape", "ctrl+s")
         trial.wait(lambda: trial.log.read_text().count("Tracks Saved LV2ENG") == 2, "blocked engine and voice save")
         assert project.read_bytes() == saved
-        trial.keys("4", "backspace", "x", "return", "space", "escape", "escape", "ctrl+s")
-        trial.wait(lambda: trial.log.read_text().count("Tracks Saved LV2ENG") == 3, "cancel native replacement")
-        assert project.read_bytes() == saved
+        save_count = 2
+        open_count = 1
 
-        trial.keys("4", "backspace", *(["x"] * 6), "return", "return", "ctrl+s")
-        trial.wait(lambda: trial.log.read_text().count("Tracks Saved LV2ENG") == 4, "return to 6W6")
-        drum = project.read_bytes()
-        assert uri.encode() not in drum and b"track a drum 6w6 " in drum
-        assert [row.split()[1] for row in drum.splitlines() if row.startswith(b"pattern ")] == [
-            row.split()[1] for row in saved.splitlines() if row.startswith(b"pattern ")
-        ]
-        assert b"\nnote " not in drum
-        trial.keys("ctrl+z", "ctrl+s")
-        trial.wait(lambda: trial.log.read_text().count("Tracks Saved LV2ENG") == 5, "undo return to 6W6")
-        assert project.read_bytes() == saved
+        def save(label):
+            nonlocal save_count
+            save_count += 1
+            trial.keys("ctrl+s")
+            trial.wait(lambda: trial.log.read_text().count("Tracks Saved LV2ENG") == save_count, label)
+            return project.read_bytes()
 
-        trial.keys("4", "backspace", "x", "return", "return", "ctrl+s")
-        trial.wait(lambda: trial.log.read_text().count("Tracks Saved LV2ENG") == 6, "return to selected AMY patch")
-        native = project.read_bytes()
-        assert uri.encode() not in native and b"track a melody amy 18 " in native
-        for prefix in (b"pattern ", b"note "):
-            assert [row for row in native.splitlines() if row.startswith(prefix)] == [
-                row for row in saved.splitlines() if row.startswith(prefix)
+        def reopen(label):
+            nonlocal open_count
+            open_count += 1
+            trial.keys("ctrl+o", "4", *"lv2eng", "return")
+            trial.wait(lambda: trial.log.read_text().count("Tracks Opened LV2ENG") == open_count, label)
+
+        def rows(data, prefix):
+            return [row for row in data.splitlines() if row.startswith(prefix)]
+
+        trial.keys("a", "4", "m", "e")
+        automated = save("author step-one LV2 automation")
+        assert b"\npoint 0 " in automated, "Missing authored step-one LV2 automation"
+
+        for target, steps, engine in (("6w6", 6, b"track a drum 6w6 "),
+                                      ("amy", 1, b"track a melody amy 18 ")):
+            select = ("4", "backspace", *(["x"] * steps), "return")
+            for palette in ("dark", "light"):
+                trial.keys(*select)
+                image = screenshot(trial, f"replace-with-{target}-{palette}")
+                if ocr_language:
+                    check_replacement_disclosure(image, palette, ocr_language)
+                trial.keys("space", "escape", "escape")
+                assert save(f"cancel {target} replacement in {palette}") == automated
+                trial.keys("u", "4", "e")
+
+            trial.keys(*select, "return")
+            native = save(f"replace LV2 with {target}")
+            assert uri.encode() not in native and engine in native
+            assert not rows(native, b"point "), "Outgoing LV2 automation survived replacement"
+            assert [row.split()[1] for row in rows(native, b"pattern ")] == [
+                row.split()[1] for row in rows(saved, b"pattern ")
             ]
-        trial.keys("ctrl+o", "4", *"lv2eng", "return")
-        trial.wait(lambda: trial.log.read_text().count("Tracks Opened LV2ENG") == 2, "reopen returned native patch")
-        trial.keys("ctrl+s")
-        trial.wait(lambda: trial.log.read_text().count("Tracks Saved LV2ENG") == 7, "resave native patch")
-        assert project.read_bytes() == native
+            if target == "amy":
+                assert rows(native, b"pattern ") == rows(saved, b"pattern ")
+                assert rows(native, b"note ") == rows(saved, b"note ")
+            else:
+                assert not rows(native, b"note ")
+
+            trial.keys("ctrl+z")
+            assert save(f"undo replacement with {target}") == automated
+            trial.keys("ctrl+y")
+            assert save(f"redo replacement with {target}") == native
+            reopen(f"reopen {target} project")
+            assert save(f"resave {target} project") == native
+
+            if target == "6w6":
+                # Restore the exact outgoing fixture after checking drum persistence.
+                project.write_bytes(automated)
+                reopen("restore LV2 replacement fixture")
+                trial.keys("e")
         trial.keys("ctrl+q")
     print(f"LV2 ENG picker, Base, Learn and persistence passed in {root}", flush=True)
 
@@ -221,6 +268,8 @@ parser.add_argument("--zero", action="store_true")
 parser.add_argument("--physical-midi", action="store_true")
 parser.add_argument("--sampler", action="store_true")
 parser.add_argument("--instrument", help="URI of a synth to exercise through ENG")
+parser.add_argument("--confirmation-ocr-language",
+                    help="Check visible replacement loss with Pillow and Tesseract using this language (e.g. eng)")
 parser.add_argument("--index", type=int, help="Zero-based instrument picker position")
 parser.add_argument("--results", type=Path)
 options = parser.parse_args()
@@ -240,7 +289,8 @@ with keyboard:
         sampler_workflow(trial, root, master, 4 if options.index is None else options.index)
         sys.exit(0)
     if options.instrument:
-        instrument_workflow(trial, root, master, options.index or 0, options.instrument)
+        instrument_workflow(trial, root, master, options.index or 0, options.instrument,
+                            options.confirmation_ocr_language)
         sys.exit(0)
     project = root / "data/zeroacid/tracks/MIXEDLV2.ztrack"
     with trial.launch("mixed"):
