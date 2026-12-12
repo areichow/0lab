@@ -89,9 +89,10 @@ bool PolyphonicSession::set_fx_slot(int t, int slot, instrument::FxSlotConfig co
             pattern.prepare();
         }
         part.fx_cc[slot] = {};
-        cancel_learn(t);
+        if (learn_address_ >= track_fx_base && slot_of(learn_address_) == slot) cancel_learn(t);
         for (auto& macro : part.macros)
-            if (macro.source == MacroBinding::Source::FxSlot && macro.slot == slot) macro = {};
+            if (macro.source == MacroBinding::Source::FxSlot && macro.slot == slot)
+                macro = {MacroBinding::Source::Unmapped};
     }
     for (size_t param = config.params.size(); param < part.fx_cc[slot].size(); ++param)
         part.fx_cc[slot][param] = 0;

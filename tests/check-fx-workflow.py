@@ -238,6 +238,27 @@ for dark in (True, False):
             trial.keys("ctrl+z")
             assert save(trial, project)[0] == alt and macro() == "macro 2 2 0"
 
+            def controls():
+                prefixes = (b"fx ", b"point ", b"note ", b"macro ", b"base ", b"track ")
+                return [row for row in project.read_bytes().splitlines() if row.startswith(prefixes)]
+
+            trial.keys("3", "x", "x", "8", "return", "9")
+            save(trial, project)
+            assert macro() == "macro 3 0 0"
+            unmapped = controls()
+            trial.keys("alt+q", "5")
+            assert save(trial, project)[0][2][1] == "0" and controls() == unmapped
+            trial.keys("ctrl+z")
+            assert save(trial, project)[0] == alt and macro() == "macro 2 2 0"
+            trial.keys("ctrl+y")
+            save(trial, project)
+            assert controls() == unmapped
+            trial.keys("ctrl+o", "4", *"fxtest", "return")
+            trial.wait(lambda: trial.log.read_text().count("Tracks Opened FXTEST") == 2, "reopen unmapped macro")
+            trial.keys("r", "9", "alt+q")
+            save(trial, project)
+            assert controls() == unmapped
+
             trial.keys("ctrl+o", "4", *"fxmidi", "return")
             trial.wait(lambda: "Tracks Opened FXMIDI" in trial.log.read_text(), "open routing-only track fixture")
             trial.keys("2", "r")

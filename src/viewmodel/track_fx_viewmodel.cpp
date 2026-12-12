@@ -33,7 +33,7 @@ struct FxLoss {
     bool operator==(const FxLoss& rhs) const { return points == rhs.points && macros == rhs.macros && cc == rhs.cc; }
     std::string text() const {
         return std::to_string(points) + (points == 1 ? " automation point, " : " automation points, ") +
-            std::to_string(macros) + (macros == 1 ? " macro binding" : " macro bindings") +
+            std::to_string(macros) + (macros == 1 ? " macro unmapped" : " macros unmapped") +
             (cc ? ", " + std::to_string(cc) + " MIDI CC" : "");
     }
 };

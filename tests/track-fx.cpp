@@ -613,10 +613,55 @@ static void macro_routing(const std::filesystem::path& dir) {
     cc(status, 74, 127);
     assert(session.control_base(t, session.macro_control(t, 0)) == 36 && session.macro_control(t, 7) == -1);
     assert(session.tracks->parts[t].macros[6].source == Source::FxSlot && session.macro_control(t, 6) == -1);
+    const int surviving = session.fx_slot_parameter(t, 0, 0);
+    const int replaced = session.fx_slot_parameter(t, 3, 0);
+    const auto launch = session.tracks->parts[t].launch;
+    assert(session.pattern_control(t, launch, 0, surviving, session.control_base(t, surviving)));
+    assert(session.pattern_control(t, launch, 0, replaced, 8));
+    session.history.reset(session, true);
+    session.learn_cc(t, surviving);
     assert(session.set_fx_slot(t, 3, internal(InternalFxId::BitcrushEq), error));
+    assert(session.macro_control(t, 0) == -1);
+    assert(session.learning_cc(t, surviving));
     assert(session.control_cc(t, session.fx_slot_parameter(t, 3, 0)) == 0);
-    assert(session.set_fx_slot(t, 1, {}, error));
+    const auto& points = session.tracks->parts[t].find(launch)->points;
+    assert(points.size() == 1 && points.front().parameter == track_fx_parameter(0, 0));
+
+    const auto assert_unmapped = [&] {
+        assert(session.tracks->parts[t].macros[0].source == Source::Unmapped);
+        const auto revision = session.seq.revision;
+        session.adjust_macro(t, 0, 5);
+        session.select_encoder_track(t);
+        session.encoder_frame(frame, previous, false);
+        ++frame[0];
+        session.encoder_frame(frame, previous, true);
+        assert(session.seq.revision == revision);
+    };
+    assert_unmapped();
+    session.prepare_realtime();
+    assert(session.history.restore(session, false, error));
+    const int restored = session.macro_control(t, 0);
+    assert(restored == session.fx_slot_parameter(t, 3, 0) && session.control_cc(t, restored) == 75);
+    assert(session.tracks->parts[t].find(launch)->points.size() == 2);
+    assert(session.history.restore(session, true, error));
+    assert_unmapped();
+
+    session.learn_cc(t, surviving);
+    cc(status, 75, 127);
+    assert(session.control_cc(t, surviving) == 76);
+    assert(session.set_macro_binding(t, 5, {Source::FxSlot, 3, 0}));
+    session.learn_cc(t, session.fx_slot_parameter(t, 3, 0));
+    assert(session.set_fx_slot(t, 3, {}, error));
+    assert(session.tracks->parts[t].macros[5].source == Source::Unmapped);
+    cc(status, 76, 0);
+    assert(session.control_cc(t, surviving) == 76);
     assert(session.tracks->valid(session.seq.project));
+    assert(!track_file_save(path, session.seq.project, *session.tracks, true));
+    assert(!track_file_load(path, settings, loaded));
+    assert(session.install_tracks(settings, std::move(loaded)));
+    assert_unmapped();
+    assert(session.control_cc(t, session.fx_slot_parameter(t, 0, 0)) == 76);
+    assert(session.tracks->parts[t].find(launch)->points.size() == 1);
 }
 
 int main(int argc, char** argv) {
