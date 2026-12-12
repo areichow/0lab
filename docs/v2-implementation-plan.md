@@ -266,8 +266,8 @@ Accepted source baseline on master is `dcb150149a40009392fab4c63064f23bbde13d7a`
 
 | Astra checkpoint | Reviewed source range | Verdict / outstanding evidence | Gates entry to |
 | --- | --- | --- | --- |
-| AR4-A · Instrument editing | Architectural re-review through `295d1d9`; owner report `7500e75`. | **Changes required.** WP 4.1 FAIL. WP 4.2 PASS with comments. Existing focus and MIDI handoff fixes retain their evidence. | Re-review affected ENG paths and obtain owner retest |
-| AR4-B · Signal path and control routing | Reviewed 4.3–4.5 through `09058dc`, evidence handoff `b8cffa2` | **FAIL** · FX target invalidation, playback timing and owner gates open | Hold 4.6 |
+| AR4-A · Instrument editing | Architectural re-review through `295d1d9`, owner report `7500e75`. Corrective candidate `12bf05e`. | Prior WP 4.1 FAIL and WP 4.2 PASS with comments. Corrected ENG paths await owner retest and independent re-review. | Hold WP 4.6 |
+| AR4-B · Signal path and control routing | Prior review through `09058dc`, evidence handoff `b8cffa2`. Corrective candidate `12bf05e`. | Prior FAIL. Corrected routing and desktop timing evidence await the physical gate and independent re-review. | Hold WP 4.6 |
 | AR4-C · Performance and full-system integration | Pending | Not started | Phase 5 |
 
 ### Corrective sequence after owner testing · 2026-12-11
@@ -288,9 +288,70 @@ The verbatim owner results in `7500e75` supersede the earlier “owner pending�
 
 - **4.1 Learn and live Base, `88a122b`.** The fresh baseline accepted a CC after leaving ENG and produced identical Kick PCM with and without a live Tune edit. On the correction, saved data confirmed cancellation on Q, Esc, RTE and track change. The track-FX fixture compared direct and learned-CC edits on 6W6, 8W8 and 9W9 before the next bar. Scoped Base reset, undo and redo preserved the adjacent voice. Live Base history restored the stored value in place, cleared the affected live override and preserved the authored lane and transport cursor.
 - **4.1/4.2 pickers, `7007d4b`.** Space controls transport in the ENG, PLG and VCE pickers. In an LV2 instrument's 4 PLG picker, Backspace opens the native engine choices. The synthv1 workflow covered blocked live replacement, cancelled replacement, return to 6W6 and undo, selected AMY patch 18, preserved melodic notes and pattern IDs, and reload. Changing from a melodic instrument to drums explicitly discards incompatible notes.
-- **Mono SEQ and semitone ENG, `c6fad20`.** The SDL save fixture verified K/N and B/M direction and pitch bounds on AMY, external MIDI and LV2 mono tracks, including unchanged Gate edits. The native ENG save fixture verified Cutoff's octave adjustment in both palettes. LV2 octave steps use the declared `semitone12TET` unit.
+- **Mono SEQ and semitone ENG, `c6fad20`.** The SDL save fixture verified K/N and B/M direction and pitch bounds on AMY, external MIDI and LV2 mono tracks, including unchanged Gate edits. The native ENG save fixture verified Cutoff's octave adjustment in both palettes. LV2 octave steps use the declared `semitone12TET` unit. The amsynth Osc2 Pitch port verified a 12-semitone adjustment, clamping and a one-step fine edit.
 - **4.3/4.4 destinations, `535c11c`.** Replacement and removal leave affected macros Unmapped. Tests covered inert Alt and encoder edits, the surviving Learn target, unrelated automation and CC, undo, redo and reload.
 - **4.3 timing baseline, `dff68b4`.** The fresh Linux Debug executable was SHA-256 `dacff5fbb6f84d0055199abffd267e6e0a5df40a338f1d3232afc577191bae57`. The matched SDL disk workload uses `check-fx-workflow.py --timing`, a repeating Bass note, 44.1 kHz stereo, 256-frame engine blocks, and a fixture with 180 ms in LV2 creation and state save. Missed frames by operation were 0 steady, 7680 discovery, 0 internal load, 24576 initial LV2 load, 16384 failed replacement, 6144 move, 6144 successful replacement and 6144 repeat LV2 load. Reopen suspended output during setup. The measured producer peaks within those windows were 445–1761 µs. These peaks exclude failed try-locks.
+
+- **4.3 FX timing correction, `4fc123d` and `12bf05e`.** Candidate creation, catalog discovery and LV2 state capture for rack edits and project save run outside the render lock. Reopen stages the incoming rack before suspending output for project publication. The old configuration stays active on a failed replacement. Tests covered stale publication, stateful move and undo/redo, and matching sound and automation after reopen. The LV2 State interface permits audio processing during state save. [LV2 State specification](https://lv2plug.in/ns/ext/state)
+- **4.5 Program Change, `9584bfe`.** Enter reports OUTPUT UNAVAILABLE when the saved route lacks an open output and PROGRAM QUEUED after successful enqueue. The two-theme SDL/PTY test verified PC 1/128 as wire values 0/127, a saved missing port, and delivery on the same PTY route after reconnect. Existing clock, held-note release, pad remapping and v10/v11 reload checks passed.
+- **4.2 SO-404 investigation.** The Zero inventory showed SO-404, samplv1 and the I2C1 device node. The SO-404 binary SHA-256 was `1ffed9b19e82799ee5d96ec65dfe5640b20e3931d16708c7f97c35ad55fc5333`. On the workstation, the upstream so-synth-lv2 1.5 build produced matching 44.1 kHz float PCM to six decimal places through direct LV2 hosting and ZeroAcid's host for MIDI pitch 48 at velocity 100. At default Volume 100 the peak was 0.698428 with zero clipped samples. In MIDI Commands mode the Volume port edit was inert and CC7 at 20 reduced the peak to 0.139686. In Control Ports mode Volume 20 produced the same reduction and CC7 was inert. The SDL app reproduced the mode switch on the ENG card, reducing 16-bit capture peak from 4762 to 951 with zero clipped samples. The relative loudness on the physical bundle remains for the owner retest. [SO-404 upstream documentation](https://github.com/jeremysalwen/So-synth-LV2/tree/upstream/1.5)
+
+#### Cumulative corrective candidate · owner acceptance and re-review pending
+
+Source `12bf05ecbf196f2075eda6c8f66c04185fcae7b9`. The branch `imp/ar4-before-planning-clarification` at `c116e79` and the named stash `Imp unfinished changes before planning clarification` are retained.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Linux Debug `build/linux-x86-64/Debug/zeroacid` | `ca7ecdfcba1b6ad00fd0b47db2b63cc51daa7102caa7d6666d9c911bc6996195` |
+| AArch64 Release `build/cp0-cross/Release/zeroacid` | `64c179dacc3619e14cc10b0b5459de5e4ad29d553d7ef047f854a1f58d593d2b` |
+| ARM64 Debian candidate `dist/zeroacid_0.2.1_rev31_arm64.deb` | `63cb5acd200077fc3b616c56a963fb387e16e164f416a8fed8e304fba51dc285` |
+
+Built using the Linux Debug, cp0-cross Release and cp0-cross-package presets. Configured the candidate package revision as `rev31` to preserve the rev30 artifact. The package passed the app-builder validator, contains the config, APPLaunch entry and kit assets, and the extracted executable is byte-identical to the AArch64 Release binary.
+
+**Desktop verification.** The final candidate passed router, canvas, parameter cards, timeline, external core, track FX, LV2 effect and opt-in polyphonic engine checks. The SDL host-keyboard lifecycle, native ENG, mono pitch, synthv1, samplv1 1.3.1, FX workflow and external MIDI workflows passed. The native, FX and MIDI layouts were checked at 320×170 in both palettes. Tests used SDL input, synthetic Grove frames, PTYs and disk PCM. The LV2 effect check rendered 94 installed effects. Some separate ENG setup and sampler sessions still reported SDL disk queue misses. These sessions use different paths from the matched rack edit run.
+
+**Matched desktop rack timing.** The same slow fixture and executable baseline above were rerun with save windows and the first 50 ms window of each audio stream tallied separately. Candidate peak is the maximum successful producer block in each window. Reopen replaces the project and starts a new audio stream at publication.
+
+| Operation | Baseline missed frames | Candidate missed frames | Candidate peak µs |
+| --- | ---: | ---: | ---: |
+| Steady playback | 0 | 0 | 615 |
+| Discovery | 7680 | 0 | 624 |
+| Load Drive | 0 | 0 | 4447 |
+| Initial LV2 load | 25088 | 0 | 548 |
+| Failed replacement | 17408 | 0 | 3166 |
+| Move LV2 | 6656 | 0 | 653 |
+| Save moved rack | 6656 | 0 | 1176 |
+| Replace LV2 with Drive | 6144 | 0 | 673 |
+| Repeat LV2 load | 6144 | 0 | 778 |
+| Save replaced rack | 6656 | 0 | 692 |
+| Reopen | 0 | 0 | 715 |
+
+Startup windows totaled 512 missed frames on the baseline and zero in the final candidate run. An earlier cumulative run saw 512 frames in the restart window following reopen. Final render exclusions in the measured edit windows were 0–3 failed try-lock attempts per operation. Run `python3 tests/check-fx-workflow.py build/linux-x86-64/Debug/zeroacid --timing --require-continuity` for the desktop comparison fixture.
+
+**Physical status.** The prescribed probe hit the workstation's `20-systemd-ssh-proxy.conf` permissions error. The config-bypassed probe reached `rev@zero` on aarch64 and found no ZeroAcid process. The owner then deferred device testing. The rev31 candidate awaits physical keyboard, audible playback, live MIDI, Grove and operation-level timing verification. The Zero's package installation was left in place.
+
+**Owner retest when device testing resumes.** Use the rev31 hashes above in the existing WP 4.1–4.5 procedures. Run as `rev` only when no other test is active. Use the built-in keyboard, speaker or headphones, a MIDI controller, a separate MIDI monitor or synth, and a powered Grove Unit 8Encoder on `/dev/i2c-1` at `0x41`. With the package copied to `/tmp` on the Zero, the following launches from a disposable directory. Restore APPLaunch after the test if it was stopped for framebuffer access.
+
+```sh
+candidate="$(mktemp -d /tmp/zeroacid-ar4.XXXXXX)"
+dpkg-deb -x /tmp/zeroacid_0.2.1_rev31_arm64.deb "$candidate"
+sha256sum "$candidate/usr/bin/zeroacid"
+mkdir -p "$candidate/home" "$candidate/config" "$candidate/data"
+ln -s "$candidate/usr/share/zeroacid" "$candidate/assets"
+cd "$candidate"
+HOME="$candidate/home" XDG_CONFIG_HOME="$candidate/config" XDG_DATA_HOME="$candidate/data" \
+ZEROACID_9W9_ASSETS="$candidate/usr/share/zeroacid/9w9" ZEROACID_TRACE_AUDIO=1 \
+"$candidate/usr/bin/zeroacid" >"$candidate/retest.log" 2>&1
+```
+
+1. On Bass press E, C, 6 LRN. Leave ENG with Q and send an unused receive-channel CC. Repeat with Esc, 8 RTE and track change. Save and check the CC never appears. Re-enter ENG and learn a fresh CC on Bass, Chords and Drums. E, C, K/N on Bass adjusts Cutoff one octave each way. In mono SEQ select PITCH, then verify K/N moves a note ±12 and B/M moves it −1/+1. Check notes at the MIDI bounds.
+2. Repeat a Kick pattern on each of 6W6, 8W8 and 9W9. During playback open ENG and press 5 to select Kick. Edit Tune mid-bar with K or M and by a learned CC. Listen on the next hit and check Base and effective tick, then resume authored automation with A, 6. Edit Kick and Snare, return to Kick, cancel a factory reset once, then confirm it with 7, Enter. While playback continues, Ctrl+Z and Ctrl+Y should restore and reapply the Kick Base without changing Snare or jumping transport. Repeat with a single ENG Base edit and save/reopen.
+3. On a playing melodic track open ENG 4 and 5 pickers. Space stops and starts while leaving the list and selection intact. From an LV2 synth E, 4, Backspace opens native engines. Cancel one replacement, then confirm an AMY patch and check the compatible notes and identity. Undo, then select a kit and check the confirmed note loss and undo. Repeat the original LV2 held-note handoffs and sampler reopen after moving the source WAV. On SO-404, use low monitoring volume, focus Control Mode, press M to select Control Ports, then lower Volume. Report physical peak or clipping if measured.
+4. During a repeating Bass pattern, record the operation times for steady playback, first 5 LOD discovery, built-in and LV2 load, successful and failed replacement, move, save and reopen. Match scene, effect URI and output route for the baseline and candidate. Use the timed build from `dff68b4` as baseline and compare queue misses, busy attempts and producer times against the 5.805 ms block period. Report startup and reopen stream transitions separately. Verify bypass, sound, automation, failure atomicity and history after playback.
+5. Use the WP 4.4 macro gate to bind M1 to a slot parameter and exercise Alt, Grove and learned CC before and after a move. Arm Learn on a surviving control, then replace or remove a different bound slot. Its macros should show Unmapped and Alt/Grove should leave Base unchanged. Check the surviving Learn and assignment, undo/redo and reload.
+6. Run the WP 4.5 pad and held-note release sequence. In MIDI ENG save a destination and PC 1 on Send CH5, disconnect the endpoint, then focus Program and press Enter. Expect OUTPUT UNAVAILABLE. After reconnect, Enter should show PROGRAM QUEUED and the monitor should capture `C4 00` on the wire.
+
+Report the candidate SHA-256, installed plugins and peripherals, and the first failing action with expected and observed output. Re-review AR4-A and AR4-B independently after the owner results. WP 4.6 is held until both gates pass.
 
 #### Owner decisions and future scope
 
