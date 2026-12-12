@@ -207,7 +207,7 @@ private:
     void update_player_point(int, PatternId, uint32_t, int, float);
     static void transport_output(void*, bool, int);
     void midi_clock();
-    void midi_output(const char* port, uint32_t track, uint64_t frame,
+    bool midi_output(const char* port, uint32_t track, uint64_t frame,
                      uint8_t status, uint8_t a = 0, uint8_t b = 0);
     void external_event(LabSound, int track, int item, int velocity);
     void drum_midi_event(int track, int lane, int velocity);

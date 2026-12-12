@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Exercise v2 MIDI ENG and ROUTE page 3 with real SDL input and PTY MIDI."""
 import argparse
+import contextlib
 import array
 import math
 import os
@@ -81,7 +82,7 @@ def read_midi(fd):
             return bytes(captured)
 
 
-def run(trial, source, destination, port):
+def run(trial, source, destination, output_end, port):
     path = trial.root / "data/zeroacid/tracks/MIDI.ztrack"
     old_project(path)
     pcm = trial.root / "routing.pcm"
@@ -141,6 +142,7 @@ def run(trial, source, destination, port):
         read_midi(destination)
         keys("return")
         expect(0xC4, 0)  # PC 1 on display, wire 0 on send channel 5.
+        screenshot(trial, "program-queued")
         keys(*(["k"] * 13))
         read_midi(destination)
         keys("return")
@@ -271,6 +273,7 @@ def run(trial, source, destination, port):
         # Dropping the master removes both directions while the project is open.
         with open(os.devnull, "rb") as replacement:
             os.dup2(replacement.fileno(), destination)
+            os.dup2(replacement.fileno(), output_end)
         time.sleep(.6)
         assert save() == saved
         keys("ctrl+q")
@@ -283,9 +286,42 @@ def run(trial, source, destination, port):
         trial.wait(lambda: "Tracks Opened MIDI" in trial.log.read_text(), "missing-port project")
         keys("2", "2", "e")
         screenshot(trial, "missing-port")
+        keys("x", "return")
+        screenshot(trial, "program-output-unavailable")
+        assert "Groovebox MIDI output opened" not in trial.log.read_text()
         assert f"output {missing} " in save()
         assert f'drum_port "{missing}"' in path.read_text()
         keys("ctrl+q")
+
+    # Recreate the same PTY after opening the saved project with it absent.
+    path.write_text(saved)
+    assert not Path(port).exists()
+    with trial.launch("reconnect-port"):
+        keys("ctrl+o", "4", *"midi", "return")
+        trial.wait(lambda: "Tracks Opened MIDI" in trial.log.read_text(), "reconnect project")
+        keys("2", "2", "e", "x", "return")
+        assert "Groovebox MIDI output opened" not in trial.log.read_text()
+        with contextlib.ExitStack() as endpoints:
+            # Hold any lower-numbered PTYs until the saved path is reallocated.
+            for _ in range(32):
+                master, slave = pty.openpty()
+                endpoints.callback(os.close, master)
+                endpoints.callback(os.close, slave)
+                if os.ttyname(slave) == port:
+                    break
+            else:
+                raise AssertionError(f"Could not recreate {port}")
+            tty.setraw(slave)
+            os.dup2(master, destination)
+            os.set_blocking(destination, False)
+            trial.wait(lambda: "Groovebox MIDI output opened" in trial.log.read_text(), "reconnected output")
+            time.sleep(.2)
+            read_midi(destination)
+            keys("return")
+            expect(0xC5, 127)
+            screenshot(trial, "program-reconnected")
+            assert save() == saved
+            keys("ctrl+q")
 
 
 def main():
@@ -310,7 +346,7 @@ def main():
                 trial = WORKFLOW["Trial"](root, args.binary, keyboard, None, os.ttyname(input_end))
                 config = trial.config.read_text().replace("dark_mode=1", f"dark_mode={int(dark)}")
                 trial.config.write_text(config.replace("[external]\n", f"[external]\ndestination={port}\n"))
-                run(trial, source, destination, port)
+                run(trial, source, destination, output_end, port)
         finally:
             for fd in (source, input_end, destination, output_end):
                 os.close(fd)

@@ -1612,13 +1612,13 @@ void PolyphonicSession::align_midi_output(uint32_t rendered) {
     midi_frame_base_ = rendered - static_cast<uint32_t>(frame_ - (position_ == PHRASE_BLOCK ? 0 : PHRASE_BLOCK - position_));
 }
 
-void PolyphonicSession::midi_output(const char* port, uint32_t track, uint64_t frame,
+bool PolyphonicSession::midi_output(const char* port, uint32_t track, uint64_t frame,
                                    uint8_t status, uint8_t a, uint8_t b) {
-    if (!port[0]) return;
+    if (!port[0]) return false;
     if (midi_output_write_ - midi_output_read_ == midi_output_queue_.size()) {
         midi_output_read_ = midi_output_write_;
         ++midi_output_overflows_;
-        return;
+        return false;
     }
     auto& packet = midi_output_queue_[midi_output_write_++ % midi_output_queue_.size()];
     std::strcpy(packet.port.data(), port);
@@ -1626,6 +1626,7 @@ void PolyphonicSession::midi_output(const char* port, uint32_t track, uint64_t f
     packet.frame = midi_frame_base_ + static_cast<uint32_t>(frame);
     packet.bytes = {status, a, b};
     packet.size = status >= 0xf8 ? 1 : (status & 0xf0) == 0xc0 ? 2 : 3;
+    return true;
 }
 
 bool PolyphonicSession::pop_midi_output(uint32_t presented, GrooveMidiPacket& packet) {
@@ -1732,7 +1733,7 @@ void PolyphonicSession::change_program(int t, int program) {
 bool PolyphonicSession::send_program(int t) {
     const auto& track = seq.project.tracks[t];
     if (track.engine != ENGINE_MIDI || !track.output[0] || !track.program) return false;
-    midi_output(track.output, track.id, frame_, 0xc0 | (track.send_channel - 1), track.program - 1);
+    if (!midi_output(track.output, track.id, frame_, 0xc0 | (track.send_channel - 1), track.program - 1)) return false;
     sent_program_[t] = track.program;
     return true;
 }

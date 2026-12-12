@@ -165,8 +165,13 @@ bool TrackViewModel::routing_input(app::InputCommand command) {
             else if (field == Sync) cycle_sync(1);
             else if (field == Channel && routing_channel_ == ChannelField::Thru)
                 output(track.output, track.send_channel, !track.monitor, "Toggle MIDI thru");
-            else if (field == Program)
-                routing_notice_ = s.send_program(slot) ? "PROGRAM SENT" : "SET PROGRAM AND PORT";
+            else if (field == Program) {
+                const auto outputs = app_.external_status().groove_outputs;
+                if (!destination[0] || !track.program) routing_notice_ = "SET PROGRAM AND PORT";
+                else if (std::find(outputs.begin(), outputs.end(), destination) == outputs.end())
+                    routing_notice_ = "OUTPUT UNAVAILABLE";
+                else routing_notice_ = s.send_program(slot) ? "PROGRAM QUEUED" : "OUTPUT QUEUE FULL";
+            }
             return;
         }
 
