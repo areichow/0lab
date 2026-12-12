@@ -20,6 +20,22 @@ Use CANCEL and DO IT consistently for confirmation dialogs. Esc always cancels a
 
 Display the operation, target, scope, and consequential data loss. While a dialog owns input, its keys must not trigger underlying sequencer commands.
 
+### State and data integrity
+
+- Rendering and display snapshot construction must be read-only.
+- Opening, inspecting, cancelling or failing an operation must not silently mutate project data.
+- Destructive operations must disclose consequential losses before confirmation.
+- Control bindings must not silently retarget when their original destination disappears.
+- Preserve stable identities and event ownership across navigation, paging, replacement and history operations.
+- Verify cancellation, confirmation, undo and persistence for destructive or structural changes.
+
+### Real-time audio
+
+- Preserve the established real-time rendering constraints.
+- Do not introduce blocking I/O, unbounded work or avoidable allocations into audio callbacks.
+- Evaluate audible and timing regressions against matched workloads and builds.
+- Distinguish startup and intentional stream transitions from steady-state playback interruptions.
+- Profile before optimizing.
 
 ## Commit each completed change
 
@@ -39,21 +55,81 @@ git ci -m "<brief description of the change>"
 - Check `git status --short --branch` after committing. In the handoff, give the commit hashes and subjects, checks run, and any verification still requiring a physical Zero. If a commit fails, resolve the failure or report the specific blocker.
 - Keep commits local unless the user requests a push or publication.
 
-## Planning and review handoffs
+## Canonical documentation
 
-Every implementation or fix prompt for Imp or a future worker must explicitly say to verify each coherent change, stage its changed paths with `git add --`, commit it with `git ci -m "<brief change comment>"`, and report the commit hashes. Include this instruction even when the recipient has access to this file.
+- `docs/v2-implementation-plan.md` is the authoritative source for implementation scope, work-package sequencing, owner decisions, findings, acceptance criteria and progress.
+- The canonical navigation map and screen layouts define the intended UI and physical control behavior.
+- AGENTS.md defines standing contributor procedures.
+- Update existing documents in place. Do not create separate plans, handoff documents, status reports or competing specifications without owner approval.
+- Resolve discrepancies between specifications explicitly. Do not silently reinterpret requirements or change established design decisions.
 
-Planning and review tasks that produce only a chat response require no commit. When the user requests a repository artifact, commit the artifact.
+## Roles and authority
 
-### Reasoning and investigation discipline
+Perform only the assigned role.
+
+- **Planner:** Define scope, architecture, dependencies, work packages and acceptance criteria. Do not implement production code or tests unless explicitly authorized.
+- **Imp:** Implement assigned work, investigate defects, maintain regression coverage and execute verification. Do not independently expand scope or revise architectural requirements.
+- **Reviewer:** Independently evaluate implementation and evidence against documented requirements. Record findings and disposition. Do not implement corrections.
+- **Owner:** Approves consequential design decisions, scope changes, hardware acceptance and exceptions to progression gates.
+
+Changing roles requires explicit owner direction.
+
+## Work-package execution
+
+- Start from the assigned work-package or checkpoint ID in the canonical implementation plan.
+- Treat previous accepted functionality and architectural decisions as constraints.
+- Complete independent work without unnecessary owner intervention. Escalate only consequential ambiguity, architectural conflicts or genuine blockers.
+- Record newly discovered out-of-scope defects in their owning packages rather than implementing unrelated corrections.
+- Stop at the assigned acceptance boundary. Do not advance to another package without authorization.
+
+## Planning and investigation discipline
 
 Perform only the investigation necessary for the assigned role and objective.
 
-- Planning and triage do not require exhaustive root-cause analysis of every defect.
+- Distinguish defect triage from implementation-level diagnosis.
 - Do not duplicate investigations already documented in the repository.
 - Delegate implementation-level diagnosis to Imp unless an architectural decision is required.
 - Prefer targeted source inspection over repository-wide exploration.
-- Do not repeat successful verification procedures without a concrete reason.
+- Avoid speculative refactoring and optimization without demonstrated need.
 - When sufficient evidence exists to complete the assignment, update the canonical documentation and stop.
+- If an investigation becomes substantially broader than its original assignment, record the blocker and seek direction rather than continuing indefinitely.
 
 Optimize for accepted project progress per unit of reasoning and usage, not the comprehensiveness of the investigation.
+
+## Verification and independent review
+
+Verify observable behavior against the documented acceptance criteria. A successful build or test exit alone does not establish functional correctness.
+
+For defects, reproduce the failure where practical, correct its root cause and add targeted regression coverage. Do not weaken existing assertions to obtain passing results.
+
+Distinguish three verification scopes:
+
+- **Initial checkpoint:** Review the covered implementation and applicable architectural contracts.
+- **Corrective re-review:** Review outstanding findings, corrective diffs, affected contracts and relevant regression tests.
+- **Integrated phase acceptance:** Verify cumulative behavior and cross-subsystem interactions.
+
+Retain previously verified findings unless subsequent changes invalidate their supporting evidence. Do not repeat successful investigations or verification procedures without a concrete reason or a documented gate requiring them.
+
+Classify findings as blocking defects, non-blocking defects or optional improvements. Document the owning package, evidence and acceptance requirements for blocking findings.
+
+Independent reviewers may be any owner-designated agent.
+
+## Acceptance and hardware deferral
+
+Distinguish implementation completion, automated verification, independent review, physical hardware verification and owner acceptance.
+
+Do not represent unperformed verification as passed.
+
+An explicit owner deferral permits progression only within the scope of the recorded exception. Preserve outstanding physical verification requirements for subsequent acceptance.
+
+Do not reopen resolved findings unless new evidence or corrective changes invalidate them.
+
+## Handoffs
+
+All assignments inherit AGENTS.md. Prompts should identify the assigned role, work package or checkpoint, and any owner-authorized exceptions.
+
+Record substantive findings, decisions, implementation status and verification evidence in the existing canonical implementation plan.
+
+Keep chat handoffs concise: disposition, commit hashes, verification status, outstanding blockers and next eligible assignment.
+
+Commit repository changes according to the standing commit procedures above. Chat-only assignments require no commit.
