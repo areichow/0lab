@@ -10,6 +10,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 
@@ -86,7 +87,7 @@ public:
         std::copy_n(data_.data() + index * channels, first * channels, samples);
         std::copy_n(data_.data(), (count - first) * channels, samples + first * channels);
         std::fill(samples + count * channels, samples + frames * channels, 0);
-        missing_frames_ += frames - count;
+        if (frames != count) missing_frames_.fetch_add(frames - count, std::memory_order_relaxed);
         read_.store(read + count, std::memory_order_release);
         if (measure_) timeline_.present_clock(first_ + read, count);
         timeline_.presented.store(first_ + read + count, std::memory_order_release);
@@ -105,8 +106,7 @@ public:
         }
     }
 
-    // Read only after the device has closed and its callback has returned.
-    uint32_t missing_frames() const { return missing_frames_; }
+    uint32_t missing_frames() const { return missing_frames_.load(std::memory_order_relaxed); }
     bool pulse_monitored = false;
     unsigned pulse_underflows = 0;
     unsigned callbacks() const { return callbacks_; }
@@ -121,7 +121,7 @@ private:
     std::atomic<uint32_t> read_{0};
     std::atomic<uint32_t> capture_frame_{0}, capture_generation_{0};
     std::atomic<uint32_t> write_{0};
-    uint32_t missing_frames_ = 0;
+    std::atomic<uint32_t> missing_frames_{0};
     const bool measure_;
     unsigned callbacks_ = 0;
     Clock::duration callback_peak_{};
@@ -319,6 +319,26 @@ void PatternPlayback::run() {
         AudioQueue queue(recording_, pattern_.midi, measure);
         Clock::duration render_total{}, render_peak{};
         unsigned rendered = 0;
+        const bool trace = measure && std::getenv("ZEROACID_TRACE_AUDIO");
+        auto window = trace ? Clock::now() : Clock::time_point{};
+        Clock::duration window_peak{};
+        unsigned window_renders = 0, window_busy = 0;
+        uint32_t reported_misses = 0;
+        const auto report_window = [&](bool last = false) {
+            if (!trace) return;
+            const auto now = Clock::now();
+            if (!last && now - window < std::chrono::milliseconds(50)) return;
+            const auto us = [](auto value) { return std::chrono::duration_cast<std::chrono::microseconds>(value).count(); };
+            const auto misses = queue.missing_frames();
+            std::fprintf(stderr, "Audio window start_us=%lld end_us=%lld renders=%u busy=%u peak_us=%lld missed=%u\n",
+                         static_cast<long long>(us(window.time_since_epoch())),
+                         static_cast<long long>(us(now.time_since_epoch())),
+                         window_renders, window_busy, static_cast<long long>(us(window_peak)), misses - reported_misses);
+            window = now;
+            window_renders = window_busy = 0;
+            window_peak = {};
+            reported_misses = misses;
+        };
         std::array<int16_t, 2 * block_frames> block{};
         const auto fill = [&] {
 #ifdef ZEROACID_PERF_TRACE
@@ -328,13 +348,20 @@ void PatternPlayback::run() {
                 if (queue.queued_for_producer() > target_frames - block_frames) break;
                 const auto start = measure ? Clock::now() : Clock::time_point{};
                 bool capture_end = false;
-                if (!pattern_.try_render(block.data(), block_frames, &capture_end, queue.channels)) break;
+                if (!pattern_.try_render(block.data(), block_frames, &capture_end, queue.channels)) {
+                    if (trace) ++window_busy;
+                    break;
+                }
                 queue.push(block.data(), block_frames, capture_end);
                 if (measure) {
                     const auto elapsed = Clock::now() - start;
                     render_peak = std::max(render_peak, elapsed);
                     render_total += elapsed;
                     ++rendered;
+                    if (trace) {
+                        ++window_renders;
+                        window_peak = std::max(window_peak, elapsed);
+                    }
                 }
             }
         };
@@ -359,6 +386,7 @@ void PatternPlayback::run() {
                     }
                     if (opened && output->started()) fill();
                     else if (!routed) opened = false;
+                    report_window();
                     lock.lock();
                     routed_ = routed;
                     if (!opened) break;
@@ -371,6 +399,7 @@ void PatternPlayback::run() {
             routed_ = false;
             lock.unlock();
         }
+        report_window(true);
         if (opened) std::fprintf(stderr, "Audio queue missed %u engine frames\n", queue.missing_frames());
         if (measure && rendered) {
             const auto us = [](auto value) { return std::chrono::duration<double, std::micro>(value).count(); };

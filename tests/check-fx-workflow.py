@@ -20,6 +20,8 @@ workflow = runpy.run_path(str(TESTS / "check-polyphonic.py"))
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("binary", type=lambda p: str(Path(p).resolve()))
 parser.add_argument("--results", type=Path)
+parser.add_argument("--timing", action="store_true", help="measure individual operations with slow LV2 setup and save")
+parser.add_argument("--require-continuity", action="store_true", help="fail on missed frames in timed edit windows")
 args = parser.parse_args()
 results = (args.results or Path(tempfile.mkdtemp(prefix="zeroacid-fx-"))).resolve()
 results.mkdir(parents=True, exist_ok=True)
@@ -87,6 +89,76 @@ def audio(trial, label, seconds=2.2):
     energy = sum(l * l + r * r for l, r in zip(left, right))
     assert max(map(abs, stereo), default=0) > 100, "Sequence produced silent PCM"
     return 2 * sum(l * r for l, r in zip(left, right)) / energy
+
+
+def timed_workflow():
+    os.environ.update(ZEROACID_TRACE_AUDIO="1", ZEROACID_TEST_FX_SLOW="1")
+    root = results / "timing"
+    root.mkdir()
+    windows = []
+    monotonic_us = lambda: time.monotonic_ns() // 1000
+    with workflow["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyboard:
+        trial = workflow["Trial"](root, args.binary, keyboard, None, "")
+        project = root / "data/zeroacid/tracks/FXTEST.ztrack"
+        with trial.launch("fx-timing"):
+            def time_keys(label, *keys):
+                start = monotonic_us()
+                trial.keys(*keys)
+                time.sleep(.65)
+                windows.append((label, start, monotonic_us()))
+
+            trial.keys("shift+f", "z")
+            save(trial, project)
+            trial.keys("r", "space")
+            time.sleep(.4)
+            time_keys("steady playback")
+            time_keys("discovery", "5")
+            time_keys("load Drive", "return")
+            trial.keys("x", "5", *(["x"] * 8))
+            time_keys("load LV2", "return")
+            trial.keys("5", *(["x"] * 10), "return")
+            time_keys("failed replacement", "return")
+            # Two-stage move includes saving the live LV2 instance for history.
+            trial.keys("6", "x")
+            time_keys("move LV2", "return")
+            save(trial, project)
+            rack, points, notes = project_data(project)
+            assert rack[2][3] == "urn:zeroacid:test:stereo-effect", rack
+            trial.keys("5", "return")
+            time_keys("replace LV2 with Drive", "return")
+            trial.keys("f", "5", *(["x"] * 8))
+            time_keys("load LV2 again", "return")
+            save(trial, project)
+            rack, moved_points, moved_notes = project_data(project)
+            assert rack[1][3] == "urn:zeroacid:test:stereo-effect" and rack[2][1:3] == ["1", "1"], rack
+            assert moved_points == points and moved_notes == notes
+            trial.keys("ctrl+o", "4", *"fxtest")
+            time_keys("reopen", "return")
+            trial.wait(lambda: "Tracks Opened FXTEST" in trial.log.read_text(), "reopen while playing")
+            trial.keys("r", "space")
+            assert audio(trial, "fx-timing", .8) < -.65
+            trial.keys("ctrl+escape", "ctrl+q")
+
+    traces = [tuple(map(int, row)) for row in re.findall(
+        r"Audio window start_us=(\d+) end_us=(\d+) renders=(\d+) busy=(\d+) peak_us=(\d+) missed=(\d+)",
+        trial.log.read_text())]
+    assert traces, "Run the matching executable with audio window tracing enabled"
+    failures = []
+    for label, start, end in windows:
+        rows = [row for row in traces if start <= row[1] < end]
+        frames = sum(row[5] for row in rows)
+        print(f"{label:25} missed={frames:5d} busy={sum(row[3] for row in rows):3d} "
+              f"producer_peak_us={max((row[4] for row in rows), default=0):4d} "
+              f"blocks={sum(row[2] for row in rows)}")
+        if frames:
+            failures.append(label)
+    if args.require_continuity:
+        assert not failures, failures
+
+
+if args.timing:
+    timed_workflow()
+    raise SystemExit
 
 
 for dark in (True, False):

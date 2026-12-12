@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#define _POSIX_C_SOURCE 200809L
 #include <lv2/core/lv2.h>
 #include <lv2/atom/atom.h>
 #include <lv2/state/state.h>
@@ -6,6 +7,8 @@
 #include <lv2/urid/urid.h>
 #include <math.h>
 #include <stdlib.h>
+#include <stdatomic.h>
+#include <time.h>
 #include <string.h>
 
 typedef struct {
@@ -13,17 +16,27 @@ typedef struct {
     float *out_left, *out_right;
     const LV2_Atom_Sequence *events;
     LV2_URID position, state_key, state_type;
-    int32_t blocks;
+    _Atomic int32_t blocks;
     int stereo;
 } Effect;
+
+static void simulate_slow_plugin(void)
+{
+    if (getenv("ZEROACID_TEST_FX_SLOW")) {
+        const struct timespec delay = {0, 180000000};
+        nanosleep(&delay, NULL);
+    }
+}
 
 static LV2_Handle open_effect(const LV2_Descriptor *d, double rate, const char *path,
                               const LV2_Feature *const *features)
 {
     (void)rate;
     (void)path;
+    simulate_slow_plugin();
     Effect *fx = calloc(1, sizeof *fx);
     if (!fx) return NULL;
+    atomic_init(&fx->blocks, 0);
     fx->stereo = strcmp(d->URI, "urn:zeroacid:test:mono-effect") != 0;
     for (; *features; ++features) {
         if (!strcmp((*features)->URI, LV2_URID__map)) {
@@ -54,7 +67,7 @@ static void connect(LV2_Handle handle, uint32_t port, void *buffer)
 static void render_effect(LV2_Handle handle, uint32_t size)
 {
     Effect *fx = handle;
-    ++fx->blocks;
+    atomic_fetch_add_explicit(&fx->blocks, 1, memory_order_relaxed);
     float scale = .5f;
     if (fx->events && fx->events->atom.size >= sizeof(LV2_Atom_Sequence_Body) + sizeof(LV2_Atom_Event) + sizeof(LV2_Atom_Object_Body)) {
         const LV2_Atom_Event *event = (const LV2_Atom_Event *)(&fx->events->body + 1);
@@ -73,7 +86,9 @@ static LV2_State_Status save(LV2_Handle handle, LV2_State_Store_Function store, 
     (void)flags;
     (void)features;
     const Effect *fx = handle;
-    return store(state, fx->state_key, &fx->blocks, sizeof fx->blocks, fx->state_type,
+    simulate_slow_plugin();
+    const int32_t blocks = atomic_load_explicit(&fx->blocks, memory_order_relaxed);
+    return store(state, fx->state_key, &blocks, sizeof blocks, fx->state_type,
                  LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE);
 }
 
@@ -86,7 +101,11 @@ static LV2_State_Status restore(LV2_Handle handle, LV2_State_Retrieve_Function r
     size_t size = 0;
     uint32_t type = 0;
     const void *value = retrieve(state, fx->state_key, &size, &type, NULL);
-    if (value && size == sizeof fx->blocks && type == fx->state_type) memcpy(&fx->blocks, value, size);
+    if (value && size == sizeof(int32_t) && type == fx->state_type) {
+        int32_t blocks;
+        memcpy(&blocks, value, size);
+        atomic_store_explicit(&fx->blocks, blocks, memory_order_relaxed);
+    }
     return LV2_STATE_SUCCESS;
 }
 
