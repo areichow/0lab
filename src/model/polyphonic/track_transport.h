@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #pragma once
+#include "musical_keys.h"
 #include "track_project.h"
 #include "sequencer.h"
 #include <bitset>
@@ -31,7 +32,8 @@ public:
     void panic(const TrackProject&);
     void silence(const TrackProject&, int slot);
     bool queue(const TrackProject&, int slot, PatternId, std::optional<LaunchQuantize> = {});
-    void live(const TrackProject&, int slot, Source, int pitch, int velocity, bool monitor = true, bool mirror_drums = true);
+    void live(const TrackProject&, int slot, Source, int pitch, int velocity, bool monitor = true,
+              bool mirror_drums = true, int key_slot = -1);
     void record_cc(int slot, int cc, int value);
     bool record_point(int slot, int parameter, float value);
     bool recording_points(int slot) const { return take_slot_ == slot && !take_armed_ && playing_; }
@@ -48,6 +50,11 @@ public:
     bool pending_take() const { return take_ready_ || staged_take_; }
     bool take_published() { return std::exchange(published_take_, false); }
     bool playing() const { return playing_; }
+    bool keyboard_sounding(int slot, int key_slot) const {
+        const auto& key = keyboard_[key_slot];
+        const int mono = gates_[slot].mono;
+        return key.track == slot && (mono == -1 || mono == key.pitch);
+    }
     int section() const { return section_; }
     uint64_t section_start() const { return section_origin_; }
     double position() const { return now_; }
@@ -71,13 +78,18 @@ private:
     void assign(const TrackProject&, bool first);
     void until(TrackProject&, const LabProject&, double ticks, bool inclusive);
     void track_until(TrackProject&, const LabProject&, int, double, bool);
-    void capture(const TrackProject&, int, Source, int, int);
+    void capture(const TrackProject&, int, Source, int, int, int key_slot = -1);
     void finish_take();
     void publish_take(TrackPattern&);
     TrackPattern replacement_;
     bool staged_take_ = false, published_take_ = false;
     std::array<Cursor, LAB_TRACKS> cursors_{};
     std::array<Gates, LAB_TRACKS> gates_{};
+    struct KeyboardGate {
+        int track = -1, pitch = -1, take_note = -1, velocity = 0;
+        uint64_t order = 0;
+    };
+    std::array<KeyboardGate, musical_keys.size()> keyboard_{};
     void* context_;
     Send send_;
     uint64_t order_ = 0, section_origin_ = 0;

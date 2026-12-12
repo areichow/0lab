@@ -2,6 +2,7 @@
 #pragma once
 
 #include "../platform/keyboard_event.h"
+#include "../model/polyphonic/musical_keys.h"
 #include "../model/polyphonic/track_screen.h"
 #include <array>
 #include <functional>
@@ -67,7 +68,7 @@ private:
     void unwind(InputContext);
     void alt_transition(const platform::KeyboardEvent&);
     void alt_key(int key, int token, const platform::KeyboardEvent&, InputContext);
-    void music_key(int key, int token, bool repeat);
+    bool music_key(int key, int token, bool repeat, bool drums);
     void leader_key(int key, uint32_t now);
     void finish_go();
     void release_mutes(uint32_t now, int token = 0);
@@ -85,7 +86,7 @@ private:
     bool pattern_queue_ = false, kit_macros_ = false, solo_ = false, momentary_ = false;
     int mute_bank_ = 0;
     std::string go_buffer_;
-    std::array<int, 16> notes_{};
+    std::array<int, model::musical_keys.size()> notes_{};
     struct Mute {
         int token = 0;
         InputAction action = InputAction::TrackMute;

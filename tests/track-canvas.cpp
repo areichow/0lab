@@ -374,6 +374,47 @@ static void routing_cards(bool dark) {
     }
 }
 
+static void play_keys(bool dark) {
+    const auto background = dark ? 0x0f131au : 0xffffffu;
+    const auto border = dark ? 0x2e384bu : 0xcbd5e1u;
+    const auto peach = dark ? 0xf4a27eu : 0xc2410cu;
+    const auto cyan = dark ? 0x22d3eeu : 0x0284c7u;
+    viewmodel::TrackView view;
+    view.screen = model::Screen::Play;
+    view.body_ready = true;
+    view.pager = "OCT 3";
+    auto& play = view.keyboard;
+    play.scale = "Chromatic";
+    play.root = "C";
+    play.chord = "E3";
+    play.velocity = 127;
+    play.keys[model::musical_key('d')] = {"E3", true, true};
+    play.keys[model::musical_key('r')].gap = true;
+    play.levels[0] = .5f;
+    play.latch = true;
+    play.focus = 5;
+    Framebuffer frame;
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(10, 49) == peach && frame.at(24, 49) == background);
+    assert(frame.at(6 + 7 * 39, 37) == border);
+    assert(frame.at(6 + 3 * 31, 64) == background && frame.at(6 + 9 * 31, 64) == border);
+    assert(frame.at(6 + 2 * 31, 108) == peach && frame.at(6 + 8 * 31 + 28, 148) == border);
+    assert(frame.at(4, 20) == cyan && frame.at(135, 156) == cyan);
+    play.scale = "Minor";
+    play.keys[model::musical_key('r')] = {"G4", false, true};
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(6 + 3 * 31, 64) == border);
+
+    play.drums = true;
+    play.meters = false;
+    play.keys = {};
+    play.keys[model::musical_key('a')] = {"Closed Hat", true, true};
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(6, 37) == background);
+    assert(frame.at(4, 146) == peach && frame.at(4 + 7 * 39 + 36, 102) == border);
+    assert(frame.at(4 + 8 * 39, 64) == background);
+}
+
 int main() {
     chrome(true);
     chrome(false);
@@ -389,5 +430,7 @@ int main() {
     macro_cards(false);
     routing_cards(true);
     routing_cards(false);
-    std::cout << "Both palettes, chrome, three sequencer grids, PAT, AUTO, ENG, FX, HUDs and all four modals passed\n";
+    play_keys(true);
+    play_keys(false);
+    std::cout << "Both palettes, chrome, three sequencer grids, PAT, AUTO, ENG, FX, PLAY, HUDs and all four modals passed\n";
 }

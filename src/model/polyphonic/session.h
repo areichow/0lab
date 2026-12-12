@@ -117,7 +117,7 @@ public:
     bool delete_track(int slot);
     bool change_kit(int slot, EngineId);
     bool change_track_patch(int slot, int patch, bool discard);
-    void keys_for_track(uint32_t id, int note, int velocity);
+    void keys_for_track(uint32_t id, int note, int velocity, int key_slot = -1);
     void panic();
     bool render(int16_t*, size_t, unsigned channels = 1);
     void midi(const uint8_t*, size_t, const char* source = "");
@@ -230,6 +230,7 @@ private:
         uint32_t track;
         int pitch, value;
         uint32_t excluded_tracks = 0;
+        int key_slot = -1;
     };
     void queue(Event);
     void consume();

@@ -410,10 +410,10 @@
         pager: '<3 OCT 4 9>', tabTarget: 'Keys ↔ Scale/Chord Strip',
         softkeys: ['4 SCL', '5 ROT', '6 HLD', '7 VEL', '8 MCR'],
         chain: [
-          { label: 'SCALE / CHROMATIC KEYS', dashed: true, note: 'A..K lower oct, Q..I upper oct' },
+          { label: 'SCALE / CHROMATIC KEYS', dashed: true, note: 'Scale degrees ascend A–L, then Q–P. Chromatic keeps naturals below sharps and moves the gaps with the root.' },
           { label: '16-PAD DRUM MATRIX', dashed: true, note: 'A..K pads 1–8, Q..I pads 9–16' }
         ],
-        details: '1-key jump [L] into PLAY. Bare Q–P/A–L sound immediately on press (Esc exits PLAY); tap 0 for MPC ●DUB live overdub.'
+        details: 'Press L to enter PLAY. The Shift tiles show the C Chromatic map. 5 ROT moves the root and gaps. Esc returns to SEQ. Tap 0 for live overdub.'
       },
       // Axis B: Global Views + Time Drawer
       {
@@ -482,14 +482,14 @@
       ],
       [
         { id: 'SYM', base: 'Text Sym', zone: 'Mod Col', cls: '', shift: '—', alt_syn: '—', alt_drm: '—', go: '—', go_global: '—', scope: '—' },
-        { id: 'Q', base: 'Go SEQ (Home)', zone: 'Place [Q]', cls: 'tone-home', shift: 'C# / Pad 9', alt_syn: 'M1 Cutoff ▲', alt_drm: 'Mute Pad 9', go: 'SEQ', go_global: 'SEQ', scope: 'Quantize' },
-        { id: 'W', base: 'Go TIME Drawer', zone: 'Place [W]', cls: 'tone-cyan', shift: 'D# / Pad 10', alt_syn: 'M2 Reso ▲', alt_drm: 'Mute Pad 10', go: 'TIME', go_global: 'TIME', scope: '—' },
-        { id: 'E', base: 'Go ENG (Sound)', zone: 'Place [E]', cls: 'tone-cyan', shift: 'E / Pad 11', alt_syn: 'M3 Env ▲', alt_drm: 'Mute Pad 11', go: 'ENGINE', go_global: 'ENGINE', scope: '—' },
-        { id: 'R', base: 'Go FX / Route', zone: 'Place [R]', cls: 'tone-cyan', shift: 'F# / Pad 12', alt_syn: 'M4 Decay ▲', alt_drm: 'Mute Pad 12', go: 'ROUTE / FX', go_global: 'ROUTE / FX', scope: 'Rotate ▶' },
-        { id: 'T', base: 'Go TRACKS', zone: 'Place [T]', cls: 'tone-cyan', shift: 'G# / Pad 13', alt_syn: 'M5 ▲', alt_drm: 'Mute Pad 13', go: 'TRACKS', go_global: 'TRACKS', scope: '—' },
-        { id: 'Y', base: 'Yank (Copy)', zone: 'Edit Verb', cls: '', shift: 'A# / Pad 14', alt_syn: 'M6 ▲', alt_drm: 'Mute Pad 14', go: '—', go_global: '—', scope: 'Yank Scope' },
-        { id: 'U', base: 'Go SETUP', zone: 'Place [U]', cls: 'tone-cyan', shift: 'B / Pad 15', alt_syn: 'M7 ▲', alt_drm: 'Mute Pad 15', go: 'SETUP', go_global: 'SETUP', scope: '—' },
-        { id: 'I', base: 'Go MIXER', zone: 'Place [I]', cls: 'tone-cyan', shift: 'C+1 / Pad 16', alt_syn: 'M8 ▲', alt_drm: 'Mute Pad 16', go: 'MIXER', go_global: 'MIXER', scope: '—' },
+        { id: 'Q', base: 'Go SEQ (Home)', zone: 'Place [Q]', cls: 'tone-home', shift: 'Gap / Pad 9', alt_syn: 'M1 Cutoff ▲', alt_drm: 'Mute Pad 9', go: 'SEQ', go_global: 'SEQ', scope: 'Quantize' },
+        { id: 'W', base: 'Go TIME Drawer', zone: 'Place [W]', cls: 'tone-cyan', shift: 'C# / Pad 10', alt_syn: 'M2 Reso ▲', alt_drm: 'Mute Pad 10', go: 'TIME', go_global: 'TIME', scope: '—' },
+        { id: 'E', base: 'Go ENG (Sound)', zone: 'Place [E]', cls: 'tone-cyan', shift: 'D# / Pad 11', alt_syn: 'M3 Env ▲', alt_drm: 'Mute Pad 11', go: 'ENGINE', go_global: 'ENGINE', scope: '—' },
+        { id: 'R', base: 'Go FX / Route', zone: 'Place [R]', cls: 'tone-cyan', shift: 'Gap / Pad 12', alt_syn: 'M4 Decay ▲', alt_drm: 'Mute Pad 12', go: 'ROUTE / FX', go_global: 'ROUTE / FX', scope: 'Rotate ▶' },
+        { id: 'T', base: 'Go TRACKS', zone: 'Place [T]', cls: 'tone-cyan', shift: 'F# / Pad 13', alt_syn: 'M5 ▲', alt_drm: 'Mute Pad 13', go: 'TRACKS', go_global: 'TRACKS', scope: '—' },
+        { id: 'Y', base: 'Yank (Copy)', zone: 'Edit Verb', cls: '', shift: 'G# / Pad 14', alt_syn: 'M6 ▲', alt_drm: 'Mute Pad 14', go: '—', go_global: '—', scope: 'Yank Scope' },
+        { id: 'U', base: 'Go SETUP', zone: 'Place [U]', cls: 'tone-cyan', shift: 'A# / Pad 15', alt_syn: 'M7 ▲', alt_drm: 'Mute Pad 15', go: 'SETUP', go_global: 'SETUP', scope: '—' },
+        { id: 'I', base: 'Go MIXER', zone: 'Place [I]', cls: 'tone-cyan', shift: 'Gap / Pad 16', alt_syn: 'M8 ▲', alt_drm: 'Mute Pad 16', go: 'MIXER', go_global: 'MIXER', scope: '—' },
         { id: 'O', base: 'Go FILES', zone: 'Place [O]', cls: 'tone-cyan', shift: 'C#+1 / —', alt_syn: 'Mute Mode', alt_drm: 'Kit Macros ⇄', go: 'FILES', go_global: 'FILES', scope: 'Double 2×' },
         { id: 'P', base: 'Go PAT', zone: 'Place [P]', cls: 'tone-cyan', shift: 'D#+1 / —', alt_syn: '1–8 Pat Q', alt_drm: '1–8 Pat Q', go: 'PAT', go_global: 'PAT', scope: '—' }
       ],

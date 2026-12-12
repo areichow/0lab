@@ -508,8 +508,8 @@
         pagerBase: 'OCT', pagerCur: 4, pagerMax: 8,
         props: ['C MIN', 'VEL:100'],
         softkeys: ['4 SCL', '5 ROT', '6 HLD', '7 VEL', '8 MCR'],
-        desc: 'Dedicated live keys & 16-pad surface. Bare Q–P & A–L play live with zero latency; Esc returns to SEQ. Displays all 8 live macros across the top.',
-        regions: 'Row 2 shows SCALE: C MINOR · ROOT:C · VEL:100 · CHORD: C4·Eb4·G4. Top strip shows 8 live macro meters (M1..M8). Lower 2 rows render Q–P and A–L keys/pads.',
+        desc: 'Dedicated live keys and 16-pad surface. In Chromatic the upper row holds sharps and its gaps move with the root. Scales use all 19 keys, ascending from A–L to Q–P. Esc returns to SEQ.',
+        regions: 'Row 2 shows scale, root, velocity and sounding notes. The top strip shows 8 live macro meters (M1..M8). The two rows below render Q–P and A–L as keys or A–K and Q–I as drum pads.',
         controls: [
           '<strong>Q–P &amp; A–L (Bare)</strong>: Play notes / 16 drum pads immediately on press.',
           '<strong>&lt;3 / 9&gt;</strong>: Octave −/+; <strong>0 (REC)</strong>: Tap while playing for MPC ●DUB!',
@@ -517,8 +517,8 @@
         ],
         softkeyHelp: [
           ['<3 / 9>', 'Shift Octave − / +'],
-          ['4 SCL', 'Cycle Chromatic / Minor / Major / Pentatonic / Dorian'],
-          ['5 ROT', 'Set Scale Root (C..B)'],
+          ['4 SCL', 'Cycle Chromatic, the seven diatonic modes, major and minor pentatonic and blues, harmonic minor, and ascending melodic minor'],
+          ['5 ROT', 'Cycle the root (C–B). Chromatic starts natural roots on A and sharp roots on Q.'],
           ['6 HLD', 'Toggle Chord / Note Latch Hold'],
           ['7 VEL', 'Adjust fixed velocity / accent'],
           ['8 MCR', 'Toggle 8-Macro strip vs Full Pad Labels']
@@ -1151,14 +1151,14 @@
         const on = [2, 6].includes(i);
         rRect(ctx, x, 64, 29, 39, on ? p.cyanDim : p.card, true, on ? p.cyan : p.border);
         txt(ctx, k, x + 14, 69, on ? p.cyan : p.text, 9, true, 'center');
-        txt(ctx, ['C#','D#','E','F#','G#','A#','B','C5','C#','D#'][i], x + 14, 86, p.muted, 7, false, 'center');
+        txt(ctx, ['D#5','F5','G5','G#5','A#5','C6','D6','D#6','F6','G6'][i], x + 14, 86, p.muted, 7, false, 'center');
       });
       rowA.forEach((k, i) => {
-        const x = 21 + i * 31;
+        const x = 6 + i * 31;
         const on = [0, 4].includes(i);
         rRect(ctx, x, 108, 29, 41, on ? p.peachDim : p.card, true, on ? p.peach : p.border);
         txt(ctx, k, x + 14, 113, on ? p.peach : p.text, 9, true, 'center');
-        txt(ctx, ['C4','D4','Eb','F4','G4','A4','B4','C5','D5'][i], x + 14, 130, p.muted, 7, false, 'center');
+        txt(ctx, ['C4','D4','D#4','F4','G4','G#4','A#4','C5','D5'][i], x + 14, 130, p.muted, 7, false, 'center');
       });
     }
 

@@ -97,6 +97,18 @@ struct RoutingView {
     bool visible = false, drum_map = false, output_map = false;
 };
 
+struct PlayView {
+    struct Key {
+        std::string label;
+        bool active = false, available = false, muted = false, gap = false;
+    };
+    std::array<Key, model::musical_keys.size()> keys;
+    std::array<float, LAB_ENCODERS> levels{};
+    std::string scale, root, chord;
+    int velocity = 95, focus = -1;
+    bool drums = false, latch = false, meters = true;
+};
+
 enum class ModalKind { None, Confirm, Clear, Quantize, Text };
 struct TrackModalView {
     ModalKind kind = ModalKind::None;
@@ -110,6 +122,7 @@ struct TrackView {
     PatternBankView bank;
     AutomationView automation;
     EngineView engine;
+    PlayView keyboard;
     FxRackView fx;
     RoutingView routing;
     struct {

@@ -197,5 +197,87 @@ int main() {
         f.key(' '); f.expect(A::Transport);
         f.idle();
     }
+    for (bool play : {false, true}) for (bool drums : {false, true}) {
+        Fixture f;
+        f.context.playing_keys = play;
+        f.context.drums = drums;
+        if (!play) f.mod(ModKey::Shift, 0);
+        constexpr std::string_view keys = "asdfghjkqwertyuilop";
+        constexpr int semitones[]{0, 2, 4, 5, 7, 9, 11, 12, -1, 1, 3, -1, 6, 8, 10, -1, 14, 13, 15};
+        for (int i = 0; i < int(keys.size()); ++i) {
+            const auto mapped = model::musical_keys[model::musical_key(keys[i])];
+            assert(model::chromatic_semitone(mapped, 0) == semitones[i] && mapped.lane() == (i < 16 ? i : -1));
+            f.key(keys[i], 1, false, false, !play, false, 100 + i);
+            if (drums && i >= 16) f.idle();
+            else assert(f.expect(A::NoteDown, 100 + i).argument == i);
+            f.key(keys[i], 2, false, true, !play, false, 100 + i);
+            f.idle();
+        }
+        if (!play) f.mod(ModKey::Shift, 3, true);
+        f.context.drums = !drums;
+        f.context.playing_keys = false;
+        f.mod(ModKey::Fn, 4);
+        for (int i = int(keys.size()) - 1; i >= 0; --i) {
+            f.key(keys[i], 5, true, false, false, false, 100 + i);
+            if (drums && i >= 16) f.idle();
+            else f.expect(A::NoteUp, 100 + i);
+        }
+        f.idle();
+    }
+    {
+        using model::PlayScale;
+        const auto pitch = [](char letter, int octave, PlayScale scale, int root = 0) {
+            return model::musical_pitch(model::musical_keys[model::musical_key(letter)], octave, scale, root);
+        };
+        assert(pitch('w', 4, PlayScale::Chromatic) == 61);
+        assert(pitch('a', 4, PlayScale::Chromatic, 11) == 71);
+        for (const char gap : std::string_view("qri")) assert(pitch(gap, 4, PlayScale::Chromatic) == -1);
+        assert(pitch('a', 4, PlayScale::Chromatic, 2) == 62);
+        assert(pitch('q', 4, PlayScale::Chromatic, 2) == -1);
+        assert(pitch('w', 4, PlayScale::Chromatic, 2) == 63);
+        assert(pitch('e', 4, PlayScale::Chromatic, 2) == -1);
+        assert(pitch('r', 4, PlayScale::Chromatic, 2) == 66);
+        assert(pitch('a', 4, PlayScale::Chromatic, 6) == 67);
+        assert(pitch('q', 4, PlayScale::Chromatic, 6) == 66);
+        for (int root = 0; root < 12; ++root) for (const auto key : model::musical_keys) {
+            const int note = pitch(key.letter, 4, PlayScale::Chromatic, root);
+            if (note < 0) assert(key.upper);
+            else assert(note >= 60 + root && model::black_key(note) == key.upper);
+        }
+        constexpr std::string_view rows = "asdfghjklqwertyuiop";
+        constexpr int scales[][7]{
+            {0, 2, 3, 5, 7, 8, 10}, {0, 2, 4, 5, 7, 9, 11},
+            {0, 2, 4, 7, 9}, {0, 2, 3, 5, 7, 9, 10},
+            {0, 1, 3, 5, 7, 8, 10}, {0, 2, 4, 6, 7, 9, 11},
+            {0, 2, 4, 5, 7, 9, 10}, {0, 1, 3, 5, 6, 8, 10},
+            {0, 3, 5, 7, 10}, {0, 3, 5, 6, 7, 10}, {0, 2, 3, 4, 7, 9},
+            {0, 2, 3, 5, 7, 8, 11}, {0, 2, 3, 5, 7, 9, 11},
+        };
+        constexpr int sizes[]{7, 7, 5, 7, 7, 7, 7, 7, 5, 6, 6, 7, 7};
+        static_assert(std::size(sizes) + 1 == std::size(model::play_scales));
+        for (int mode = 1; mode < int(std::size(model::play_scales)); ++mode) {
+            const int count = sizes[mode - 1];
+            for (int root = 0; root < 12; ++root) for (int i = 0; i < int(rows.size()); ++i)
+                assert(pitch(rows[i], 4, PlayScale(mode), root) ==
+                       60 + root + 12 * (i / count) + scales[mode - 1][i % count]);
+        }
+        assert(pitch('a', -1, PlayScale::Chromatic) == 0);
+        assert(pitch('g', 9, PlayScale::Chromatic) == 127);
+        assert(pitch('h', 9, PlayScale::Chromatic) == -1);
+        assert(pitch('p', 8, PlayScale::Dorian, 11) == -1);
+
+        Fixture f;
+        f.context.playing_keys = true;
+        f.key('0', 10, false, false, true); f.key('0', 20, true); f.expect(A::Dub);
+        f.key('0', 100); f.tick(550); f.expect(A::Take); f.key('0', 551, true);
+        f.key('a'); f.expect(A::NoteDown, 'a');
+        f.key(27, 600, false, false, false, true); f.expect(A::ScopeChanged); f.expect(A::Panic);
+        f.key('a', 610, true); f.idle();
+        f.key('a'); f.expect(A::NoteDown, 'a');
+        KeyboardEvent reset{};
+        reset.reset = true;
+        f.router.route(reset, f.context); f.expect(A::ScopeChanged); f.expect(A::Reset);
+        f.key('a', 620, true); f.idle();
+    }
     std::cout << "Input router transitions passed\n";
 }

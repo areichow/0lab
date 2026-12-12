@@ -31,7 +31,7 @@ public:
     model::SeqViewMode seq_view_mode();
     model::PropTarget prop_target() const { return page_ == model::Screen::Mixer ? mixer_prop_ : prop_target_; }
     model::LaunchQuantize launch_quantize() const { return launch_quantize_; }
-    void note(int key, int offset);
+    void note(int token, int key_index);
     void release(int key);
     void release_all();
     TrackView snapshot();
@@ -58,7 +58,12 @@ private:
     void softkey(int key);
     void steer(int key);
     void property(int key);
-    void music(int key);
+    void music(int key, bool shifted);
+    void play_view(TrackView&, const model::PolyphonicSession&, int slot) const;
+    void play_softkey(int key);
+    void release_play_keys(bool only_latched);
+    void release_key(model::PolyphonicSession&, int key_slot);
+    int musical_velocity() const { return accent_ && velocity_ < 100 ? 100 : velocity_; }
     void toggle_step();
     void sequence_view(TrackView&, const model::PolyphonicSession&, int slot) const;
     void pattern_bank_view(TrackView&, const model::TrackPart&, model::PatternId playing, model::PatternId queued) const;
@@ -153,6 +158,9 @@ private:
     int step_ = 0, chain_ = 0, section_ = 0, parameter_ = 0, lane_ = 0, field_ = 0;
     int pattern_bank_ = -1, cc_lane_ = -1, ribbon_selection_ = -1;
     int octave_ = 3, velocity_ = 95, length_ = LAB_STEP;
+    model::PlayScale play_scale_ = model::PlayScale::Chromatic;
+    int play_root_ = 0, play_control_ = 4;
+    bool play_latch_ = false, play_controls_ = false, play_meters_ = true;
     bool help_ = false, confirmed_ = false, new_quantized_ = false;
     unsigned take_serial_ = 0;
     struct Dialog : Confirmation {
@@ -174,7 +182,11 @@ private:
     Prompt prompt_ = Prompt::None;
     std::string name_, typed_, status_;
     std::vector<model::TrackNote> clipboard_;
-    struct Held { int key = 0, pitch = 0; model::TrackId track = 0; };
-    std::array<Held, 17> held_{};
+    struct Held {
+        int token = 0, pitch = 0, key_index = 0;
+        model::TrackId track = 0;
+        bool play = false, down = false;
+    };
+    std::array<Held, model::musical_keys.size()> held_{};
 };
 }

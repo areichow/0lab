@@ -9,9 +9,61 @@ using namespace model;
 
 namespace {
 std::string pitch_name(int pitch) {
-    constexpr const char* names[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-    return std::string(names[pitch % 12]) + std::to_string(pitch / 12 - 1);
+    return std::string(pitch_names[pitch % 12]) + std::to_string(pitch / 12 - 1);
 }
+}
+
+void TrackViewModel::play_view(TrackView& view, const PolyphonicSession& s, int slot) const {
+    auto& play = view.keyboard;
+    const auto& descriptor = s.descriptor(slot);
+    play.drums = descriptor.kind == TRACK_DRUM;
+    play.velocity = musical_velocity();
+    play.latch = play_latch_;
+    play.meters = play_meters_;
+    play.focus = play_controls_ ? std::max(play_control_, play.drums ? 6 : 4) : -1;
+    play.scale = play.drums ? descriptor.name : play_scales[int(play_scale_)].name;
+    if (!play.drums) {
+        play.root = pitch_names[play_root_];
+        view.pager = "OCT " + std::to_string(octave_);
+    }
+    if (play.meters) for (int i = 0; i < int(play.levels.size()); ++i) {
+        const int index = s.macro_control(slot, i);
+        play.levels[i] = s.control_available(slot, index) ?
+            s.control_normal(slot, index, s.control_value(slot, index)) : -1.f;
+    }
+    std::bitset<128> sounding;
+    for (int i = 0; i < int(musical_keys.size()); ++i) {
+        const auto key = musical_keys[i];
+        auto& card = play.keys[i];
+        if (play.drums) {
+            if (unsigned(key.lane()) >= descriptor.voice_count) continue;
+            const auto& voice = descriptor.voices[key.lane()];
+            card.label = voice.name;
+            const int lane = drum_lane(voice.note);
+            card.muted = lane >= 0 && (s.seq.project.tracks[slot].lane_mutes & (1u << lane));
+            card.available = true;
+        } else {
+            const int pitch = musical_pitch(key, octave_, play_scale_, play_root_);
+            card.available = pitch >= 0;
+            card.gap = play_scale_ == PlayScale::Chromatic && chromatic_semitone(key, play_root_) < 0;
+            if (card.available) card.label = pitch_name(pitch);
+        }
+    }
+    for (int i = 0; i < int(held_.size()); ++i) {
+        const auto& held = held_[i];
+        if (held.track != selected_ || !s.track_transport.keyboard_sounding(slot, i)) continue;
+        auto& card = play.keys[held.key_index];
+        card.active = !card.muted;
+        if (!play.drums) {
+            card.label = pitch_name(held.pitch);
+            sounding.set(held.pitch);
+        }
+    }
+    for (int pitch = 0; pitch < int(sounding.size()); ++pitch) {
+        if (!sounding[pitch]) continue;
+        if (!play.chord.empty()) play.chord += ' ';
+        play.chord += pitch_name(pitch);
+    }
 }
 
 void TrackViewModel::sequence_view(TrackView& view, const PolyphonicSession& s, int slot) const {

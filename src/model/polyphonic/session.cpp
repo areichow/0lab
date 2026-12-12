@@ -1487,8 +1487,8 @@ void PolyphonicSession::keys(int track, int note, int velocity) {
     keys_for_track(seq.project.tracks[track].id, note, velocity);
 }
 
-void PolyphonicSession::keys_for_track(uint32_t id, int note, int velocity) {
-    if (id) queue({Event::Key, id, note, velocity});
+void PolyphonicSession::keys_for_track(uint32_t id, int note, int velocity, int key_slot) {
+    if (id) queue({Event::Key, id, note, velocity, 0, key_slot});
 }
 
 void PolyphonicSession::release_keyboard() { queue({Event::KeyboardLost, 0, 0, 0}); }
@@ -1583,7 +1583,8 @@ void PolyphonicSession::consume() {
                 case Event::KeyboardLost: track_transport.release(*tracks, TrackTransport::Keyboard); break;
                 case Event::Key: {
                     const int slot = lab_track_find(&seq.project, event.track);
-                    if (slot >= 0) track_transport.live(*tracks, slot, TrackTransport::Keyboard, event.pitch, event.value);
+                    if (slot >= 0) track_transport.live(*tracks, slot, TrackTransport::Keyboard, event.pitch, event.value,
+                                                       true, true, event.key_slot);
                     break;
                 }
             }

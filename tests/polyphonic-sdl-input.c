@@ -29,9 +29,15 @@ int SDL_PollEvent(SDL_Event *event)
     struct { uint32_t key; uint16_t modifiers, state; } packet;
     if (read(input, &packet, sizeof packet) != sizeof packet) return 0;
     memset(event, 0, sizeof *event);
+    if (packet.state == 3) {
+        event->type = SDL_WINDOWEVENT;
+        event->window.event = SDL_WINDOWEVENT_FOCUS_LOST;
+        return 1;
+    }
     event->type = packet.state == 1 ? SDL_KEYUP : SDL_KEYDOWN;
     event->key.repeat = packet.state == 2;
     event->key.keysym.sym = packet.key;
+    event->key.keysym.scancode = SDL_GetScancodeFromKey(packet.key);
     event->key.keysym.mod = packet.modifiers;
     if (!packet.state && !(packet.modifiers & ~KMOD_SHIFT) && packet.key > ' ' && packet.key < 127)
         text = packet.key;

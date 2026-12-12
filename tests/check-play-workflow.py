@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Drive PLAY through SDL in both palettes and check PCM, MIDI, and saved notes."""
+import argparse
+import os
+from pathlib import Path
+import pty
+import runpy
+import struct
+import tempfile
+import time
+import tty
+
+TESTS = Path(__file__).resolve().parent
+ROUTING = runpy.run_path(str(TESTS / "check-external-midi.py"))
+
+
+def play(trial, midi, port, lv2_index):
+    read_midi = ROUTING["read_midi"]
+    keys = trial.keys
+    project = trial.root / "data/zeroacid/tracks/PLAYTEST.ztrack"
+    ROUTING["old_project"](project)
+    fixture = project.read_text().replace("output - 4 ", f"output {port} 4 ")
+    fixture = fixture.replace('timeline 4 ', 'timeline 5 ')
+    fixture = fixture.replace('part 3 2 0 3 3 0 1', 'part 3 2 0 4 3 0 2')
+    fixture = fixture.replace('sections 2\n', 'pattern 4 16 1 0 "A2"\ntiming 0 0\nnote 0 24000 103 99\nsections 2\n')
+    project.write_text(fixture)
+
+    def event(key, state, modifiers=0):
+        symbol = ord(key) if isinstance(key, str) else key
+        os.write(trial.keyboard.fd, struct.pack("=IHH", symbol, modifiers, state))
+        time.sleep(.1)
+
+    def wire(*message):
+        seen = bytearray()
+
+        def arrived():
+            seen.extend(read_midi(midi))
+            return bytes(message) in seen
+
+        try:
+            trial.wait(arrived, f"MIDI packet {bytes(message).hex()}", timeout=3)
+        except RuntimeError as error:
+            raise AssertionError(f"{error}, received {seen.hex()}") from error
+        return bytes(seen)
+
+    def shot(label):
+        return ROUTING["screenshot"](trial, label)
+
+    def save():
+        count = trial.log.read_text().count("Tracks Saved PLAYTEST")
+        keys("ctrl+s")
+        trial.wait(lambda: trial.log.read_text().count("Tracks Saved PLAYTEST") > count, "save PLAYTEST")
+        return project.read_text()
+
+    def sound(key):
+        pcm = trial.root / "play.pcm"
+        offset = pcm.stat().st_size
+        event(key, 0)
+        time.sleep(.14)
+        event(key, 1)
+        assert any(pcm.read_bytes()[offset:]), f"{key} produced silent PCM"
+
+    with trial.launch("play"):
+        assert "ZeroAcid v2 boot: SEQ [Q]" in trial.log.read_text()
+        keys("ctrl+o", "4", *"playtest", "return", "l")
+        trial.wait(lambda: "Tracks Opened PLAYTEST" in trial.log.read_text(), "open PLAY fixture")
+        chromatic = shot("chromatic")
+        keys("q", "r", "i")
+        assert chromatic == shot("silent-gaps")
+        sound("a")
+        keys("2")
+        kit = shot("kit")
+        keys("e", "u", "i", "o", "p", "l")
+        assert kit == shot("absent-pads")
+        keys("8")
+        shot("full-pad-labels")
+        sound("a")
+        keys("8", "2")
+        trial.wait(lambda: "Groovebox MIDI output opened" in trial.log.read_text(), "PTY output")
+        keys("q", "r", "i")
+        assert not read_midi(midi)
+
+        event("s", 0)
+        wire(0x93, 50, 95)
+        keys("5")
+        shot("sharp-root")
+        event("q", 0)
+        wire(0x93, 49, 95)  # The C# root is on the upper row.
+        event("q", 1)
+        wire(0x83, 49, 0)
+        event("a", 0)  # New root makes A resolve to D, still owned by S.
+        assert not read_midi(midi)
+        event("s", 1)
+        assert not read_midi(midi)
+        event("a", 1)
+        wire(0x83, 50, 0)
+
+        event("a", 0)
+        wire(0x93, 50, 95)
+        keys("9", "5")
+        shot("natural-root")
+        keys("e")
+        assert not read_midi(midi)
+        event("r", 0)
+        wire(0x93, 66, 95)  # R becomes an F# key on the D layout.
+        event("r", 1)
+        wire(0x83, 66, 0)
+        keys("1")
+        assert not read_midi(midi)
+        event("a", 1)
+        wire(0x83, 50, 0)
+        keys("2", "4", "7")
+        event("e", 0)
+        wire(0x93, 81, 112)
+        shot("scale-sounding")
+        event("e", 1)
+        wire(0x83, 81, 0)
+        keys("tab", "z")
+        shot("scale-strip-focus")
+        keys("tab", "6")
+        event("a", 0)
+        wire(0x93, 62, 112)
+        event("a", 1)
+        assert not read_midi(midi)
+        shot("latch")
+        keys("6")
+        wire(0x83, 62, 0)
+        keys("6", "a")
+        wire(0x93, 62, 112)
+        event(0, 3)  # SDL_WINDOWEVENT_FOCUS_LOST
+        wire(0x83, 62, 0)
+        keys("6", "a")
+        wire(0x93, 62, 112)
+        keys("escape")
+        wire(0x83, 62, 0)
+        shot("esc-seq")
+        keys("e")
+        event(0x400000e1, 0, 1)
+        event("e", 0, 1)
+        wire(0x93, 81, 112)
+        event(0x400000e1, 1)
+        event("e", 1)
+        wire(0x83, 81, 0)
+        keys("l", "a")
+        wire(0x93, 62, 112)
+        keys("6", "a")
+        wire(0x93, 62, 112)
+        keys("ctrl+escape")
+        wire(0x83, 62, 0)
+        before_dub = save()
+        assert [row for row in before_dub.splitlines() if row.startswith("note ")] == [
+            "note 0 1 36 115", "note 0 24000 103 99",
+        ]
+
+        keys("space", "0", "a", "space")  # Inactive A2 can be previewed, never overdubbed.
+        assert bytes((0x93, 103, 99)) not in wire(0x93, 62, 112)
+        unchanged = save()
+        assert unchanged == before_dub and 'part 3 2 0 4 3 ' in unchanged
+        keys("escape", "p", "z", "l")
+        event("0", 0)
+        time.sleep(.48)
+        event("0", 1)
+        keys("space")
+        event("e", 0)
+        time.sleep(.22)
+        event("e", 1)
+        time.sleep(4.2)
+        keys("space")
+        take = save()
+        notes = [tuple(map(int, row.split()[1:])) for row in take.splitlines() if row.endswith("81 112")]
+        assert len(notes) == 1 and 24000 < notes[0][1] < 120000, notes
+        keys("space", "a", "space")
+        overdub = save()
+        assert any(row.startswith("note ") and row.endswith("24000 62 112") for row in overdub.splitlines())
+        keys("0", "1", "1", "escape", "e", "4", *(["x"] * 64), "return")
+        keys(*(["x"] * lv2_index), "return", "return")
+        time.sleep(.6)
+        keys("l")
+        shot("lv2")
+        sound("a")
+        assert "http://synthv1.sourceforge.net/lv2" in save()
+        keys("ctrl+q")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=lambda path: str(Path(path).resolve()))
+    parser.add_argument("--lv2-index", type=int, default=14, help="Zero-based synthv1 picker position")
+    parser.add_argument("--results", type=Path)
+    args = parser.parse_args()
+    os.environ.pop("DISPLAY", None)
+    results = args.results or Path(tempfile.mkdtemp(prefix="zeroacid-play-"))
+    results.mkdir(parents=True, exist_ok=True)
+    workflow = ROUTING["WORKFLOW"]
+    for dark in (True, False):
+        root = results / ("dark" if dark else "light")
+        root.mkdir()
+        master, slave = pty.openpty()
+        try:
+            tty.setraw(slave)
+            os.set_blocking(master, False)
+            with workflow["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyboard:
+                trial = workflow["Trial"](root, args.binary, keyboard, None, "")
+                config = trial.config.read_text().replace("dark_mode=1", f"dark_mode={int(dark)}")
+                trial.config.write_text(config)
+                play(trial, master, os.ttyname(slave), args.lv2_index)
+        finally:
+            os.close(master)
+            os.close(slave)
+    print(f"PLAY SDL, MIDI, PCM and capture checks passed in both palettes: {results}")
+
+
+if __name__ == "__main__":
+    main()

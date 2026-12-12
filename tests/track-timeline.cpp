@@ -140,6 +140,56 @@ int main(int argc, char** argv) {
         assert(part.find(part.selected)->notes.front().pitch == 64);
     }
 
+    {
+        LabProject timing{};
+        lab_project_init(&timing);
+        timing.swing = 50;
+        auto project = track_project_blank(timing);
+        auto& pattern = project.parts[0].patterns[0];
+        std::vector<Hit> played;
+        TrackTransport transport(&played, output);
+        assert(transport.arm(project, 0, pattern.id) && transport.start(project, timing, 0));
+        const auto key = [&](int index, int velocity) {
+            transport.live(project, 0, TrackTransport::Keyboard, 64, velocity, true, true, index);
+        };
+        transport.advance(project, timing, 1000);
+        key(0, 91);
+        transport.advance(project, timing, 3000);
+        key(1, 110);
+        transport.advance(project, timing, 6000);
+        key(1, 0);
+        assert((played == std::vector<Hit>{{LAB_ATTACK, 0, 64, 91}}));
+        transport.advance(project, timing, 11000);
+        key(0, 0);
+        assert((played.back() == Hit{LAB_RELEASE, 0, 64, 0}));
+        transport.advance(project, timing, pattern.duration());
+        transport.stop(project);
+        assert(transport.commit_take(project));
+        assert(pattern.notes.size() == 2);
+        assert((pattern.notes[0] == TrackNote{1000, 10000, 64, 91}));
+        assert((pattern.notes[1] == TrackNote{3000, 3000, 64, 110}));
+
+        key(0, 80);
+        transport.release_track_source(project, 0, TrackTransport::Keyboard);
+        key(1, 90);
+        const auto count = played.size();
+        key(0, 0); // An outgoing engine's release cannot touch a new owner.
+        assert(played.size() == count && transport.keyboard_sounding(0, 1));
+        transport.release(project, TrackTransport::Keyboard);
+        assert((played.back() == Hit{LAB_RELEASE, 0, 64, 0}));
+        assert(!transport.keyboard_sounding(0, 1));
+
+        project.parts[0].voice = VoiceMode::Mono;
+        key(0, 82);
+        transport.live(project, 0, TrackTransport::Keyboard, 67, 91, true, true, 2);
+        key(1, 92);
+        assert((played.back() == Hit{LAB_ATTACK, 0, 64, 92}));
+        key(1, 0);
+        assert((played.back() == Hit{LAB_ATTACK, 0, 67, 91}));
+        transport.live(project, 0, TrackTransport::Keyboard, 67, 0, true, true, 2);
+        assert((played.back() == Hit{LAB_ATTACK, 0, 64, 82}));
+    }
+
     // Expressive capture preserves both edges of overlapping attacks and the
     // insertion order of controller events delivered on the same render block.
     for (const int swing : {50, 65}) {
