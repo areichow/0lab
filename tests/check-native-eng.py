@@ -82,6 +82,12 @@ for dark in (True, False):
                 trial.keys("e", "ctrl+s")
                 trial.wait(lambda: trial.log.read_text().count("Tracks Saved ENGFOCUS") == count, "save after ENG exit")
                 assert focus_project.read_text() == saved
+            trial.keys("c", "k", "ctrl+s")
+            trial.wait(lambda: trial.log.read_text().count("Tracks Saved ENGFOCUS") == 6, "save octave cutoff")
+            assert "base cutoff 0 59\n" in focus_project.read_text()
+            trial.keys("n", "ctrl+s")
+            trial.wait(lambda: trial.log.read_text().count("Tracks Saved ENGFOCUS") == 7, "save octave return")
+            assert focus_project.read_text() == saved
             trial.keys("ctrl+q")
         project = root / "data/zeroacid/tracks/ENGTEST.ztrack"
         with trial.launch("native-eng"):

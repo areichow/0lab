@@ -11,6 +11,7 @@ struct Lv2Parameter {
     std::string symbol, name, unit, group, group_id;
     float minimum = 0, maximum = 1, initial = 0;
     bool integer = false, toggle = false, logarithmic = false, enumeration = false;
+    bool semitones = false;
     std::vector<std::pair<float, std::string>> choices;
     float clamp(float) const;
     float from_normal(float) const;

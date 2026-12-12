@@ -160,11 +160,12 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
 }
 
 void TrackViewModel::adjust_engine_control(PolyphonicSession& s, int slot, int index, int key) {
-    const int amount = key == 'k' ? 10 : key == 'n' ? -10 : key == 'm' ? 1 : -1;
+    const bool coarse = key == 'k' || key == 'n';
+    const int direction = key == 'k' || key == 'm' ? 1 : -1;
     const auto base = s.control_base(slot, index);
     const bool recording = s.track_transport.recording_points(slot) && s.control_available(slot, index, true);
     const auto start = s.writing() || recording ? s.control_value(slot, index) : base;
-    const auto value = s.control_adjust(slot, index, start, amount);
+    const auto value = s.engine_control_adjust(slot, index, start, direction, coarse);
     if (value != start) {
         if (!s.set_control(slot, index, value)) {
             engine_notice_ = s.writing() && !s.playing() ? "PLAY TO WRITE" : "EDIT BLOCKED";

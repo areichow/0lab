@@ -983,6 +983,16 @@ float PolyphonicSession::control_adjust(int t, int index, float value, int steps
     const auto& d = descriptor(t).parameters[index];
     return lab_clamp(int(value) + steps, d.minimum, d.maximum);
 }
+float PolyphonicSession::engine_control_adjust(int t, int index, float value, int direction, bool coarse) const {
+    if (!coarse) return control_adjust(t, index, value, direction);
+    if (const auto* port = plugin_parameter(t, index)) {
+        if (port->semitones) return port->clamp(value + 12 * direction);
+    } else if (!is_plugin(t) && unsigned(index) < descriptor(t).parameter_count &&
+               std::string_view(descriptor(t).parameters[index].unit) == "st") {
+        return control_adjust(t, index, value, 12 * direction);
+    }
+    return control_adjust(t, index, value, 10 * direction);
+}
 std::string PolyphonicSession::control_name(int t, int index) const {
     const int address = control_address(t, index);
     if (address < 0) return {};

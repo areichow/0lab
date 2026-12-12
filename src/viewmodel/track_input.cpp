@@ -216,8 +216,10 @@ void TrackViewModel::property(int key) {
                     lane_ = std::clamp(lane_ + delta, 0, int(d.voice_count) - 1);
                     note->pitch = cursor_pitch_ = d.voices[lane_].note;
                 } else {
-                    const bool octave = prop_target_ == PropTarget::Octave || coarse;
-                    note->pitch = cursor_pitch_ = std::clamp(int(note->pitch) + delta * (octave ? 12 : 1), 0, 127);
+                    const bool mono = part.voice == VoiceMode::Mono;
+                    const bool octave = coarse || (!mono && prop_target_ == PropTarget::Octave);
+                    const int direction = mono && coarse ? -delta : delta;
+                    note->pitch = cursor_pitch_ = std::clamp(int(note->pitch) + direction * (octave ? 12 : 1), 0, 127);
                 }
                 break;
             }

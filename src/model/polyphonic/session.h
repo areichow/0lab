@@ -66,6 +66,7 @@ public:
     float control_normal(int, int, float) const;
     bool control_overridden(int, int) const;
     float control_adjust(int, int, float value, int steps) const;
+    float engine_control_adjust(int track, int index, float value, int direction, bool coarse) const;
     std::string control_name(int, int) const;
     std::string control_text(int, int, float) const;
     bool set_control(int, int, float);

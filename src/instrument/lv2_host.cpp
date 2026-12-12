@@ -236,7 +236,10 @@ private:
         d.initial = d.minimum;
         const float start = number(Node(initial, lilv_node_free).get(), d.minimum);
         auto unit = Node(lilv_port_get(p, port, uri(LV2_UNITS__unit).get()), lilv_node_free);
-        if (unit) d.unit = name(Node(lilv_world_get(world.get(), unit.get(), uri(LV2_UNITS__symbol).get(), nullptr), lilv_node_free).get());
+        if (unit) {
+            d.semitones = name(unit.get()) == LV2_UNITS__semitone12TET;
+            d.unit = name(Node(lilv_world_get(world.get(), unit.get(), uri(LV2_UNITS__symbol).get(), nullptr), lilv_node_free).get());
+        }
         auto group = Node(lilv_port_get(p, port, uri(LV2_PORT_GROUPS__group).get()), lilv_node_free);
         if (group) {
             d.group_id = name(group.get());
