@@ -6,6 +6,10 @@ import os
 from pathlib import Path
 import pty
 import pwd
+import re
+import shutil
+import struct
+import subprocess
 import sys
 import tempfile
 import time
@@ -15,7 +19,33 @@ sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("workflow", Path(__file__).with_name("check-polyphonic.py"))
 workflow = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(workflow)
-workflow.KEY["="] = 13
+workflow.KEY["tab"] = 15
+
+
+def prepare(path, options):
+    build = Path(options.binary).parent
+    with tempfile.TemporaryDirectory(prefix="zeroacid-track-fixture-") as scratch:
+        generator = Path(scratch) / "generate"
+        subprocess.run([
+            "c++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-Isrc/model",
+            str(Path(__file__).with_name("track-workflow-fixture.cpp")),
+            str(build / "libzeroacid_model.a"), str(build / "libzeroacid_amy.a"),
+            "-pthread", "-o", str(generator),
+        ], check=True)
+        size = "dense" if options.dense else "sparse" if options.sparse else "normal"
+        subprocess.run([generator, path, size, "physical" if options.physical_midi else "pty",
+                        "midi" if options.midi_output else "audio"], check=True)
+
+
+def hold_take(keyboard, user):
+    for down in (True, False):
+        if user:
+            event = workflow.EVENT.pack(0, 0, 1, workflow.KEY["0"], int(down))
+            event += workflow.EVENT.pack(0, 0, 0, 0, 0)
+        else:
+            event = struct.pack("=IHH", ord("0"), 0, 0 if down else 1)
+        os.write(keyboard.fd, event)
+        time.sleep(.55 if down else .08)
 
 parser = argparse.ArgumentParser()
 parser.add_argument("binary", type=lambda p: str(Path(p).resolve()))
@@ -25,7 +55,15 @@ parser.add_argument("--sparse", action="store_true")
 parser.add_argument("--physical-midi", action="store_true")
 parser.add_argument("--midi-output", action="store_true")
 parser.add_argument("--results", type=Path)
+parser.add_argument("--prepare", type=Path, help="generate a reusable starting project from a desktop build")
+parser.add_argument("--fixture", type=Path, help="use a starting project generated with --prepare")
 options = parser.parse_args()
+if options.prepare:
+    prepare(options.prepare, options)
+    sys.exit(0)
+if options.zero and not options.fixture:
+    parser.error("--zero requires a starting project generated on the workstation with --prepare")
+os.environ.pop("DISPLAY", None)
 
 root = options.results or Path(tempfile.mkdtemp(prefix="zeroacid-track-"))
 root.mkdir(exist_ok=True, parents=True)
@@ -44,37 +82,47 @@ keyboard = workflow.DeviceKeyboard() if user else workflow.DesktopKeyboard(root,
 with keyboard:
     trial = workflow.Trial(root, options.binary, keyboard, user, "" if options.physical_midi else os.ttyname(slave))
     project = root / "data/zeroacid/tracks/ODDTRACK.ztrack"
+    project.parent.mkdir(parents=True, exist_ok=True)
+    if options.fixture:
+        shutil.copyfile(options.fixture, project)
+    else:
+        prepare(project, options)
     if options.midi_output:
+        project.write_bytes(project.read_bytes().replace(b"WORKFLOW:0", os.ttyname(endpoint).encode()))
         config = trial.config.read_text().replace("[external]\n", f"[external]\ndestination={os.ttyname(endpoint)}\n")
         trial.config.write_text(config)
+    if user:
+        for entry in (project, *project.parents):
+            os.chown(entry, user.pw_uid, user.pw_gid)
+            if entry == root:
+                break
+
+    def reopen():
+        trial.keys("ctrl+o", "4", *"oddtrack", "return")
+        trial.wait(lambda: "Tracks Opened ODDTRACK" in trial.log.read_text(), "open track project")
+
+    def save(number=1):
+        trial.keys("ctrl+s")
+        trial.wait(lambda: trial.log.read_text().count("Tracks Saved ODDTRACK") == number, "save track project")
+        return project.read_bytes()
+
     with trial.launch("tracks"):
-        trial.enter()
-        trial.keys("ctrl+o", "g")
-        trial.wait(lambda: trial.log.read_text().count("Tracks Track project ready") == 2, "track workspace")
-        if options.dense or options.sparse or options.physical_midi:
-            trial.keys("ctrl+o", "d" if options.dense else "l" if options.sparse else "i")
-            trial.wait(lambda: trial.log.read_text().count("Tracks Track project ready") == 3, "example preset")
-        trial.keys("ctrl+e", "6", "ctrl+k", "h", "8", "ctrl+e", "ctrl+n", "n", *"break", "return")
-        trial.keys("8", "8", "ctrl+e", "z", "d", "x", "ctrl+e", "ctrl+n", "ctrl+n", "h", "8")
+        reopen()
+        trial.keys("p", "5", *"break", "return", "7", "7", "m")
         if options.dense or options.sparse:
-            trial.keys("2", "ctrl+e", "alt+d", "alt+d", "ctrl+k", "h")
+            trial.keys("2", "a", *(["9"] * 16), "m")
         if options.midi_output:
-            trial.keys("ctrl+e", "ctrl+n", "ctrl+n", "ctrl+n", "m", *"out", "return")
-            trial.keys("f", "f", "8", "f", "f", "8", "8", "ctrl+e", "z", "ctrl+t", "b")
-            trial.wait(lambda: "Groovebox MIDI output opened" in trial.log.read_text(), "v6 MIDI output port")
-        trial.keys("ctrl+t", "a", "ctrl+s", *"oddtrack", "return")
-        trial.wait(lambda: "Tracks Saved ODDTRACK" in trial.log.read_text(), "v6 save")
-        snapshot = project.read_bytes()
+            trial.wait(lambda: "Groovebox MIDI output opened" in trial.log.read_text(), "MIDI output port")
+        snapshot = save()
         assert snapshot.startswith(b"ZEROACID TRACKS 11\n")
         assert b'"Bass 64"' in snapshot and b'"Chords 128"' in snapshot and b'"Drums 15"' in snapshot
-        assert b'"BREAK"' in snapshot or b'"break"' in snapshot
-        assert b"chain 4 2" in snapshot
+        created = re.search(rb'(?im)^pattern (\d+) .* "break"$', snapshot)
+        assert created, "Expected the edited Break pattern"
+        assert b"\nchain 4 2\n" in snapshot and b"\nchain " + created[1] + b" 2\n" in snapshot
         if options.dense or options.sparse:
             assert b"point 21600000 " in snapshot and any(b"point %d " % (step * 24000) in snapshot for step in (256, 512))
-        trial.keys("ctrl+r")
         started = time.monotonic()
-        time.sleep(.7)
-        trial.keys("ctrl+=")
+        trial.keys("ctrl+r")  # From stop in Song mode, record the arrangement and its engine tail.
         if options.midi_output:
             midi = bytearray()
             while not trial.recording_ready():
@@ -85,28 +133,29 @@ with keyboard:
             (root / "track-midi.bin").write_bytes(midi)
             assert 0xfa in midi and 0xfc in midi and midi.count(0xf8) >= 700, len(midi)
             assert bytes((0x90, 48, 95)) in midi and bytes((0x80, 48, 0)) in midi
-            print(f"v6 MIDI: {len(midi)} bytes, {midi.count(0xf8)} clocks, note on/off and start/stop", flush=True)
+            print(f"Song MIDI: {len(midi)} bytes, {midi.count(0xf8)} clocks, note on/off and start/stop", flush=True)
         else:
             trial.wait(trial.recording_ready, "song WAV tail", timeout=24)
         print(f"Song and tail elapsed {time.monotonic() - started:.3f}s", flush=True)
         workflow.profile_rss(trial)
-        trial.keys("ctrl+q", "return")
+        trial.keys("ctrl+q")
     trial.capture(next(trial.wavs.glob("*.wav")))
     with trial.launch("track-reopen"):
-        trial.enter()
-        trial.keys("ctrl+o", "3", *"oddtrack", "return")
-        trial.wait(lambda: "Tracks Opened ODDTRACK" in trial.log.read_text(), "v6 reopen")
-        trial.keys("ctrl+s")
-        trial.wait(lambda: "Tracks Saved ODDTRACK" in trial.log.read_text(), "v6 resave")
-        assert project.read_bytes() == snapshot
+        reopen()
+        assert save() == snapshot
         if not options.dense and not options.sparse and not options.midi_output:
-            trial.keys("ctrl+t", "p", "6", "ctrl+e", "ctrl+n", "a", "ctrl+e", "5", "return", "space")
+            trial.keys("w", "8", "w", "g", "3", "return")
+            hold_take(keyboard, user)
+            trial.keys("escape")
+            assert save(2).split(b"\npart 3 ", 1)[1] == snapshot.split(b"\npart 3 ", 1)[1]
+            hold_take(keyboard, user)
+            trial.keys("return", "space")
             if not options.physical_midi:
                 time.sleep(.25)
                 os.write(master, bytes((0x93, 36, 100, 0x83, 36, 0, 0x90, 55, 90, 0x80, 55, 0)))
             time.sleep(2.2)
-            trial.keys("space", "ctrl+s")
-            trial.wait(lambda: trial.log.read_text().count("Tracks Saved ODDTRACK") == 2, "recorded save")
+            trial.keys("space")
+            save(3)
             drums = project.read_text().split('"Drums 15"\n', 1)[1].split("pattern ", 1)[0]
             assert "note " in drums
             before = snapshot.decode().split('"Drums 15"\n', 1)[1].split("pattern ", 1)[0]
