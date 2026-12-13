@@ -67,7 +67,8 @@ float Lv2Parameter::adjust(float value, int steps) const {
 
 namespace instrument {
 namespace {
-constexpr unsigned sequence_bytes = 32768;
+constexpr unsigned max_sequence_bytes = 262144;
+constexpr unsigned max_sequence_storage = 4 * 1024 * 1024;
 constexpr unsigned max_ports = 1024;
 constexpr unsigned sample_rate = 44100;
 
@@ -163,7 +164,7 @@ private:
         }
 
         const auto count = lilv_plugin_get_num_ports(p);
-        unsigned midi = 0, required_midi = 0;
+        unsigned midi = 0, required_midi = 0, sequences = 0;
         for (unsigned i = 0; i < count; ++i) {
             const auto* port = lilv_plugin_get_port_by_index(p, i);
             if (!port) { d.unavailable = "Missing port index"; break; }
@@ -187,8 +188,11 @@ private:
                 q.time = input && lilv_port_supports_event(p, port, uri(LV2_TIME__Position).get());
                 q.patch = input && lilv_port_supports_event(p, port, uri(LV2_PATCH__Message).get());
                 const float minimum_size = number(value(LV2_RESIZE_PORT__minimumSize).get(), 0);
-                q.minimum_size = unsigned(std::clamp(std::isfinite(minimum_size) ? minimum_size : 0.f, 0.f, float(sequence_bytes + 1)));
-                if (q.minimum_size > sequence_bytes) d.unavailable = "Sequence exceeds host capacity";
+                if (!std::isfinite(minimum_size) || minimum_size > max_sequence_bytes)
+                    d.unavailable = "LV2 sequence port exceeds 256 KiB";
+                else if (minimum_size > 0)
+                    d.sequence_bytes = std::max(d.sequence_bytes, (unsigned(std::ceil(minimum_size)) + 7u) & ~7u);
+                ++sequences;
                 midi += q.midi;
                 required_midi += q.midi && !property(LV2_CORE__connectionOptional);
             } else if (!property(LV2_CORE__connectionOptional)) {
@@ -210,6 +214,8 @@ private:
         d.is_effect = !d.is_instrument && effect_io;
         if (!d.is_instrument && !d.is_effect) return {};
         if (count > max_ports) d.unavailable = "Too many ports";
+        if (sequences > max_sequence_storage / d.sequence_bytes)
+            d.unavailable = "LV2 sequence buffers exceed 4 MiB";
         if (d.is_instrument && (!midi || !supported_outputs) && d.unavailable.empty())
             d.unavailable = "Requires MIDI input and one or two audio outputs";
         return d;
@@ -543,7 +549,7 @@ private:
 }
 
 struct Lv2Instance::Impl {
-    explicit Impl(const Lv2Plugin& info) : info(info) {}
+    explicit Impl(const Lv2Plugin& info) : info(info), sequence(info.sequence_bytes) {}
     ~Impl() {
         if (worker) worker->stop();
         if (active) lilv_instance_deactivate(instance.get());
@@ -567,7 +573,7 @@ struct Lv2Instance::Impl {
     std::bitset<128> held;
     unsigned midi_count = 0, overflow = 0;
     bool midi_lost = false, active = false;
-    int32_t block = PHRASE_BLOCK, sequence = sequence_bytes;
+    int32_t block = PHRASE_BLOCK, sequence;
     float rate = sample_rate;
     LV2_Atom_Forge forge{};
     std::array<LV2_Options_Option, 6> options{};
@@ -638,7 +644,7 @@ struct Lv2Instance::Impl {
                 case Lv2PortType::ControlOut: buffer = &data.control; break;
                 case Lv2PortType::SequenceIn:
                 case Lv2PortType::SequenceOut:
-                    data.sequence.resize(sequence_bytes / sizeof(uint64_t));
+                    data.sequence.resize(sequence / sizeof(uint64_t));
                     buffer = data.sequence.data();
                     break;
                 case Lv2PortType::Optional: break;
@@ -659,7 +665,7 @@ struct Lv2Instance::Impl {
     void fill_sequence(unsigned index, const Lv2Position& time) {
         auto& buf = storage[index].sequence;
         const auto& port = info.ports[index];
-        lv2_atom_forge_set_buffer(&forge, reinterpret_cast<uint8_t*>(buf.data()), sequence_bytes);
+        lv2_atom_forge_set_buffer(&forge, reinterpret_cast<uint8_t*>(buf.data()), sequence);
         LV2_Atom_Forge_Frame seq;
         lv2_atom_forge_sequence_head(&forge, &seq, 0);
         if (port.time) {
@@ -713,7 +719,7 @@ struct Lv2Instance::Impl {
             if (info.ports[i].type == Lv2PortType::SequenceOut) {
                 auto& atom = *reinterpret_cast<LV2_Atom*>(storage[i].sequence.data());
                 atom.type = forge.Chunk;
-                atom.size = sequence_bytes - sizeof(LV2_Atom);
+                atom.size = sequence - sizeof(LV2_Atom);
             }
         }
         midi_count = 0;

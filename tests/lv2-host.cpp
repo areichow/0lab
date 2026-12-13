@@ -67,6 +67,7 @@ static void effects() {
             if (!effect) std::cerr << error << '\n';
             assert(effect && effect->plugin().is_effect && !effect->plugin().is_instrument);
             const bool two = uri == stereo;
+            assert(effect->plugin().sequence_bytes == (two ? 262144u : 32768u));
             assert(effect->plugin().audio_inputs == (two ? 2u : 1u));
             assert(effect->plugin().audio_outputs == (two ? 2u : 1u));
             std::array<float, PHRASE_BLOCK> left, right;

@@ -5,6 +5,7 @@
 @prefix time: <http://lv2plug.in/ns/ext/time#> .
 @prefix urid: <http://lv2plug.in/ns/ext/urid#> .
 @prefix state: <http://lv2plug.in/ns/ext/state#> .
+@prefix rsz: <http://lv2plug.in/ns/ext/resize-port#> .
 
 <urn:zeroacid:test:mono-effect> a lv2:Plugin ;
     doap:name "Mono Effect Fixture" ;
@@ -22,7 +23,7 @@
         [ a lv2:OutputPort, lv2:AudioPort ; lv2:index 2 ; lv2:symbol "out_l" ; lv2:name "Left Out" ],
         [ a lv2:OutputPort, lv2:AudioPort ; lv2:index 3 ; lv2:symbol "out_r" ; lv2:name "Right Out" ],
         [ a lv2:InputPort, atom:AtomPort ; lv2:index 4 ; lv2:symbol "events" ; lv2:name "Time" ;
-            lv2:portProperty lv2:connectionOptional ;
+            lv2:portProperty lv2:connectionOptional ; rsz:minimumSize 262144 ;
             atom:bufferType atom:Sequence ; atom:supports time:Position, midi:MidiEvent ] .
 
 <urn:zeroacid:test:unsupported-effect> a lv2:Plugin ;

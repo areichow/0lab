@@ -21,7 +21,6 @@ enum class Lv2PortType { Optional, AudioIn, AudioOut, ControlIn, ControlOut, Seq
 struct Lv2Port {
     Lv2PortType type = Lv2PortType::Optional;
     std::string symbol;
-    unsigned minimum_size = 0;
     bool midi = false, time = false, patch = false;
 };
 struct Lv2Plugin {
@@ -31,6 +30,7 @@ struct Lv2Plugin {
     std::vector<Lv2Parameter> parameters;
     bool is_instrument = false, is_effect = false;
     unsigned audio_inputs = 0, audio_outputs = 0;
+    unsigned sequence_bytes = 32768;
     bool state = false, worker = false;
     std::string file_property;
 };
