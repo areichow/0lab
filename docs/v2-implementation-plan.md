@@ -843,7 +843,7 @@ Verify each requested behavior with focused regression coverage. Repeat affected
 
 AR4-C covers WP 4.6–4.9 and the subsequent corrective commits. Existing hardware acceptance and profiling requirements remain outstanding until satisfied or explicitly deferred by the owner.
 
-Stop at the cumulative Phase 4 hardware handoff boundary.
+Produce and deploy rev34 according to the work-package packaging and deployment requirements in AGENTS.md. Stop at the cumulative Phase 4 hardware handoff boundary.
 
 **Implementation and desktop verification · 2026-12-13.** Commit `e203c9f` adds undoable SEQ deletion. For an unscoped step, one Backspace clears the focused pitch or drum lane and the enabled automation and CC data after a 250 ms double-tap window. The second tap opens Clear before changing the project. With a range scope active, Backspace opens Clear immediately. Notes and Automation & CC both default to On. Changes to their toggles persist for the app session, even when Esc cancels the project edit. Clear uses the existing pattern mutation, live scheduling and history paths.
 
