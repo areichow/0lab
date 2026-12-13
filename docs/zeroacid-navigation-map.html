@@ -370,7 +370,7 @@
           { label: 'MONO SEQ', dashed: true, note: '16-step Pitch, Octave, Slide & Accent for any mono synth/MIDI/LV2' },
           { label: 'POLY SEQ', dashed: true, note: 'Polyphonic piano roll, micro-timing & chord durations' }
         ],
-        details: 'Supports decoupled ▶Playing vs ED:Editing (edit ED:A2 silently while ▶A1 loops, then launch when ready). 4:MOD toggles POLY SEQ ↔ MONO SEQ; K/B N M edits [PROP]; 7:FLW toggles Follow; Shift enters music.'
+        details: 'Supports decoupled ▶Playing vs ED:Editing (edit ED:A2 silently while ▶A1 loops, then launch when ready). 4:MOD toggles POLY SEQ ↔ MONO SEQ; K/B N M edits [PROP]; 7:FLW toggles Follow; Shift enters music. In SEQ, tap Backspace to clear the focused note/lane and step automation and CC. Tap twice within 250 ms to open the Clear dialog before changing data. F/X selects Notes or Automation & CC, Z/C toggles it, Enter applies and Esc cancels. The toggles are remembered for the session. With a range scope active, Backspace opens the dialog directly. Ctrl+Z undoes a clear.'
       },
       {
         id: 'auto', axis: 'A', keyBadge: 'A', name: 'AUTO', subtitle: 'Parameter & CC Lanes', bootHome: false,
@@ -478,7 +478,7 @@
         { id: '8', base: 'Softkey 5', zone: 'Softkey', cls: '', shift: '8:VEL', alt_syn: 'Mute Trk 8', alt_drm: 'Mute Trk 8', go: '8:FX [R]', go_global: '8:FILE [O]', scope: '8:CLEAR' },
         { id: '9', base: 'Page/Bar ▶', zone: 'Corner R', cls: 'tone-fn', shift: 'Bar ▶', alt_syn: 'Unmute All', alt_drm: 'Unmute All', go: 'Global 4–8', go_global: 'Ribbon 4–8', scope: 'Bar ▶' },
         { id: '0', base: 'REC (●DUB/TAKE)', zone: 'Fixed R', cls: 'tone-rec', shift: '●DUB/TAKE', alt_syn: 'REC ●DUB', alt_drm: 'REC ●DUB', go: 'Trk 0…', go_global: 'Trk 0…', scope: '●DUB' },
-        { id: '⌫', base: 'Clear / Reset', zone: 'Right Edge', cls: '', shift: 'Clear Step', alt_syn: '↺ Snap-Back', alt_drm: '↺ Snap-Back', go: 'Backspace', go_global: 'Backspace', scope: 'Clear Scope' }
+        { id: '⌫', base: 'SEQ Delete Step / Double-tap Options', zone: 'Right Edge', cls: '', shift: 'Clear Step', alt_syn: '↺ Snap-Back', alt_drm: '↺ Snap-Back', go: 'Backspace', go_global: 'Backspace', scope: 'Clear Scope' }
       ],
       [
         { id: 'SYM', base: 'Text Sym', zone: 'Mod Col', cls: '', shift: '—', alt_syn: '—', alt_drm: '—', go: '—', go_global: '—', scope: '—' },

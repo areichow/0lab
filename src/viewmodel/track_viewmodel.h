@@ -45,6 +45,8 @@ private:
     void browser_action(std::string_view, bool);
     void ask(std::string title, std::string target, std::string detail, std::function<void()>);
     void confirm_pattern(model::TrackId, const model::TrackPattern&, model::PatternAction, int value = 0);
+    void delete_seq();
+    void finish_step_delete();
     void dialog_view(TrackView&) const;
     void save(const std::string&, bool);
     void open_file(const std::string&);
@@ -163,6 +165,14 @@ private:
     bool play_latch_ = false, play_controls_ = false, play_meters_ = true;
     bool help_ = false, confirmed_ = false, new_quantized_ = false;
     unsigned take_serial_ = 0;
+    struct StepDelete {
+        model::TrackId track;
+        model::PatternId pattern;
+        model::PatternRange range;
+        std::chrono::steady_clock::time_point deadline;
+    };
+    std::optional<StepDelete> step_delete_;
+    bool clear_notes_ = true, clear_automation_ = true;
     struct Dialog : Confirmation {
         std::optional<model::PatternAction> action;
         std::string scope_label;
@@ -172,6 +182,7 @@ private:
         model::QuantizeOptions quantize;
         uint32_t end = 0;
         int field = 0, unit = 2, grid = 2;
+        bool remember_clear = false;
     } dialog_;
     model::TrackClipboard typed_clipboard_;
     std::string text_clipboard_;

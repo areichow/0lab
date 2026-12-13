@@ -511,6 +511,15 @@ void TrackViewModel::music(int key, bool shifted) {
 }
 
 void TrackViewModel::input(app::InputCommand command) {
+    const bool backspace = command.action == InputAction::Edit && (command.value == '\b' || command.value == 127);
+    if (step_delete_ && !backspace && command.action != InputAction::NoteUp &&
+        command.action != InputAction::System) {
+        if (command.action == InputAction::Panic || command.action == InputAction::Unwind ||
+            command.action == InputAction::Reset) {
+            step_delete_.reset();
+            if (command.action == InputAction::Unwind) return;
+        } else finish_step_delete();
+    }
     const auto body = [this] { return page_ == Screen::TimeDrawer ? time_underlay_ : page_; };
     const auto eng_owner = body() == Screen::Eng ? selected_ : TrackId{};
     const bool was_play = body() == Screen::Play;
@@ -638,7 +647,11 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
                     select_pattern(0, pattern, true);
                 } else if (page_ == Screen::Seq) toggle_step();
                 else action("enter");
-            } else if (key == '\b' || key == 127) action("backspace");
+            } else if (key == '\b' || key == 127) {
+                if (page_ == Screen::Seq && !help_ && !confirming() && ribbon_selection_ < 0) delete_seq();
+                else if (scope_ != Scope::None && page_ != Screen::Seq) scope_edit(key);
+                else action("backspace");
+            }
             else if (key == 'd' && page_ == Screen::Pat) action("j");
             else if (key == 'j' && page_ == Screen::Pat && second_pane_) action("h");
             else if (key == 'd' || key == 'y' || key == 'j') scope_edit(key);
@@ -670,6 +683,66 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
             break;
         default: performance(command); break;
     }
+}
+
+void TrackViewModel::finish_step_delete() {
+    const auto target = *step_delete_;
+    step_delete_.reset();
+    app_.with_polyphonic([&](auto& s) {
+        s.edit_track_pattern(target.track, target.pattern, PatternAction::Clear, status_, target.range);
+    });
+}
+
+void TrackViewModel::delete_seq() {
+    const auto now = std::chrono::steady_clock::now();
+    if (step_delete_ && now >= step_delete_->deadline) finish_step_delete();
+    const auto pending = std::exchange(step_delete_, {});
+    app_.with_polyphonic([&](auto& s) {
+        const auto owner = pending ? pending->track : selected_;
+        const auto* part = s.tracks->find(owner);
+        if (!part) return;
+        const auto* pattern = part->find(pending ? pending->pattern : part->selected);
+        if (!pattern) return;
+        if (s.sample_pending() || s.track_transport.protects(pattern->id)) {
+            status_ = "Pattern busy";
+            return;
+        }
+        const auto first = unsigned(std::clamp(step_, 0, pattern->steps - 1)) * LAB_STEP;
+        PatternRange range;
+        if (pending) range = pending->range;
+        else if (scope_ == Scope::None) {
+            range = {first, first + LAB_STEP};
+            const int slot = lab_track_find(&s.seq.project, owner);
+            const auto& d = s.descriptor(slot);
+            int pitch = cursor_pitch_;
+            if (d.kind == TRACK_DRUM && d.voice_count)
+                pitch = d.voices[std::clamp(lane_, 0, int(d.voice_count) - 1)].note;
+            else if (part->voice == VoiceMode::Mono) {
+                const auto note = std::find_if(pattern->notes.begin(), pattern->notes.end(),
+                    [&](const auto& n) { return range.contains(n); });
+                const bool focused = std::any_of(pattern->notes.begin(), pattern->notes.end(),
+                    [&](const auto& n) { return range.contains(n) && n.pitch == pitch; });
+                if (!focused && note != pattern->notes.end()) pitch = note->pitch;
+            }
+            range.low_pitch = range.high_pitch = pitch;
+        } else {
+            const uint32_t unit = scope_ == Scope::Pattern ? pattern->duration() :
+                scope_ == Scope::Bar ? LAB_BAR : PHRASE_BEAT;
+            const auto start = first / unit * unit;
+            range = range_.end && range_.end <= pattern->duration() ? range_ :
+                PatternRange{start, std::min(start + unit, pattern->duration())};
+        }
+        range.notes = clear_notes_;
+        range.automation = clear_automation_;
+        if (pending || scope_ != Scope::None) {
+            confirm_pattern(owner, *pattern, PatternAction::Clear);
+            dialog_.range = range;
+            dialog_.remember_clear = true;
+            if (range.low_pitch == range.high_pitch)
+                dialog_.title = "Clear " + std::string(pitch_names[range.low_pitch % 12]) +
+                    std::to_string(range.low_pitch / 12 - 1) + " / step automation";
+        } else step_delete_ = StepDelete{owner, pattern->id, range, now + std::chrono::milliseconds(250)};
+    });
 }
 
 void TrackViewModel::scope_edit(int key) {

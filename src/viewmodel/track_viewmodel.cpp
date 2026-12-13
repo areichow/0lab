@@ -127,6 +127,10 @@ void TrackViewModel::confirm_key(std::string_view key) {
         if (!delta) return;
         if (d.field == 0) d.range.notes = !d.range.notes;
         if (d.field == 1) d.range.automation = !d.range.automation;
+        if (d.remember_clear) {
+            clear_notes_ = d.range.notes;
+            clear_automation_ = d.range.automation;
+        }
         constexpr int units[] = {LAB_BAR, PHRASE_BEAT, LAB_STEP / 2};
         if (d.field == 2) d.range.first = std::clamp<int>(int(d.range.first) + delta * units[d.unit], 0, d.range.end - LAB_STEP / 2);
         if (d.field == 3) d.range.end = std::clamp<int>(int(d.range.end) + delta * units[d.unit], d.range.first + LAB_STEP / 2, d.end);
@@ -165,7 +169,7 @@ void TrackViewModel::dialog_view(TrackView& v) const {
         modal.fields[1] = std::string("Automation & CC ") + (d.range.automation ? "On" : "Off");
         modal.fields[2] = "Start " + musical_position(d.range.first) + " inclusive";
         modal.fields[3] = "End   " + musical_position(d.range.end) + " exclusive";
-        app_.with_polyphonic([&](auto& s) {
+        app_.inspect_polyphonic([&](const auto& s) {
             const auto* part = s.tracks->find(d.track);
             if (const auto* pattern = part ? part->find(d.pattern) : nullptr) {
                 const auto count = pattern_counts(*pattern, d.range);
@@ -728,13 +732,6 @@ void TrackViewModel::action(std::string_view key, bool shift) {
                     if (candidate.paste_bar(step_ / 16, clipboard_) &&
                         candidate.notes.size() <= p.content_room() + pattern.notes.size()) { pattern = std::move(candidate); refresh_pattern(); dirty(); }
                     else status_ = "Paste exceeds note capacity";
-                } else if (key == "backspace") {
-                    const unsigned first = unsigned(step_) * LAB_STEP;
-                    const auto count = pattern_counts(pattern, {first, first + LAB_STEP, true, false});
-                    if (count.notes && destructive("Clear step", pattern.name + " step " + std::to_string(step_ + 1),
-                        std::to_string(count.notes) + " notes removed"))
-                        s.edit_track_pattern(selected_, pattern.id, PatternAction::Clear, status_,
-                                             {first, first + LAB_STEP, true, false});
                 } else if (key == "rotate_back" || key == "rotate_forward") {
                     pattern.rotate(key == "rotate_back" ? -1 : 1); refresh_pattern(); dirty();
                 }
@@ -1125,6 +1122,8 @@ void TrackViewModel::release_all() {
 }
 
 void TrackViewModel::refresh() {
+    if (step_delete_ && std::chrono::steady_clock::now() >= step_delete_->deadline)
+        finish_step_delete();
     app_.with_polyphonic([&](auto& s) {
         if (!s.tracks) return;
         if (take_serial_ != s.take_serial) {

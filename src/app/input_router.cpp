@@ -437,7 +437,7 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
         if (!event.repeat) emit(InputAction::ScopeEdit, "ydm\b"[key - '5']);
         return;
     }
-    if (steer == InputAction::ScopeEdit && index("fzxcdyj\b\177knbm4ohaqr12", key) >= 0) {
+    if (steer == InputAction::ScopeEdit && index("fzxcdyjknbm4ohaqr12", key) >= 0) {
         if (!event.repeat || index("fzxcknbmr", key) >= 0)
             emit(InputAction::ScopeEdit, key == 'q' ? '4' : key == 'r' ? 'm' : key);
         return;
