@@ -843,8 +843,9 @@ bool PolyphonicSession::replace_plugin(int t, const std::string& uri, bool disca
             error = descriptor && descriptor->is_instrument ? descriptor->unavailable : "LV2 instrument not installed";
             return false;
         }
-        if (change_track_type(t, ENGINE_MIDI, discard, uri)) return true;
-        error = "Assignment failed. Shift+Enter discards incompatible edits.";
+        error.clear();
+        if (change_track_type(t, ENGINE_MIDI, discard, uri, -1, &error)) return true;
+        if (error.empty()) error = "Could not assign LV2 instrument";
         return false;
     }
     if (tracks->parts[t].engine.plugin_uri == uri) {
@@ -1287,9 +1288,10 @@ bool PolyphonicSession::install(const LabProject& settings) {
 }
 
 bool PolyphonicSession::install_tracks(const LabProject& settings, TrackProject project, bool reuse, int required_plugin,
-                                       bool restore_state) {
+                                       bool restore_state, std::string* plugin_error) {
     if (sample_pending() && reuse) return false;
-    auto prepared = prepare_tracks(settings, std::move(project), reuse ? this : nullptr, required_plugin, restore_state);
+    auto prepared = prepare_tracks(settings, std::move(project), reuse ? this : nullptr, required_plugin, restore_state,
+        plugin_error);
     return prepared && install_tracks(settings, *prepared);
 }
 
@@ -1299,7 +1301,7 @@ std::unique_ptr<PolyphonicSession::PreparedTracks> PolyphonicSession::prepare_tr
 }
 
 std::unique_ptr<PolyphonicSession::PreparedTracks> PolyphonicSession::prepare_tracks(const LabProject& settings,
-    TrackProject project, const PolyphonicSession* previous, int required_plugin, bool restore_state) {
+    TrackProject project, const PolyphonicSession* previous, int required_plugin, bool restore_state, std::string* plugin_error) {
     if (!project.valid(settings)) return {};
     auto prepared = std::make_unique<PreparedTracks>();
     for (int t = 0; t < LAB_TRACKS; ++t) {
@@ -1326,7 +1328,10 @@ std::unique_ptr<PolyphonicSession::PreparedTracks> PolyphonicSession::prepare_tr
         prepared->plugins[t] = prepare_plugin(part);
         if (!prepared->plugins[t].instance) {
             const auto* descriptor = instrument::lv2_plugin(part.engine.plugin_uri);
-            if (t == required_plugin || (restore_state && descriptor && descriptor->unavailable.empty())) return {};
+            if (t == required_plugin || (restore_state && descriptor && descriptor->unavailable.empty())) {
+                if (plugin_error) *plugin_error = std::move(prepared->plugins[t].error);
+                return {};
+            }
         }
     }
     project.prepare();
@@ -1423,7 +1428,8 @@ bool PolyphonicSession::set_voice_mode(TrackId id, VoiceMode mode) {
     return true;
 }
 
-bool PolyphonicSession::change_track_type(int slot, EngineId engine, bool discard, const std::string& uri, int patch) {
+bool PolyphonicSession::change_track_type(int slot, EngineId engine, bool discard, const std::string& uri, int patch,
+    std::string* plugin_error) {
     const auto* descriptor = instrument_descriptor(engine);
     if (!tracks || playing() || track_transport.pending_take() || track_transport.taking() || sample_pending() || !descriptor ||
         slot < 0 || slot >= LAB_TRACKS || !seq.project.tracks[slot].id) return false;
@@ -1479,8 +1485,11 @@ bool PolyphonicSession::change_track_type(int slot, EngineId engine, bool discar
             pattern.notes.erase(std::remove_if(pattern.notes.begin(), pattern.notes.end(),
                 [&](auto n) { return instrument_voice(descriptor, n.pitch) < 0; }), pattern.notes.end());
         }
-    } else if (!changed.assign(t.id, {uri.empty() ? track_type(t) : TrackType::Plugin, uri}, discard)) return false;
-    return install_tracks(*settings, std::move(changed), true, uri.empty() ? -1 : slot);
+    } else if (!changed.assign(t.id, {uri.empty() ? track_type(t) : TrackType::Plugin, uri}, discard)) {
+        if (plugin_error && !discard) *plugin_error = "Shift+Enter discards incompatible edits";
+        return false;
+    }
+    return install_tracks(*settings, std::move(changed), true, uri.empty() ? -1 : slot, false, plugin_error);
 }
 
 bool PolyphonicSession::start_entry(int entry) {

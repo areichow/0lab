@@ -610,6 +610,13 @@ static void routing() {
     PolyphonicSession session(make_amy());
     assert(session.prepare() && session.install_tracks(settings, track_project_blank(settings)));
     assert(session.add_plugin("urn:zeroacid:test:mono-effect", error) < 0);
+    const auto owner = session.seq.project.tracks[0].id;
+    const auto engine = session.seq.project.tracks[0].engine;
+    const auto revision = session.seq.revision;
+    assert(owner && !session.replace_plugin(0, "urn:zeroacid:test:broken-instrument", true, error));
+    assert(error == "Could not instantiate Broken Instrument Fixture");
+    assert(session.seq.project.tracks[0].id == owner && session.seq.project.tracks[0].engine == engine);
+    assert(session.seq.revision == revision && session.tracks->parts[0].engine.plugin_uri.empty());
     const int slot = session.add_plugin("urn:zeroacid:test:instrument", error);
     assert(slot >= 0);
     FxSlotConfig effect;

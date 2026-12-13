@@ -3,6 +3,9 @@
 #include "../model/polyphonic/musical_time.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <iterator>
 
 namespace instrument {
@@ -54,7 +57,6 @@ float Lv2Parameter::adjust(float value, int steps) const {
 #include <atomic>
 #include <bitset>
 #include <chrono>
-#include <cstring>
 #include <fstream>
 #include <mutex>
 #include <thread>
@@ -67,8 +69,9 @@ float Lv2Parameter::adjust(float value, int steps) const {
 
 namespace instrument {
 namespace {
-constexpr unsigned max_sequence_bytes = 262144;
-constexpr unsigned max_sequence_storage = 4 * 1024 * 1024;
+constexpr unsigned default_sequence_bytes = 32 * 1024;
+constexpr unsigned max_sequence_storage = 64 * 1024 * 1024;
+constexpr unsigned max_live_sequence_storage = 96 * 1024 * 1024;
 constexpr unsigned max_ports = 1024;
 constexpr unsigned sample_rate = 44100;
 
@@ -91,7 +94,7 @@ float number(const LilvNode* n, float fallback) {
 }
 class World {
 public:
-    World() : world(lilv_world_new(), lilv_world_free) {
+    World(const char* bundle, const char* selected) : world(lilv_world_new(), lilv_world_free) {
         if (!world) return;
         auto no = Node(lilv_new_bool(world.get(), false), lilv_node_free);
         lilv_world_set_option(world.get(), LILV_OPTION_DYN_MANIFEST, no.get());
@@ -100,7 +103,15 @@ public:
             auto expanded = Node(lilv_new_string(world.get(), (std::string(path) + ":/usr/lib/lv2").c_str()), lilv_node_free);
             lilv_world_set_option(world.get(), LILV_OPTION_LV2_PATH, expanded.get());
         }
-        lilv_world_load_all(world.get());
+        if (bundle) lilv_world_load_bundle(world.get(), uri(bundle).get());
+        else lilv_world_load_all(world.get());
+        if (selected) {
+            if (const auto* plugin = find(selected)) {
+                auto d = describe(plugin);
+                if (!d.uri.empty()) catalog.push_back(std::move(d));
+            }
+            return;
+        }
         const auto* plugins = lilv_world_get_all_plugins(world.get());
         LILV_FOREACH(plugins, i, plugins) {
             const auto* p = lilv_plugins_get(plugins, i);
@@ -115,6 +126,10 @@ public:
         if (!world) return nullptr;
         auto key = uri(id.c_str());
         return lilv_plugins_get_by_uri(lilv_world_get_all_plugins(world.get()), key.get());
+    }
+    std::string bundle_uri(const std::string& id) const {
+        const auto* plugin = find(id);
+        return plugin ? name(lilv_plugin_get_bundle_uri(plugin)) : "";
     }
     std::unique_ptr<LilvWorld, decltype(&lilv_world_free)> world;
     std::vector<Lv2Plugin> catalog;
@@ -164,7 +179,8 @@ private:
         }
 
         const auto count = lilv_plugin_get_num_ports(p);
-        unsigned midi = 0, required_midi = 0, sequences = 0;
+        unsigned midi = 0, required_midi = 0;
+        uint64_t sequence_storage = 0;
         for (unsigned i = 0; i < count; ++i) {
             const auto* port = lilv_plugin_get_port_by_index(p, i);
             if (!port) { d.unavailable = "Missing port index"; break; }
@@ -187,12 +203,17 @@ private:
                 q.midi = input && lilv_port_supports_event(p, port, uri(LV2_MIDI__MidiEvent).get());
                 q.time = input && lilv_port_supports_event(p, port, uri(LV2_TIME__Position).get());
                 q.patch = input && lilv_port_supports_event(p, port, uri(LV2_PATCH__Message).get());
-                const float minimum_size = number(value(LV2_RESIZE_PORT__minimumSize).get(), 0);
-                if (!std::isfinite(minimum_size) || minimum_size > max_sequence_bytes)
-                    d.unavailable = "LV2 sequence port exceeds 256 KiB";
-                else if (minimum_size > 0)
-                    d.sequence_bytes = std::max(d.sequence_bytes, (unsigned(std::ceil(minimum_size)) + 7u) & ~7u);
-                ++sequences;
+                const auto minimum = value(LV2_RESIZE_PORT__minimumSize);
+                const double minimum_size = minimum && (lilv_node_is_int(minimum.get()) || lilv_node_is_float(minimum.get())) ?
+                    std::strtod(lilv_node_as_string(minimum.get()), nullptr) : 0;
+                if (!std::isfinite(minimum_size) || minimum_size > max_sequence_storage)
+                    d.unavailable = "LV2 sequence port exceeds 64 MiB";
+                else if (minimum_size < 0)
+                    d.unavailable = "Invalid LV2 sequence port size";
+                else {
+                    q.sequence_bytes = std::max(default_sequence_bytes, (unsigned(std::ceil(minimum_size)) + 7u) & ~7u);
+                    sequence_storage += q.sequence_bytes;
+                }
                 midi += q.midi;
                 required_midi += q.midi && !property(LV2_CORE__connectionOptional);
             } else if (!property(LV2_CORE__connectionOptional)) {
@@ -214,8 +235,9 @@ private:
         d.is_effect = !d.is_instrument && effect_io;
         if (!d.is_instrument && !d.is_effect) return {};
         if (count > max_ports) d.unavailable = "Too many ports";
-        if (sequences > max_sequence_storage / d.sequence_bytes)
-            d.unavailable = "LV2 sequence buffers exceed 4 MiB";
+        if (sequence_storage > max_sequence_storage)
+            d.unavailable = "LV2 sequence buffers exceed 64 MiB per plug-in";
+        else d.sequence_storage = unsigned(sequence_storage);
         if (d.is_instrument && (!midi || !supported_outputs) && d.unavailable.empty())
             d.unavailable = "Requires MIDI input and one or two audio outputs";
         return d;
@@ -269,7 +291,10 @@ private:
         return d;
     }
 };
-World& world() { static World catalog; return catalog; }
+World& world(const char* bundle = nullptr, const char* selected = nullptr) {
+    static World catalog(bundle, selected);
+    return catalog;
+}
 
 bool probe_enabled = false;
 bool probe(const std::string& uri, std::string& error) {
@@ -277,8 +302,9 @@ bool probe(const std::string& uri, std::string& error) {
     static std::vector<std::string> verified;
     if (std::find(verified.begin(), verified.end(), uri) != verified.end()) return true;
     constexpr auto exe = "/proc/self/exe";
+    const auto bundle = world().bundle_uri(uri);
     char* args[] = {const_cast<char*>(exe), const_cast<char*>("--lv2-probe"),
-                    const_cast<char*>(uri.c_str()), nullptr};
+                    const_cast<char*>(uri.c_str()), const_cast<char*>(bundle.c_str()), nullptr};
     pid_t child = 0;
     if (posix_spawn(&child, exe, nullptr, nullptr, args, environ)) {
         error = "Could not start LV2 load probe";
@@ -479,6 +505,25 @@ bool exchange_state(const std::filesystem::path& path, Lv2State& state, bool wri
     return bool(fd);
 }
 
+class SequenceReservation {
+public:
+    bool acquire(unsigned bytes) {
+        auto used = live_.load(std::memory_order_relaxed);
+        while (bytes <= max_live_sequence_storage - used) {
+            if (live_.compare_exchange_weak(used, used + bytes, std::memory_order_relaxed)) {
+                bytes_ = bytes;
+                return true;
+            }
+        }
+        return false;
+    }
+    ~SequenceReservation() { live_.fetch_sub(bytes_, std::memory_order_relaxed); }
+
+private:
+    inline static std::atomic<unsigned> live_{0};
+    unsigned bytes_ = 0;
+};
+
 class Isolated {
 public:
     PluginRequest command;
@@ -503,9 +548,10 @@ public:
             if (!result) {
                 constexpr auto exe = "/proc/self/exe";
                 const auto fd_arg = std::to_string(child_fd);
+                const auto bundle = world().bundle_uri(uri);
                 char* args[] = {const_cast<char*>(exe), const_cast<char*>("--lv2-isolated"),
                     const_cast<char*>(uri.c_str()), const_cast<char*>(fd_arg.c_str()),
-                    const_cast<char*>(directory.c_str()), nullptr};
+                    const_cast<char*>(directory.c_str()), const_cast<char*>(bundle.c_str()), nullptr};
                 result = posix_spawn(&child_, exe, &actions, nullptr, args, environ);
             }
             posix_spawn_file_actions_destroy(&actions);
@@ -549,7 +595,7 @@ private:
 }
 
 struct Lv2Instance::Impl {
-    explicit Impl(const Lv2Plugin& info) : info(info), sequence(info.sequence_bytes) {}
+    explicit Impl(const Lv2Plugin& info) : info(info) {}
     ~Impl() {
         if (worker) worker->stop();
         if (active) lilv_instance_deactivate(instance.get());
@@ -564,6 +610,8 @@ struct Lv2Instance::Impl {
         std::vector<uint64_t> sequence;
     };
     const Lv2Plugin& info;
+    // The parent also reserves the storage owned by each isolated DSP process.
+    SequenceReservation sequence_reservation;
     std::unique_ptr<Isolated> isolated;
     std::unique_ptr<LilvInstance, decltype(&lilv_instance_free)> instance{nullptr, lilv_instance_free};
     std::unique_ptr<Worker> worker;
@@ -573,7 +621,7 @@ struct Lv2Instance::Impl {
     std::bitset<128> held;
     unsigned midi_count = 0, overflow = 0;
     bool midi_lost = false, active = false;
-    int32_t block = PHRASE_BLOCK, sequence;
+    int32_t block = PHRASE_BLOCK, sequence = default_sequence_bytes;
     float rate = sample_rate;
     LV2_Atom_Forge forge{};
     std::array<LV2_Options_Option, 6> options{};
@@ -605,6 +653,9 @@ struct Lv2Instance::Impl {
         patch_value_id = ids.id(LV2_PATCH__value);
         if (!info.file_property.empty()) sample_id = ids.id(info.file_property.c_str());
 
+        // sequenceSize lets the plug-in size buffers for copying incoming events.
+        for (const auto& port : info.ports)
+            if (port.type == Lv2PortType::SequenceIn) sequence = std::max(sequence, int32_t(port.sequence_bytes));
         for (unsigned i = 0; i < 5; ++i) {
             options[i] = {LV2_OPTIONS_INSTANCE, 0, ids.id(option_keys[i]), sizeof(int32_t),
                 i == 4 ? forge.Float : forge.Int, i == 4 ? static_cast<const void*>(&rate) :
@@ -644,7 +695,7 @@ struct Lv2Instance::Impl {
                 case Lv2PortType::ControlOut: buffer = &data.control; break;
                 case Lv2PortType::SequenceIn:
                 case Lv2PortType::SequenceOut:
-                    data.sequence.resize(sequence / sizeof(uint64_t));
+                    data.sequence.resize(info.ports[i].sequence_bytes / sizeof(uint64_t));
                     buffer = data.sequence.data();
                     break;
                 case Lv2PortType::Optional: break;
@@ -665,7 +716,7 @@ struct Lv2Instance::Impl {
     void fill_sequence(unsigned index, const Lv2Position& time) {
         auto& buf = storage[index].sequence;
         const auto& port = info.ports[index];
-        lv2_atom_forge_set_buffer(&forge, reinterpret_cast<uint8_t*>(buf.data()), sequence);
+        lv2_atom_forge_set_buffer(&forge, reinterpret_cast<uint8_t*>(buf.data()), port.sequence_bytes);
         LV2_Atom_Forge_Frame seq;
         lv2_atom_forge_sequence_head(&forge, &seq, 0);
         if (port.time) {
@@ -719,7 +770,7 @@ struct Lv2Instance::Impl {
             if (info.ports[i].type == Lv2PortType::SequenceOut) {
                 auto& atom = *reinterpret_cast<LV2_Atom*>(storage[i].sequence.data());
                 atom.type = forge.Chunk;
-                atom.size = sequence - sizeof(LV2_Atom);
+                atom.size = info.ports[i].sequence_bytes - sizeof(LV2_Atom);
             }
         }
         midi_count = 0;
@@ -1030,12 +1081,15 @@ bool Lv2Instance::restore(const Lv2State& input, std::string& error) {
     }
 }
 
-int run_lv2_isolated(const char* uri, int socket, const char* directory) {
+static int run_lv2_isolated(const char* uri, int socket, const char* directory) {
     std::string error;
     auto plugin = make_lv2(uri, error);
     PluginRequest request;
     PluginReply reply;
-    if (!plugin) return 1;
+    if (!plugin) {
+        std::fprintf(stderr, "Isolated LV2 plug-in: %s\n", error.c_str());
+        return 1;
+    }
     const auto count = plugin->plugin().parameters.size();
     // Generate the initial table before accepting notes from the song.
     for (int i = 0; i < 32; ++i) {
@@ -1100,6 +1154,10 @@ std::unique_ptr<Lv2Instance> make_lv2(const std::string& uri, std::string& error
         // a native plugin window. Keep that application off the display.
         if (!std::getenv("QT_QPA_PLATFORM")) setenv("QT_QPA_PLATFORM", "offscreen", 0);
         auto impl = std::make_unique<Lv2Instance::Impl>(*info);
+        if (!impl->sequence_reservation.acquire(info->sequence_storage)) {
+            error = "LV2 sequence memory budget full";
+            return nullptr;
+        }
         // padthv1 1.3.1 uses a process-global wavetable scheduler and
         // releasing one instance can invalidate another instance's work.
         if (isolate || (probe_enabled && uri == "http://padthv1.sourceforge.net/lv2")) {
@@ -1132,7 +1190,7 @@ bool Lv2Instance::restore(const Lv2State&, std::string&) { return false; }
 bool Lv2Instance::sample(const std::filesystem::path&, std::string&) { return false; }
 unsigned Lv2Instance::overflows() const { return 0; }
 bool Lv2Instance::failed() const { return true; }
-int run_lv2_isolated(const char*, int, const char*) { return 1; }
+static int run_lv2_isolated(const char*, int, const char*) { return 1; }
 void enable_lv2_probe() {}
 const std::vector<Lv2Plugin>& lv2_catalog() { static const std::vector<Lv2Plugin> empty; return empty; }
 const Lv2Plugin* lv2_plugin(const std::string&) { return nullptr; }
@@ -1144,6 +1202,22 @@ std::unique_ptr<Lv2Instance> make_lv2(const std::string&, std::string& error, bo
 #endif
 
 namespace instrument {
+int run_lv2_helper(int argc, char** argv) {
+    const bool probe = (argc == 3 || argc == 4) && std::strcmp(argv[1], "--lv2-probe") == 0;
+    const bool isolated = (argc == 5 || argc == 6) && std::strcmp(argv[1], "--lv2-isolated") == 0;
+    if (!probe && !isolated) return -1;
+#if ZEROACID_LV2
+    const auto* bundle = argc == (probe ? 4 : 6) ? argv[argc - 1] : nullptr;
+    // Helpers initialize their own Lilv world before calling make_lv2.
+    world(bundle, argv[2]);
+#endif
+    if (isolated) return run_lv2_isolated(argv[2], std::atoi(argv[3]), argv[4]);
+    std::string error;
+    if (make_lv2(argv[2], error)) return 0;
+    std::fprintf(stderr, "LV2 load probe: %s\n", error.c_str());
+    return 1;
+}
+
 const std::vector<Lv2Plugin>& lv2_instruments() {
     static const auto list = [] {
         std::vector<Lv2Plugin> plugins;

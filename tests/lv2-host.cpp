@@ -60,6 +60,11 @@ static void effects() {
     constexpr auto unsupported = "urn:zeroacid:test:unsupported-effect";
     const auto* description = lv2_plugin(unsupported);
     assert(description && description->is_effect && !description->unavailable.empty());
+    std::string limit_error;
+    assert(!make_lv2("urn:zeroacid:test:oversized-port", limit_error));
+    assert(limit_error == "LV2 sequence port exceeds 64 MiB");
+    assert(!make_lv2("urn:zeroacid:test:oversized-total", limit_error));
+    assert(limit_error == "LV2 sequence buffers exceed 64 MiB per plug-in");
     for (bool isolate : {false, true}) {
         for (const auto* uri : {mono, stereo}) {
             std::string error;
@@ -67,16 +72,18 @@ static void effects() {
             if (!effect) std::cerr << error << '\n';
             assert(effect && effect->plugin().is_effect && !effect->plugin().is_instrument);
             const bool two = uri == stereo;
-            assert(effect->plugin().sequence_bytes == (two ? 262144u : 32768u));
+            assert(effect->plugin().sequence_storage == (two ? 262144u + 2100232u + 32768u : 0u));
             assert(effect->plugin().audio_inputs == (two ? 2u : 1u));
             assert(effect->plugin().audio_outputs == (two ? 2u : 1u));
             std::array<float, PHRASE_BLOCK> left, right;
-            left.fill(.75f);
-            right.fill(.25f);
-            effect->run_effect(left.data(), right.data(), {0, 0, 128, true});
-            for (unsigned i = 0; i < left.size(); ++i) {
-                assert(left[i] == (two ? 1.5f : .25f));
-                assert(right[i] == (two ? (i ? -.5f : 0.f) : .25f));
+            for (int block = 0; block < 2; ++block) {
+                left.fill(.75f);
+                right.fill(.25f);
+                effect->run_effect(left.data(), right.data(), {0, 0, 128, true});
+                for (unsigned i = 0; i < left.size(); ++i) {
+                    assert(left[i] == (two ? 1.5f : .25f));
+                    assert(right[i] == (two ? (i ? -.5f : 0.f) : .25f));
+                }
             }
             assert(!effect->overflows());
         }
@@ -106,12 +113,7 @@ static void effects() {
 }
 
 int main(int argc, char** argv) {
-    if (argc == 5 && std::strcmp(argv[1], "--lv2-isolated") == 0)
-        return run_lv2_isolated(argv[2], std::atoi(argv[3]), argv[4]);
-    if (argc == 3 && std::strcmp(argv[1], "--lv2-probe") == 0) {
-        std::string error;
-        return make_lv2(argv[2], error) ? 0 : 1;
-    }
+    if (const int result = run_lv2_helper(argc, argv); result >= 0) return result;
     enable_lv2_probe();
     if (argc == 2 && std::strcmp(argv[1], "--effects") == 0) {
         effects();

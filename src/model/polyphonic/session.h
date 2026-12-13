@@ -68,7 +68,8 @@ public:
     }
     bool playing() const { return tracks ? track_transport.playing() : seq.playing; }
     bool install(const LabProject&);
-    bool install_tracks(const LabProject&, TrackProject, bool reuse = false, int required_plugin = -1, bool restore_state = false);
+    bool install_tracks(const LabProject&, TrackProject, bool reuse = false, int required_plugin = -1,
+        bool restore_state = false, std::string* plugin_error = nullptr);
     class PreparedTracks;
     static std::unique_ptr<PreparedTracks> prepare_tracks(const LabProject&, TrackProject);
     bool install_tracks(const LabProject&, PreparedTracks&);
@@ -154,7 +155,8 @@ public:
     bool start_track_at(int slot, PatternId, int step);
     void toggle_transport();
     bool song_ready() const;
-    bool change_track_type(int slot, EngineId, bool discard, const std::string& uri = {}, int patch = -1);
+    bool change_track_type(int slot, EngineId, bool discard, const std::string& uri = {}, int patch = -1,
+        std::string* plugin_error = nullptr);
     bool rename_track(TrackId, const std::string&);
     bool move_track(TrackId, int delta);
     bool set_voice_mode(TrackId, VoiceMode);
@@ -260,7 +262,7 @@ private:
     };
     static PluginSlot prepare_plugin(TrackPart&);
     static std::unique_ptr<PreparedTracks> prepare_tracks(const LabProject&, TrackProject,
-        const PolyphonicSession* previous, int required_plugin, bool restore_state);
+        const PolyphonicSession* previous, int required_plugin, bool restore_state, std::string* plugin_error = nullptr);
     bool install_settings(const LabProject&);
     struct WritePoint { int slot; PatternId pattern; uint32_t tick; int index; float value; };
     struct EngineWrite { WritePoint point; uint64_t origin; };

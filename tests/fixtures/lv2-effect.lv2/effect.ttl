@@ -24,7 +24,28 @@
         [ a lv2:OutputPort, lv2:AudioPort ; lv2:index 3 ; lv2:symbol "out_r" ; lv2:name "Right Out" ],
         [ a lv2:InputPort, atom:AtomPort ; lv2:index 4 ; lv2:symbol "events" ; lv2:name "Time" ;
             lv2:portProperty lv2:connectionOptional ; rsz:minimumSize 262144 ;
-            atom:bufferType atom:Sequence ; atom:supports time:Position, midi:MidiEvent ] .
+            atom:bufferType atom:Sequence ; atom:supports time:Position, midi:MidiEvent ],
+        [ a lv2:OutputPort, atom:AtomPort ; lv2:index 5 ; lv2:symbol "notify" ; lv2:name "Notifications" ;
+            rsz:minimumSize 2100225 ; atom:bufferType atom:Sequence ],
+        [ a lv2:OutputPort, atom:AtomPort ; lv2:index 6 ; lv2:symbol "events_out" ; lv2:name "Events Out" ;
+            atom:bufferType atom:Sequence ] .
+
+<urn:zeroacid:test:oversized-port> a lv2:Plugin ;
+    doap:name "Oversized Sequence Port Fixture" ;
+    lv2:port <#audio_in>, <#audio_out>,
+        [ a lv2:OutputPort, atom:AtomPort ; lv2:index 2 ; lv2:symbol "large" ; lv2:name "Large" ;
+            rsz:minimumSize 67108865 ; atom:bufferType atom:Sequence ] .
+
+<urn:zeroacid:test:oversized-total> a lv2:Plugin ;
+    doap:name "Oversized Sequence Total Fixture" ;
+    lv2:port <#audio_in>, <#audio_out>,
+        [ a lv2:OutputPort, atom:AtomPort ; lv2:index 2 ; lv2:symbol "first" ; lv2:name "First" ;
+            rsz:minimumSize 50331648 ; atom:bufferType atom:Sequence ],
+        [ a lv2:OutputPort, atom:AtomPort ; lv2:index 3 ; lv2:symbol "second" ; lv2:name "Second" ;
+            rsz:minimumSize 33554432 ; atom:bufferType atom:Sequence ] .
+
+<#audio_in> a lv2:InputPort, lv2:AudioPort ; lv2:index 0 ; lv2:symbol "in" ; lv2:name "In" .
+<#audio_out> a lv2:OutputPort, lv2:AudioPort ; lv2:index 1 ; lv2:symbol "out" ; lv2:name "Out" .
 
 <urn:zeroacid:test:unsupported-effect> a lv2:Plugin ;
     doap:name "Unsupported Effect Fixture" ;
@@ -35,7 +56,11 @@
 
 <urn:zeroacid:test:instrument> a lv2:InstrumentPlugin ;
     doap:name "Instrument Fixture" ;
-    lv2:port
-        [ a lv2:InputPort, atom:AtomPort ; lv2:index 0 ; lv2:symbol "events" ; lv2:name "MIDI" ;
-            atom:bufferType atom:Sequence ; atom:supports midi:MidiEvent ] ,
-        [ a lv2:OutputPort, lv2:AudioPort ; lv2:index 1 ; lv2:symbol "out" ; lv2:name "Out" ] .
+    lv2:port <#midi_in>, <#audio_out> .
+
+<urn:zeroacid:test:broken-instrument> a lv2:InstrumentPlugin ;
+    doap:name "Broken Instrument Fixture" ;
+    lv2:port <#midi_in>, <#audio_out> .
+
+<#midi_in> a lv2:InputPort, atom:AtomPort ; lv2:index 0 ; lv2:symbol "events" ; lv2:name "MIDI" ;
+    atom:bufferType atom:Sequence ; atom:supports midi:MidiEvent .

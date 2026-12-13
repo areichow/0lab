@@ -15,6 +15,7 @@ typedef struct {
     const float *left, *right;
     float *out_left, *out_right;
     const LV2_Atom_Sequence *events;
+    LV2_Atom *notify, *events_out;
     LV2_URID position, state_key, state_type;
     _Atomic int32_t blocks;
     int stereo;
@@ -59,6 +60,8 @@ static void connect(LV2_Handle handle, uint32_t port, void *buffer)
             case 2: fx->out_left = buffer; break;
             case 3: fx->out_right = buffer; break;
             case 4: fx->events = buffer; break;
+            case 5: fx->notify = buffer; break;
+            case 6: fx->events_out = buffer; break;
         }
     } else if (port == 0) fx->left = buffer;
     else if (port == 1) fx->out_left = buffer;
@@ -73,6 +76,12 @@ static void render_effect(LV2_Handle handle, uint32_t size)
         const LV2_Atom_Event *event = (const LV2_Atom_Event *)(&fx->events->body + 1);
         const LV2_Atom_Object *object = (const LV2_Atom_Object *)&event->body;
         if (object->body.otype == fx->position) scale = 2.f;
+    }
+    if (fx->stereo) {
+        if (!fx->notify || fx->notify->size + sizeof(LV2_Atom) != 2100232 ||
+            !fx->events_out || fx->events_out->size + sizeof(LV2_Atom) != 32768) scale = 0;
+        if (fx->notify) fx->notify->size = 0;
+        if (fx->events_out) fx->events_out->size = 0;
     }
     for (uint32_t i = 0; i < size; ++i) {
         fx->out_left[i] = scale * fx->left[i];

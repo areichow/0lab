@@ -22,6 +22,7 @@ struct Lv2Port {
     Lv2PortType type = Lv2PortType::Optional;
     std::string symbol;
     bool midi = false, time = false, patch = false;
+    unsigned sequence_bytes = 0;
 };
 struct Lv2Plugin {
     std::string uri, name, classification, unavailable;
@@ -30,7 +31,7 @@ struct Lv2Plugin {
     std::vector<Lv2Parameter> parameters;
     bool is_instrument = false, is_effect = false;
     unsigned audio_inputs = 0, audio_outputs = 0;
-    unsigned sequence_bytes = 32768;
+    unsigned sequence_storage = 0;
     bool state = false, worker = false;
     std::string file_property;
 };
@@ -94,7 +95,7 @@ private:
 };
 
 void enable_lv2_probe();
-int run_lv2_isolated(const char* uri, int socket, const char* directory);
+int run_lv2_helper(int argc, char** argv);
 const std::vector<Lv2Plugin>& lv2_catalog();
 const std::vector<Lv2Plugin>& lv2_instruments();
 const std::vector<Lv2Plugin>& lv2_effects();
