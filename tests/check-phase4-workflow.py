@@ -11,6 +11,7 @@ from pathlib import Path
 import pty
 import re
 import runpy
+import shutil
 import struct
 import tempfile
 import time
@@ -281,10 +282,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", nargs="?", type=lambda path: str(Path(path).resolve()))
     parser.add_argument("--results", type=Path)
-    parser.add_argument("--fixture", type=Path, help="write a disposable mixed project and exit")
+    fixtures = parser.add_mutually_exclusive_group()
+    fixtures.add_argument("--fixture", type=Path, help="write a disposable mixed project and exit")
+    fixtures.add_argument("--owner-fixtures", type=Path, help="write the four owner projects and sample in a new directory")
     parser.add_argument("--fixture-version", type=int, choices=(9, 10), default=10)
     parser.add_argument("--midi-port", default="-", help="destination saved in the generated fixture")
     args = parser.parse_args()
+    if args.owner_fixtures:
+        root = args.owner_fixtures
+        root.mkdir()
+        ROUTING["old_project"](root / "MIDI.ztrack")
+        runpy.run_path(str(TESTS / "check-time-workflow.py"))["timing_project"](root / "TIME.ztrack")
+        mixed_project(root / "INTEGRATED.ztrack", args.midi_port)
+        mixed_project(root / "MATCHED.ztrack", args.midi_port, version=9)
+        shutil.copyfile(TESTS.parent / "docs/audio/filter-sweep.wav", root / "SAMPLE.wav")
+        return
     if args.fixture:
         mixed_project(args.fixture, args.midi_port, args.fixture_version)
         return
