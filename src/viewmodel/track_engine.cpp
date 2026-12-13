@@ -163,15 +163,15 @@ void TrackViewModel::adjust_engine_control(PolyphonicSession& s, int slot, int i
     const bool coarse = key == 'k' || key == 'n';
     const int direction = key == 'k' || key == 'm' ? 1 : -1;
     const auto base = s.control_base(slot, index);
-    const bool recording = s.track_transport.recording_points(slot) && s.control_available(slot, index, true);
+    const bool recording = s.recording_control(slot, index);
     const auto start = s.writing() || recording ? s.control_value(slot, index) : base;
     const auto value = s.engine_control_adjust(slot, index, start, direction, coarse);
     if (value != start) {
-        if (!s.set_control(slot, index, value)) {
+        if (!s.set_control(slot, index, value, true)) {
             engine_notice_ = s.writing() && !s.playing() ? "PLAY TO WRITE" : "EDIT BLOCKED";
             return;
         }
-        auto label = "Adjust " + s.control_name(slot, index);
+        auto label = std::string(recording ? "Record " : "Adjust ") + s.control_name(slot, index);
         auto gesture = "eng/" + std::to_string(selected_) + "/" + std::to_string(index);
         if (native_engine(s, slot) && !s.writing() && !recording)
             s.history.describe_native_base(selected_, {index}, std::move(label), std::move(gesture));
@@ -279,7 +279,7 @@ void TrackViewModel::native_picker_action(int key) {
 }
 
 void TrackViewModel::native_picker_view(TrackView& v) {
-    app_.with_polyphonic([&](auto& s) {
+    app_.inspect_polyphonic([&](const auto& s) {
         const int slot = lab_track_find(&s.seq.project, native_picker_track_);
         if (slot < 0 || (!native_engine(s, slot) && !s.is_plugin(slot))) return;
         const auto& track = s.seq.project.tracks[slot];

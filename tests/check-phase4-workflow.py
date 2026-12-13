@@ -228,18 +228,22 @@ def exercise(trial, source, destination, port):
         shot("external-routing-playing")
         keys("l", "0")
         ROUTING["read_midi"](destination)
-        keys("s", "0", "escape", "space")
+        keys("s")
+        os.write(source, bytes((0x93, 67, 100, 0x83, 67, 0)))
+        time.sleep(.2)
+        keys("0", "escape", "w")
         wire = midi_for(.3)
         assert bytes((0x93, 50, 95)) in wire and bytes((0x83, 50, 0)) in wire, wire.hex()
         final = save()
         assert block(final, 1) == block(bound, 1), "Capture changed the inactive Bass edit or playing pattern"
         assert re.search(rb"(?m)^note \d+ \d+ 50 95$", block(final, 3)), block(final, 3)
-        keys("ctrl+z")
+        assert re.search(rb"(?m)^note \d+ \d+ 67 100$", block(final, 3)), block(final, 3)
+        keys("ctrl+z", "ctrl+z")
         assert block(save(), 3) == block(bound, 3)
-        keys("ctrl+y")
+        keys("ctrl+y", "ctrl+y")
         assert save() == final
 
-        keys("space", "ctrl+r")
+        keys("w", "ctrl+r")
         time.sleep(2.3)
         keys("ctrl+r", "space")
         trial.wait(trial.recording_ready, "finalized 44.1 kHz WAV")
@@ -324,8 +328,8 @@ def main():
             trial.config.write_text(config.replace("[external]\n", f"[external]\ndestination={port}\n"))
             saved.append(exercise(trial, source, destination, port).replace(port.encode(), b"MIDI_PORT"))
     # A human-timed DUB differs in placement. All other saved rows match by palette.
-    assert re.sub(rb"(?m)^note \d+ \d+ 50 95$", b"DUB", saved[0]) == re.sub(
-        rb"(?m)^note \d+ \d+ 50 95$", b"DUB", saved[1]
+    assert re.sub(rb"(?m)^note \d+ \d+ (50 95|67 100)$", b"DUB", saved[0]) == re.sub(
+        rb"(?m)^note \d+ \d+ (50 95|67 100)$", b"DUB", saved[1]
     )
     print(f"Phase 4 mixed project, MIDI, audio, performance history and reload in both palettes: {results}")
 

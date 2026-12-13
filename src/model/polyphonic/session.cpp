@@ -507,6 +507,7 @@ bool PolyphonicSession::overridden(int track, int index) const {
 }
 
 void PolyphonicSession::clear_live() {
+    last_engine_write_.reset();
     for (auto& row : live_) row.fill(-1);
     for (auto& row : track_overrides_) row.set.reset();
     for (auto& state : parameters_) state.step = -2;
@@ -522,11 +523,7 @@ void PolyphonicSession::prepare_realtime() {
     // Called under the host lock on UI/IO workers, never from render(). New
     // tracks/patterns must be ready before that lock publishes the edit.
     if (tracks) {
-        for (unsigned i = 0; i < track_write_count_; ++i) {
-            const auto point = track_writes_[i];
-            update_player_point(point.slot, point.pattern, point.tick, point.index, point.value);
-        }
-        track_write_count_ = 0;
+        if (dub_note_count_ || track_write_count_) publish_overdub();
         track_transport.commit_take(*tracks);
         if (track_transport.take_published()) {
             history.describe("Recorded take");
@@ -1127,17 +1124,57 @@ bool PolyphonicSession::pattern_control(int t, PatternId id, int step, int index
     return true;
 }
 
-void PolyphonicSession::update_player_point(int t, PatternId id, uint32_t tick, int index, float value) {
-    auto* pattern = tracks->parts[t].find(id);
-    if (!pattern || track_transport.pending_take() ||
-        (!tracks->content_room() && std::none_of(pattern->points.begin(), pattern->points.end(), [&](auto p) {
-            return p.tick == tick && p.parameter == index;
-        })) || !pattern->point_at(tick, index, value)) {
-        parameter_status_ = "Automation point could not be stored";
-        return;
+void PolyphonicSession::publish_overdub() {
+    std::array<std::pair<TrackPattern*, int>, 512> changed{};
+    unsigned count = 0;
+    auto room = tracks->content_room();
+    const auto mark = [&](TrackPattern* pattern, int slot) {
+        const auto end = changed.begin() + count;
+        if (std::none_of(changed.begin(), end, [pattern](const auto& entry) { return entry.first == pattern; })) {
+            *end = {pattern, slot};
+            ++count;
+        }
+    };
+    bool overdubbed = false;
+    for (unsigned i = 0; i < dub_note_count_; ++i) {
+        const auto& captured = dub_notes_[i];
+        auto* pattern = tracks->parts[captured.slot].find(captured.pattern);
+        if (!pattern || pattern->notes.size() == track_notes_max || !room) {
+            parameter_status_ = "Overdub note could not be stored";
+            continue;
+        }
+        pattern->notes.push_back(captured.note);
+        --room;
+        mark(pattern, captured.slot);
+        overdubbed = true;
     }
-    ++seq.revision;
-    if (track_transport.cursor(t).active == id) track_transport.refresh(*tracks, seq.project, t, false);
+    for (unsigned i = 0; i < track_write_count_; ++i) {
+        const auto& point = track_writes_[i];
+        auto* pattern = tracks->parts[point.slot].find(point.pattern);
+        if (!pattern || track_transport.pending_take() ||
+            (!room && std::none_of(pattern->points.begin(), pattern->points.end(), [&](auto p) {
+                return p.tick == point.tick && p.parameter == point.index;
+            }))) {
+            parameter_status_ = "Automation point could not be stored";
+            continue;
+        }
+        const auto previous = pattern->points.size();
+        if (!pattern->edit_point(point.tick, point.index, point.value)) {
+            parameter_status_ = "Automation point could not be stored";
+            continue;
+        }
+        room -= pattern->points.size() - previous;
+        mark(pattern, point.slot);
+    }
+    dub_note_count_ = track_write_count_ = 0;
+    for (unsigned i = 0; i < count; ++i) {
+        const auto [pattern, slot] = changed[i];
+        pattern->prepare();
+        if (track_transport.cursor(slot).active == pattern->id)
+            track_transport.refresh(*tracks, seq.project, slot, false);
+    }
+    if (overdubbed) history.describe("Overdub note");
+    if (count) ++seq.revision;
 }
 void PolyphonicSession::refresh_performance_controls(int track) {
     track_overrides_[track].set.reset();
@@ -1145,28 +1182,72 @@ void PolyphonicSession::refresh_performance_controls(int track) {
     parameters_[track].step = -2;
 }
 
-bool PolyphonicSession::set_control(int t, int index, float value) {
+bool PolyphonicSession::dubbing(int slot) const {
+    if (!dub_ || !playing() || sample_pending() || track_transport.taking() || track_transport.pending_take())
+        return false;
+    const auto& part = tracks->parts[slot];
+    return part.owner == encoder_track_ && track_transport.cursor(slot).active == part.selected;
+}
+
+bool PolyphonicSession::recording_control(int slot, int index) const {
+    return control_available(slot, index, true) && (track_transport.recording_points(slot) || dubbing(slot));
+}
+
+void PolyphonicSession::record_dub_note(int slot, int pitch, int velocity) {
+    if (!velocity || pitch < 0 || pitch > 127 || !dubbing(slot) || dub_note_count_ == dub_notes_.size()) return;
+    const auto& cursor = track_transport.cursor(slot);
+    const auto tick = track_transport.capture_tick(slot);
+    const auto duration = seq.project.tracks[slot].kind == TRACK_DRUM ? 1u : dub_length_;
+    dub_notes_[dub_note_count_++] = {slot, cursor.active,
+        {tick, std::min(duration, cursor.pattern->duration() - tick), uint8_t(pitch), uint8_t(velocity)}};
+}
+
+bool PolyphonicSession::set_control(int t, int index, float value, bool engine_gesture) {
     if (sample_pending() || !control_available(t, index) || !std::isfinite(value)) return false;
     if (!tracks) return set_parameter(t, index, int(value));
     auto& cursor = track_transport.cursor(t);
     const int address = control_address(t, index);
     const auto* plugin = plugin_parameter(t, index);
     value = plugin ? plugin->clamp(value) : control_adjust(t, index, value, 0);
-    if (control_available(t, index, true) && track_transport.record_point(t, address, value)) {
-        cursor.automation[address] = value;
-        cursor.has_automation.set(address);
-        cursor.automation_dirty = true;
-        return true;
+    const bool take = track_transport.recording_points(t) && control_available(t, index, true);
+    const bool dub = engine_gesture && dubbing(t) && control_available(t, index, true);
+    if (engine_gesture && track_transport.protects(tracks->parts[t].selected) && !take) {
+        parameter_status_ = "Wait for TAKE capture";
+        return false;
     }
-    if (write_automation_) {
+    if (take || dub || write_automation_) {
         if (!playing() || !cursor.pattern) { parameter_status_ = "Play before writing"; return false; }
         if (!control_available(t, index, true)) { parameter_status_ = "Control cannot be automated"; return false; }
         if (control_value(t, index) == value) return true;
-        if (track_write_count_ == track_writes_.size() || track_transport.pending_take()) {
+        if (!take && (track_write_count_ == track_writes_.size() || track_transport.pending_take())) {
             parameter_status_ = "Automation write queue unavailable";
             return false;
         }
-        track_writes_[track_write_count_++] = {t, cursor.active, track_transport.capture_tick(t), address, value};
+        const auto tick = track_transport.recording_tick(t);
+        const auto store = [&](uint32_t at, float sample) {
+            if (take) track_transport.record_point(t, address, sample, at);
+            else track_writes_[track_write_count_++] = {t, cursor.active, at, address, sample};
+        };
+        const bool continuous = plugin ? !(plugin->integer || plugin->toggle || plugin->enumeration) :
+            address < track_fx_base && !descriptor(t).parameters[index].choices;
+        if (engine_gesture && (take || dub) && continuous) {
+            if (const auto& previous = last_engine_write_; previous && previous->origin == cursor.origin &&
+                previous->point.slot == t && previous->point.pattern == cursor.active &&
+                previous->point.index == address && previous->point.tick < tick) {
+                const auto distance = tick - previous->point.tick;
+                const auto stride = unsigned(PHRASE_BEAT / 32);
+                const auto intermediate = (distance - 1) / stride;
+                if (distance <= PHRASE_BEAT && (take || track_write_count_ + intermediate < track_writes_.size())) {
+                    for (unsigned offset = stride; offset < distance; offset += stride) {
+                        const auto sample = previous->point.value +
+                            (value - previous->point.value) * (float(offset) / distance);
+                        store(previous->point.tick + offset, plugin ? sample : std::round(sample));
+                    }
+                }
+            }
+            last_engine_write_ = EngineWrite{{t, cursor.active, tick, address, value}, cursor.origin};
+        }
+        store(tick, value);
         cursor.automation[address] = value;
         cursor.has_automation.set(address);
         cursor.automation_dirty = true;
@@ -1432,7 +1513,13 @@ bool PolyphonicSession::song_ready() const {
 
 void PolyphonicSession::toggle_transport() {
     if (!tracks) { lab_transport(&seq); return; }
-    if (!playing()) { start_entry(0); return; }
+    if (!playing()) {
+        // Space can explicitly restart a finished arrangement while its audio tail drains.
+        seq.song_finished = false;
+        tail_end_ = 0;
+        start_entry(0);
+        return;
+    }
     track_transport.stop(*tracks);
     seq.playing = false;
     seq.entry = -1;
@@ -1464,7 +1551,8 @@ int PolyphonicSession::add_track(EngineId engine, const char* name, int source) 
 }
 
 void PolyphonicSession::panic() {
-    dub_click_ = false;
+    dub_ = false;
+    dub_note_count_ = 0;
     click_left_ = 0;
     if (tracks) {
         track_transport.stop(*tracks);
@@ -1641,6 +1729,7 @@ void PolyphonicSession::track_midi_byte(uint8_t byte, uint32_t excluded_tracks) 
                 }
             }
             track_transport.live(*tracks, t, TrackTransport::Midi, pitch, velocity, monitor, mirror);
+            record_dub_note(t, pitch, velocity);
         } else if (kind == 0xb0 && message.first == 64) {
             track_transport.pedal(*tracks, t, message.second >= 64);
         } else if (kind == 0xb0 && message.first >= 120 && message.first <= 123) {
@@ -1667,8 +1756,11 @@ void PolyphonicSession::consume() {
                 case Event::KeyboardLost: track_transport.release(*tracks, TrackTransport::Keyboard); break;
                 case Event::Key: {
                     const int slot = lab_track_find(&seq.project, event.track);
-                    if (slot >= 0) track_transport.live(*tracks, slot, TrackTransport::Keyboard, event.pitch, event.value,
-                                                       true, true, event.key_slot);
+                    if (slot >= 0) {
+                        track_transport.live(*tracks, slot, TrackTransport::Keyboard, event.pitch, event.value,
+                                             true, true, event.key_slot);
+                        record_dub_note(slot, event.pitch, event.value);
+                    }
                     break;
                 }
             }
@@ -2006,7 +2098,7 @@ void PolyphonicSession::midi_clock() {
 
 void PolyphonicSession::mix_metronome() {
     if (!tracks || !playing() || metronome_ == MetronomeMode::Off ||
-        (metronome_ == MetronomeMode::Record && !dub_click_ && !track_transport.taking())) {
+        (metronome_ == MetronomeMode::Record && !dub_ && !track_transport.taking())) {
         click_left_ = 0;
         return;
     }

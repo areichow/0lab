@@ -227,7 +227,7 @@ void TrackViewModel::install(LabProject& settings, TrackProject p, std::string n
     page_ = Screen::Seq;
     previous_screen_ = Screen::Tracks;
     overdub_ = second_pane_ = false;
-    app_.with_polyphonic([](auto& s) { s.set_dub_click(false); });
+    app_.with_polyphonic([this](auto& s) { s.set_dub(false); s.set_dub_length(length_); });
     pattern_bank_ = cc_lane_ = ribbon_selection_ = -1;
     performance_snapshot_.reset();
     mute_gestures_ = {};
@@ -701,7 +701,10 @@ void TrackViewModel::action(std::string_view key, bool shift) {
                 if (key == "3" || key == "4") { octave_ = lab_clamp(octave_ + (key == "3" ? -1 : 1), 0, 8); return; }
                 if (key == "f") { field_ = (field_ + 1) % 2; return; }
                 if (delta) {
-                    if (field_) length_ = lab_clamp(length_ + delta * LAB_STEP / 4, LAB_STEP / 4, LAB_BAR);
+                    if (field_) {
+                        length_ = lab_clamp(length_ + delta * LAB_STEP / 4, LAB_STEP / 4, LAB_BAR);
+                        s.set_dub_length(length_);
+                    }
                     else velocity_ = lab_clamp(velocity_ + delta * 4, 1, 127);
                     return;
                 }
@@ -1074,28 +1077,19 @@ void TrackViewModel::note(int token, int key_index) {
             *h = {token, pitch, key_index, selected_, play, true};
             s.keys_for_track(selected_, pitch, velocity, key_slot);
         }
-        if ((body != Screen::Seq && !live_dub) || s.sample_pending() || s.track_transport.protects(pattern.id)) return;
+        if (live_dub || body != Screen::Seq || s.sample_pending() || s.track_transport.protects(pattern.id)) return;
         if (!s.tracks->content_room()) { status_ = "Project content capacity reached"; return; }
         cursor_pitch_ = pitch;
         if (d.kind == TRACK_DRUM) lane_ = key.lane();
         const int duration = d.kind == TRACK_DRUM ? 1 : length_;
-        s.history.describe(live_dub ? "Overdub note" : "Edit notes");
-        if (live_dub) {
-            const auto start = s.track_transport.capture_tick(slot);
-            if (pattern.notes.size() >= track_notes_max) return;
-            pattern.notes.push_back({start, std::min(uint32_t(duration), pattern.duration() - start),
-                                     uint8_t(pitch), uint8_t(velocity)});
-            pattern.prepare();
-            s.track_transport.refresh(*s.tracks, s.seq.project, slot, false);
-        } else if (!pattern.toggle(step_, pitch, velocity, duration)) {
+        if (!pattern.toggle(step_, pitch, velocity, duration)) {
             status_ = "Note capacity reached";
             return;
         }
+        s.history.describe("Edit notes");
         ++s.seq.revision;
-        if (!live_dub) {
-            if (transport && active) s.track_transport.refresh(*s.tracks, s.seq.project, slot);
-            if (!chord_stack_) step_ = std::min(step_ + 1, pattern.steps - 1);
-        }
+        if (transport && active) s.track_transport.refresh(*s.tracks, s.seq.project, slot);
+        if (!chord_stack_) step_ = std::min(step_ + 1, pattern.steps - 1);
     });
 }
 void TrackViewModel::release_key(PolyphonicSession& session, int key_slot) {
@@ -1128,6 +1122,32 @@ void TrackViewModel::release_all() {
     held_ = {};
     play_latch_ = false;
     app_.with_polyphonic([](auto& s) { s.release_keyboard(); });
+}
+
+void TrackViewModel::refresh() {
+    app_.with_polyphonic([&](auto& s) {
+        if (!s.tracks) return;
+        if (take_serial_ != s.take_serial) {
+            take_serial_ = s.take_serial;
+            status_ = "Recorded take";
+        }
+        const auto body = page_ == Screen::TimeDrawer ? time_underlay_ : page_;
+        if (body != Screen::Seq && body != Screen::Auto) return;
+        const auto& settings = s.seq.project;
+        const int selected = lab_track_find(&settings, selected_);
+        const int slot = selected < 0 ? settings.order[0] : selected;
+        const auto& part = s.tracks->parts[slot];
+        const auto& pattern = *part.find(part.selected);
+        const auto& cursor = s.track_transport.cursor(slot);
+        if (follow_ && cursor.active == pattern.id && cursor.step >= 0) step_ = cursor.step;
+        step_ = std::clamp(step_, 0, pattern.steps - 1);
+        const int controls = s.control_count(slot);
+        if (body == Screen::Auto && cc_lane_ < 0 && controls) {
+            parameter_ = std::clamp(parameter_, 0, controls - 1);
+            for (int i = 0; i < controls && !s.control_available(slot, parameter_, true); ++i)
+                parameter_ = (parameter_ + 1) % controls;
+        }
+    });
 }
 
 TrackView TrackViewModel::snapshot() {
@@ -1178,12 +1198,8 @@ TrackView TrackViewModel::snapshot() {
         v.rows[6] = eng_picker ? "Enter select   Bksp engines   Space play/stop" : "Enter select   Esc returns";
         return v;
     }
-    app_.with_polyphonic([&](auto& s) {
+    app_.inspect_polyphonic([&](const auto& s) {
         if (!s.tracks) return;
-        if (take_serial_ != s.take_serial) {
-            take_serial_ = s.take_serial;
-            status_ = v.status = "Recorded take";
-        }
         const auto& p = *s.tracks;
         const auto& settings = s.seq.project;
         const int chosen = lab_track_find(&settings, selected_);
@@ -1213,8 +1229,6 @@ TrackView TrackViewModel::snapshot() {
         v.context = std::to_string(pattern.steps) + "st" + (pattern.steps % 16 ? " ODD" : "") +
             (pattern.quantized ? " Q16" : " FREE");
         if (v.screen == Screen::Auto || v.screen == Screen::Seq) {
-            if (follow_ && cursor.active == pattern.id && cursor.step >= 0) step_ = cursor.step;
-            step_ = std::clamp(step_, 0, pattern.steps - 1);
             v.pager = "B" + std::to_string(step_ / 16 + 1) + "/" + std::to_string((pattern.steps + 15) / 16);
         }
         if (v.screen == Screen::RouteFx) {

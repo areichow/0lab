@@ -62,6 +62,12 @@ bool TrackPattern::point(int step, int parameter, std::optional<float> value) {
 }
 
 bool TrackPattern::point_at(uint32_t tick, int parameter, std::optional<float> value) {
+    if (!edit_point(tick, parameter, value)) return false;
+    prepare();
+    return true;
+}
+
+bool TrackPattern::edit_point(uint32_t tick, int parameter, std::optional<float> value) {
     if (tick >= duration() || parameter < 0 || parameter >= track_parameters_max || (value && !std::isfinite(*value))) return false;
     const auto back = std::find_if(points.rbegin(), points.rend(), [&](auto p) {
         return p.tick == tick && p.parameter == parameter;
@@ -74,7 +80,6 @@ bool TrackPattern::point_at(uint32_t tick, int parameter, std::optional<float> v
         if (!value || points.size() == track_points_max) return false;
         points.push_back({tick, uint16_t(parameter), *value});
     }
-    prepare();
     return true;
 }
 

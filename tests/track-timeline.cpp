@@ -133,6 +133,8 @@ int main(int argc, char** argv) {
             auto& part = project.parts[0];
             auto& pattern = *part.find(part.selected);
             assert(pattern.resize(64, false));
+            pattern.notes.push_back({0, LAB_STEP, 42, 90});
+            pattern.prepare();
             std::vector<Hit> played;
             TrackTransport transport(&played, output);
             if (running) {
@@ -145,12 +147,20 @@ int main(int argc, char** argv) {
             if (bars) {
                 transport.advance(project, timing, first_tick - 1);
                 assert(transport.counting_in());
+                if (!running) {
+                    assert(transport.cursor(0).step == -1);
+                    assert(played.empty());
+                }
                 transport.live(project, 0, TrackTransport::Keyboard, 60, 90);
                 transport.live(project, 0, TrackTransport::Keyboard, 60, 0);
             }
             transport.advance(project, timing, first_tick);
             assert(!transport.counting_in() && transport.cursor(0).origin == first_tick);
+            if (!running) assert(played.empty());
             transport.live(project, 0, TrackTransport::Keyboard, 64, 100);
+            const auto* preview = transport.captured_notes(0, pattern.id);
+            assert(preview && preview->size() == 1 && preview->front().pitch == 64);
+            assert(pattern.notes.size() == 1 && pattern.notes.front().pitch == 42);
             transport.advance(project, timing, first_tick + LAB_STEP);
             transport.live(project, 0, TrackTransport::Keyboard, 64, 0);
             transport.advance(project, timing, first_tick + pattern.duration());
@@ -197,9 +207,10 @@ int main(int argc, char** argv) {
         transport.live(project, 0, TrackTransport::Keyboard, 64, 90);
         transport.live(project, 0, TrackTransport::Keyboard, 64, 0);
         transport.advance(project, timing, 2 * LAB_BAR);
-        assert(transport.pending_take() && !transport.commit_take(project));
-        transport.advance(project, timing, 3 * LAB_BAR);
+        assert(transport.pending_take() && transport.commit_take(project));
+        transport.advance(project, timing, 2 * LAB_BAR + LAB_STEP);
         assert(transport.take_published());
+        assert(std::find(played.begin(), played.end(), Hit{LAB_ATTACK, 0, 64, 90}) != played.end());
         assert(part.find(part.selected)->notes.size() == 1);
         assert(part.find(part.selected)->notes.front().pitch == 64);
     }
@@ -442,12 +453,11 @@ int main(int argc, char** argv) {
     assert(transport.arm(p, 2, drums.id) && transport.start(p, settings, 0));
     transport.advance(p, settings, LAB_STEP);
     transport.live(p, 2, TrackTransport::Midi, 42, 97, false);
+    assert(!transport.commit_take(p)); // Prepare the staged replacement while capture runs.
     transport.advance(p, settings, phrase_warp(15 * LAB_STEP, settings.swing));
-    assert(transport.pending_take() && !transport.commit_take(p));
-    assert(drums.notes.front().pitch == 36 && transport.cursor(0).chain == 0);
-    transport.advance(p, settings, 30 * LAB_STEP);
     assert(transport.playing() && transport.take_published() && !transport.pending_take());
     assert(drums.notes.size() == 1 && drums.notes.front().pitch == 42);
+    transport.advance(p, settings, 30 * LAB_STEP);
     assert(transport.cursor(0).origin == 0 && transport.cursor(0).chain == 0);
     transport.advance(p, settings, 64 * LAB_STEP);
     assert(transport.cursor(0).chain == 1);

@@ -38,6 +38,8 @@ public:
     bool is_playing() { return pattern_.is_playing(); }
     template <typename Action>
     void with_polyphonic(Action action) { pattern_.with_polyphonic(action); }
+    template <typename Action>
+    void inspect_polyphonic(Action action) { pattern_.inspect_polyphonic(action); }
     void toggle_playback();
     bool start_polyphonic_entry(int entry);
     void set_playing(bool playing);

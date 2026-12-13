@@ -211,7 +211,7 @@ bool TrackViewModel::routing_input(app::InputCommand command) {
     return handled;
 }
 
-void TrackViewModel::routing_view(TrackView& v, PolyphonicSession& s, int slot) const {
+void TrackViewModel::routing_view(TrackView& v, const PolyphonicSession& s, int slot) const {
     auto& route = v.routing;
     route.visible = true;
     route.notice = routing_notice_;

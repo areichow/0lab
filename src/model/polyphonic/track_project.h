@@ -77,6 +77,7 @@ struct TrackPattern {
     bool toggle(int step, int pitch, int velocity, int duration);
     bool point(int step, int parameter, std::optional<float> value);
     bool point_at(uint32_t tick, int parameter, std::optional<float> value);
+    bool edit_point(uint32_t tick, int parameter, std::optional<float> value);
     bool paste_bar(int bar, const std::vector<TrackNote>&);
     void rotate(int steps);
 };

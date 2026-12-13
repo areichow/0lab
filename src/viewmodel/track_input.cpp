@@ -48,7 +48,7 @@ void TrackViewModel::show(Screen screen) {
 
 SeqViewMode TrackViewModel::seq_view_mode() {
     auto mode = SeqViewMode::Poly;
-    app_.with_polyphonic([&](auto& s) {
+    app_.inspect_polyphonic([&](const auto& s) {
         const auto* part = s.tracks ? s.tracks->find(selected_) : nullptr;
         if (part) mode = part->engine.type == TrackType::Drums ? SeqViewMode::Drum :
             part->voice == VoiceMode::Mono ? SeqViewMode::Mono : SeqViewMode::Poly;
@@ -227,6 +227,7 @@ void TrackViewModel::property(int key) {
         switch (prop_target_) {
             case PropTarget::Gate:
                 length_ = std::clamp(int(note->duration) + amount, 1, int(pattern.duration() - note->start));
+                s.set_dub_length(length_);
                 note->duration = length_;
                 break;
             case PropTarget::Velocity:
@@ -253,6 +254,7 @@ void TrackViewModel::property(int key) {
                 else if (delta < 0)
                     note->duration = std::min(note->duration, first + LAB_STEP - note->start);
                 length_ = note->duration;
+                s.set_dub_length(length_);
                 break;
             }
             case PropTarget::Accent:
@@ -522,17 +524,16 @@ void TrackViewModel::input(app::InputCommand command) {
 }
 
 void TrackViewModel::dispatch_input(app::InputCommand command) {
+    if (command.action == InputAction::Transport) {
+        app_.toggle_playback();
+        return;
+    }
     if (command.action == InputAction::Project && (command.value == 'z' || command.value == 'y')) {
         if (!performance_history(command.value == 'y')) action(command.value == 'y' ? "redo" : "undo");
         return;
     }
     if (fx_input(command)) return;
-    if (command.action == InputAction::Transport && page_ == Screen::Eng && !confirming() &&
-        (browser_ == Browser::Assign || browser_ == Browser::NativeEngine || browser_ == Browser::NativeVoice)) {
-        app_.toggle_playback();
-        return;
-    }
-    if (browsing() && (command.action == InputAction::Project || command.action == InputAction::Transport)) return;
+    if (browsing() && command.action == InputAction::Project) return;
     if (routing_input(command) || native_eng_input(command)) return;
     const int key = command.value;
     const char ch = static_cast<char>(key);
@@ -611,10 +612,9 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
             else if (page_ == Screen::Play) play_controls_ = !play_controls_;
             else if (page_ != Screen::RouteFx) second_pane_ = !second_pane_;
             break;
-        case InputAction::Transport: action("play"); break;
         case InputAction::Dub:
             overdub_ = !overdub_;
-            app_.with_polyphonic([this](auto& s) { s.set_dub_click(overdub_); });
+            app_.with_polyphonic([this](auto& s) { s.set_dub(overdub_); s.set_dub_length(length_); });
             status_ = overdub_ ? "DUB armed" : "DUB off";
             break;
         case InputAction::Take: action("take"); break;

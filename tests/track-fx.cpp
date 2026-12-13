@@ -404,7 +404,7 @@ static void metronome_pcm() {
         PolyphonicSession session(make_amy());
         assert(session.prepare() && session.install_tracks(settings, std::move(project)));
         session.set_metronome(mode);
-        session.set_dub_click(dub);
+        session.set_dub(dub);
         if (count_in_bars) assert(session.track_transport.arm(*session.tracks, 0,
             session.tracks->parts[0].selected, count_in_bars * LAB_BAR));
         assert(session.start_entry(0));
@@ -429,6 +429,68 @@ static void metronome_pcm() {
         }
     }
     assert(on[28] != on[2 * (22050 + 14)]); // Accented downbeat.
+}
+
+static void live_capture_history() {
+    using namespace model;
+    LabProject settings{};
+    lab_project_init(&settings);
+    settings.midi = 1;
+    auto project = track_project_blank(settings);
+    const int track = settings.order[0];
+    PolyphonicSession session(make_amy());
+    assert(session.prepare() && session.install_tracks(settings, std::move(project)));
+    const auto id = session.tracks->parts[track].selected;
+    const auto owner = session.tracks->parts[track].owner;
+    const auto pattern = [&]() -> const TrackPattern& { return *session.tracks->parts[track].find(id); };
+    session.select_encoder_track(track);
+    session.set_dub(true);
+    session.history.reset(session, true);
+    assert(session.start_entry(0));
+    std::array<int16_t, 2 * PHRASE_BLOCK> samples{};
+    const auto step = [&]() {
+        session.render(samples.data(), PHRASE_BLOCK, 2);
+        session.prepare_realtime();
+    };
+    session.keys_for_track(owner, 60, 98, 0);
+    const auto channel = settings.tracks[track].channel - 1;
+    const uint8_t note[] = {uint8_t(0x90 | channel), 65, 101};
+    session.midi(note, sizeof note);
+    step();
+    assert(pattern().notes.size() == 2);
+    assert(pattern().notes[0].pitch == 60 && pattern().notes[1].pitch == 65);
+    const auto pos = session.track_transport.position();
+    std::string message;
+    assert(session.history.restore(session, false, message));
+    assert(pattern().notes.empty() && session.playing() && session.track_transport.position() == pos);
+    assert(session.history.restore(session, true, message) && pattern().notes.size() == 2);
+    assert(session.set_control(track, AMY_PARAM_CUTOFF, 50, true));
+    for (int i = 0; i < 16; ++i) step();
+    assert(session.set_control(track, AMY_PARAM_CUTOFF, 70, true));
+    session.prepare_realtime();
+    assert(pattern().points.size() > 2);
+    assert(pattern().points.front().value == 50 && pattern().points.back().value == 70);
+    assert(session.tracks->valid(session.seq.project));
+    for (size_t i = 1; i < pattern().points.size(); ++i)
+        assert(pattern().points[i - 1].value <= pattern().points[i].value);
+}
+
+static void restart_finished_transport() {
+    using namespace model;
+    LabProject settings{};
+    lab_project_init(&settings);
+    auto project = track_project_blank(settings);
+    project.song = true;
+    project.loop = false;
+    project.sections.push_back({"Once", 1, 1, {}});
+    PolyphonicSession session(make_amy());
+    assert(session.prepare() && session.install_tracks(settings, std::move(project)));
+    assert(session.start_entry(0));
+    std::array<int16_t, PHRASE_BLOCK> block{};
+    for (int i = 0; i < 64 && session.playing(); ++i) session.render(block.data(), block.size());
+    assert(!session.playing() && session.seq.song_finished);
+    session.toggle_transport();
+    assert(session.playing() && !session.seq.song_finished);
 }
 
 static void live_performance_history() {
@@ -797,6 +859,8 @@ int main(int argc, char** argv) {
     live_native_history();
     live_drum_control();
     metronome_pcm();
+    live_capture_history();
+    restart_finished_transport();
     live_performance_history();
     std::cout << "Beat-aligned stereo metronome and live performance recall/undo/redo passed\n";
     routing();

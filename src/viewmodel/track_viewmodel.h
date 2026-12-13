@@ -35,6 +35,7 @@ public:
     void release(int key);
     void release_all();
     TrackView snapshot();
+    void refresh();
 private:
     enum class Browser { None, Add, Assign, NativeEngine, NativeVoice, Fx, Macro };
     enum class Prompt { None, Open, Save, Pattern, Duplicate, RenamePattern, RenameTrack, Synth, Drum, Midi, Sample };
@@ -72,7 +73,7 @@ private:
     void toggle_step();
     void sequence_view(TrackView&, const model::PolyphonicSession&, int slot) const;
     void pattern_bank_view(TrackView&, const model::TrackPart&, model::PatternId playing, model::PatternId queued) const;
-    void automation_view(TrackView&, const model::PolyphonicSession&, int slot);
+    void automation_view(TrackView&, const model::PolyphonicSession&, int slot) const;
     void page_pattern_bank(int direction);
     void plugin_engine_view(TrackView&, const model::PolyphonicSession&, int) const;
     bool plugin_eng_input(app::InputCommand, model::PolyphonicSession&, int);
@@ -91,7 +92,7 @@ private:
         std::string uri;
     };
     bool routing_input(app::InputCommand);
-    void routing_view(TrackView&, model::PolyphonicSession&, int) const;
+    void routing_view(TrackView&, const model::PolyphonicSession&, int) const;
     void show_routing(bool pads);
     bool fx_input(app::InputCommand);
     void fx_view(TrackView&, const model::PolyphonicSession&, int track) const;

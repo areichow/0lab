@@ -131,6 +131,7 @@ public:
         });
         timer_ = lv_timer_create([](lv_timer_t* timer) {
             auto& self = *static_cast<TrackController*>(lv_timer_get_user_data(timer));
+            self.tracks_.refresh();
             self.router_.tick(lv_tick_get(), self.tracks_.input_context());
             const auto result = self.system_controls_.poll();
             if (!result.empty()) self.toast_.show(result, view::widgets::ToastTone::Success, 1200);

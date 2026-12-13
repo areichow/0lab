@@ -46,9 +46,10 @@ public:
     void live(const TrackProject&, int slot, Source, int pitch, int velocity, bool monitor = true,
               bool mirror_drums = true, int key_slot = -1);
     void record_cc(int slot, int cc, int value);
-    bool record_point(int slot, int parameter, float value);
+    bool record_point(int slot, int parameter, float value, std::optional<uint32_t> tick = {});
     bool recording_points(int slot) const { return take_slot_ == slot && !take_armed_ && playing_; }
     uint32_t capture_tick(int slot) const;
+    uint32_t recording_tick(int slot) const { return recording_points(slot) ? take_tick(false) : capture_tick(slot); }
     void refresh(const TrackProject&, const LabProject&, int slot, bool notes = true);
     void pedal(const TrackProject&, int slot, bool down);
     void release(const TrackProject&, Source);
@@ -58,8 +59,12 @@ public:
     void cancel_take();
     bool taking() const { return take_slot_ >= 0; }
     bool counting_in() const { return taking() && take_armed_ && take_count_in_; }
+    const std::vector<TrackNote>* captured_notes(int slot, PatternId id) const {
+        return id == take_pattern_ && ((take_slot_ == slot && !take_armed_) || (pending_take() && slot == finished_slot_))
+            ? &take_ : nullptr;
+    }
     bool protects(PatternId id) const { return id == take_pattern_ && (taking() || pending_take()); }
-    bool pending_take() const { return take_ready_ || staged_take_; }
+    bool pending_take() const { return take_ready_; }
     bool take_published() { return std::exchange(published_take_, false); }
     bool playing() const { return playing_; }
     bool keyboard_sounding(int slot, int key_slot) const {
@@ -108,7 +113,8 @@ private:
     double now_ = 0;
     int section_ = -1, section_repeat_ = 0;
     bool playing_ = false;
-    int take_slot_ = -1;
+    std::optional<uint64_t> preroll_end_;
+    int take_slot_ = -1, finished_slot_ = -1;
     PatternId take_pattern_ = 0;
     bool take_armed_ = false, take_ready_ = false, take_full_ = false;
     bool take_count_in_ = false;
@@ -116,6 +122,7 @@ private:
     uint32_t take_length_ = 0;
     int take_swing_ = 50;
     bool take_quantized_ = false;
+    bool take_changed_ = false;
     uint32_t take_tick(bool endpoint) const;
     std::vector<TrackNote> take_;
     std::vector<TrackPoint> take_points_;

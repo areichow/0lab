@@ -47,6 +47,11 @@ public:
         std::lock_guard lock(mutex_);
         if (poly_) { poly_->prepare_realtime(); action(*poly_); poly_->prepare_realtime(); }
     }
+    template <typename Action>
+    void inspect_polyphonic(Action action) {
+        std::lock_guard lock(mutex_);
+        if (poly_) action(static_cast<const PolyphonicSession&>(*poly_));
+    }
     template <typename Legacy, typename Poly>
     void with_active(Legacy legacy, Poly polyphonic) {
         std::lock_guard lock(mutex_);

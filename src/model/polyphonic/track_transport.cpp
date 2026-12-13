@@ -113,6 +113,7 @@ void TrackTransport::live(const TrackProject& p, int t, Source source, int pitch
     }
     capture(p, t, source, pitch, velocity, owned_key ? key_slot : -1);
     if (owned_key && !velocity) keyboard_[key_slot] = {};
+    if (velocity && preroll_end_) return;
     if (!monitor) return;
     if (p.parts[t].engine.type == TrackType::Drums) {
         drum_hit(p, t, source, pitch, velocity, mirror_drums);
@@ -192,7 +193,10 @@ bool TrackTransport::start(const TrackProject& p, const LabProject& settings, in
         cursors_[t].chain = -1;
         cursors_[t].swing_pair = UINT64_MAX;
     }
-    assign(p, true);
+    if (counting_in()) {
+        take_not_before_ += section_origin_;
+        preroll_end_ = take_not_before_;
+    } else assign(p, true);
     return true;
 }
 
@@ -307,6 +311,7 @@ void TrackTransport::track_until(TrackProject& p, const LabProject& settings, in
     auto& gates = gates_[t];
     while (c.pattern) {
         const auto& pattern = *c.pattern;
+        if (take_ready_ && t == finished_slot_ && pattern.id == take_pattern_) return;
         const int swing = pattern.straight_time ? 50 : c.swing;
         if (t == take_slot_) take_swing_ = swing;
         const auto due = [&](uint64_t tick) {
@@ -318,7 +323,7 @@ void TrackTransport::track_until(TrackProject& p, const LabProject& settings, in
         auto next = queued_boundary ? *c.launch_at : cycle_end;
         const bool take_boundary = take_armed_ && take_count_in_ && take_slot_ == t && take_not_before_ <= next;
         if (take_boundary) next = take_not_before_;
-        while (c.event < pattern.events.size()) {
+        while (!recording_points(t) && c.event < pattern.events.size()) {
             const auto& e = pattern.events[c.event];
             if ((queued_boundary || take_boundary) && c.origin + e.tick >= next) break;
             if (!due(c.origin + e.tick)) break;
@@ -373,7 +378,7 @@ void TrackTransport::track_until(TrackProject& p, const LabProject& settings, in
             id = chain[c.chain].pattern;
         }
         if (take_armed_ && take_slot_ == t && next >= take_not_before_) { id = take_pattern_; c.chain = -1; }
-        if (staged_take_ && id == take_pattern_) publish_take(*p.parts[t].find(id));
+        if (take_ready_ && staged_take_ && id == take_pattern_) publish_take(*p.parts[t].find(id));
         enter(p, t, id, next);
         send_(context_, LAB_PARAMETERS, t, 0, 0);
     }
@@ -386,6 +391,12 @@ void TrackTransport::until(TrackProject& p, const LabProject& settings, double t
 bool TrackTransport::advance(TrackProject& p, const LabProject& settings, double ticks) {
     if (!playing_) return false;
     now_ = ticks;
+    if (preroll_end_) {
+        if (taking() && ticks < *preroll_end_) return false;
+        section_origin_ = taking() ? *preroll_end_ : uint64_t(ticks);
+        preroll_end_.reset();
+        assign(p, true);
+    }
     while (section_ >= 0) {
         const auto& s = p.sections[section_];
         const uint64_t next = section_origin_ + unsigned(s.steps) * LAB_STEP;
@@ -413,6 +424,7 @@ void TrackTransport::stop(const TrackProject& p, bool cancel_take) {
     }
     if (cancel_take) { take_slot_ = -1; take_armed_ = false; }
     playing_ = false;
+    preroll_end_.reset();
     section_ = -1;
 }
 
@@ -466,6 +478,7 @@ bool TrackTransport::arm(const TrackProject& p, int slot, PatternId id, unsigned
     take_slot_ = slot;
     take_armed_ = true;
     take_full_ = false;
+    take_changed_ = true;
     take_pattern_ = id;
     take_length_ = pattern->duration();
     take_count_in_ = count_in_ticks != 0;
@@ -489,10 +502,11 @@ uint32_t TrackTransport::capture_tick(int slot) const {
     return std::min(uint32_t(std::llround(local / LAB_STEP)) * LAB_STEP, c.pattern->duration() - LAB_STEP);
 }
 
-bool TrackTransport::record_point(int slot, int parameter, float value) {
+bool TrackTransport::record_point(int slot, int parameter, float value, std::optional<uint32_t> tick) {
     if (!recording_points(slot)) return false;
     if (take_points_.size() == track_points_max) take_full_ = true;
-    else take_points_.push_back({take_tick(false), uint16_t(parameter), value});
+    else take_points_.push_back({tick.value_or(take_tick(false)), uint16_t(parameter), value});
+    take_changed_ = true;
     return true;
 }
 
@@ -513,6 +527,7 @@ void TrackTransport::capture(const TrackProject& p, int slot, Source source, int
         }
         const uint32_t minimum = take_quantized_ ? LAB_STEP : 1;
         note.duration = uint32_t(std::max(int64_t(minimum), int64_t(take_tick(true)) - note.start));
+        take_changed_ = true;
         return;
     }
     if (take_.size() == track_notes_max) { take_full_ = true; return; }
@@ -526,11 +541,15 @@ void TrackTransport::capture(const TrackProject& p, int slot, Source source, int
         open.last = next;
     }
     take_.push_back({take_tick(false), drums ? 1u : 0u, uint8_t(pitch), uint8_t(velocity)});
+    take_changed_ = true;
 }
 void TrackTransport::finish_take() {
     if (!take_full_ && (!take_.empty() || !take_points_.empty())) {
-        for (auto& n : take_) if (!n.duration) n.duration = take_length_ - n.start;
+        finished_slot_ = take_slot_;
         take_ready_ = true;
+        if (take_changed_) staged_take_ = false;
+    } else {
+        staged_take_ = false;
     }
     take_slot_ = -1;
 }
@@ -596,30 +615,40 @@ void TrackTransport::publish_take(TrackPattern& pattern) {
     pattern.notes.swap(replacement_.notes);
     pattern.events.swap(replacement_.events);
     pattern.points.swap(replacement_.points);
-    staged_take_ = false;
+    take_ready_ = staged_take_ = false;
     published_take_ = true;
 }
 
 bool TrackTransport::commit_take(TrackProject& p) {
-    if (!pending_take()) return false;
+    const bool capturing = take_slot_ >= 0 && !take_armed_;
+    if (!take_ready_ && (!capturing || !take_changed_)) return false;
     for (auto& part : p.parts) if (auto* pattern = part.find(take_pattern_)) {
-        if (take_ready_) {
-            take_ready_ = false;
-            if (take_length_ != pattern->duration()) return false;
-            replacement_ = *pattern;
-            if (!take_.empty()) replacement_.notes = take_;
+        if (!staged_take_ || take_changed_) {
+            take_changed_ = false;
+            if (take_full_ || take_length_ != pattern->duration()) {
+                take_ready_ = staged_take_ = false;
+                return false;
+            }
+            replacement_.steps = pattern->steps;
+            replacement_.notes = take_.empty() ? pattern->notes : take_;
+            for (auto& note : replacement_.notes)
+                if (!note.duration) note.duration = take_length_ - note.start;
             std::bitset<track_parameters_max> written;
             for (auto point : take_points_) written.set(point.parameter);
             auto& points = replacement_.points;
+            points = pattern->points;
             points.erase(std::remove_if(points.begin(), points.end(),
                 [&](auto point) { return written[point.parameter]; }), points.end());
             points.insert(points.end(), take_points_.begin(), take_points_.end());
             if (points.size() > track_points_max || points.size() + replacement_.notes.size() >
-                p.content_room() + pattern->notes.size() + pattern->points.size()) return false;
+                p.content_room() + pattern->notes.size() + pattern->points.size()) {
+                staged_take_ = take_ready_ = false;
+                return false;
+            }
             replacement_.prepare();
             staged_take_ = true;
         }
-        if (playing_) return false;
+        if (!take_ready_) return false;
         publish_take(*pattern);
         return true;
     }

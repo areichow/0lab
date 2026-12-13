@@ -100,9 +100,13 @@ void TrackViewModel::sequence_view(TrackView& view, const PolyphonicSession& s, 
 
     const TrackNote* selected = nullptr;
     unsigned count = 0, selected_index = 0;
-    for (const auto& note : pattern.notes) {
+    const auto* captured = s.track_transport.captured_notes(slot, pattern.id);
+    const auto& notes = captured && !captured->empty() ? *captured : pattern.notes;
+    for (const auto& note : notes) {
         if (note.start >= seq.first_tick + LAB_BAR) continue;
-        if (note.start + note.duration > seq.first_tick) seq.notes.push_back(note);
+        auto visible = note;
+        if (!visible.duration) visible.duration = LAB_STEP;
+        if (visible.start + visible.duration > seq.first_tick) seq.notes.push_back(visible);
         if (note.start / LAB_STEP != unsigned(step_)) continue;
         ++count;
         if (note.pitch == seq.pitch || (!selected && view.mode == SeqViewMode::Mono)) {
@@ -175,7 +179,7 @@ void TrackViewModel::pattern_bank_view(TrackView& view, const TrackPart& part, P
         "LEN:" + std::to_string(part.find(part.selected)->steps);
 }
 
-void TrackViewModel::automation_view(TrackView& view, const PolyphonicSession& s, int slot) {
+void TrackViewModel::automation_view(TrackView& view, const PolyphonicSession& s, int slot) const {
     auto& seq = view.seq;
     auto& automation = view.automation;
     const auto& part = s.tracks->parts[slot];
@@ -183,12 +187,7 @@ void TrackViewModel::automation_view(TrackView& view, const PolyphonicSession& s
     const bool cc = cc_lane_ >= 0;
     const int controls = s.control_count(slot);
     if (!cc && !controls) return;
-    if (!cc) {
-        parameter_ = std::clamp(parameter_, 0, controls - 1);
-        for (int i = 0; i < controls && !s.control_available(slot, parameter_, true); ++i)
-            parameter_ = (parameter_ + 1) % controls;
-        if (!s.control_available(slot, parameter_, true)) return;
-    }
+    if (!cc && !s.control_available(slot, parameter_, true)) return;
     seq.first_tick = unsigned(step_ / 16) * LAB_BAR;
     seq.step = step_;
     seq.steps = pattern.steps;

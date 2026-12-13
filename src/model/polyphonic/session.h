@@ -146,7 +146,7 @@ public:
     float engine_control_adjust(int track, int index, float value, int direction, bool coarse) const;
     std::string control_name(int, int) const;
     std::string control_text(int, int, float) const;
-    bool set_control(int, int, float);
+    bool set_control(int, int, float, bool engine_gesture = false);
     void refresh_performance_controls(int track);
     bool pattern_control(int, PatternId, int step, int index, std::optional<float>);
     bool track_mode() const { return bool(tracks); }
@@ -175,7 +175,9 @@ public:
     bool render(int16_t*, size_t, unsigned channels = 1, int16_t* recording = nullptr);
     MetronomeMode metronome() const { return metronome_; }
     void set_metronome(MetronomeMode mode) { metronome_ = mode; }
-    void set_dub_click(bool enabled) { dub_click_ = enabled; }
+    void set_dub(bool enabled) { dub_ = enabled; last_engine_write_.reset(); }
+    void set_dub_length(unsigned ticks) { dub_length_ = ticks; }
+    bool recording_control(int slot, int index) const;
     void midi(const uint8_t*, size_t, const char* source = "");
     void align_midi_output(uint32_t rendered);
     bool pop_midi_output(uint32_t presented, GrooveMidiPacket&);
@@ -230,7 +232,13 @@ private:
     std::array<instrument::TrackFxRack, LAB_TRACKS> fx_racks_;
     void mix_metronome();
     MetronomeMode metronome_ = MetronomeMode::Off;
-    bool dub_click_ = false;
+    bool dub_ = false;
+    unsigned dub_length_ = LAB_STEP;
+    bool dubbing(int slot) const;
+    void record_dub_note(int slot, int pitch, int velocity);
+    struct DubNote { int slot; PatternId pattern; TrackNote note; };
+    std::array<DubNote, 256> dub_notes_{};
+    unsigned dub_note_count_ = 0;
     unsigned click_left_ = 0, click_period_ = 0;
     unsigned engine_control_count(int) const;
     bool audio_track(int) const;
@@ -255,13 +263,15 @@ private:
         const PolyphonicSession* previous, int required_plugin, bool restore_state);
     bool install_settings(const LabProject&);
     struct WritePoint { int slot; PatternId pattern; uint32_t tick; int index; float value; };
+    struct EngineWrite { WritePoint point; uint64_t origin; };
+    std::optional<EngineWrite> last_engine_write_;
     std::array<PluginSlot, LAB_TRACKS> plugins_;
     std::array<TrackOverrides, LAB_TRACKS> track_overrides_{};
     std::array<WritePoint, 256> track_writes_{};
     unsigned track_write_count_ = 0;
     bool cc_in_use(int slot, int index, int cc) const;
     bool track_override(int slot, int index) const;
-    void update_player_point(int, PatternId, uint32_t, int, float);
+    void publish_overdub();
     static void transport_output(void*, bool, int);
     void midi_clock();
     bool midi_output(const char* port, uint32_t track, uint64_t frame,
