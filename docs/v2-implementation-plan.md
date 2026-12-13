@@ -269,7 +269,7 @@ Accepted source baseline on master is `dcb150149a40009392fab4c63064f23bbde13d7a`
 | Astra checkpoint | Reviewed source range | Verdict / outstanding evidence | Gates entry to |
 | --- | --- | --- | --- |
 | AR4-A · Instrument editing | Owner report `7500e75`. Independent rev31 review (`42140ee`) and targeted re-review of `b7d4d40`. | **Pending physical evidence for full acceptance.** The WP 4.2 disclosure regression is closed. Prior desktop findings stand. | WP 4.6 may proceed under the owner deferral |
-| AR4-B · Signal path and control routing | Prior review `08da025`. Targeted independent re-review of `535c11c`, `dff68b4`, `4fc123d`, `9584bfe` and `12bf05e` on rev31. | **Pending evidence.** Original architectural blockers closed on desktop. The WP 4.2 fix leaves this evidence applicable. Owner hardware checks and matched Zero timing deferred. | WP 4.6 may proceed under the owner deferral |
+| AR4-B · Signal path and control routing | Prior review `08da025`. Targeted independent re-review of `535c11c`, `dff68b4`, `4fc123d`, `9584bfe` and `12bf05e` on rev31. | Original architectural blockers closed on desktop. The WP 4.2 fix leaves this evidence applicable. Owner hardware checks passed. | WP 4.6 may proceed under the owner deferral |
 | AR4-C · Performance and full-system integration | Rev33 owner results and the corrective candidate below | **Corrective desktop verification passed.** Targeted re-review, corrective owner checks and matched Zero timing remain open. | Phase 5 after AR4-C and owner sign-off |
 
 **Independent AR4-A re-review, 2026-12-11 · Changes required.** Reviewed the corrective source and regression changes on rev31 (`12bf05ecbf196f2075eda6c8f66c04185fcae7b9`) against the previously reviewed instrument paths. The local Linux Debug, AArch64 Release and Debian hashes match the candidate table below. The package executable also matches the AArch64 Release hash. The historical owner report `7500e75` gives 4.1 FAIL and 4.2 PASS with comments and supplies no executable hash. It establishes the symptoms and the earlier observed passes. The owner deferred the corrective hardware round.
@@ -392,6 +392,30 @@ Report the candidate SHA-256, installed plugins and peripherals, and the first f
 
 For future implementation: reproduce each coherent change, verify it, stage its changed paths with `git add --`, review the staged diff and file list, commit with `git ci -m "<brief change comment>"`, and report commit hashes. Keep the checkpoints open for independent review.
 
+**Application identity — 0lab (proposed WP 5.0).**
+Rename ZeroAcid to 0lab following Phase 4 acceptance and before Phase 5 feature implementation.
+
+The new logo design can be found at `~/dev/zeroacid/.local/0lab-logo.jpg`. The colors are meant to echo the color of our modes/layers - use the colors we are actually using in our semantic palette rather than my attempts to recreate them.
+
+Reconcile application branding, executable and package identity, configuration, user data paths, launcher integration, documentation and build/test infrastructure.
+
+Preserve existing project compatibility and provide migration for existing installations and user data where necessary.
+
+Avoid unrelated architectural changes or wholesale internal symbol renaming without a demonstrated need.
+
+**Features to add in Phase 5**
+- Allow the user to select recording to WAV or mp3 file formats
+- We'll need a more fully featured ENG browser. I'm thinking of something you navigate hierarchically. I like miller columns, but I don't think we'll be able to show all the columns once we've drilled down to the information on a particular synth engine - that panel will need most/all of the width of the card for displaying that information.
+- We need a realtime MIDI monitior screen with filtering (IN, OUT, or All; select some MIDI channels or All; internal or external MIDI messages; MIDI message types - CC, notes, or All). This planned for Phase 5.
+- We have destructive quantization - but so far, we're recording all notes unquantized. We want to keep that capability, but let's also add an input quantization - when enabled, notes should be recorded on the grid rather than unquantized.
+- SEQ: Implement a destructive and undoable transpose function that shifts notes in the current pattern up or down by user specified semitones
+- Implement a non-descructive track-wide transpose function - probably on the track screen, allowing the user to transpose all notes up or down
+
+**Features to add after Phase 5**
+- Add a simple Euclidian pattern generator for drum sequences.
+- SEQ: I'd like to implement a simple musical language similar to Tidalcycles for entering sequences. I anticipate using this mostly for drums, but it could also be useful for entering an arpeggiated notes on a mono/poly track. This will require further planning and design before implementation.
+
+
 **Independent checkpoint review, 2026-12-11, candidate `09058dc`. AR4-A retains its conditional pass. AR4-B fails the gate to 4.6.** The earlier exception authorized 4.3. Both local executable hashes match the 4.5 record. The standard SSH probe failed on permissions for `20-systemd-ssh-proxy.conf`. With `-F /dev/null` and strict host-key checking, the reviewer reached `rev@zero` on aarch64. No zeroacid process was listed. The installed executable's SHA-256 was `3377a91c718ca2044d21226976178c071a75c8f8ab4404d6eb715ff477fca922`. Physical keyboard, encoder, MIDI and playback acceptance for 4.1–4.5 remains with the owner.
 
 - **Blocking defect, 4.3/4.4.** Removing or replacing an insert can silently redirect a performance control. In `set_fx_slot`, invalidation assigns `macro = {}`. The default source is Auto, so on Bass an Alt key or encoder formerly bound to Drive can immediately edit an engine control. The confirmation counts a lost binding without disclosing a new target. Move correctly translates automation, overrides, Learn, CC and macro addresses together. Explicitly clearing a macro already supports Unmapped.
@@ -435,8 +459,6 @@ I think L/M and K/N would be a better pair - L=+1 M=-1 K=+10 and N=-10 seems mor
 - In the W TRANSPORT popup, there appears to be no way to change Song Swing or Track Swing. The F/X/Z/C don't move between the options. Most of the options are controlled by the buttons on the ribbon, but SNG SWG and TRK SWG seem to be unavailable. There seems to be no association between the label on the ribbon and the option changed - 4 MOD cycles up through random-appearing; 5 QNT toggles metronome; 6 PRP toggles between CNT-IN OFF/ON; 7 FLW toggles LAUNCH Q (no idea what that is)
 - There's no audible metronome with METRO enabled
 - We need to display the Zero's battery life somewhere in the top bar of ZeroAcid and warn the user when they hit 15%
-
-
 
 
 **Blocking defects**
@@ -607,15 +629,78 @@ Without an output port, the v10 fixture hashes to `99c81008da4e62fb34d192acea756
 
 **Interaction reconciliation.** Where the architecture summary differs, use the screen-specific JS records, drawing functions and physical key tiles. Both HTML sources identify ENG Learn as 6 (macro Learn is 5). The legacy ENG path sent 6 to FX. Package 4.1 corrected this for AMY and drums. FX page 1 uses a left list and right sliders. Page 3 has a navigation contract but no canvas drawing or dedicated softkey record; 4.5 supplies a proposed layout. PLAY has 19 melodic positions and at most 16 drum lanes. The Chromatic positions depend on the selected root as specified in §1.3 and 4.6. Static canvas examples are illustrative values; derive live labels, pitches and meter positions from state.
 
+### WP 4.6-4.8 Owner Test Results
+Notes: 
+- build used: dist/zeroacid_0.2.1_rev33_arm64.deb on hardware Zero
+- I haven't been able to find the Grove 8-encoder - checks on those are deferred until further notice. Keep support for them but document that the Grove 8-encoders still need to be tested, but don't block progress due to incomplete Grove encoder tests.
+
+#### Proposed control and interface changes
+- There needs to be a visual indicator if we are recording with Ctrl-R in the global header bar.
+- There seems to be an extranous "TAB" text in the upper right. I don't know why it's there - if it isn't serving a purpose, remove it.
+- PLAY: highlight display of each root note - e.g. if we're in F Chromatic scale, we should highlight each F.
+- ENG: Navigation through pages is currently confusing. I loaded the padthv1 LV2 plugin. ENG shows 18 pages, but I can only use `<3` and `9>` to access pages 1-3. To access the later pages, I need to hit Tab to move to the category, then change to another category. This is cumbersome. Allow the user to flip through all of the pages, and update the category label as we move into another category.
+- ENG: The category label when browsing parameters is great, as we can move to the correct section. In addition to Z/C for moving back and forth through the list, let's also give the user a popup/dropdown box when they hit Enter, allowing them use F/X or F/X/Z/C if we display a grid of categories to choose from. Whether we show a single scrolling list or a grid of options should depend on category string length and how much we can fit.
+- Everywhere: Let's use the `<3` and `9>` ribbon paging buttons to help the user see what pages are available. If we're on a screen where there are no other pages to flip through, grey them out. If we're on the last page available, grey out `9>`; if we're on the first page available, grey out `<3`. I'm looking at (L) Play on a drum track right now - there are no pages, but `<3` and `9>` are still lit up.
+- SEQ: On drum patterns that with length divisible by 4 (e.g. 16, 32, 64, 128), highlight the steps where the beat happens - on a standard 16 step pattern, the empty box where we can place a hit should be a slightly lighter or darker color to make it easy to place 4 on the floor kicks. If we have a drum hit there, it can retain it's usual look.
+- SEQ: deleting single notes should be fast and easy. In SEQ, if the scope is a single note, we should just delete with Backspace without a dialog, deleting note and automation data on that step. In general, if we can undo it reliably, we don't need a confirmation dialog. Allowing the user to move fast and efficiently is a high priority goal. When deleting notes, by default we can delete notes and automation. I suggest that we use a double tap of Backspace to open the confirmation dialog currently triggered by a single Backspace, allowing us to toggle "Notes" and "Automation & CC". If we toggle those, we should respect those settings until changed again in a confirmation dialog.
+
+#### Blocking functional defects found in 4.6-4.8 on-hardware owner review
+- I'm not sure what caused it, but the app ended up in a state where hitting space for play did nothing. The app was otherwise responsive, transport would not start. I had to restart the app to get transport working again.
+- SEQ: While recording with DUB or TAK, notes being played and recorded live from either an external MIDI source or the Zero's own keyboard should appear immediately on the SEQ screen. DUB and TAK recording modes should work equally with both external MIDI input and enter notes on the Zero keyboard. Currently, external MIDI is only recorded in TAK and not DUB.
+- ENG: While DUB or armed, parameter changes (I tested cutoff) are not recorded as automation changes as they should be. Given the coarser nature of entering parameter changes in on the ENG screen, we should also make sure the changes are fit to a line to avoid audible stair-stepping in parameter changes and make parameter changes sound smooth and musical.
+- The metronome is audible in recordings with Ctrl-R. The metronome should not be audible in recordings.
+- Undo does not work many places when we are playing a pattern - undo should work everwhere while transport is active.
+
+#### WP 4.6 — PLAY and held notes
+- PASS: With MIDI.ztrack, check that the blank Chromatic keys stay silent, changing root moves the gaps, and Minor ascends across K L Q W. On the 6W6 kit, only the A–K pads should sound. Audition both AMY and synthv1. 
+
+Note: setBfree LV2 failed to load with the error: “Sequence exceeds host capacity.” Consider this test a pass, but explain what the error means. I'd like to make this work.
+
+- PASS: `On External at C Chromatic, hold S, press 5 once, then hold A. Both keys play MIDI pitch 50. The monitor should see the final Note Off only after both keys release. Also verify release after changing octave or track, releasing Shift first, and toggling 6 HLD. Ctrl+Esc should clear every held note.`
+- FAIL: `Hold 0 for TAKE and tap 0 for DUB.` 
+  - Count-in doesn't work correctly. When I select 1 or 2 bar count-in and hit play, the sequence starts playing immediately. With count-in enabled, we should only hear the metronome for those 1 or 2 bars, we should not hear what had on the sequence already during a TAK take.
+  - During count-in, the green head showing transport location is moving - it should not move, since we shouldn't be playing a pattern, just counting in.
+  - Works: Holding 0 does start TAK and tapping 0 does arm DUB record.
+  - Works: Notes played during count-in are not recorded.
+  - While recoring a fresh take with TAK armed, the MIDI recording works with flaws we will need to address. Here's the sequence of events:
+    1. Enable count-in, 1 bar.
+    2. Arm TAK, press play
+    3. Wait one bar
+    4. Start playing notes on Bass, play for 1 bar
+    5. TAK changes to DUB once pattern has finished
+    6. ZeroAcid plays the prior pattern for one pass - not the new pattern recorded with TAK
+    7. Then on the second pattern loop, the new sequence is played
+  - Blocking defect: No external MIDI events are recorded in DUB, only in a TAK. 
+  - Works: MIDI CC (in this case, CC1 Mod Wheel controlling cutoff) was recorded successfully from external MIDI - and best of all, the movement of the mod wheel is displayed in our (A) automation view!
+
+#### WP 4.7 — TIME and physical modifiers
+- PASS: `With TIME.ztrack, check B/M for ±1 and N/K for ±10, hear both swing controls take effect, and verify that closing W restores the previous screen and focus. On the empty pattern, listen for silence in metronome OFF, clicks only while armed in REC, and clicks throughout playback in ON.`
+- FAIL: `Try OFF, 1 BAR, and 2 BARS count-in. Play different notes during and after the count. The saved TAKE should contain only the post-count note with its held duration. Check that IMM, BEAT, and BAR launch at their respective boundaries while ED stays put.`
+- FAIL: `Exercise physical Shift hold, latch, and lock. Esc should suppress locked Shift until release. Hold an Alt mute past 350 ms and check that releasing it restores the prior mute state. Check Fn volume or brightness and Ctrl+Esc inside the overlays. [WP 4.7 full procedure (line 565)](/home/rev/dev/zeroacid/docs/v2-implementation-plan.md:565)`
+  - With Shift locked/latched, holding Esc down does not surpress locked Shift until release. Pressing Esc+e as a keyboard combo does not move me to ENG. Once I release Esc, the shift lock and SHIFT KEYB popup disappear and normal UI commands like E=ENG work again. However, the flashing shift lock on the Zero stays engaged, the light under shift flashing.
+  - The other parts of this test pass
+
+#### WP 4.8 — Integrated playback and timing
+- UNCLEAR: `With INTEGRATED.ztrack playing, move through SEQ → ENG → FX pages 1–3 → PLAY → TIME. Confirm Bass A1 keeps playing while ED stays on A2. Bind M1 to S1 Tone and verify that CC74, Grove knob 1, and Alt+Q/A change the same value and sound. Check Alt+Enter, Alt+Backspace, and one Ctrl+Z for snapshot, recall, and undo while playback continues.`
+- PASS: `Listen to the embedded sampler with MaBitcrush active and bypassed. Capture and replay the external MIDI DUB, record a master WAV with Ctrl+R, then save and reopen. Verify that the notes, routing, macro, sample, and playback survive.`
+- UNCLEAR: `Run MATCHED.ztrack on the same audio route and storage for the baseline and candidate. Measure idle, busy playback, held chords, FX edits, sample loading, and recording. Compare producer block times against 5.805 ms, track underruns separately at startup and during steady playback, and check the WAV for discontinuities. [WP 4.8 full procedure (line 590)](/home/rev/dev/zeroacid/docs/v2-implementation-plan.md:590) · [Timing collection commands (line 36)](/home/rev/dev/zeroacid/docs/performance-baseline.md:36)`
+  - This one looks like an automated test? I'm unsure how to measure idle, etc.
+
 ### Phase 4 execution gates
 
 **Starting from a package ID.** Read AGENTS.md, the status above, these shared gates and the numbered package. Together they are the implementation specification. Use the two canonical HTML files linked at the head of this plan: look up the named screen object for controls and softkeys, its draw routine for coordinates, and the navigation map’s physical-key tiles for modifier dispatch. Use the current checkout including verified predecessor commits. Implement the named package only. If a prerequisite or owner decision is outstanding, record its ID and impact here and complete any independent work within the package.
 
 **Hardware handoff and approval.** At the end of the named package, update the implementation status above in the same roadmap. Record the package ID, implementation commit(s), automated and desktop results, ARM64 executable SHA-256, known regressions and the next package ID. Build the matching candidate using the cross-build procedure in 4.8. Give the owner a short reproducible device check using the package gate: starting project/track, physical key sequence, expected display and sound or MIDI result, and any equipment required. Record “awaiting owner hardware verification” until the owner reports results for that build. Record acceptance or the specific failing step here when the result arrives. A fresh session can then resume by ID. Stop at that boundary. Phase 4 sign-off requires the integrated 4.8 run as well as the individual results.
 
-**Fresh Astra review by checkpoint ID.** Start with `git status --short --branch`, AGENTS.md, this status table and the checkpoint below. Read the covered packages, Parts 1–3, the relevant key tiles and screen drawings in the canonical HTML, and owner decisions recorded here. Identify the candidate commit from package results. Inspect the cumulative diff from the preceding accepted checkpoint (from `dcb1501` for AR4-A), including callers, tests and saved-file readers. Trace the named interactions end to end and independently rerun the specified regressions against the candidate. Use the committed hardware results and matching binary hashes for physical observations. Distinguish reviewer observations from owner reports.
+**Independent review by checkpoint ID.** Follow AGENTS.md and the assigned checkpoint's scope, acceptance criteria and verification gates. Review the applicable implementation changes and relevant architectural contracts. Use existing committed verification evidence to avoid duplicating investigations.
 
-Update the checkpoint row and add a dated finding beneath it with the source SHAs, commands and outcomes, hardware evidence, unresolved issues and next eligible package. Use **Pass** when all criteria and required evidence are satisfied, **Pending evidence** when a check or owner result is missing, or **Changes required** for a reproduced defect or breached invariant. For each blocker record a path/symbol, reproducer, expected/observed outcome, responsible package and retest. Keep optional improvements deferred. Commit the review record locally per AGENTS.md and report its hash. Imp addresses blocking findings in their owning packages; Astra reviews the fix diff and reruns affected checks before changing the verdict. Later changes invalidating a reviewed contract reopen the affected check. Owner hardware acceptance and Astra’s architectural verdict are both required at the boundary.
+For integrated checkpoints, examine cross-subsystem behavior and independently execute the specified integrated regression checks. Reopen previously verified findings only when subsequent changes or new evidence invalidate them.
+
+Distinguish missing evidence from demonstrated defects. Respect explicitly authorized owner deferrals without representing deferred checks as passed.
+
+Record findings, disposition, required corrective work and next eligible assignment in the existing checkpoint record. Reviewers must not implement corrections or expand requirements.
+
+Corrective re-reviews are limited to outstanding findings, corrective diffs and affected regression coverage.
 
 **Running the fixtures.** From repository root run named shell checks as `bash tests/check-NAME.sh`. For Python workflow checks pass `build/linux-x86-64/Debug/zeroacid` as the binary argument. Some older workflow drivers send pre-v2 shortcuts. If a driver fails at navigation, reproduce the same assertion through the canonical v2 bindings and update the driver for the affected path, preserving its data/audio assertions. The current SDL event injection example is `tests/host-sdl-quit-inject.c`; its two-theme runner is `bash tests/check-host-keyboard-lifecycle.sh "$PWD" build/linux-x86-64/Debug/zeroacid` (use an absolute executable path when running from another checkout). Use disposable projects, config and data directories for these checks.
 
@@ -737,6 +822,29 @@ Build `cmake --preset cp0-cross` and `cmake --build --preset cp0-cross-rel` usin
 
 Run from the accumulated package commits. Record exact desktop and Zero candidate hashes, scene, routing and peripheral inventory alongside the results in the status section. For every failure, record package ID, input sequence, expected versus observed result and the revision on which it last passed. Recheck the affected package and integrated sequence after fixing it. The owner approves the combined input, sound and timing results before the roadmap advances to Phase 5.
 
+#### 4.9 Musical workflow and interface refinement
+
+The owner authorizes implementation of all items under "Proposed control and interface changes" in the WP 4.6–4.8 Owner Test Results section before Phase 4 acceptance. These items are no longer deferred to Phase 5.
+
+The objective is to improve musical workflow sufficiently to support meaningful exploratory use of the instrument before planning the remaining roadmap.
+
+Implement in coherent groups:
+
+- Shared chrome, recording indication and paging availability.
+- ENG parameter navigation and category selection.
+- PLAY root highlighting and SEQ beat highlighting.
+- Fast, undoable SEQ deletion and configurable deletion scope.
+
+Update the canonical navigation and screen-layout specifications where interaction contracts change. Preserve established architecture, project compatibility and real-time audio constraints.
+
+Use existing components and mutation paths wherever practical. Resolve ordinary implementation decisions independently; escalate only consequential design conflicts.
+
+Verify each requested behavior with focused regression coverage. Repeat affected earlier package gates and the integrated workflow on the cumulative candidate.
+
+AR4-C covers WP 4.6–4.9 and the subsequent corrective commits. Existing hardware acceptance and profiling requirements remain outstanding until satisfied or explicitly deferred by the owner.
+
+Stop at the cumulative Phase 4 hardware handoff boundary.
+
 #### AR4-C · Performance and full-system integration before Phase 5
 
 - **Entry evidence.** AR4-A and AR4-B passed. Review 4.6–4.8, the recorded keyboard-register decision, the mixed-project results, desktop and ARM64 hashes, and matched Zero timing and hardware observations.
@@ -779,6 +887,8 @@ The fixture bundle is at `.local/phase4-owner-handoff` on the workstation. On th
 
 **Profiling and checkpoint.** The standard SSH command failed on ownership or permissions for `/etc/ssh/ssh_config.d/20-systemd-ssh-proxy.conf`. The authorized strict `-F /dev/null` retry verified `rev@zero`, AArch64, Linux `6.18.39+rpt-rpi-v8`, ext4 under `/home/rev`, and the Pulse default sink `alsa_output.platform-sound.stereo-fallback`. The installed rev33 ZeroAcid was still open as PID 2690 with padthv1 loaded during preflight. The isolated probes and fixture transfer completed without taking over the display, keyboard or audio route. The matched timing run is pending a free device session. Imp runs the comparative procedure in the 4.8 handoff using fresh MATCHED copies, Phase 3 `dcb1501` and rev31 `12bf05e` for their respective workloads. The available local rev31 ARM64 executable hashes to `a9241a37ab4cd7b6e5b5e0d08509ad0e9a59752a97bc168d4afbc652e57b9cee`. Report startup and transition frames separately from steady-state misses and restore APPLaunch after measurement.
 
-The candidate is ready for targeted independent corrective review and the owner hardware repeat. AR4-C integrated acceptance awaits the matched measurements and the owner's corrective sign-off. The proposed interface enhancements remain deferred. Phase 5 has no entry authorization.
+The corrective candidate is ready for targeted independent review and owner hardware retesting. The owner has authorized all items under "Proposed control and interface changes" for implementation in WP 4.9 before Phase 4 acceptance. These enhancements are no longer deferred.
+
+Consolidate independent review and hardware acceptance into a cumulative checkpoint following WP 4.9. AR4-C remains open pending implementation of WP 4.9, matched performance measurements, independent review and owner sign-off. Phase 5 has no entry authorization.
 
 **Owner decisions before the affected packages.** (4.5) The owner approved opt-in output for both sequenced and live drum hits. See the 4.5 routing decision above. (4.6) The owner approved a shared starting register in Chromatic with silent gaps between the sharps. Changing the root moves the gaps while keeping naturals on the lower row and sharps on the upper row. The owner requested ortholinear columns on screen to match the Zero. For scale modes use all 19 keys, ascending continuously from A–L to Q–P to maximize the usable pitch range. Q plays the next scale note after L. Include all diatonic modes, blues and pentatonics. Stable release ownership also applies to two keys that converge on the same pitch after changing the live root or octave.
