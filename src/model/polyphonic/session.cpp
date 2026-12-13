@@ -1944,12 +1944,15 @@ void PolyphonicSession::mix_metronome() {
         const float phase = float((length - click_left_) % click_period_) / click_period_;
         const float envelope = float(click_left_--) / length;
         const float click = .20f * (1.f - 4.f * std::abs(phase - .5f)) * envelope * envelope;
-        synth_left_[i] += click;
-        synth_right_[i] += click;
+        const auto monitor_sample = [click](int16_t sample) {
+            return int16_t(std::clamp(std::lround(sample + click * 32768), -32768l, 32767l));
+        };
+        block_[2*i] = monitor_sample(block_[2*i]);
+        block_[2*i+1] = monitor_sample(block_[2*i+1]);
     }
 }
 
-bool PolyphonicSession::render(int16_t* output, size_t frames, unsigned channels) {
+bool PolyphonicSession::render(int16_t* output, size_t frames, unsigned channels, int16_t* recording) {
     constexpr uint64_t tail_frames = ((44100 + PHRASE_BLOCK - 1) / PHRASE_BLOCK) * PHRASE_BLOCK;
     bool capture_end = false;
     while (frames) {
@@ -2028,7 +2031,6 @@ bool PolyphonicSession::render(int16_t* output, size_t frames, unsigned channels
                 mix.left = left;
                 mix.right = right;
             }
-            mix_metronome();
             peak_ *= .94f;
             for (unsigned i = 0; i < PHRASE_BLOCK; ++i) {
                 const float peak = std::max(std::abs(synth_left_[i]), std::abs(synth_right_[i]));
@@ -2040,21 +2042,27 @@ bool PolyphonicSession::render(int16_t* output, size_t frames, unsigned channels
                 block_[2*i] = pcm(synth_left_[i]);
                 block_[2*i+1] = pcm(synth_right_[i]);
             }
+            std::copy_n(block_, 2 * PHRASE_BLOCK, recording_block_);
+            mix_metronome();
             position_ = 0;
             frame_ += PHRASE_BLOCK;
         }
         const auto count = std::min(frames, PHRASE_BLOCK - position_);
         if (channels == 2) {
             std::copy_n(block_ + 2 * position_, 2 * count, output);
+            if (recording) std::copy_n(recording_block_ + 2 * position_, 2 * count, recording);
         } else {
             for (size_t i = 0; i < count; ++i) {
                 const auto offset = 2 * (position_ + i);
                 output[i] = (int(block_[offset]) + block_[offset + 1]) / 2;
+                if (recording)
+                    recording[i] = (int(recording_block_[offset]) + recording_block_[offset + 1]) / 2;
             }
         }
         position_ += count;
         if (tail_end_ && frame_ == tail_end_ && position_ == PHRASE_BLOCK) capture_end = true;
         output += count * channels;
+        if (recording) recording += count * channels;
         frames -= count;
     }
     return capture_end;

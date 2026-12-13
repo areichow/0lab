@@ -409,7 +409,9 @@ static void metronome_pcm() {
             session.tracks->parts[0].selected, count_in_bars * LAB_BAR));
         assert(session.start_entry(0));
         std::vector<int16_t> pcm(2 * (44100 * 5));
-        session.render(pcm.data(), pcm.size() / 2, 2);
+        auto master = pcm;
+        session.render(pcm.data(), pcm.size() / 2, 2, master.data());
+        assert(std::all_of(master.begin(), master.end(), [](auto sample) { return sample == 0; }));
         return pcm;
     };
     const auto off = render(MetronomeMode::Off, true, 1);

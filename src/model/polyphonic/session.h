@@ -172,7 +172,7 @@ public:
     bool change_track_patch(int slot, int patch, bool discard);
     void keys_for_track(uint32_t id, int note, int velocity, int key_slot = -1);
     void panic();
-    bool render(int16_t*, size_t, unsigned channels = 1);
+    bool render(int16_t*, size_t, unsigned channels = 1, int16_t* recording = nullptr);
     MetronomeMode metronome() const { return metronome_; }
     void set_metronome(MetronomeMode mode) { metronome_ = mode; }
     void set_dub_click(bool enabled) { dub_click_ = enabled; }
@@ -344,6 +344,7 @@ private:
     std::array<int, LAB_TRACKS> sent_program_{};
     std::array<std::array<int, LAB_MIDI_CCS>, LAB_TRACKS> sent_cc_{};
     int16_t block_[2 * PHRASE_BLOCK]{};
+    int16_t recording_block_[2 * PHRASE_BLOCK]{};
     size_t position_ = PHRASE_BLOCK;
 };class PolyphonicSession::PreparedTracks {
     friend class PolyphonicSession;

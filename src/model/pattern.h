@@ -54,7 +54,8 @@ public:
         else if (engine_) legacy(*engine_);
     }
     MidiTimeline midi;
-    bool try_render(int16_t* samples, size_t frames, bool* capture_end, unsigned channels);
+    bool try_render(int16_t* samples, size_t frames, bool* capture_end, unsigned channels,
+                    int16_t* recording = nullptr);
 
 private:
     std::mutex mutex_;

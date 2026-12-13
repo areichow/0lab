@@ -50,12 +50,16 @@ public:
         return write_.load(std::memory_order_relaxed) - read_.load(std::memory_order_acquire);
     }
 
-    void push(const int16_t* samples, uint32_t count, bool capture_end) {
+    void push(const int16_t* samples, const int16_t* master, uint32_t count, bool capture_end) {
         const auto write = write_.load(std::memory_order_relaxed);
         const auto index = write % kCapacity;
         const auto first = std::min(count, kCapacity - index);
         std::copy_n(samples, first * channels, data_.data() + index * channels);
         std::copy_n(samples + first * channels, (count - first) * channels, data_.data());
+        if (master) {
+            std::copy_n(master, first * channels, master_.data() + index * channels);
+            std::copy_n(master + first * channels, (count - first) * channels, master_.data());
+        }
         if (capture_end && recording_.active()) {
             capture_frame_.store(write + count, std::memory_order_relaxed);
             capture_generation_.store(recording_.generation(), std::memory_order_release);
@@ -88,18 +92,25 @@ public:
         std::copy_n(data_.data(), (count - first) * channels, samples + first * channels);
         std::fill(samples + count * channels, samples + frames * channels, 0);
         if (frames != count) missing_frames_.fetch_add(frames - count, std::memory_order_relaxed);
-        read_.store(read + count, std::memory_order_release);
         if (measure_) timeline_.present_clock(first_ + read, count);
         timeline_.presented.store(first_ + read + count, std::memory_order_release);
         const auto generation = capture_generation_.load(std::memory_order_acquire);
         const auto until_end = capture_frame_.load(std::memory_order_relaxed) - read;
-        if (generation && until_end <= count) {
+        const bool end = generation && until_end <= count && generation == recording_.generation();
+        if (generation && until_end <= count)
             capture_generation_.store(0, std::memory_order_relaxed);
-            if (generation == recording_.generation()) {
-                recording_.capture(samples, until_end, channels);
-                recording_.stop();
-            } else recording_.capture(samples, frames, channels);
-        } else recording_.capture(samples, frames, channels);
+        if (recording_.ready()) {
+            if (measure_) {
+                const auto captured = end ? until_end : count;
+                const auto head = std::min(captured, first);
+                if (head) recording_.capture(master_.data() + index * channels, head, channels);
+                if (captured > head) recording_.capture(master_.data(), captured - head, channels);
+                if (!end && frames > count)
+                    recording_.capture(samples + count * channels, frames - count, channels);
+            } else recording_.capture(samples, end ? until_end : frames, channels);
+            if (end) recording_.stop();
+        }
+        read_.store(read + count, std::memory_order_release);
         if (measure_) {
             callback_peak_ = std::max(callback_peak_, Clock::now() - start);
             ++callbacks_;
@@ -118,6 +129,7 @@ private:
     model::MidiTimeline& timeline_;
     const uint32_t first_;
     std::array<int16_t, 2 * kCapacity> data_{};
+    std::array<int16_t, 2 * kCapacity> master_{};
     std::atomic<uint32_t> read_{0};
     std::atomic<uint32_t> capture_frame_{0}, capture_generation_{0};
     std::atomic<uint32_t> write_{0};
@@ -340,6 +352,7 @@ void PatternPlayback::run() {
             reported_misses = misses;
         };
         std::array<int16_t, 2 * block_frames> block{};
+        std::array<int16_t, 2 * block_frames> master{};
         const auto fill = [&] {
 #ifdef ZEROACID_PERF_TRACE
             performance_trace::Scope fill_time(performance_trace::QueueFill);
@@ -348,11 +361,12 @@ void PatternPlayback::run() {
                 if (queue.queued_for_producer() > target_frames - block_frames) break;
                 const auto start = measure ? Clock::now() : Clock::time_point{};
                 bool capture_end = false;
-                if (!pattern_.try_render(block.data(), block_frames, &capture_end, queue.channels)) {
+                auto* recording = measure ? master.data() : nullptr;
+                if (!pattern_.try_render(block.data(), block_frames, &capture_end, queue.channels, recording)) {
                     if (trace) ++window_busy;
                     break;
                 }
-                queue.push(block.data(), block_frames, capture_end);
+                queue.push(block.data(), recording, block_frames, capture_end);
                 if (measure) {
                     const auto elapsed = Clock::now() - start;
                     render_peak = std::max(render_peak, elapsed);

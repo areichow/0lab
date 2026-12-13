@@ -10,6 +10,7 @@ import runpy
 import struct
 import tempfile
 import time
+import wave
 
 from PIL import Image
 
@@ -121,6 +122,13 @@ def exercise(trial, dark):
         assert sound_window() > 5000
         keys("0", "5")  # ON sounds without a capture armed.
         assert sound_window() > 5000
+        keys("ctrl+r")
+        assert sound_window() > 5000
+        keys("ctrl+r")
+        trial.wait(trial.recording_ready, "WAV recorded with click monitored")
+        with wave.open(str(next(trial.wavs.glob("*.wav"))), "rb") as wav:
+            assert wav.getnframes() > 44100
+            assert not any(wav.readframes(wav.getnframes()))
         keys("5", "space", "escape")
         assert sound_window() == 0
 
