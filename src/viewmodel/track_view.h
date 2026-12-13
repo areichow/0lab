@@ -54,6 +54,10 @@ struct AutomationView {
 };
 
 struct EngineView {
+    struct Categories {
+        std::array<std::string, 8> names;
+        int first = 0, focus = 0, total = 0;
+    };
     struct Control {
         int index = -1;
         std::string name, value;
@@ -61,6 +65,7 @@ struct EngineView {
         bool asset = false;
     };
     std::array<Control, 8> cards;
+    Categories categories;
     std::string scope, previous_scope, next_scope, info, notice;
     int focus = -1;
     bool valid = false, scope_focus = false;
@@ -100,7 +105,7 @@ struct RoutingView {
 struct PlayView {
     struct Key {
         std::string label;
-        bool active = false, available = false, muted = false, gap = false;
+        bool active = false, available = false, muted = false, gap = false, root = false;
     };
     std::array<Key, model::musical_keys.size()> keys;
     std::array<float, LAB_ENCODERS> levels{};
@@ -149,6 +154,7 @@ struct TrackView {
     int bpm = 120;
     bool confirmation = false, body_ready = false, input_overlay = false;
     bool playing = false, song = false, dirty = false, follow = false;
+    bool recording_master = false, page_back = false, page_forward = false;
     bool overdub = false, taking = false, second_pane = false;
     bool shift = false, go = false, global_places = false, go_places = false, ribbon_focus = false, pattern_queue = false;
     app::AltMode alt = app::AltMode::Off;

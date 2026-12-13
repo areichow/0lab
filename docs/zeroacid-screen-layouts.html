@@ -55,7 +55,7 @@
             <span>1. Header + Ribbon Pips</span>
             <span class="text-[var(--primary)]">y = 0..17 (18 px)</span>
           </div>
-          <p class="text-[var(--muted-foreground)]">Track stripe, ID, compact 6-pip Ribbon (<span class="font-mono text-[var(--foreground)]">P[Q]AERL</span>), <span class="font-mono text-[var(--foreground)]">0 ●DUB/TAKE</span>, <span class="font-mono text-[var(--foreground)]">PAT/SNG ▶124.0</span>, <span class="font-mono text-[var(--foreground)]">TAB</span>.</p>
+          <p class="text-[var(--muted-foreground)]">Track stripe, ID, compact 6-pip Ribbon (<span class="font-mono text-[var(--foreground)]">P[Q]AERL</span>), <span class="font-mono text-[var(--foreground)]">0 ●DUB/TAKE</span>, <span class="font-mono text-[var(--foreground)]">PAT/SNG ▶124.0</span>, <span class="font-mono text-[var(--foreground)]">REC</span> while the master WAV is recording.</p>
         </div>
 
         <div class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] p-3 space-y-1">
@@ -285,13 +285,13 @@
         ]
       },
       {
-        id: 'seq_drum', short: 'SEQ · DRUM SEQ (15st)', key: 'Q', axis: 'Ribbon · Drums', ribbonIdx: 1,
+        id: 'seq_drum', short: 'SEQ · DRUM SEQ (16st)', key: 'Q', axis: 'Ribbon · Drums', ribbonIdx: 1,
         trackName: 'T-01 8W8 KIT', trackColor: 'peach',
         pagerBase: 'B', pagerCur: 1, pagerMax: 1,
         props: ['V:100', 'P:KCK', 'μ:+0%', 'ACC'],
         softkeys: ['4 MOD', '5 QNT', '6 PRP', '7 FLW', '8 TLS'],
         desc: '16-lane drum sequencer with clear visual End-of-Pattern loop walls (║) for odd polyrhythmic lengths like 15 steps.',
-        regions: 'Row 2 shows ▶A1 · LEN:015 (ODD) · Q16. Step 16 draws a hatched loop wall so odd lengths never look like a full 16-step bar; muted lanes dim and tag M.',
+        regions: 'Row 2 shows the pattern length and timing. When length is divisible by four, empty cells on steps 1, 5, 9, 13 and subsequent beats use a contrasting neutral fill. Hits and loop walls retain their own styling.',
         controls: [
           '<strong>F / Z X C</strong>: Select drum lane (▲/▼) and step (◀/▶); <strong>↵ OK</strong>: Toggle hit.',
           '<strong>Shift [🎹]</strong>: A..K (Pads 1–8) & Q..I (Pads 9–16) write hits.',
@@ -426,11 +426,11 @@
         regions: 'Row 2 shows samplv1.lv2 [OK] · BNK 1/6: FLT/ENV. Bottom-right card surfaces embedded sample asset (amen.wav · 1.4/8MB) and state reset/retry if unresponsive.',
         controls: [
           '<strong>F / Z X C</strong>: Steer LV2 port cards; <strong>K / B N M</strong>: Edit float port value.',
-          '<strong><3 / 9></strong>: Flip LV2 parameter banks (grouped by port category).',
+          '<strong><3 / 9></strong>: Flip through all LV2 parameter pages, updating the category at each boundary.',
           '<strong>Shift Lock [🎹]</strong>: Play LV2 instrument live while editing!'
         ],
         softkeyHelp: [
-          ['<3 / 9>', 'Flip LV2 control banks (1..6)'],
+          ['<3 / 9>', 'Page across LV2 categories. Tab focuses category, Z/C changes category, Enter opens the list, F/X moves, Enter selects and Esc cancels.'],
           ['4 PLG', 'Browse installed /usr/lib/lv2 instruments'],
           ['5 VCE', 'Mono/Poly policy + Capture Quantize'],
           ['6 LRN', 'Learn MIDI CC for LV2 port symbol'],
@@ -516,7 +516,7 @@
           '<strong>Esc</strong>: Exit PLAY back to SEQ.'
         ],
         softkeyHelp: [
-          ['<3 / 9>', 'Shift Octave − / +'],
+          ['<3 / 9>', 'Shift melodic octave − / +. Drum PLAY has no pages. Mint keys mark the root pitch class.'],
           ['4 SCL', 'Cycle Chromatic, the seven diatonic modes, major and minor pentatonic and blues, harmonic minor, and ascending melodic minor'],
           ['5 ROT', 'Cycle the root (C–B). Chromatic starts natural roots on A and sharp roots on Q.'],
           ['6 HLD', 'Toggle Chord / Note Latch Hold'],
@@ -582,7 +582,7 @@
           '<strong>K / B N M</strong>: Edit section duration or repeat count.'
         ],
         softkeyHelp: [
-          ['<3 / 9>', 'Page Track Columns (T1-8 .. T25-32)'],
+          ['<3 / 9>', 'Select previous or next song section'],
           ['4 +SCT', 'Add Song Section after cursor'],
           ['5 ASN', 'Assign track’s Edit pattern to cell'],
           ['6 MOD', 'Toggle Transport Mode: PAT ↔ SNG'],
@@ -593,7 +593,7 @@
       {
         id: 'files', short: 'FILES [O] & SETUP [U]', key: 'O / U', axis: 'Global · Project & I/O', ribbonIdx: -1,
         trackName: 'FILES & SETUP', trackColor: 'purple',
-        pagerBase: 'PG', pagerCur: 1, pagerMax: 2,
+        pagerBase: 'PG', pagerCur: 1, pagerMax: 1,
         props: ['32 TRK', 'USB-C2'],
         softkeys: ['4 LOD', '5 SAV', '6 TMP', '7 WAV', '8 DEV'],
         desc: 'Browse .ztrack projects, project templates, and recorded master WAV takes with audition, alongside Audio/MIDI/Grove 8Encoder hardware setup.',
@@ -603,7 +603,7 @@
           '<strong>↵ OK</strong>: Open project / audition WAV / edit setting; <strong>Esc</strong>: Return.'
         ],
         softkeyHelp: [
-          ['<3 / 9>', 'Flip Files [O] ↔ Hardware Setup [U]'],
+          ['O / U', 'Open Files or Setup directly. Both page arrows are dim.'],
           ['4 LOD', 'Load project (prompts CANCEL / DO IT if dirty)'],
           ['5 SAV', 'Save / Save As (.ztrack)'],
           ['6 TMP', 'Open Groove / 16-MIDI / 32-Mixed templates'],
@@ -620,6 +620,8 @@
       { id: 'shift',    label: 'Shift [🎹 KEYB] HUD' },
       { id: 'go',       label: 'G [GO: 3p4_] + Ribbon' },
       { id: 'quantize', label: 'Quantize Dialog' },
+      { id: 'clear',    label: 'SEQ Clear Options' },
+      { id: 'category', label: 'LV2 Category List' },
       { id: 'confirm',  label: 'Confirm Modal (DO IT)' }
     ];
 
@@ -630,6 +632,7 @@
       scale: 2,
       playing: true,
       recState: 0,
+      masterRecording: false,
       follow: true,
       propIdx: 0,
       trackIdx: 2,
@@ -671,8 +674,9 @@
       const propIdx = opts.propIdx !== undefined ? opts.propIdx : state.propIdx;
       const playing = opts.playing !== undefined ? opts.playing : state.playing;
       const recState = opts.recState !== undefined ? opts.recState : state.recState;
+      const masterRecording = opts.masterRecording ?? state.masterRecording;
       const overlay = opts.overlay !== undefined ? opts.overlay : 'none';
-      const pagerVal = Math.max(1, Math.min(scr.pagerMax, scr.pagerCur + (opts.pagerOffset || 0)));
+      const pagerVal = Math.max(1, Math.min(scr.pagerMax, scr.pagerCur + (opts.pagerOffset ?? state.pagerOffset)));
 
       rRect(ctx, 0, 0, 320, 170, p.bg);
 
@@ -725,7 +729,10 @@
       rRect(ctx, 224, 2, 70, 14, p.card, true, p.border);
       const tMode = scr.id === 'song' ? 'SNG' : 'PAT';
       txt(ctx, `${tMode} ${playing ? '▶' : '■'}124.0`, 259, 5, playing ? p.mint : p.muted, 8, true, 'center');
-      txt(ctx, 'TAB', 316, 5, p.muted, 8, false, 'right');
+      if (masterRecording) {
+        rRect(ctx, 296, 3, 22, 12, p.redDim, true, p.red);
+        txt(ctx, 'REC', 307, 5, p.red, 8, true, 'center');
+      }
 
       // 2. RECLAIMED SUB-HEADER (y = 18..33)
       rRect(ctx, 0, 18, 320, 16, p.bg);
@@ -743,7 +750,7 @@
           rx += 52;
         });
       } else {
-        drawSubHeader(ctx, scr, p);
+        drawSubHeader(ctx, scr, p, pagerVal);
         const propLabel = scr.props[propIdx % scr.props.length];
         rRect(ctx, 214, 20, 44, 12, p.cyanDim, true, p.cyan);
         txt(ctx, `[${propLabel}]`, 236, 22, p.cyan, 7, true, 'center');
@@ -793,6 +800,10 @@
         softTone = 'yellow';
       } else if (overlay === 'quantize') {
         drawQuantizeModal(ctx, p);
+      } else if (overlay === 'category') {
+        drawEngCategoryList(ctx, p);
+      } else if (overlay === 'clear') {
+        drawStepClear(ctx, p);
       } else if (overlay === 'confirm') {
         drawConfirmModal(ctx, p);
       }
@@ -801,7 +812,8 @@
       rRect(ctx, 0, 154, 320, 16, p.panel);
       rRect(ctx, 0, 154, 320, 1, p.border);
       rRect(ctx, 1, 156, 18, 12, p.card, true, p.border);
-      txt(ctx, '<3', 10, 158, p.peach, 8, true, 'center');
+      const pageKeys = !['time', 'clear', 'confirm', 'quantize', 'category'].includes(overlay);
+      txt(ctx, '<3', 10, 158, pageKeys && overlay !== 'alt' && (overlay === 'go' || pagerVal > 1) ? p.peach : p.muted, 8, true, 'center');
 
       const xs = [21, 78, 135, 192, 249];
       const toneFill = softTone === 'mint' ? p.mintDim : softTone === 'purple' ? p.purpleDim : softTone === 'yellow' ? p.yellowDim : softTone === 'cyan' ? p.cyanDim : p.card;
@@ -815,10 +827,10 @@
       });
 
       rRect(ctx, 306, 156, 13, 12, p.card, true, p.border);
-      txt(ctx, '9>', 312, 158, p.peach, 8, true, 'center');
+      txt(ctx, overlay === 'alt' ? '9' : '9>', 312, 158, pageKeys && (overlay === 'go' || overlay === 'alt' || pagerVal < scr.pagerMax) ? p.peach : p.muted, 8, true, 'center');
     }
 
-    function drawSubHeader(ctx, scr, p) {
+    function drawSubHeader(ctx, scr, p, pagerVal) {
       if (scr.id === 'seq_piano') {
         rRect(ctx, 4, 20, 32, 12, p.mintDim, true, p.mint);
         txt(ctx, '▶A1', 20, 22, p.mint, 7, true, 'center');
@@ -851,10 +863,10 @@
           sx += w + 3;
         });
       } else if (scr.id === 'eng_lv2') {
+        const group = ['GEN1', 'GEN1', 'GEN1', 'DCF1', 'LFO1', 'DCA1'][pagerVal - 1];
         txt(ctx, 'samplv1.lv2', 6, 22, p.text, 7, true);
-        rRect(ctx, 74, 20, 22, 12, p.mintDim, true, p.mint);
-        txt(ctx, 'OK', 85, 22, p.mint, 7, true, 'center');
-        txt(ctx, 'BNK 1/6: FLT/ENV', 101, 22, p.muted, 7, false);
+        rRect(ctx, 122, 20, 134, 12, p.card, true, p.border);
+        txt(ctx, '[OK] ' + group, 126, 22, p.text, 7, true);
       } else if (scr.id === 'eng_midi') {
         txt(ctx, 'CH345:0→CH04 · IN:CH04 · THRU:OFF', 6, 22, p.purple, 7, true);
       } else if (scr.id === 'fx_slots') {
@@ -921,17 +933,11 @@
     function drawSeqDrum(ctx, p, playing) {
       const lanes = ['KCK','SNR','CH ','OH ','TOM','RIM','CLP','CYM'];
       txt(ctx, 'ACC', 4, 37, p.muted, 8, true);
-      const gx = 36, cw = 17;
-      for (let s = 0; s < 15; s++) {
+      const gx = 36, cw = 17, steps = 16;
+      for (let s = 0; s < steps; s++) {
         const accOn = [0, 3, 4, 7, 10, 14].includes(s);
         rRect(ctx, gx + s * cw + 6, 39, 4, 4, s === 4 ? p.cyan : (accOn ? p.peach : p.border));
       }
-      // Odd-length loop wall at step 15 (16th slot disabled!)
-      rRect(ctx, gx + 15 * cw - 1, 37, 2, 113, p.yellow);
-      rRect(ctx, gx + 15 * cw + 2, 37, 15, 113, p.panel, true, p.border);
-      txt(ctx, '║', gx + 15 * cw + 9, 80, p.yellow, 9, true, 'center');
-      txt(ctx, '15', gx + 15 * cw + 9, 94, p.yellow, 7, true, 'center');
-
       const hits = [
         [0,3,6,8,12],
         [4,12],
@@ -946,11 +952,11 @@
         const y = 49 + r * 12.5;
         const muted = r === 4;
         txt(ctx, lanes[r] + (muted ? 'M' : ''), 4, y + 1, r === 0 ? p.peach : (muted ? p.red : p.text), 8, r === 0);
-        for (let s = 0; s < 15; s++) {
+        for (let s = 0; s < steps; s++) {
           const x = gx + s * cw;
           const has = hits[r].includes(s);
           const isCur = r === 0 && s === 0;
-          rRect(ctx, x, y, cw - 2, 10, has ? (muted ? p.peachDim : p.peach) : p.cellOff, true, isCur ? p.text : false);
+          rRect(ctx, x, y, cw - 2, 10, has ? (muted ? p.peachDim : p.peach) : steps % 4 === 0 && s % 4 === 0 ? p.border : p.cellOff, true, isCur ? p.text : false);
           if (has) rRect(ctx, x + 6, y + 4, 3, 2, p.bg);
           if (playing && s === 10) rRect(ctx, x, y + 9, cw - 2, 2, p.mint);
         }
@@ -1081,6 +1087,34 @@
       ], 1);
     }
 
+    function drawEngCategoryList(ctx, p) {
+      rRect(ctx, 25, 35, 270, 117, p.panel, true, p.mint);
+      rRect(ctx, 27, 37, 266, 12, p.mintDim, true, p.mint);
+      txt(ctx, 'ENG CATEGORY  2/6', 160, 39, p.mint, 8, true, 'center');
+      ['Oscillator', 'Filter', 'Amp', 'LFO', 'Effects', 'Output'].forEach((name, i) => {
+        const y = 50 + 11 * i;
+        if (i === 1) rRect(ctx, 31, y, 258, 11, p.mintDim, true, p.mint);
+        txt(ctx, name, 35, y, i === 1 ? p.mint : p.text, 8);
+      });
+      txt(ctx, 'F/X Move   ENTER Select   ESC Cancel', 33, 138, p.muted, 8);
+    }
+
+    function drawStepClear(ctx, p) {
+      rRect(ctx, 24, 38, 272, 111, p.panel, true, p.yellow);
+      rRect(ctx, 24, 38, 272, 16, p.yellowDim, true, p.yellow);
+      txt(ctx, 'Clear C4 / step automation', 32, 39, p.yellow, 8, true);
+      txt(ctx, 'Bass / A1', 32, 54, p.text, 8);
+      ['Notes On', 'Automation & CC On', 'Start 1.1.1 inclusive', 'End 1.1.3 exclusive'].forEach((name, i) => {
+        rRect(ctx, 32, 65 + 11 * i, 256, 11, p.card, true, i === 0 ? p.yellow : p.border);
+        txt(ctx, name, 35, 65 + 11 * i, p.text, 8);
+      });
+      txt(ctx, 'Remove 1 notes, 2 points', 33, 110, p.peach, 8);
+      rRect(ctx, 32, 126, 120, 17, p.card, true, p.border);
+      rRect(ctx, 168, 126, 120, 17, p.yellowDim, true, p.yellow);
+      txt(ctx, 'ESC CANCEL', 92, 128, p.text, 8, true, 'center');
+      txt(ctx, 'OK DO IT', 228, 128, p.yellow, 8, true, 'center');
+    }
+
     function drawEngLv2(ctx, p) {
       drawSliderGrid(ctx, p, [
         ['FLT CUT', '2.1kHz', 0.68, p.cyan],  ['FLT RESO', '42%', 0.42, p.cyan],
@@ -1148,15 +1182,15 @@
       const rowA = ['A','S','D','F','G','H','J','K','L'];
       rowQ.forEach((k, i) => {
         const x = 6 + i * 31;
-        const on = [2, 6].includes(i);
-        rRect(ctx, x, 64, 29, 39, on ? p.cyanDim : p.card, true, on ? p.cyan : p.border);
+        const on = [2, 6].includes(i), root = i === 5;
+        rRect(ctx, x, 64, 29, 39, on ? p.cyanDim : root ? p.mintDim : p.card, true, on ? p.cyan : root ? p.mint : p.border);
         txt(ctx, k, x + 14, 69, on ? p.cyan : p.text, 9, true, 'center');
         txt(ctx, ['D#5','F5','G5','G#5','A#5','C6','D6','D#6','F6','G6'][i], x + 14, 86, p.muted, 7, false, 'center');
       });
       rowA.forEach((k, i) => {
         const x = 6 + i * 31;
-        const on = [0, 4].includes(i);
-        rRect(ctx, x, 108, 29, 41, on ? p.peachDim : p.card, true, on ? p.peach : p.border);
+        const on = [0, 4].includes(i), root = i === 0 || i === 7;
+        rRect(ctx, x, 108, 29, 41, on ? p.peachDim : root ? p.mintDim : p.card, true, on ? p.peach : root ? p.mint : p.border);
         txt(ctx, k, x + 14, 113, on ? p.peach : p.text, 9, true, 'center');
         txt(ctx, ['C4','D4','D#4','F4','G4','G#4','A#4','C5','D5'][i], x + 14, 130, p.muted, 7, false, 'center');
       });
@@ -1574,12 +1608,19 @@
       renderAll();
     });
     document.getElementById('hw-enter').addEventListener('click', () => {
-      if (['confirm', 'go', 'quantize'].includes(state.overlayId)) state.overlayId = 'none';
+      if (['confirm', 'go', 'quantize', 'clear', 'category'].includes(state.overlayId)) state.overlayId = 'none';
       else if (state.screenId === 'tracks') state.screenId = 'seq_piano';
       renderAll();
     });
 
     window.addEventListener('themechange', renderAll);
+    window.addEventListener('keydown', event => {
+      if (!event.repeat && event.ctrlKey && event.key.toLowerCase() === 'r') {
+        event.preventDefault();
+        state.masterRecording = !state.masterRecording;
+        renderAll();
+      }
+    });
     renderAll();
   </script>
 </body>

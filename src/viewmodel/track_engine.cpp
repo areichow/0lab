@@ -328,6 +328,8 @@ void TrackViewModel::engine_view(TrackView& v, const PolyphonicSession& s, int s
     view.scope_focus = v.second_pane;
     view.focus = v.second_pane || count == 0 ? -1 : std::min(focus.card, count - 1);
     v.pager = "PG" + std::to_string(page + 1) + "/" + std::to_string(pages);
+    v.page_back = page > 0;
+    v.page_forward = page + 1 < pages;
     if (d.kind == TRACK_DRUM) {
         view.info = d.name;
         view.scope = scope_name(d, voice);
@@ -378,7 +380,16 @@ struct PluginCards {
     int pages(int group) const {
         return std::max(1, (int(groups[group].ports.size()) + capacity() - 1) / capacity());
     }
+    int page_offset(int group) const {
+        int offset = 0;
+        for (int i = 0; i < group; ++i) offset += pages(i);
+        return offset;
+    }
 };
+
+std::string category_name(const PortGroup& group) {
+    return group.name.empty() ? "Ungrouped" : group.name;
+}
 
 PluginCards plugin_cards(const PolyphonicSession& s, int slot) {
     PluginCards cards;
@@ -443,7 +454,20 @@ bool TrackViewModel::plugin_eng_input(app::InputCommand command, PolyphonicSessi
     const auto softkey = [&](int number) { return command.action == InputAction::Softkey && key == number; };
     const bool pending = s.sample_pending();
     engine_notice_.clear();
-    if (softkey(4)) {
+    if (plugin_category_) {
+        if (key == '\n') {
+            page = plugin_page(cards, part, cards.groups[*plugin_category_].id, 0, 0, {});
+            plugin_category_.reset();
+            plugin_symbol_.clear();
+        } else {
+            *plugin_category_ = std::clamp(*plugin_category_ + (key == 'x') - (key == 'f'),
+                                           0, int(cards.groups.size()) - 1);
+            return true;
+        }
+    } else if (command.action == InputAction::Edit && second_pane_) {
+        if (index >= 0 || cards.groups.size() > 1) plugin_category_ = page.group;
+        return true;
+    } else if (softkey(4)) {
         if (pending || s.track_transport.taking() || s.track_transport.pending_take()) {
             engine_notice_ = pending ? "SAMPLE PENDING" : "STOP TO REPLACE";
             return true;
@@ -486,11 +510,19 @@ bool TrackViewModel::plugin_eng_input(app::InputCommand command, PolyphonicSessi
             });
         dialog_.scope_label = "Instrument instance";
     } else if (command.action == InputAction::PageStep) {
-        page = plugin_page(cards, part, cards.groups[page.group].id,
-            page.page + key, page.cell, plugin_symbol_);
+        int group = page.group, next = page.page + key;
+        if (next < 0 && group > 0) next = cards.pages(--group) - 1;
+        else if (next == cards.pages(group) && group + 1 < int(cards.groups.size())) {
+            ++group;
+            next = 0;
+        }
+        page = plugin_page(cards, part, cards.groups[group].id, next, plugin_cell_, plugin_symbol_);
     } else if (command.action == InputAction::Steer && second_pane_ && (key == 'z' || key == 'c')) {
         const int group = std::clamp(page.group + (key == 'z' ? -1 : 1), 0, int(cards.groups.size()) - 1);
-        if (group != page.group) page = plugin_page(cards, part, cards.groups[group].id, 0, 0, {});
+        if (group != page.group) {
+            plugin_symbol_.clear();
+            page = plugin_page(cards, part, cards.groups[group].id, 0, 0, {});
+        }
     } else if (command.action == InputAction::Steer && !second_pane_) {
         const int delta = key == 'f' ? -2 : key == 'x' ? 2 : key == 'z' ? -1 : key == 'c' ? 1 : 0;
         if (delta && (std::abs(delta) == 2 || (delta < 0 ? page.cell % 2 : !(page.cell % 2)))) {
@@ -516,7 +548,7 @@ bool TrackViewModel::plugin_eng_input(app::InputCommand command, PolyphonicSessi
     }
     plugin_group_ = cards.groups[page.group].id;
     plugin_page_ = page.page;
-    plugin_cell_ = page.cell;
+    if (command.action != InputAction::PageStep) plugin_cell_ = page.cell;
     return true;
 }
 
@@ -531,12 +563,18 @@ void TrackViewModel::plugin_engine_view(TrackView& v, const PolyphonicSession& s
     view.focus = v.second_pane ? -1 : page.cell;
     view.scope = info ? info->name : "Missing LV2";
     const auto error = s.plugin_error(slot);
-    const auto& group = cards.groups[page.group].name;
-    view.info = std::string(error.empty() ? "[OK] " : "[ERR] ") + (group.empty() ? "Ungrouped" : group);
-    int current = page.page + 1, total = 0;
-    for (int i = 0; i < int(cards.groups.size()); ++i) {
-        total += cards.pages(i);
-        if (i < page.group) current += cards.pages(i);
+    view.info = std::string(error.empty() ? "[OK] " : "[ERR] ") + category_name(cards.groups[page.group]);
+    const int current = cards.page_offset(page.group) + page.page + 1;
+    const int total = cards.page_offset(cards.groups.size());
+    v.page_back = current > 1;
+    v.page_forward = current < total;
+    if (plugin_category_) {
+        auto& popup = view.categories;
+        popup.total = cards.groups.size();
+        popup.focus = std::clamp(*plugin_category_, 0, popup.total - 1);
+        popup.first = std::clamp(popup.focus - 3, 0, std::max(0, popup.total - int(popup.names.size())));
+        for (int i = 0; i < int(popup.names.size()) && popup.first + i < popup.total; ++i)
+            popup.names[i] = category_name(cards.groups[popup.first + i]);
     }
     v.pager = "BNK " + std::to_string(current) + "/" + std::to_string(total);
     view.notice = engine_notice_;

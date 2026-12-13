@@ -146,7 +146,7 @@ void header(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
     if (v.playing) c.play(253, 6, ink);
     else c.gfx.fillRect(253, 7, 5, 5, ink);
     c.label(264, 4, 26, std::to_string(v.bpm), ink);
-    c.label(296, 4, 21, "TAB", p.muted, GfxFont::kDinaRegular, Align::Right);
+    if (v.recording_master) c.badge(296, 3, 22, "REC", p.redDim, p.red);
 }
 
 void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
@@ -319,7 +319,11 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
     c.gfx.fillRect(0, 154, 320, 16, p.panel);
     c.gfx.fillRect(0, 154, 320, 1, p.border);
     c.box(1, 156, 18, 12, p.card, p.border);
-    c.label(1, 157, 18, "<3", p.peach, GfxFont::kDinaCompact, Align::Center);
+    const bool page_keys = !v.input_overlay && v.modal.kind == ModalKind::None &&
+        (!v.time_drawer || v.go || top == Layer::Alt);
+    const bool back = page_keys && top != Layer::Alt && (v.go || v.page_back);
+    const bool forward = page_keys && (v.go || top == Layer::Alt || v.page_forward);
+    c.label(1, 157, 18, "<3", back ? p.peach : p.muted, GfxFont::kDinaCompact, Align::Center);
     for (int i = 0; i < 5; ++i) {
         const int x = 21 + i * 57;
         const bool play = v.screen == Screen::Play && top == Layer::Normal;
@@ -330,7 +334,8 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
         c.label(x, 157, 55, keys[i], active ? p.cyan : text, GfxFont::kDinaCompact, Align::Center);
     }
     c.box(306, 156, 13, 12, p.card, p.border);
-    c.label(306, 157, 13, top == Layer::Alt ? "9" : "9>", p.peach, GfxFont::kDinaCompact, Align::Center);
+    c.label(306, 157, 13, top == Layer::Alt ? "9" : "9>", forward ? p.peach : p.muted,
+            GfxFont::kDinaCompact, Align::Center);
 }
 
 void live_keys(const Canvas& c, const PlayView& play) {
@@ -361,7 +366,8 @@ void live_keys(const Canvas& c, const PlayView& play) {
         const int w = play.drums ? 37 : 29, h = lower && !play.drums ? 41 : 39;
         const auto active = lower ? p.peach : p.cyan;
         c.box(x, y, w, h, card.active ? (lower ? p.peachDim : p.cyanDim) :
-              card.available ? p.card : p.bg, card.active ? active : p.border);
+              card.root ? p.mintDim : card.available ? p.card : p.bg,
+              card.active ? active : card.root ? p.mint : p.border);
         const char letter = key.letter - 'a' + 'A';
         c.label(x, y + 5, w, std::string_view(&letter, 1), card.active ? active :
                 card.available && !card.muted ? p.text : p.muted, GfxFont::kDinaBold, Align::Center);
@@ -377,7 +383,7 @@ void live_keys(const Canvas& c, const PlayView& play) {
                 c.label(x, y + 27, w, name.substr(split + (space != name.npos)), ink, GfxFont::kDinaCompact, Align::Center);
         } else {
             const auto label = play.drums ? std::to_string(key.lane() + 1) : card.label;
-            c.label(x, y + 22, w, label, card.muted ? p.red : p.muted,
+            c.label(x, y + 22, w, label, card.muted ? p.red : card.root ? p.mint : p.muted,
                     play.meters ? GfxFont::kDinaCompact : GfxFont::kDinaRegular, Align::Center);
         }
     }
@@ -485,7 +491,9 @@ void drums(const Canvas& c, const SequencerView& seq) {
         for (int s = 0; s < steps; ++s) {
             const int x = gx + s * cw;
             const bool hit = velocity[i][s] > 0;
-            c.gfx.fillRect(x, y, cw - 2, 10, hit ? (lane.muted ? p.peachDim : p.peach) : p.cellOff);
+            const bool beat = seq.steps % 4 == 0 && (seq.first_tick / LAB_STEP + s) % 4 == 0;
+            c.gfx.fillRect(x, y, cw - 2, 10, hit ? (lane.muted ? p.peachDim : p.peach) :
+                           beat ? p.border : p.cellOff);
             if (velocity[i][s] >= 100) c.gfx.fillRect(x + 6, y + 4, 3, 2, p.bg);
             if (selected && s == seq.step % 16) c.gfx.drawRect(x, y, cw - 2, 10, p.text);
             if (s == play_column(seq)) c.gfx.fillRect(x, y + 9, cw - 2, 2, p.mint);
@@ -657,6 +665,20 @@ void engine_cards(const Canvas& c, const EngineView& v, bool drum) {
         slider(c, card, x, y, 152, 26, selected, p.card, p.bg, drum ? p.peach : p.cyan);
     }
     if (v.cards.front().index < 0 && !v.cards.back().asset) c.label(12, 45, 296, "No available controls", p.muted);
+}
+
+void engine_categories(const Canvas& c, const EngineView::Categories& categories) {
+    const auto& p = c.p;
+    c.box(25, 35, 270, 117, p.panel, p.mint);
+    c.badge(27, 37, 266, "ENG CATEGORY  " + std::to_string(categories.focus + 1) + "/" +
+            std::to_string(categories.total), p.mintDim, p.mint);
+    for (int i = 0; i < int(categories.names.size()) && !categories.names[i].empty(); ++i) {
+        const int y = 50 + 11 * i;
+        const bool selected = categories.first + i == categories.focus;
+        if (selected) c.box(31, y, 258, 11, p.mintDim, p.mint);
+        c.label(35, y, 250, categories.names[i], selected ? p.mint : p.text);
+    }
+    c.label(33, 138, 254, "F/X Move   ENTER Select   ESC Cancel", p.muted);
 }
 
 void routing_cards(const Canvas& c, const RoutingView& route) {
@@ -910,6 +932,7 @@ void draw_tracks(IGfx& gfx, const TrackView& v, bool dark) {
     else if (v.fx.visible) fx_rack(c, v.fx);
     else fallback(c, v);
     if (v.modal.kind != ModalKind::None) modal(c, v.modal);
+    else if (v.engine.categories.total) engine_categories(c, v.engine.categories);
     else if (v.fx.choice >= 0) fx_browser(c, v.fx);
     else hud(c, v, top);
     softkeys(c, v, top);

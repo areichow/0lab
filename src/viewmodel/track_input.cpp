@@ -11,7 +11,8 @@ using app::InputAction;
 using app::Scope;
 
 app::InputContext TrackViewModel::input_context() {
-    return {confirming(), naming(), browsing() || help_ || fx_destination_ >= 0, page_ == Screen::Play,
+    return {confirming(), naming(), browsing() || help_ || fx_destination_ >= 0 || plugin_category_.has_value(),
+            page_ == Screen::Play,
             seq_view_mode() == SeqViewMode::Drum, page_ == Screen::TimeDrawer};
 }
 
@@ -86,6 +87,7 @@ void TrackViewModel::select_pattern(int track, int pattern, bool queue) {
         const auto id = part.patterns[pattern - 1].id;
         if (!queue) {
             part.selected = id;
+            pattern_bank_ = -1;
             step_ = 0;
         } else if (s.playing()) {
             if (!s.track_transport.queue(*s.tracks, slot, id, launch_quantize_)) status_ = "Launch unavailable";
@@ -106,11 +108,12 @@ void TrackViewModel::page_pattern_bank(int direction) {
             const auto it = std::find_if(part->patterns.begin(), part->patterns.end(), [&](const auto& p) { return p.id == part->selected; });
             pattern_bank_ = int(it - part->patterns.begin()) / 8;
         }
-        pattern_bank_ = std::clamp(pattern_bank_ + direction, 0, track_patterns_max / 8 - 1);
-        if (pattern_bank_ * 8 < int(part->patterns.size())) {
-            s.tracks->find(selected_)->selected = part->patterns[pattern_bank_ * 8].id;
-            step_ = 0;
-        }
+        const int last = (int(part->patterns.size()) - 1) / 8;
+        const int current = std::min(pattern_bank_, last);
+        pattern_bank_ = std::clamp(current + direction, 0, last);
+        if (pattern_bank_ == current) return;
+        s.tracks->find(selected_)->selected = part->patterns[pattern_bank_ * 8].id;
+        step_ = 0;
     });
 }
 
@@ -533,6 +536,29 @@ void TrackViewModel::input(app::InputCommand command) {
 }
 
 void TrackViewModel::dispatch_input(app::InputCommand command) {
+    if (plugin_category_) {
+        switch (command.action) {
+            case InputAction::Steer:
+                app_.with_polyphonic([&](auto& s) {
+                    const int slot = lab_track_find(&s.seq.project, selected_);
+                    if (slot >= 0 && s.is_plugin(slot)) plugin_eng_input(command, s, slot);
+                    else plugin_category_.reset();
+                });
+                return;
+            case InputAction::Unwind: plugin_category_.reset(); return;
+            case InputAction::Panic:
+            case InputAction::Reset:
+            case InputAction::QuitRequested: plugin_category_.reset(); break;
+            case InputAction::NoteUp:
+            case InputAction::System: break;
+            case InputAction::TrackMute:
+            case InputAction::PadMute:
+                if (command.mute_phase == app::MutePhase::Finish || command.mute_phase == app::MutePhase::Restore)
+                    break;
+                return;
+            default: return;
+        }
+    }
     if (command.action == InputAction::Transport) {
         app_.toggle_playback();
         return;
@@ -602,8 +628,14 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
             }
             else if (page_ == Screen::Seq || page_ == Screen::Auto) action("s", key < 0);
             else if (page_ == Screen::Pat && !second_pane_) page_pattern_bank(key);
+            else if (page_ == Screen::Pat || page_ == Screen::Song) app_.inspect_polyphonic([&](const auto& s) {
+                const auto* part = s.tracks->find(selected_);
+                if (!part) return;
+                if (page_ == Screen::Pat)
+                    chain_ = std::clamp(chain_ + key, 0, std::max(0, int(part->chain.size()) - 1));
+                else section_ = std::clamp(section_ + key, 0, std::max(0, int(s.tracks->sections.size()) - 1));
+            });
             else if (page_ == Screen::Tracks || page_ == Screen::Mixer) action(key < 0 ? "prev_bank" : "next_bank");
-            else steer(key < 0 ? 'z' : 'c');
             break;
         case InputAction::Softkey:
             if (page_ == Screen::TimeDrawer) softkey(key);

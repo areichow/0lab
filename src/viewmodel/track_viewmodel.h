@@ -189,6 +189,7 @@ private:
     Browser browser_ = Browser::None;
     std::string plugin_group_, plugin_symbol_;
     int plugin_page_ = 0, plugin_cell_ = 0;
+    std::optional<int> plugin_category_;
     int plugin_index_ = 0, detail_offset_ = 0;
     Prompt prompt_ = Prompt::None;
     std::string name_, typed_, status_;

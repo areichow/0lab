@@ -216,6 +216,7 @@ void TrackViewModel::select(const LabProject& p, int slot) {
     engine_focus_ = {};
     plugin_group_.clear();
     plugin_symbol_.clear();
+    plugin_category_.reset();
     plugin_page_ = plugin_cell_ = 0;
     engine_notice_.clear();
     if (page_ == Screen::Eng) second_pane_ = false;
@@ -654,7 +655,9 @@ void TrackViewModel::action(std::string_view key, bool shift) {
             if (key == "next_track" || key == "prev_track")
                 position = wrap(position + (key == "next_track" ? 1 : -1), settings.track_count);
             else if (key == "next_bank" || key == "prev_bank") {
-                const int bank = wrap(position / 8 + (key == "next_bank" ? 1 : -1), (settings.track_count + 7) / 8);
+                const int bank = std::clamp(position / 8 + (key == "next_bank" ? 1 : -1), 0,
+                                            (settings.track_count - 1) / 8);
+                if (bank == position / 8) return;
                 position = std::min(bank * 8 + position % 8, int(settings.track_count) - 1);
             } else position = key == "1" ? 0 : key == "2" ? 1 : 2;
             if (position < settings.track_count) {
@@ -696,6 +699,7 @@ void TrackViewModel::action(std::string_view key, bool shift) {
         }
         if (page_ == Screen::Seq || page_ == Screen::Auto) {
             if (direction || key == "s" || key == "home" || key == "end" || key == "jump_back" || key == "jump_forward") {
+                if (key == "s" && (shift ? step_ < 16 : step_ / 16 >= (pattern.steps - 1) / 16)) return;
                 const int move = key == "s" ? (shift ? -16 : 16) : key == "jump_back" ? -128 :
                     key == "jump_forward" ? 128 : key == "home" ? -1024 : key == "end" ? 1024 : direction;
                 step_ = lab_clamp(step_ + move, 0, pattern.steps - 1);
@@ -1151,7 +1155,8 @@ void TrackViewModel::refresh() {
 
 TrackView TrackViewModel::snapshot() {
     TrackView v;
-    v.input_overlay = browsing() || help_ || fx_destination_ >= 0;
+    v.recording_master = app_.recording_master();
+    v.input_overlay = browsing() || help_ || fx_destination_ >= 0 || plugin_category_.has_value();
     v.time_drawer = page_ == Screen::TimeDrawer;
     v.screen = v.time_drawer ? time_underlay_ : page_;
     v.octave = octave_;
@@ -1229,8 +1234,21 @@ TrackView TrackViewModel::snapshot() {
             (pattern.quantized ? " Q16" : " FREE");
         if (v.screen == Screen::Auto || v.screen == Screen::Seq) {
             v.pager = "B" + std::to_string(step_ / 16 + 1) + "/" + std::to_string((pattern.steps + 15) / 16);
+            v.page_back = step_ >= 16;
+            v.page_forward = step_ / 16 < (pattern.steps - 1) / 16;
+        }
+        if (v.screen == Screen::Tracks || v.screen == Screen::Mixer) {
+            v.page_back = (position - 1) / 8 > 0;
+            v.page_forward = (position - 1) / 8 < (settings.track_count - 1) / 8;
+        }
+        if (v.screen == Screen::Song && !p.sections.empty()) {
+            const int section = std::clamp(section_, 0, int(p.sections.size()) - 1);
+            v.page_back = section > 0;
+            v.page_forward = section + 1 < int(p.sections.size());
         }
         if (v.screen == Screen::RouteFx) {
+            v.page_back = fx_page_ > 0;
+            v.page_forward = fx_page_ < 2;
             v.context = fx_page_ == 0 ? "FX Slots" : fx_page_ == 1 ? "Macros / 8Enc" : "MIDI I/O";
             v.pager = "PG " + std::to_string(fx_page_ + 1) + "/3";
         }
@@ -1303,8 +1321,9 @@ TrackView TrackViewModel::snapshot() {
                 v.rows[2] = std::string(p.song ? "Song" : "Pattern") + " mode  " + (p.loop ? "Loop" : "Once") +
                             (s.track_transport.section() >= 0 ? "   Playing " + std::to_string(s.track_transport.section() + 1) : "");
                 if (!p.sections.empty()) {
-                    const auto& section = p.sections[section_];
-                    v.rows[3] = std::to_string(section_ + 1) + "/" + std::to_string(p.sections.size()) + " " + section.name +
+                    const int index = std::clamp(section_, 0, int(p.sections.size()) - 1);
+                    const auto& section = p.sections[index];
+                    v.rows[3] = std::to_string(index + 1) + "/" + std::to_string(p.sections.size()) + " " + section.name +
                                 "  " + std::to_string(section.steps) + " steps x" + std::to_string(section.repeats);
                     v.rows[4] = "Track: Stop";
                     for (auto a : section.assignments) if (a.track == track.id)

@@ -25,6 +25,8 @@ void TrackViewModel::play_view(TrackView& view, const PolyphonicSession& s, int 
     if (!play.drums) {
         play.root = pitch_names[play_root_];
         view.pager = "OCT " + std::to_string(octave_);
+        view.page_back = octave_ > 0;
+        view.page_forward = octave_ < 8;
     }
     if (play.meters) for (int i = 0; i < int(play.levels.size()); ++i) {
         const int index = s.macro_control(slot, i);
@@ -45,6 +47,7 @@ void TrackViewModel::play_view(TrackView& view, const PolyphonicSession& s, int 
         } else {
             const int pitch = musical_pitch(key, octave_, play_scale_, play_root_);
             card.available = pitch >= 0;
+            card.root = card.available && pitch % 12 == play_root_;
             card.gap = play_scale_ == PlayScale::Chromatic && chromatic_semitone(key, play_root_) < 0;
             if (card.available) card.label = pitch_name(pitch);
         }
@@ -56,6 +59,7 @@ void TrackViewModel::play_view(TrackView& view, const PolyphonicSession& s, int 
         card.active = !card.muted;
         if (!play.drums) {
             card.label = pitch_name(held.pitch);
+            card.root = held.pitch % 12 == play_root_;
             sounding.set(held.pitch);
         }
     }
@@ -153,8 +157,9 @@ void TrackViewModel::pattern_bank_view(TrackView& view, const TrackPart& part, P
     const auto tag = [](int index) {
         return std::string(1, char('A' + index / 8)) + std::to_string(index % 8 + 1);
     };
-    const int page = pattern_bank_ < 0 ? position(part.selected) / 8 : pattern_bank_;
-    view.pager = "BNK " + std::string(1, char('A' + page)) + "/" + std::to_string(track_patterns_max / 8);
+    const int last = (int(part.patterns.size()) - 1) / 8;
+    const int page = pattern_bank_ < 0 ? position(part.selected) / 8 : std::min(pattern_bank_, last);
+    view.pager = "BNK " + std::string(1, char('A' + page)) + "/" + std::to_string(last + 1);
     for (int i = 0; i < 8; ++i) {
         const int index = page * 8 + i;
         auto& card = bank.cards[i];
@@ -164,6 +169,8 @@ void TrackViewModel::pattern_bank_view(TrackView& view, const TrackPart& part, P
     }
     bank.chain_on = part.use_chain;
     const int focus = std::clamp(chain_, 0, std::max(0, int(part.chain.size()) - 1));
+    view.page_back = second_pane_ ? focus > 0 : page > 0;
+    view.page_forward = second_pane_ ? focus + 1 < int(part.chain.size()) : page < last;
     const int first = std::clamp(focus - 2, 0, std::max(0, int(part.chain.size()) - 5));
     bank.chain_more_left = first > 0;
     bank.chain_more_right = first + 5 < int(part.chain.size());

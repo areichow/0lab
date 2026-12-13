@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Exercise fast SEQ deletion through real SDL input and saved projects."""
+"""Exercise WP 4.9 through real SDL input, chrome pixels and saved projects."""
 import argparse
 from io import BytesIO
 import os
@@ -17,8 +17,9 @@ ROUTING = PHASE4["ROUTING"]
 WORKFLOW = PHASE4["WORKFLOW"]
 
 
-def exercise(trial):
-    path = trial.root / "data/zeroacid/tracks/REFINE.ztrack"
+def fixture(path):
+    if path.exists():
+        raise FileExistsError(path)
     PHASE4["mixed_project"](path)
     original = path.read_bytes().replace(b'part 1 0 1 6 1', b'part 1 0 0 1 1').replace(
         b'pattern 1 16 2 0 "Live Bass"\ntiming 0 0\n',
@@ -27,12 +28,26 @@ def exercise(trial):
             b'note 0 72000 36 95\nnote 192000 72000 43 90\n',
             b'note 24000 72000 36 95\nnote 192000 72000 43 90\npoint 0 1 58\npoint 5000 1025 72\n')
     path.write_bytes(original)
+
+
+def exercise(trial, dark):
+    path = trial.root / "data/zeroacid/tracks/REFINE.ztrack"
+    fixture(path)
     keys = trial.keys
+    peach = (244, 162, 126) if dark else (194, 65, 12)
+    mint = (53, 201, 154) if dark else (24, 160, 88)
+    red = (239, 68, 68) if dark else (208, 48, 80)
+
     def shot(label):
         return Image.open(BytesIO(ROUTING["screenshot"](trial, label))).convert("RGB")
 
     def peek(label):
         return shot(label).crop((0, 18, 320, 154)).tobytes()
+
+    def pagers(label):
+        frame = shot(label)
+        return tuple(any(frame.getpixel((x, y)) == peach for x in columns for y in range(157, 167))
+                     for columns in (range(2, 18), range(307, 318)))
 
     def open_project():
         count = trial.log.read_text().count("Tracks Opened REFINE")
@@ -49,12 +64,30 @@ def exercise(trial):
         open_project()
         initial = save()
         assert b"point 0 1 58\n" in initial and b"point 5000 1025 72\n" in initial
+        assert pagers("first-bar") == (False, True)
+        keys("9")
+        assert pagers("last-bar") == (True, False)
+        keys("9", "3")
+        assert pagers("returned-bar") == (False, True)
+
         keys("backspace")
         time.sleep(.32)
         cleared = save()
         assert b"note 0 24000 60 90\n" not in cleared and b"note 0 24000 64 90\n" in cleared
         assert b"point 0 1 58\n" not in cleared and b"point 5000 1025 72\n" not in cleared
         keys("ctrl+z")
+        assert save() == initial
+        keys("v")
+        beat = peek("beat-scope")
+        keys("backspace")
+        assert peek("beat-clear") != beat
+        keys("escape", "v", "v", "v")
+        assert save() == initial
+        keys("backspace", "backspace", "x", "c", "escape", "backspace")
+        time.sleep(.32)
+        notes_only = save()
+        assert b"note 0 24000 60 90\n" not in notes_only and b"point 0 1 58\n" in notes_only
+        keys("ctrl+z", "backspace", "backspace", "x", "c", "escape")
         assert save() == initial
         keys("backspace", "backspace")
         dialog = peek("clear-options")
@@ -78,14 +111,65 @@ def exercise(trial):
         open_project()
         assert save() == cleared
 
-        keys("ctrl+q")
+        keys("l")
+        assert shot("chromatic-c").getpixel((6, 108)) == mint
+        keys("5")
+        sharp = shot("chromatic-c-sharp")
+        assert sharp.getpixel((6, 64)) == mint and sharp.getpixel((6, 108)) != mint
+        keys("4")
+        minor = shot("minor-roots")
+        assert all(minor.getpixel(position) == mint for position in ((6, 108), (223, 108), (161, 64)))
+        keys("escape", "g", "2", "return", "q")
+        drums = shot("drum-grid")
+        assert drums.getpixel((36 + 4 * 17 + 3, 53)) != drums.getpixel((36 + 5 * 17 + 3, 53))
+        assert drums.getpixel((39, 53)) == peach
+        keys("l")
+        assert pagers("drum-play") == (False, False)
+
+        keys("escape", "g", "5", "return", "e")
+        first_frame = shot("lv2-first")
+        first = first_frame.crop((0, 18, 320, 154)).tobytes()
+        category = (125, 21, 255, 32)
+        assert pagers("first-bank") == (False, True)
+        keys("9", "9", "9", "9")
+        assert shot("lv2-across-groups").crop(category).tobytes() != first_frame.crop(category).tobytes()
+        keys("3", "3", "3", "3")
+        assert peek("lv2-back-to-first") == first
+        keys("tab", "return")
+        stationary = peek("category-open")
+        keys("x", "x")
+        assert peek("category-moved") != stationary
+        keys("escape", "tab")
+        assert peek("category-cancel") == first
+        keys("tab", "return", "x", "return", "tab")
+        chosen = shot("category-chosen").crop(category).tobytes()
+        assert chosen != first_frame.crop(category).tobytes()
+        keys("tab", "z", "c", "tab")
+        assert shot("category-z-c").crop(category).tobytes() == chosen
+        keys(*(["9"] * 64))
+        assert pagers("last-bank") == (True, False)
+        assert save() == cleared
+
+        keys("space", "ctrl+r")
+        time.sleep(.25)
+        assert shot("master-recording").getpixel((296, 3)) == red
+        keys("ctrl+r")
+        trial.wait(trial.recording_ready, "finalized master WAV")
+        assert shot("master-stopped").getpixel((296, 3)) != red
+        keys("space", "ctrl+q")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("binary", type=lambda path: str(Path(path).resolve()))
+    parser.add_argument("binary", nargs="?", type=lambda path: str(Path(path).resolve()))
+    parser.add_argument("--fixture", type=Path, help="write the WP 4.9 hardware project and exit")
     parser.add_argument("--results", type=Path)
     args = parser.parse_args()
+    if args.fixture:
+        fixture(args.fixture)
+        return
+    if not args.binary:
+        parser.error("binary is required unless generating the fixture")
     os.environ.pop("DISPLAY", None)
     results = args.results or Path(tempfile.mkdtemp(prefix="zeroacid-wp49-"))
     results.mkdir(parents=True, exist_ok=True)
@@ -95,8 +179,8 @@ def main():
         with WORKFLOW["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyboard:
             trial = WORKFLOW["Trial"](root, args.binary, keyboard, None, "")
             trial.config.write_text(trial.config.read_text().replace("dark_mode=1", f"dark_mode={int(dark)}"))
-            exercise(trial)
-    print(f"WP 4.9 undoable deletion passed: {results}")
+            exercise(trial, dark)
+    print(f"WP 4.9 chrome, pagers, LV2 categories, musical highlights and undoable deletion passed: {results}")
 
 
 if __name__ == "__main__":

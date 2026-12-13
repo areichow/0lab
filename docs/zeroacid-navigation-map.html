@@ -184,7 +184,7 @@
               <span class="ml-2 text-xs font-mono font-normal text-[var(--muted-foreground)]">PAT [P] ↔ SEQ [Q] ↔ AUTO [A] ↔ ENG [E] ↔ FX [R] ↔ PLAY [L]</span>
             </h2>
             <p class="text-xs text-[var(--muted-foreground)]">
-              Row 1 always displays compact <strong>Ribbon Pips</strong> (<span class="font-mono text-[var(--foreground)]">·[Q]····</span>) for orientation, expanding full labels (<span class="font-mono text-[var(--foreground)]">P:PAT · Q:SEQ · A:AUTO · E:ENG · R:FX · L:PLAY</span>) in Row 2 when <span class="font-mono text-[var(--foreground)]">G</span> or <span class="font-mono text-[var(--foreground)]">Tab</span>-to-ribbon is active. PAT &amp; AUTO flank SEQ in 1 step; bare 1-key letters jump directly from anywhere except PLAY.
+              Ctrl+R shows a red REC badge in Row 1 while the master WAV is recording. Row 1 always displays compact <strong>Ribbon Pips</strong> (<span class="font-mono text-[var(--foreground)]">·[Q]····</span>) for orientation, expanding full labels (<span class="font-mono text-[var(--foreground)]">P:PAT · Q:SEQ · A:AUTO · E:ENG · R:FX · L:PLAY</span>) in Row 2 when <span class="font-mono text-[var(--foreground)]">G</span> or <span class="font-mono text-[var(--foreground)]">Tab</span>-to-ribbon is active. PAT &amp; AUTO flank SEQ in 1 step; bare 1-key letters jump directly from anywhere except PLAY.
             </p>
           </div>
           <span class="text-xs font-mono px-2 py-1 rounded border tone-home self-start">SEQ [Q] = Boot Home</span>
@@ -285,7 +285,7 @@
           <div class="space-y-1 text-xs">
             <h3 class="font-semibold text-sm">1/2 picks track; &lt;3/9&gt; turns page; letters jump</h3>
             <p class="text-[var(--muted-foreground)]">
-              <span class="font-mono text-[var(--foreground)]">1/2</span> steps tracks <span class="font-mono text-[var(--foreground)]">T-01..32</span>. <span class="font-mono text-[var(--foreground)]">&lt;3/9&gt;</span> always steps horizontal Bars, 8-Track Banks, or Pages. Unused bare letters jump in 1 key: <span class="font-mono text-[var(--foreground)]">P Q A E R L</span> (Ribbon) &amp; <span class="font-mono text-[var(--foreground)]">T I S W O U</span> (Global/Time).
+              <span class="font-mono text-[var(--foreground)]">1/2</span> steps tracks <span class="font-mono text-[var(--foreground)]">T-01..32</span>. <span class="font-mono text-[var(--foreground)]">&lt;3/9&gt;</span> steps through available bars, banks, pages or octaves. The corner labels dim at either end or when the view has no pages. Unused bare letters jump in 1 key: <span class="font-mono text-[var(--foreground)]">P Q A E R L</span> (Ribbon) &amp; <span class="font-mono text-[var(--foreground)]">T I S W O U</span> (Global/Time).
             </p>
           </div>
         </article>
@@ -392,7 +392,7 @@
           { label: 'LV2 (Bank → Assets)', dashed: true, note: 'Plugin controls + embedded samples' },
           { label: 'EXT MIDI (Port/Ch/CC)', dashed: true, note: 'Out port, sync, PC, 4 CCs' }
         ],
-        details: '1-key jump [E]. Tab reaches top Voice/Port-Group Scope Strip (KIT · 01:KCK... for 72–101 param kits; LV2 port groups) while <3/9> pages within that scope. Base F/Z/X/C selects card; K/B N M adjusts; Shift Lock auditions notes live.'
+        details: '1-key jump [E]. Tab reaches top Voice/Port-Group Scope Strip (KIT · 01:KCK... for 72–101 param kits; LV2 port groups) while <3/9> pages across all LV2 categories or within the selected native scope. With the LV2 category focused, Z/C changes category, Enter opens the scrollable list, F/X moves, Enter selects, and Esc cancels. Base F/Z/X/C selects card; K/B N M adjusts; Shift Lock auditions notes live.'
       },
       {
         id: 'fx', axis: 'A', keyBadge: 'R', name: 'FX', subtitle: 'Route & 4-Slot Insert Chain', bootHome: false,
@@ -413,7 +413,7 @@
           { label: 'SCALE / CHROMATIC KEYS', dashed: true, note: 'Scale degrees ascend A–L, then Q–P. Chromatic keeps naturals below sharps and moves the gaps with the root.' },
           { label: '16-PAD DRUM MATRIX', dashed: true, note: 'A..K pads 1–8, Q..I pads 9–16' }
         ],
-        details: 'Press L to enter PLAY. The Shift tiles show the C Chromatic map. 5 ROT moves the root and gaps. Esc returns to SEQ. Tap 0 for live overdub.'
+        details: 'Press L to enter PLAY. The Shift tiles show the C Chromatic map. 5 ROT moves the root and gaps. Every displayed key matching the root pitch class is marked in mint. Drum PLAY has no octave paging. Esc returns to SEQ. Tap 0 for live overdub.'
       },
       // Axis B: Global Views + Time Drawer
       {
@@ -456,7 +456,7 @@
       },
       {
         id: 'files', axis: 'B', keyBadge: 'O/U', name: 'FILES & SETUP', subtitle: 'Projects & Device I/O', bootHome: false,
-        pager: '<3 PG 1/2 9>', tabTarget: 'List ↔ Actions',
+        pager: 'Direct O / U navigation', tabTarget: 'List ↔ Actions',
         softkeys: ['4 LOD', '5 SAV', '6 TMP', '7 WAV', '8 DEV'],
         chain: [
           { label: 'FILES [O]', dashed: false, note: '.ztrack · Templates · WAV Recordings' },

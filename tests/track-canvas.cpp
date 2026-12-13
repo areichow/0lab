@@ -92,6 +92,7 @@ static void chrome(bool dark) {
     view.pager = "B1/1";
     Framebuffer base;
     screen::draw_tracks(base, view, dark);
+    assert(!base.says("TAB") && !base.says("REC"));
     const uint32_t border = dark ? 0x2e384b : 0xcbd5e1, panel = dark ? 0x171d27 : 0xf1f5f9;
     for (int x = 0; x < 320; ++x) for (int y : {17, 33, 154}) assert(base.at(x, y) == border);
     for (int x : {21, 78, 135, 192, 249}) {
@@ -100,6 +101,11 @@ static void chrome(bool dark) {
     }
     assert(base.at(1, 156) == border && base.at(318, 167) == border);
     assert(base.at(92, 3) == (dark ? 0xf4a27e : 0xc2410c));
+    Framebuffer recording;
+    view.recording_master = view.overdub = true;
+    screen::draw_tracks(recording, view, dark);
+    assert(recording.says("REC") && recording.says("DUB") && !recording.says("TAB"));
+    view.recording_master = view.overdub = false;
     Framebuffer shifted, expanded;
     view.shift = true;
     screen::draw_tracks(shifted, view, dark);
