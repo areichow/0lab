@@ -270,7 +270,7 @@ Accepted source baseline on master is `dcb150149a40009392fab4c63064f23bbde13d7a`
 | --- | --- | --- | --- |
 | AR4-A · Instrument editing | Owner report `7500e75`. Independent rev31 review (`42140ee`) and targeted re-review of `b7d4d40`. | **Pending physical evidence for full acceptance.** The WP 4.2 disclosure regression is closed. Prior desktop findings stand. | WP 4.6 may proceed under the owner deferral |
 | AR4-B · Signal path and control routing | Prior review `08da025`. Targeted independent re-review of `535c11c`, `dff68b4`, `4fc123d`, `9584bfe` and `12bf05e` on rev31. | Original architectural blockers closed on desktop. The WP 4.2 fix leaves this evidence applicable. Owner hardware checks passed. | WP 4.6 may proceed under the owner deferral |
-| AR4-C · Performance and full-system integration | Rev33 owner results and the corrective candidate below | **Corrective desktop verification passed.** Targeted re-review, corrective owner checks and matched Zero timing remain open. | Phase 5 after AR4-C and owner sign-off |
+| AR4-C · Performance and full-system integration | Rev33 owner results, corrective commits and cumulative WP 4.9 rev35 candidate | **Cumulative desktop verification passed.** Independent review, owner hardware acceptance and matched Zero timing remain open. | Phase 5 after AR4-C and owner sign-off |
 
 **Independent AR4-A re-review, 2026-12-11 · Changes required.** Reviewed the corrective source and regression changes on rev31 (`12bf05ecbf196f2075eda6c8f66c04185fcae7b9`) against the previously reviewed instrument paths. The local Linux Debug, AArch64 Release and Debian hashes match the candidate table below. The package executable also matches the AArch64 Release hash. The historical owner report `7500e75` gives 4.1 FAIL and 4.2 PASS with comments and supplies no executable hash. It establishes the symptoms and the earlier observed passes. The owner deferred the corrective hardware round.
 
@@ -845,9 +845,43 @@ AR4-C covers WP 4.6–4.9 and the subsequent corrective commits. Existing hardwa
 
 Stop at the cumulative Phase 4 hardware handoff boundary.
 
+**Implementation and desktop verification · 2026-12-13.** Commit `e203c9f` adds undoable SEQ deletion. For an unscoped step, one Backspace clears the focused pitch or drum lane and the enabled automation and CC data after a 250 ms double-tap window. The second tap opens Clear before changing the project. With a range scope active, Backspace opens Clear immediately. Notes and Automation & CC both default to On. Changes to their toggles persist for the app session, even when Esc cancels the project edit. Clear uses the existing pattern mutation, live scheduling and history paths.
+
+Commit `31f7ae9` replaces the header's ornamental TAB label with REC during master WAV capture. Page arrows dim at actual boundaries or when paging is unavailable. The populated PAT banks and the track banks stop at their ends. Chain and song paging step through existing entries. LV2 ENG pages traverse all categories, including partial pages. Enter from the Tab-focused category opens a single scrolling list for mixed label lengths, with F/X to navigate, Enter to select and Esc to restore the prior page and focus. Z/C still changes category directly from the strip. Native ENG retains paging within its current scope. PLAY highlights every displayed root pitch class. On drum patterns divisible by four, each fourth empty step starting with step 1 gets the beat fill. The canonical navigation map and layout studio reflect these behaviors.
+
+- Router, canvas, track timeline, track FX/history and host keyboard lifecycle checks passed. The canonical HTML scripts passed syntax checks.
+- The focused SDL workflow passed in both 320×170 palettes. It verified first and last page indications, category changes and cancellation over samplv1's 17 pages, root marks through rotation and across octaves, drum beat fill, REC and WAV finalization, single-step and scoped deletion, both remembered flags, exclusive dialog input, live undo/redo and byte-identical reopen. Native ENG, synthv1 ENG edit/Learn/reset/reload, PLAY and TIME workflows passed. PLAY used the original picker catalog and reported SDL disk queue misses during its workflow.
+- The cumulative WP 4.8 SDL workflow passed in both palettes with samplv1 and MaBitcrush, including PTY MIDI, both DUB sources, live history, WAV and save/reload. The final traced SDL run reported zero missed frames and a 2.424 ms maximum successful producer block. Its two stereo WAVs contained 109,568 and 109,056 frames, with no clipped samples. The physical timing gate remains open.
+
+**One cumulative hardware candidate.** Source `31f7ae9`, Debian `0.2.1-rev35`, arm64. The `cp0-cross-package` workflow and package manifest validation passed. The installed asset paths, configuration, APPLaunch entry and the alignment of packaged UI specifications and executable with their build inputs were checked.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `dist/zeroacid_0.2.1_rev35_arm64.deb` | `cbac4ef2304f938fc92657565adf42a6fe04557fd30df973490a9d43cdd5c50c` |
+| Packaged executable, ELF64 AArch64 | `8b8bd6d2f8183e66ed1c011704734d9b9bd0513375c85964b85e3bbd1c6a76ed` |
+| `build/linux-x86-64/Debug/zeroacid` | `9f6e315c9b9e2df805e0b9f27fd5f03c4aa01135e8699c44b1ab597c1db36580` |
+
+The workstation fixtures are in `.local/phase4-rev35-fixtures`. For a new disposable directory, generate the existing projects and the WP 4.9 project with these commands.
+
+```sh
+python3 tests/check-phase4-workflow.py --owner-fixtures PATH
+python3 tests/check-workflow-refinements.py --fixture PATH/REFINE.ztrack
+```
+
+The SHA-256 of `REFINE.ztrack` is `2e5b631362e8e1442d2efda3320ac4e5b91472ee43143280533681f5aee9d858`. The other fixture hashes match the earlier corrective handoff.
+
+**Owner hardware repeat.** Run the hash-matched rev35 build with disposable project and config data. Copy the fixtures into its `zeroacid/tracks` directory and use the physical keys, the existing audio route, and USB MIDI for the earlier corrective checks.
+
+1. Open REFINE and use Bass SEQ. Check the first and last bars with **3/9**. On the first step, press Backspace once. C4 and the step's Cutoff and CC1 points should disappear while E4 remains. Ctrl+Z should restore them. Double-tap Backspace, change a toggle, and cancel with Esc. Verify the data is intact and the next single tap follows the remembered choice. Repeat with Enter, then undo and redo during playback and save/reopen.
+2. On Bass PLAY rotate with **5**, choose a scale with **4**, and verify every octave of the selected root is marked. On Drums verify both PLAY corner labels are dim and the 16-step SEQ beat fills leave hits unchanged. Check both palettes.
+3. On Sampler ENG use **9** through multiple categories and **3** back. Verify the category label and first/last corner arrows. Press Tab then Enter, scroll the category list with **F/X**, and test Esc and Enter. Compare with **Z/C** category changes from the strip. Repeat with padthv1 if installed.
+4. Start playback and record a master WAV with Ctrl+R. Check REC on the global header alongside the DUB/TAKE indicator when applicable. Stop recording and confirm REC clears. Complete the earlier recording, count-in, capture, Shift, integrated playback and matched profiling checks using the same cumulative build.
+
+**Disposition.** Implementation and desktop verification complete. The prescribed SSH command still failed on `/etc/ssh/ssh_config.d/20-systemd-ssh-proxy.conf`. Approved strict config-bypassed probes to `rev@zero` returned `Connection timed out` and then `No route to host` on port 22. The rev35 package is prepared on the workstation. AR4-C still requires cumulative independent review, owner hardware acceptance and matched Zero profiling. The Grove encoder check remains deferred by the owner. Phase 5 remains gated.
+
 #### AR4-C · Performance and full-system integration before Phase 5
 
-- **Entry evidence.** AR4-A and AR4-B passed. Review 4.6–4.8, the recorded keyboard-register decision, the mixed-project results, desktop and ARM64 hashes, and matched Zero timing and hardware observations.
+- **Entry evidence.** AR4-A and AR4-B passed. Review 4.6–4.9, the recorded keyboard-register decision, the mixed-project and workflow-refinement results, desktop and ARM64 hashes, and matched Zero timing and hardware observations.
 - **Scope.** Follow physical key down/up through Shift, Alt, PLAY, modal ownership and panic; follow DUB/TAKE into transport and ED/playing pattern selection. Trace snapshot recall and its undo across engine, rack and MIDI state. Inspect the complete playback path for callback work introduced since the accepted baseline.
 - **Acceptance.** Each physical key has one active interpretation; layer, octave or track changes leave no held voices or mutes. TIME settings affect actual playback and capture. Snap-back and its single undo restore the expected state. The integrated project reopens with equivalent notes, controls, routing and audio behavior. The candidate satisfies the 4.8 comparison against the same scene and device route, with every reproducible new underrun, recording discontinuity or input loss resolved.
 - **Regression coverage.** Rerun the router, canvas, timeline and host-keyboard lifecycle suites and the 4.8 desktop mixed-project sequence. Compare both themes, emitted MIDI and saved state. Review owner results for physical latch/lock, momentary mute, capture, panic, busy playback and recording, including steady-state block measurements against the 5.805 ms quantum.
@@ -889,6 +923,6 @@ The fixture bundle is at `.local/phase4-owner-handoff` on the workstation. On th
 
 The corrective candidate is ready for targeted independent review and owner hardware retesting. The owner has authorized all items under "Proposed control and interface changes" for implementation in WP 4.9 before Phase 4 acceptance. These enhancements are no longer deferred.
 
-Consolidate independent review and hardware acceptance into a cumulative checkpoint following WP 4.9. AR4-C remains open pending implementation of WP 4.9, matched performance measurements, independent review and owner sign-off. Phase 5 has no entry authorization.
+Consolidate independent review and hardware acceptance into the cumulative WP 4.9 checkpoint above. AR4-C remains open pending matched performance measurements, independent review and owner sign-off. Phase 5 has no entry authorization.
 
 **Owner decisions before the affected packages.** (4.5) The owner approved opt-in output for both sequenced and live drum hits. See the 4.5 routing decision above. (4.6) The owner approved a shared starting register in Chromatic with silent gaps between the sharps. Changing the root moves the gaps while keeping naturals on the lower row and sharps on the upper row. The owner requested ortholinear columns on screen to match the Zero. For scale modes use all 19 keys, ascending continuously from A–L to Q–P to maximize the usable pitch range. Q plays the next scale note after L. Include all diatonic modes, blues and pentatonics. Stable release ownership also applies to two keys that converge on the same pitch after changing the live root or octave.
