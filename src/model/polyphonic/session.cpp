@@ -390,6 +390,88 @@ bool PolyphonicSession::restore_native_base(const LabProject& saved, TrackId own
     return true;
 }
 
+bool PolyphonicSession::restore_live_project(const LabProject& saved, TrackProject project,
+                                             std::string& error, PreparedFxRecall* prepared) {
+    auto& settings = seq.project;
+    if (tracks->song != project.song || track_transport.section() >= int(project.sections.size())) {
+        error = "Stop before changing the current song structure";
+        return false;
+    }
+    for (int slot = 0; slot < LAB_TRACKS; ++slot) {
+        const auto& before = settings.tracks[slot];
+        const auto& after = saved.tracks[slot];
+        const auto& old = tracks->parts[slot];
+        const auto& next = project.parts[slot];
+        if (before.id != after.id || before.engine != after.engine || before.patch != after.patch ||
+            before.voices != after.voices || before.kit_slot != after.kit_slot ||
+            old.engine.plugin_uri != next.engine.plugin_uri || !(old.plugin_state == next.plugin_state)) {
+            error = "Stop before restoring tracks or instruments";
+            return false;
+        }
+    }
+    project.prepare();
+    if (prepared) {
+        if (!publish_fx_recall(*prepared, error)) return false;
+    } else {
+        std::array<FxChain, LAB_TRACKS> chains;
+        for (int slot = 0; slot < LAB_TRACKS; ++slot) chains[slot] = project.parts[slot].fx_slots;
+        if (!recall_fx(saved, chains, error)) return false;
+    }
+    std::bitset<LAB_TRACKS> refresh_gates;
+    for (int slot = 0; slot < LAB_TRACKS; ++slot) {
+        const auto& before = settings.tracks[slot];
+        if (!before.id) continue;
+        const auto& after = saved.tracks[slot];
+        const auto& old = tracks->parts[slot];
+        auto& next = project.parts[slot];
+        if (next.find(old.selected)) next.selected = old.selected;
+        const bool output_changed = std::strcmp(before.output, after.output) ||
+            before.send_channel != after.send_channel || old.drum_route.port != next.drum_route.port ||
+            old.drum_route.channel != next.drum_route.channel || old.drum_route.notes != next.drum_route.notes;
+        const bool input_changed = before.channel != after.channel || before.monitor != after.monitor ||
+            old.drum_input != next.drum_input;
+        const bool plugin_base_changed = !std::equal(old.plugin_controls.begin(), old.plugin_controls.end(),
+            next.plugin_controls.begin(), next.plugin_controls.end(), [](const auto& a, const auto& b) {
+                return a.symbol == b.symbol && a.base == b.base;
+            });
+        const bool native_base_changed = before.kind == TRACK_DRUM ?
+            std::memcmp(settings.base[lab_kit_bank(&before)], saved.base[lab_kit_bank(&after)], DRUM_CONTROLS) != 0 :
+            std::memcmp(settings.synth_base[slot], saved.synth_base[slot], AMY_PARAMS) != 0;
+        if (plugin_base_changed || native_base_changed || before.level != after.level || before.pan != after.pan)
+            track_overrides_[slot].set.reset();
+        if (output_changed || old.voice != next.voice) {
+            track_transport.silence(*tracks, slot);
+            track_transport.release_track_source(*tracks, slot, TrackTransport::Keyboard);
+            refresh_gates.set(slot);
+        }
+        if (output_changed || input_changed || old.voice != next.voice) {
+            track_transport.release_track_source(*tracks, slot, TrackTransport::Midi);
+            drum_input_held_[slot].fill(0);
+            reset_external_parameters(slot);
+        }
+        if (lab_sequence_audible(&settings, slot) != lab_sequence_audible(&saved, slot))
+            refresh_gates.set(slot);
+        parameters_[slot].step = -2;
+    }
+    const bool sync_changed = settings.sync_mode != saved.sync_mode || std::strcmp(settings.sync_output, saved.sync_output);
+    if (sync_changed) transport_output(this, false, -1);
+    if (settings.bpm != saved.bpm) lab_tempo(&seq, saved.bpm);
+    const auto next_track = settings.next_track;
+    settings = saved;
+    settings.next_track = std::max(next_track, settings.next_track);
+    project.next_pattern = std::max(project.next_pattern, tracks->next_pattern);
+    std::swap(project, *tracks);
+    for (int slot = 0; slot < LAB_TRACKS; ++slot) {
+        if (settings.tracks[slot].engine == ENGINE_MIDI) refresh_midi_monitor(slot);
+        if (refresh_gates[slot] && !lab_sequence_audible(&settings, slot)) track_transport.silence(*tracks, slot);
+    }
+    track_transport.rebind(project, *tracks, settings, refresh_gates);
+    learn_track_ = 0;
+    if (sync_changed) transport_output(this, true, seq.position >= LAB_STEP ? 1 : -1);
+    ++seq.revision;
+    return true;
+}
+
 bool PolyphonicSession::reset_parameters(int t, const std::vector<int>& indices) {
     if (!tracks || seq.project.tracks[t].engine == ENGINE_MIDI) return false;
     auto& p = seq.project;

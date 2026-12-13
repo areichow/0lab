@@ -481,6 +481,27 @@ static void live_performance_history() {
     verify(true);
     assert(session.history.restore(session, true, error));
     verify(false);
+
+    assert(session.track_transport.queue(*session.tracks, track, alternate, LaunchQuantize::Bar));
+    assert(session.pattern_control(track, original, 0, AMY_PARAM_CUTOFF, 55));
+    session.history.describe("Edit playing automation");
+    session.history.collect(session);
+    const auto verify_point = [&](float cutoff) {
+        const auto& part = session.tracks->parts[track];
+        assert(part.find(original)->points.front().value == cutoff);
+        assert(part.selected == alternate);
+        assert(session.track_transport.cursor(track).active == original);
+        assert(session.track_transport.cursor(track).queued == alternate);
+        assert(session.control_value(track, AMY_PARAM_CUTOFF) == cutoff);
+        assert(session.playing() && session.track_transport.position() == position);
+    };
+    verify_point(55);
+    auto prepared = session.history.prepare_restore_fx(session, false, error);
+    assert(prepared && prepared->prepare(error));
+    assert(session.history.restore(session, false, error, prepared.get()));
+    verify_point(72);
+    assert(session.history.restore(session, true, error));
+    verify_point(55);
 }
 
 static void routing() {

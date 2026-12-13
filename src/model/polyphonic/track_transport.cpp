@@ -416,6 +416,33 @@ void TrackTransport::stop(const TrackProject& p, bool cancel_take) {
     section_ = -1;
 }
 
+void TrackTransport::rebind(const TrackProject& previous, const TrackProject& project, const LabProject& settings,
+                            const std::bitset<LAB_TRACKS>& refresh_gates) {
+    for (int slot = 0; slot < LAB_TRACKS; ++slot) {
+        auto& cursor = cursors_[slot];
+        const auto& part = project.parts[slot];
+        if (cursor.queued && !part.find(cursor.queued)) {
+            cursor.queued = 0;
+            cursor.launch_at.reset();
+        }
+        if (!cursor.active) continue;
+        const auto& old_part = previous.parts[slot];
+        const auto* old = old_part.find(cursor.active);
+        cursor.pattern = part.find(cursor.active);
+        if (!cursor.pattern) {
+            cursor.chain = -1;
+            enter(project, slot, section_ < 0 ? part.launch : 0, uint64_t(now_));
+            continue;
+        }
+        if (cursor.chain >= 0 && (cursor.chain >= int(part.chain.size()) ||
+            part.chain[cursor.chain].pattern != cursor.active)) cursor.chain = -1;
+        const bool timing_changed = !old || old->steps != cursor.pattern->steps ||
+            old->straight_time != cursor.pattern->straight_time;
+        const bool notes_changed = refresh_gates[slot] || timing_changed || old->notes != cursor.pattern->notes;
+        if (notes_changed || old->points != cursor.pattern->points) refresh(project, settings, slot, notes_changed);
+    }
+}
+
 void TrackTransport::cancel_take() {
     take_slot_ = -1;
     take_armed_ = take_ready_ = staged_take_ = false;

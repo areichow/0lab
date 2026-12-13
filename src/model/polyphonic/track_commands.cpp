@@ -194,6 +194,20 @@ std::shared_ptr<const PerformanceState> TrackHistory::performance_target(bool re
     return cursor_ > 0 ? entries_[cursor_].performance.before : nullptr;
 }
 
+std::unique_ptr<PreparedFxRecall> TrackHistory::prepare_restore_fx(const PolyphonicSession& session, bool redo,
+                                                                 std::string& error) const {
+    if (auto state = performance_target(redo))
+        return session.prepare_fx_recall(state->settings, state->effects, error);
+    if (label(redo).empty()) {
+        error = redo ? "Nothing to redo" : "Nothing to undo";
+        return {};
+    }
+    const auto& entry = entries_[redo ? cursor_ + 1 : cursor_ - 1];
+    std::array<PolyphonicSession::FxChain, LAB_TRACKS> chains;
+    for (int slot = 0; slot < LAB_TRACKS; ++slot) chains[slot] = entry.project.parts[slot].fx_slots;
+    return session.prepare_fx_recall(entry.settings, chains, error);
+}
+
 bool TrackHistory::restore(PolyphonicSession& session, bool redo, std::string& message, PreparedFxRecall* prepared) {
     const auto operation = label(redo);
     if (operation.empty()) { message = redo ? "Nothing to redo" : "Nothing to undo"; return false; }
@@ -208,10 +222,12 @@ bool TrackHistory::restore(PolyphonicSession& session, bool redo, std::string& m
     if (performance) {
         if (!session.restore_performance(*performance, message, prepared)) return false;
     } else if (session.playing()) {
-        if (!edit.native.owner || !session.restore_native_base(entry.settings, edit.native.owner, edit.native.controls)) {
-            message = "Stop before restoring this edit";
-            return false;
-        }
+        if (edit.native.owner) {
+            if (!session.restore_native_base(entry.settings, edit.native.owner, edit.native.controls)) {
+                message = "Engine control no longer available";
+                return false;
+            }
+        } else if (!session.restore_live_project(entry.settings, entry.project, message, prepared)) return false;
     } else {
         // Keep identity allocators monotonic even on a new branch.
         auto settings = entry.settings;

@@ -522,6 +522,10 @@ void TrackViewModel::input(app::InputCommand command) {
 }
 
 void TrackViewModel::dispatch_input(app::InputCommand command) {
+    if (command.action == InputAction::Project && (command.value == 'z' || command.value == 'y')) {
+        if (!performance_history(command.value == 'y')) action(command.value == 'y' ? "redo" : "undo");
+        return;
+    }
     if (fx_input(command)) return;
     if (command.action == InputAction::Transport && page_ == Screen::Eng && !confirming() &&
         (browser_ == Browser::Assign || browser_ == Browser::NativeEngine || browser_ == Browser::NativeVoice)) {
@@ -643,8 +647,6 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
             if (key == 's') action("save");
             if (key == 'o') show(Screen::Files);
             if (key == 'n') discard_or("New project", [this] { example(false, true); });
-            if ((key == 'z' || key == 'y') && !performance_history(key == 'y'))
-                action(key == 'z' ? "undo" : "redo");
             if (key == 'c' || key == 'x') {
                 if (page_ == Screen::Seq || scope_ != Scope::None) scope_edit('y');
                 else action("copy");
@@ -986,16 +988,19 @@ void TrackViewModel::performance_snapshot(bool recall) {
 }
 
 bool TrackViewModel::performance_history(bool redo) {
-    std::shared_ptr<const PerformanceState> target;
+    uint64_t token = 0;
+    bool handled = false;
     std::unique_ptr<PreparedFxRecall> prepared;
     app_.with_polyphonic([&](auto& s) {
-        target = s.history.performance_target(redo);
-        if (target) prepared = s.prepare_fx_recall(target->settings, target->effects, status_);
+        handled = s.playing() || bool(s.history.performance_target(redo));
+        if (!handled) return;
+        token = s.history.token();
+        prepared = s.history.prepare_restore_fx(s, redo, status_);
     });
-    if (!target) return false;
+    if (!handled) return false;
     if (!prepared || !prepared->prepare(status_)) return true;
     app_.with_polyphonic([&](auto& s) {
-        if (target != s.history.performance_target(redo)) status_ = "Performance history changed";
+        if (token != s.history.token()) status_ = "History changed";
         else s.history.restore(s, redo, status_, prepared.get());
         if (page_ == Screen::RouteFx) fx_notice_ = status_;
     });

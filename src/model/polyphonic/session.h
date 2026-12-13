@@ -199,6 +199,7 @@ public:
     bool set_parameter(int track, int index, int value);
     void reset_parameters(int track, int index);
     bool restore_native_base(const LabProject&, TrackId, const std::vector<int>&);
+    bool restore_live_project(const LabProject&, TrackProject, std::string&, PreparedFxRecall*);
     bool reset_parameters(int track, const std::vector<int>& indices);
     const LabControlBank& control_bank(int track) const;
     void change_bank(int track, int delta);

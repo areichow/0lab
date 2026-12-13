@@ -21,6 +21,7 @@ public:
     void save_state(const PolyphonicSession&);
     void save_fx_state(const PolyphonicSession&, int track, int first, int end);
     std::shared_ptr<const PerformanceState> performance_target(bool redo) const;
+    std::unique_ptr<PreparedFxRecall> prepare_restore_fx(const PolyphonicSession&, bool redo, std::string&) const;
     bool restore(PolyphonicSession&, bool redo, std::string& message, PreparedFxRecall* prepared = nullptr);
     bool dirty() const;
     uint64_t token() const;

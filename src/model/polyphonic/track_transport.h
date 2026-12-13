@@ -41,6 +41,8 @@ public:
     };
     LaunchState launch_state(int slot) const;
     void restore_launch(const TrackProject&, int slot, LaunchState);
+    void rebind(const TrackProject& previous, const TrackProject&, const LabProject&,
+                const std::bitset<LAB_TRACKS>& refresh_gates);
     void live(const TrackProject&, int slot, Source, int pitch, int velocity, bool monitor = true,
               bool mirror_drums = true, int key_slot = -1);
     void record_cc(int slot, int cc, int value);
