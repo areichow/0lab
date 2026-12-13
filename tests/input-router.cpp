@@ -87,6 +87,8 @@ int main() {
         f.key('F', 1, false, false, true, false, 42);
         assert(f.expect(A::NoteDown, 42).argument == 3);
         f.key(27, 2, false, false, true);
+        assert(f.router.shift_suppressed());
+        f.key('E', 3, false, false, true); assert(f.expect(A::Screen).screen == Screen::Eng);
         f.key(27, 750, true, false, true);
         assert(f.router.shift_suppressed());
         f.key('F', 751, false, false, true); f.expect(A::Steer, 'f');

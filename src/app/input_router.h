@@ -86,6 +86,7 @@ private:
     uint32_t go_changed_ms_ = 0;
     int rec_token_ = 0;
     bool esc_can_quit_ = false, esc_quit_fired_ = false, rec_fired_ = false;
+    bool esc_dismissed_shift_ = false;
     bool shift_down_ = false, shift_suppressed_until_release_ = false, sym_down_ = false, fn_down_ = false;
     bool alt_used_ = false, alt_unlock_on_release_ = false, alt_pressed_ = false;
     bool go_active_ = false, global_places_ = false, go_places_ = false;

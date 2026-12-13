@@ -325,7 +325,8 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
         if (key == esc && esc_down_ms_) {
             tick(event.timestamp_ms, context);
             esc_down_ms_.reset();
-            if (!esc_quit_fired_ && !context.confirming && !context.naming) unwind(context);
+            if (!esc_quit_fired_ && !esc_dismissed_shift_ && !context.confirming && !context.naming)
+                unwind(context);
         }
         if (rec_down_ms_ && token == rec_token_) {
             tick(event.timestamp_ms, context);
@@ -355,6 +356,8 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
             esc_down_ms_ = event.timestamp_ms;
             esc_can_quit_ = !event.alt && !event.shift && !alt_pressed_;
             esc_quit_fired_ = false;
+            esc_dismissed_shift_ = shift_active() && alt_mode_ == AltMode::Off && !context.overlay;
+            if (esc_dismissed_shift_) unwind(context);
         }
         return;
     }
