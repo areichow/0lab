@@ -82,6 +82,25 @@ Changing roles requires explicit owner direction.
 - Record newly discovered out-of-scope defects in their owning packages rather than implementing unrelated corrections.
 - Stop at the assigned acceptance boundary. Do not advance to another package without authorization.
 
+## Work-package packaging and deployment
+
+At the completion of each implementation work package, including corrective implementation assignments, Imp must:
+
+- Increment `APP_DEBIAN_REVISION` by exactly one from the latest assigned package revision.
+- Build a fresh ARM64 Debian package using the existing `cp0-cross-package` workflow and documented build procedures.
+- Verify package metadata, architecture, contents and executable identity.
+- Install the package on the physical Zero if available. Preserve existing user data, configuration and active sessions. Do not interrupt an active owner session.
+- Verify the installed package revision and executable hash.
+- Record the source commit, package revision, artifact path, SHA-256 hashes and installation status in the canonical implementation plan.
+
+Preserve previous package artifacts for regression testing and rollback.
+
+Increment the revision once per completed implementation assignment, not per commit, intermediate build or documentation-only review. Never reuse a previously delivered revision for changed application code.
+
+If the Zero is unavailable or occupied, complete the package build and record installation as pending. Do not omit packaging because physical hardware testing is deferred.
+
+Package installation constitutes deployment of a test candidate, not owner acceptance.
+
 ## Planning and investigation discipline
 
 Perform only the investigation necessary for the assigned role and objective.
