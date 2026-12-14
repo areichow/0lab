@@ -122,7 +122,8 @@ void TrackViewModel::confirm_key(std::string_view key) {
     const int field = key == "f" ? -1 : key == "x" ? 1 : 0;
     auto& d = dialog_;
     if (d.action == PatternAction::Clear) {
-        if (field) d.field = wrap(d.field + field, 4);
+        if (field) d.field = wrap(d.field + field, d.step_clear ? 2 : 4);
+        if (d.step_clear && key != "z" && key != "c") return;
         if (key == "g") d.unit = (d.unit + 1) % 3;
         if (!delta) return;
         if (d.field == 0) d.range.notes = !d.range.notes;
@@ -179,7 +180,7 @@ void TrackViewModel::dialog_view(TrackView& v) const {
                 if (t >= 0) modal.target = std::string(s.seq.project.tracks[t].name) + " / " + d.target;
             }
         });
-        modal.hint = "G unit: " + std::string(range_units[d.unit]);
+        if (!d.step_clear) modal.hint = "G unit: " + std::string(range_units[d.unit]);
     } else if (d.action == PatternAction::Quantize) {
         const auto& q = d.quantize;
         modal.kind = ModalKind::Quantize;
@@ -1126,8 +1127,6 @@ void TrackViewModel::release_all() {
 }
 
 void TrackViewModel::refresh() {
-    if (step_delete_ && std::chrono::steady_clock::now() >= step_delete_->deadline)
-        finish_step_delete();
     app_.with_polyphonic([&](auto& s) {
         if (!s.tracks) return;
         if (take_serial_ != s.take_serial) {
@@ -1292,6 +1291,8 @@ TrackView TrackViewModel::snapshot() {
             v.rows = {"P Q A E R L    Track ribbon", "T I S W O U    Global views",
                       "F Z X C steer    K B N M adjust", "G GO   V scope   0 DUB / TAKE",
                       "Shift KEYB    Alt PERF", "Ctrl+Esc panic    Hold Esc to quit", "Esc returns"};
+            if (v.screen == Screen::Seq && v.mode == SeqViewMode::Poly)
+                v.rows[4] = "Ctrl+3/9 pitch page    Shift KEYB";
             return;
         }
         if (v.screen == Screen::Eng) {

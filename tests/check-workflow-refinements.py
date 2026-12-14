@@ -71,7 +71,6 @@ def exercise(trial, dark):
         assert pagers("returned-bar") == (False, True)
 
         keys("backspace")
-        time.sleep(.32)
         cleared = save()
         assert b"note 0 24000 60 90\n" not in cleared and b"note 0 24000 64 90\n" in cleared
         assert b"point 0 1 58\n" not in cleared and b"point 5000 1025 72\n" not in cleared
@@ -83,25 +82,23 @@ def exercise(trial, dark):
         assert peek("beat-clear") != beat
         keys("escape", "v", "v", "v")
         assert save() == initial
-        keys("backspace", "backspace", "x", "c", "escape", "backspace")
-        time.sleep(.32)
+        keys("ctrl+backspace", "x", "c", "escape", "backspace")
         notes_only = save()
         assert b"note 0 24000 60 90\n" not in notes_only and b"point 0 1 58\n" in notes_only
-        keys("ctrl+z", "backspace", "backspace", "x", "c", "escape")
+        keys("ctrl+z", "ctrl+backspace", "x", "c", "escape")
         assert save() == initial
-        keys("backspace", "backspace")
+        keys("ctrl+backspace")
         dialog = peek("clear-options")
         keys("space")
         assert peek("clear-owns-space") == dialog
         keys("c", "escape")  # Remember Notes Off, cancel the project edit.
         assert save() == initial
         keys("backspace")
-        time.sleep(.32)
         points_only = save()
         assert b"note 0 24000 60 90\n" in points_only and b"point 0 1 58\n" not in points_only
         keys("ctrl+z")
         assert save() == initial
-        keys("space", "backspace", "backspace", "c", "return", "ctrl+s")
+        keys("space", "ctrl+backspace", "c", "return", "ctrl+s")
         trial.wait(lambda: path.read_bytes() == cleared, "one confirmed live clear")
         keys("ctrl+z")
         assert save() == initial

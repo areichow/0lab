@@ -13,7 +13,8 @@ using app::Scope;
 app::InputContext TrackViewModel::input_context() {
     return {confirming(), naming(), browsing() || help_ || fx_destination_ >= 0 || plugin_category_.has_value(),
             page_ == Screen::Play,
-            seq_view_mode() == SeqViewMode::Drum, page_ == Screen::TimeDrawer};
+            seq_view_mode() == SeqViewMode::Drum, page_ == Screen::TimeDrawer,
+            page_ == Screen::Seq && ribbon_selection_ < 0, dialog_.action == PatternAction::Clear};
 }
 
 void TrackViewModel::show(Screen screen) {
@@ -228,11 +229,14 @@ void TrackViewModel::property(int key) {
             return;
         }
         switch (prop_target_) {
-            case PropTarget::Gate:
-                length_ = std::clamp(int(note->duration) + amount, 1, int(pattern.duration() - note->start));
+            case PropTarget::Gate: {
+                const int change = (key == 'k' || key == 'm' ? 1 : -1) * (coarse ? LAB_STEP : LAB_STEP / 4);
+                length_ = std::clamp(int(note->duration) + change, 1, int(pattern.duration() - note->start));
                 s.set_dub_length(length_);
+                if (note->duration == unsigned(length_)) return;
                 note->duration = length_;
                 break;
+            }
             case PropTarget::Velocity:
                 velocity_ = std::clamp(int(note->velocity) + amount, 1, 127);
                 note->velocity = velocity_;
@@ -518,15 +522,6 @@ void TrackViewModel::music(int key, bool shifted) {
 }
 
 void TrackViewModel::input(app::InputCommand command) {
-    const bool backspace = command.action == InputAction::Edit && (command.value == '\b' || command.value == 127);
-    if (step_delete_ && !backspace && command.action != InputAction::NoteUp &&
-        command.action != InputAction::System) {
-        if (command.action == InputAction::Panic || command.action == InputAction::Unwind ||
-            command.action == InputAction::Reset) {
-            step_delete_.reset();
-            if (command.action == InputAction::Unwind) return;
-        } else finish_step_delete();
-    }
     const auto body = [this] { return page_ == Screen::TimeDrawer ? time_underlay_ : page_; };
     const auto eng_owner = body() == Screen::Eng ? selected_ : TrackId{};
     const bool was_play = body() == Screen::Play;
@@ -649,6 +644,11 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
                 ribbon_selection_ = -1;
             }
             break;
+        case InputAction::PitchPage:
+            if (seq_view_mode() == SeqViewMode::Poly)
+                cursor_pitch_ = std::clamp(cursor_pitch_ + key, 0, 127);
+            break;
+        case InputAction::ClearOptions: delete_seq(true); break;
         case InputAction::Steer: steer(key); break;
         case InputAction::Property: property(key); break;
         case InputAction::Pane:
@@ -727,23 +727,12 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
     }
 }
 
-void TrackViewModel::finish_step_delete() {
-    const auto target = *step_delete_;
-    step_delete_.reset();
+void TrackViewModel::delete_seq(bool options) {
     app_.with_polyphonic([&](auto& s) {
-        s.edit_track_pattern(target.track, target.pattern, PatternAction::Clear, status_, target.range);
-    });
-}
-
-void TrackViewModel::delete_seq() {
-    const auto now = std::chrono::steady_clock::now();
-    if (step_delete_ && now >= step_delete_->deadline) finish_step_delete();
-    const auto pending = std::exchange(step_delete_, {});
-    app_.with_polyphonic([&](auto& s) {
-        const auto owner = pending ? pending->track : selected_;
+        const auto owner = selected_;
         const auto* part = s.tracks->find(owner);
         if (!part) return;
-        const auto* pattern = part->find(pending ? pending->pattern : part->selected);
+        const auto* pattern = part->find(part->selected);
         if (!pattern) return;
         if (s.sample_pending() || s.track_transport.protects(pattern->id)) {
             status_ = "Pattern busy";
@@ -751,8 +740,7 @@ void TrackViewModel::delete_seq() {
         }
         const auto first = unsigned(std::clamp(step_, 0, pattern->steps - 1)) * LAB_STEP;
         PatternRange range;
-        if (pending) range = pending->range;
-        else if (scope_ == Scope::None) {
+        if (scope_ == Scope::None) {
             range = {first, first + LAB_STEP};
             const int slot = lab_track_find(&s.seq.project, owner);
             const auto& d = s.descriptor(slot);
@@ -776,14 +764,15 @@ void TrackViewModel::delete_seq() {
         }
         range.notes = clear_notes_;
         range.automation = clear_automation_;
-        if (pending || scope_ != Scope::None) {
+        if (options || scope_ != Scope::None) {
             confirm_pattern(owner, *pattern, PatternAction::Clear);
             dialog_.range = range;
             dialog_.remember_clear = true;
+            dialog_.step_clear = scope_ == Scope::None;
             if (range.low_pitch == range.high_pitch)
                 dialog_.title = "Clear " + std::string(pitch_names[range.low_pitch % 12]) +
                     std::to_string(range.low_pitch / 12 - 1) + " / step automation";
-        } else step_delete_ = StepDelete{owner, pattern->id, range, now + std::chrono::milliseconds(250)};
+        } else s.edit_track_pattern(owner, pattern->id, PatternAction::Clear, status_, range);
     });
 }
 

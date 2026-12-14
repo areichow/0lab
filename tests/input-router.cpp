@@ -51,6 +51,21 @@ int main() {
     using A = InputAction;
     {
         Fixture f;
+        f.key('3', 0, false, false, false, true); f.idle();
+        f.context.seq_grid = true;
+        f.key('3', 0, false, false, false, true); f.expect(A::PitchPage, 12);
+        f.key('9', 0, false, false, false, true); f.expect(A::PitchPage, -12);
+        f.key(kKeyBackspace, 0, false, false, false, true); f.expect(A::ClearOptions);
+        f.key('3'); f.expect(A::PageStep, -1);
+        f.key('v'); f.expect(A::ScopeChanged, 1);
+        f.key('3', 0, false, false, false, true); f.idle();
+        f.key(kKeyBackspace, 0, false, false, false, true); f.expect(A::ClearOptions);
+        f.context.confirming = f.context.clear_dialog = true;
+        f.key('x', 0, false, true); f.key(' '); f.idle();
+        f.key('x'); f.expect(A::Confirm, 'x');
+    }
+    {
+        Fixture f;
         f.context.overlay = true;
         f.key('\n', 100, false, true); f.idle();
         f.key('\n', 110); f.expect(A::Steer, '\n');

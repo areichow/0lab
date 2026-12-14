@@ -264,7 +264,7 @@ void InputRouter::tick(uint32_t now, InputContext context) {
         emit(InputAction::QuitRequested);
     }
     if (rec_down_ms_ && !rec_fired_ && !context.confirming && !context.naming &&
-        now - *rec_down_ms_ >= take_ms) {
+        !context.overlay && now - *rec_down_ms_ >= take_ms) {
         rec_fired_ = true;
         emit(InputAction::Take);
     }
@@ -331,14 +331,15 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
         if (rec_down_ms_ && token == rec_token_) {
             tick(event.timestamp_ms, context);
             rec_down_ms_.reset();
-            if (!rec_fired_ && !context.confirming && !context.naming) emit(InputAction::Dub);
+            if (!rec_fired_ && !context.confirming && !context.naming && !context.overlay) emit(InputAction::Dub);
         }
         return;
     }
     if (context.confirming) {
         rec_down_ms_.reset();
         if (!event.repeat && (key == esc || key == enter)) emit(InputAction::Confirm, key);
-        else if (!event.ctrl && !event.meta && !event.alt && index("fzxckbnmg78", key) >= 0)
+        else if (!event.ctrl && !event.meta && !event.alt &&
+                 (!context.clear_dialog || !event.repeat) && index("fzxckbnmg78", key) >= 0)
             emit(InputAction::Confirm, key);
         return;
     }
@@ -371,6 +372,14 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
         return;
     }
     if (event.ctrl) {
+        if (!event.repeat && context.seq_grid && !context.overlay && !go_active_ &&
+            !shift_active() && !event.alt && alt_mode_ == AltMode::Off) {
+            if (key == backspace) { emit(InputAction::ClearOptions); return; }
+            if (scope_ == Scope::None && !context.drums && (key == '3' || key == '9')) {
+                emit(InputAction::PitchPage, key == '3' ? 12 : -12);
+                return;
+            }
+        }
         if (!event.repeat && index("sonrcxvzy", key) >= 0) emit(InputAction::Project, key);
         return;
     }

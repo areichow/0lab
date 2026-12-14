@@ -18,7 +18,7 @@ enum class Scope { None, Beat, Bar, Pattern };
 enum class InputAction {
     System, Reset, Panic, QuitRequested, Unwind, Confirm, Text, Project,
     Screen, PreviousScreen, Go, ScopeChanged, ScopeEdit,
-    TrackStep, PageStep, Softkey, Steer, Property, Pane, Transport, Edit,
+    TrackStep, PageStep, PitchPage, ClearOptions, Softkey, Steer, Property, Pane, Transport, Edit,
     NoteDown, NoteUp, Music, MusicSoftkey, Dub, Take,
     TrackMute, PadMute, UnmuteAll, Macro, PatternQueue, LaunchMode,
     Tempo, TapTempo, CaptureSnapshot, RecallSnapshot
@@ -43,6 +43,7 @@ struct InputContext {
     bool playing_keys = false;
     bool drums = false;
     bool time_drawer = false;
+    bool seq_grid = false, clear_dialog = false;
 };
 
 class InputRouter {

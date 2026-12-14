@@ -168,7 +168,7 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
     if (v.screen == Screen::Play && v.body_ready) {
         const auto& play = v.keyboard;
         const bool focused = play.focus >= 0;
-        c.box(4, 20, 140, 12, focused ? p.cyanDim : p.card, focused ? p.cyan : p.border);
+        c.box(4, 20, 140, 12, focused ? p.cyanDim : p.card, focused ? p.text : p.border);
         const auto scale = play.drums ? play.scale : play.root + " " + play.scale;
         c.label(7, 21, 88, scale, focused ? p.cyan : p.text);
         c.label(96, 21, 45, "VEL " + std::to_string(play.velocity), p.text);
@@ -230,17 +230,20 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
         return;
     }
     int x = 4;
-    if (v.screen == Screen::Auto && v.automation.valid) {
+    if (v.screen == Screen::Auto) {
+        c.box(3, 19, 142, 14, p.card, v.second_pane ? p.border : p.text);
+        if (!v.automation.valid) c.label(8, 21, 130, "No active lane", p.muted);
         for (size_t i = 0; i < v.automation.parameters.size(); ++i) {
             const auto& param = v.automation.parameters[i];
             if (param.name.empty()) break;
             const int left = 4 + int(i) * 35;
-            if (i == 0) c.box(left, 20, 35, 12, p.peachDim, p.peach);
+            if (i == 0) c.box(left + 1, 20, 34, 12, p.peachDim, v.second_pane ? p.borderStrong : p.text);
             if (param.authored) c.gfx.fillRect(left + 2, 25, 3, 3, p.peach);
-            c.label(left + (param.authored ? 7 : 2), 21, param.authored ? 28 : 32, param.name, i ? p.muted : p.peach);
+            c.label(left + (param.authored ? 7 : 2), 21, param.authored ? 28 : 32, param.name,
+                i || v.second_pane ? p.muted : p.text);
         }
         const auto base = int(v.automation.base * 100 + .5f);
-        c.badge(146, 20, 65, "B:" + std::to_string(base) + "%" + (v.automation.override ? " OVR" : ""),
+        if (v.automation.valid) c.badge(146, 20, 65, "B:" + std::to_string(base) + "%" + (v.automation.override ? " OVR" : ""),
                 p.yellowDim, p.yellow);
         x = 211;
     }
@@ -372,6 +375,13 @@ void live_keys(const Canvas& c, const PlayView& play) {
               card.root ? p.mintDim : card.available ? p.card : p.bg,
               card.active ? active : card.root ? p.mint : p.border);
         const char letter = key.letter - 'a' + 'A';
+        if (!play.drums) {
+            if (!card.available && !card.active) continue;
+            c.label(x, y + 5, w, card.label, card.active ? active : card.root ? p.mint : p.text,
+                    GfxFont::kDinaBold, Align::Center);
+            c.label(x, y + 22, w, std::string_view(&letter, 1), p.muted, GfxFont::kDinaCompact, Align::Center);
+            continue;
+        }
         c.label(x, y + 5, w, std::string_view(&letter, 1), card.active ? active :
                 card.available && !card.muted ? p.text : p.muted, GfxFont::kDinaBold, Align::Center);
         if (!card.available && !card.active) {
@@ -385,9 +395,8 @@ void live_keys(const Canvas& c, const PlayView& play) {
             if (split != name.npos)
                 c.label(x, y + 27, w, name.substr(split + (space != name.npos)), ink, GfxFont::kDinaCompact, Align::Center);
         } else {
-            const auto label = play.drums ? std::to_string(key.lane() + 1) : card.label;
-            c.label(x, y + 22, w, label, card.muted ? p.red : card.root ? p.mint : p.muted,
-                    play.meters ? GfxFont::kDinaCompact : GfxFont::kDinaRegular, Align::Center);
+            c.label(x, y + 22, w, std::to_string(key.lane() + 1), card.muted ? p.red : p.muted,
+                    GfxFont::kDinaCompact, Align::Center);
         }
     }
 }
@@ -555,11 +564,12 @@ void mono(const Canvas& c, const SequencerView& seq) {
 void patterns(const Canvas& c, const TrackView& view) {
     const auto& p = c.p;
     const auto& bank = view.bank;
+    c.gfx.drawRect(4, 35, 312, 69, view.second_pane ? p.border : p.text);
     for (int i = 0; i < 8; ++i) {
         const int x = 6 + (i % 4) * 78, y = 37 + (i / 4) * 34;
         const auto& card = bank.cards[i];
-        const auto border = card.playing ? p.mint : card.queued ? p.yellow :
-            card.editing && !view.second_pane ? p.text : p.border;
+        const auto border = card.editing ? (view.second_pane ? p.borderStrong : p.text) :
+            card.playing ? p.mint : card.queued ? p.yellow : p.border;
         c.box(x, y, 74, 30, card.editing ? p.peachDim : p.card, border);
         if (!card.steps) {
             c.gfx.fillRect(x + 32, y + 15, 10, 1, p.muted);
@@ -573,7 +583,7 @@ void patterns(const Canvas& c, const TrackView& view) {
         if (card.editing && !card.playing && !card.queued) c.label(x + 59, y + 17, 12, "ED", p.peach);
         else if (card.editing) c.gfx.fillRect(x + 66, y + 21, 3, 3, p.peach);
     }
-    c.box(6, 109, 308, 41, p.panel, view.second_pane ? p.peach : p.border);
+    c.box(6, 109, 308, 41, p.panel, view.second_pane ? p.text : p.border);
     c.label(11, 110, 191, "TRACK CHAIN  " + std::to_string(bank.chain_steps) + "st", p.muted, GfxFont::kDinaBold);
     c.label(211, 111, 97, bank.chain_on ? "CHAIN: ON" : "CHAIN: OFF", bank.chain_on ? p.mint : p.muted,
             GfxFont::kDinaCompact, Align::Right);
@@ -581,7 +591,7 @@ void patterns(const Canvas& c, const TrackView& view) {
     for (int i = 0; i < 5 && !bank.chain[i].empty(); ++i) {
         const int x = 11 + i * 59;
         const bool focused = i == bank.chain_focus;
-        c.box(x, 126, 48, 18, focused ? p.peachDim : p.card, focused ? p.peach : p.border);
+        c.box(x, 126, 48, 18, focused ? p.peachDim : p.card, focused ? (view.second_pane ? p.text : p.borderStrong) : p.border);
         c.label(x, 129, 48, bank.chain[i], p.text, GfxFont::kDinaCompact, Align::Center);
         if (i < 4 && !bank.chain[i + 1].empty()) c.queue(x + 51, 132, p.muted);
     }
@@ -592,7 +602,7 @@ void patterns(const Canvas& c, const TrackView& view) {
 void automation(const Canvas& c, const TrackView& v) {
     const auto& p = c.p;
     const auto& view = v.automation;
-    c.box(6, 37, 308, 98, p.card, p.border);
+    c.box(6, 37, 308, 98, p.card, v.second_pane ? p.text : p.border);
     if (!view.valid) {
         c.label(12, 45, 296, "No automatable controls", p.muted);
         return;
@@ -604,8 +614,7 @@ void automation(const Canvas& c, const TrackView& v) {
         const int x = step_x(i), y = yy(view.bars[i]);
         const bool selected = i == v.seq.step % 16;
         c.gfx.fillRect(x, y, 14, 132 - y, selected ? p.peach : p.peachDim);
-        if (selected) c.gfx.drawRect(x, 42, 14, 90, p.borderStrong);
-        c.gfx.fillRect(x, y, 14, std::min(2, 132 - y), selected ? p.cyan : p.peach);
+        c.gfx.fillRect(x, y, 14, std::min(2, 132 - y), p.peach);
     }
     const int base_y = yy(view.base);
     for (int x = 10; x < 310; x += 6) c.gfx.fillRect(x, base_y, 3, 1, p.yellow);
@@ -625,6 +634,12 @@ void automation(const Canvas& c, const TrackView& v) {
     for (const auto& point : view.points) {
         const int x = tick_x(point.tick, v.seq, 12, 296);
         c.gfx.fillRect(x - 2, yy(point.value) - 2, 4, 4, p.cyan);
+    }
+    if (steps) {
+        const int selected = v.seq.step % 16;
+        const int x = step_x(selected);
+        c.gfx.drawRect(x, 42, 14, 90, v.second_pane ? p.text : p.borderStrong);
+        if (v.second_pane) c.gfx.fillRect(x, yy(view.bars[selected]), 14, 2, p.text);
     }
     c.box(6, 140, 308, 12, p.panel, p.border);
     c.label(10, 141, 241, view.inspector, p.text);
@@ -746,6 +761,7 @@ void fx_rack(const Canvas& c, const FxRackView& fx) {
         c.label(14, 125, 292, "3 / 9  Hub pages", p.muted);
         return;
     }
+    c.gfx.drawRect(4, 36, 128, 113, !fx.parameter_focus && fx.destination < 0 ? p.text : p.border);
     for (int i = 0; i < int(fx.slots.size()); ++i) {
         const int y = 38 + i * 28;
         const auto& slot = fx.slots[i];
@@ -756,7 +772,7 @@ void fx_rack(const Canvas& c, const FxRackView& fx) {
         c.label(19, y + 8, 82, std::to_string(i + 1) + " " + slot.name, slot.active || selected ? p.text : p.muted);
         c.label(103, y + 8, 22, slot.label, slot.active ? p.peach : p.muted, GfxFont::kDinaCompact, Align::Right);
     }
-    c.box(134, 38, 180, 109, p.card, fx.parameter_focus && fx.destination < 0 ? p.borderStrong : p.border);
+    c.box(134, 38, 180, 109, p.card, fx.parameter_focus && fx.destination < 0 ? p.text : p.border);
     const auto selected = std::to_string(fx.selected + 1) + " " + fx.slots[fx.selected].name;
     if (fx.destination >= 0) {
         c.label(140, 42, 169, selected, p.cyan);
@@ -772,7 +788,7 @@ void fx_rack(const Canvas& c, const FxRackView& fx) {
     for (int i = 0; i < int(fx.sliders.size()); ++i) {
         const auto& control = fx.sliders[i];
         if (control.index < 0) break;
-        slider(c, control, 139, 57 + i * 29, 170, 25, i == fx.focus, p.bg, p.panel, i == fx.focus ? p.peach : p.cyan);
+        slider(c, control, 139, 57 + i * 29, 170, 25, i == fx.focus && fx.parameter_focus, p.bg, p.panel, p.cyan);
     }
     if (fx.more_above) c.label(309, 54, 6, "^", p.peach);
     if (fx.more_below) c.label(309, 129, 6, "v", p.peach);
