@@ -7,6 +7,7 @@
 #include "polyphonic/track_file.h"
 #include <string_view>
 #include <functional>
+#include <unordered_map>
 
 namespace viewmodel {
 class TrackViewModel {
@@ -84,6 +85,33 @@ private:
     void native_picker_action(int key);
     void native_picker_view(TrackView&);
     void engine_view(TrackView&, const model::PolyphonicSession&, int slot) const;
+    void auto_from_engine();
+    void open_auto_chooser();
+    void step_auto_lane(int direction);
+    void toggle_auto_cc();
+    void auto_chooser_input(int key);
+    struct AutoLane {
+        int address = -1;
+        std::string identity;
+        bool operator==(const AutoLane& rhs) const { return address == rhs.address && identity == rhs.identity; }
+    };
+    struct AutoRow {
+        AutoLane lane;
+        std::string label;
+    };
+    struct AutoChooser {
+        std::vector<AutoRow> rows;
+        model::TrackId owner;
+        model::PatternId pattern;
+        int row = 0;
+    };
+    static std::vector<AutoRow> auto_rows(const model::PolyphonicSession&, int slot);
+    static AutoLane auto_lane(const model::PolyphonicSession&, int slot, int address);
+    int auto_address(const model::PolyphonicSession&, int slot) const;
+    std::unordered_map<model::TrackId, AutoLane> auto_lanes_, last_control_lanes_;
+    std::optional<AutoChooser> auto_chooser_;
+    std::optional<int> native_category_;
+
     void replace_native(model::TrackId, EngineId previous, int old_patch, const std::string& previous_uri, EngineId, int patch);
     struct FxTarget {
         model::TrackId owner = 0;
@@ -157,7 +185,7 @@ private:
     std::array<MuteGesture, 24> mute_gestures_{};
     std::shared_ptr<const model::PerformanceState> performance_snapshot_;
     int step_ = 0, chain_ = 0, section_ = 0, parameter_ = 0, lane_ = 0, field_ = 0;
-    int pattern_bank_ = -1, cc_lane_ = -1, ribbon_selection_ = -1;
+    int pattern_bank_ = -1, ribbon_selection_ = -1;
     int octave_ = 3, velocity_ = 95, length_ = LAB_STEP;
     model::PlayScale play_scale_ = model::PlayScale::Chromatic;
     int play_root_ = 0, play_control_ = 4;

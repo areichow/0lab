@@ -43,7 +43,7 @@ struct InputContext {
     bool playing_keys = false;
     bool drums = false;
     bool time_drawer = false;
-    bool seq_grid = false, clear_dialog = false;
+    bool seq_grid = false, clear_dialog = false, control_chooser = false;
 };
 
 class InputRouter {

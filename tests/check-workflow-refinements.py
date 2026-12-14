@@ -17,7 +17,7 @@ ROUTING = PHASE4["ROUTING"]
 WORKFLOW = PHASE4["WORKFLOW"]
 
 
-def fixture(path):
+def fixture(path, lv2_uri=None):
     if path.exists():
         raise FileExistsError(path)
     PHASE4["mixed_project"](path)
@@ -27,12 +27,17 @@ def fixture(path):
         b'note 0 24000 60 90\nnote 0 24000 64 90\n').replace(
             b'note 0 72000 36 95\nnote 192000 72000 43 90\n',
             b'note 24000 72000 36 95\nnote 192000 72000 43 90\npoint 0 1 58\npoint 5000 1025 72\n')
+    if lv2_uri:
+        original = original.replace(PHASE4["SAMPLER"].encode(), lv2_uri.encode(), 1)
+        first = original.index(b"plugin 0 0 1 1\n")
+        end = original.index(b"\nfx 2 0 ", first) + 1
+        original = original[:first] + b"plugin 0 0 0 0\n" + original[end:]
     path.write_bytes(original)
 
 
-def exercise(trial, dark):
+def exercise(trial, dark, lv2_uri):
     path = trial.root / "data/zeroacid/tracks/REFINE.ztrack"
-    fixture(path)
+    fixture(path, lv2_uri)
     keys = trial.keys
     peach = (244, 162, 126) if dark else (194, 65, 12)
     mint = (53, 201, 154) if dark else (24, 160, 88)
@@ -108,7 +113,25 @@ def exercise(trial, dark):
         open_project()
         assert save() == cleared
 
-        keys("l")
+        keys("e")
+        first_eng = peek("native-card")
+        keys("tab", "return")
+        eng_options = peek("native-chooser")
+        assert eng_options != first_eng
+        keys("escape", "tab")
+        assert peek("native-chooser-cancelled") == first_eng
+        keys("a")
+        curve = peek("eng-to-auto")
+        keys("4")
+        chooser = peek("auto-chooser")
+        keys("x", "x")
+        assert peek("auto-staged") != chooser
+        keys("escape")
+        assert peek("auto-chooser-cancelled") == curve
+        assert save() == cleared
+        keys("tab", "return", "x", "return")
+        assert peek("auto-selected") != curve and save() == cleared
+        keys("q", "l")
         assert shot("chromatic-c").getpixel((6, 108)) == mint
         keys("5")
         sharp = shot("chromatic-c-sharp")
@@ -161,9 +184,10 @@ def main():
     parser.add_argument("binary", nargs="?", type=lambda path: str(Path(path).resolve()))
     parser.add_argument("--fixture", type=Path, help="write the WP 4.9 hardware project and exit")
     parser.add_argument("--results", type=Path)
+    parser.add_argument("--lv2-uri", help="Use an installed, grouped LV2 instrument instead of samplv1")
     args = parser.parse_args()
     if args.fixture:
-        fixture(args.fixture)
+        fixture(args.fixture, args.lv2_uri)
         return
     if not args.binary:
         parser.error("binary is required unless generating the fixture")
@@ -176,7 +200,7 @@ def main():
         with WORKFLOW["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyboard:
             trial = WORKFLOW["Trial"](root, args.binary, keyboard, None, "")
             trial.config.write_text(trial.config.read_text().replace("dark_mode=1", f"dark_mode={int(dark)}"))
-            exercise(trial, dark)
+            exercise(trial, dark, args.lv2_uri)
     print(f"WP 4.9 chrome, pagers, LV2 categories, musical highlights and undoable deletion passed: {results}")
 
 

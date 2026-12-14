@@ -174,7 +174,7 @@ void TrackViewModel::pattern_bank_view(TrackView& view, const TrackPart& part, P
     const int first = std::clamp(focus - 2, 0, std::max(0, int(part.chain.size()) - 5));
     bank.chain_more_left = first > 0;
     bank.chain_more_right = first + 5 < int(part.chain.size());
-    if (second_pane_ && !part.chain.empty()) bank.chain_focus = focus - first;
+    if (!part.chain.empty()) bank.chain_focus = focus - first;
     for (size_t i = 0; i < part.chain.size(); ++i) {
         const auto& entry = part.chain[i];
         const auto index = position(entry.pattern);
@@ -191,16 +191,26 @@ void TrackViewModel::automation_view(TrackView& view, const PolyphonicSession& s
     auto& automation = view.automation;
     const auto& part = s.tracks->parts[slot];
     const auto& pattern = *part.find(part.selected);
-    const bool cc = cc_lane_ >= 0;
+    if (auto_chooser_) {
+        const auto& chooser = *auto_chooser_;
+        auto& popup = view.auto_chooser;
+        popup.title = "AUTO PARAMETER";
+        popup.total = int(chooser.rows.size());
+        popup.focus = chooser.row;
+        popup.first = std::clamp(popup.focus - 3, 0, std::max(0, popup.total - int(popup.names.size())));
+        for (int i = 0; i < int(popup.names.size()) && popup.first + i < popup.total; ++i)
+            popup.names[i] = chooser.rows[popup.first + i].label;
+    }
+    const int active = auto_address(s, slot);
+    if (active < 0) return;
+    const bool cc = track_cc_parameter(active);
     const int controls = s.control_count(slot);
-    if (!cc && !controls) return;
-    if (!cc && !s.control_available(slot, parameter_, true)) return;
     seq.first_tick = unsigned(step_ / 16) * LAB_BAR;
     seq.step = step_;
     seq.steps = pattern.steps;
     const auto& cursor = s.track_transport.cursor(slot);
     seq.play_step = view.playing && cursor.active == pattern.id ? cursor.step : -1;
-    const int selected = cc ? cc_lane_ : parameter_;
+    const int selected = cc ? active - track_cc_base : s.control_index(slot, active);
     const auto address = [&](int index) { return cc ? track_cc_base + index : s.control_address(slot, index); };
     const auto name = [&](int index) { return cc ? "CC" + std::to_string(index) : s.control_name(slot, index); };
     const auto normalize = [&](float v) { return cc ? v / 127.f : s.control_normal(slot, selected, v); };

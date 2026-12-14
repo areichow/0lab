@@ -213,16 +213,16 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
             c.label(4, 21, 60, engine.info, p.muted);
             c.label(66, 21, 43, engine.previous_scope, p.muted);
             c.badge(111, 20, 94, engine.scope, engine.scope_focus ? p.peachDim : p.card,
-                engine.scope_focus ? p.peach : p.borderStrong);
+                engine.scope_focus ? p.text : p.borderStrong);
             c.label(208, 21, 49, engine.next_scope, p.muted);
         } else if (v.type == model::TrackType::Plugin) {
             c.label(6, 21, 114, engine.scope, p.text);
             c.box(122, 20, 134, 12, engine.scope_focus ? p.mintDim : p.card,
-                engine.scope_focus ? p.mint : p.border);
+                engine.scope_focus ? p.text : p.border);
             c.label(126, 21, 127, engine.info, engine.scope_focus ? p.mint : p.text);
         } else {
             c.box(4, 20, 117, 12, engine.scope_focus ? p.cyanDim : p.card,
-                engine.scope_focus ? p.cyan : p.border);
+                engine.scope_focus ? p.text : p.border);
             c.label(7, 21, 111, engine.scope, engine.scope_focus ? p.cyan : p.text);
             c.label(126, 21, 130, engine.info, p.muted);
         }
@@ -604,7 +604,7 @@ void automation(const Canvas& c, const TrackView& v) {
     const auto& view = v.automation;
     c.box(6, 37, 308, 98, p.card, v.second_pane ? p.text : p.border);
     if (!view.valid) {
-        c.label(12, 45, 296, "No automatable controls", p.muted);
+        c.label(12, 45, 296, v.status.empty() ? "No active lane" : v.status, p.muted);
         return;
     }
     const auto yy = [](float value) { return 131 - int(std::clamp(value, 0.f, 1.f) * 86); };
@@ -642,7 +642,7 @@ void automation(const Canvas& c, const TrackView& v) {
         if (v.second_pane) c.gfx.fillRect(x, yy(view.bars[selected]), 14, 2, p.text);
     }
     c.box(6, 140, 308, 12, p.panel, p.border);
-    c.label(10, 141, 241, view.inspector, p.text);
+    c.label(10, 141, 241, v.status == "No automatable ENG control" ? v.status : view.inspector, p.text);
     if (view.writing) {
         c.gfx.fillRect(255, 144, 4, 4, p.red);
         c.label(262, 141, 18, "WRT", p.red);
@@ -669,11 +669,13 @@ void slider(const Canvas& c, const EngineView::Control& control, int x, int y, i
 
 void engine_cards(const Canvas& c, const EngineView& v, bool drum) {
     const auto& p = c.p;
+    c.gfx.drawRect(4, 35, 312, 116, v.scope_focus ? p.border : p.text);
     for (size_t i = 0; i < v.cards.size(); ++i) {
         const auto& card = v.cards[i];
         if (card.index < 0 && !card.asset) continue;
         const int x = 6 + int(i % 2) * 156, y = 37 + (57 * int(i / 2) + 1) / 2;
-        const bool selected = int(i) == v.focus;
+        const bool retained = int(i) == v.focus;
+        const bool selected = retained && !v.scope_focus;
         if (card.asset) {
             c.box(x, y, 152, 26, p.card, selected ? p.text : p.border);
             c.label(x + 5, y + 3, 142, card.name, selected ? p.mint : p.muted);
@@ -681,20 +683,21 @@ void engine_cards(const Canvas& c, const EngineView& v, bool drum) {
             continue;
         }
         slider(c, card, x, y, 152, 26, selected, p.card, p.bg, drum ? p.peach : p.cyan);
+        if (retained && v.scope_focus) c.gfx.drawRect(x, y, 152, 26, p.borderStrong);
     }
     if (v.cards.front().index < 0 && !v.cards.back().asset) c.label(12, 45, 296, "No available controls", p.muted);
 }
 
-void engine_categories(const Canvas& c, const EngineView::Categories& categories) {
+void control_chooser(const Canvas& c, const ControlChooserView& categories) {
     const auto& p = c.p;
     c.box(25, 35, 270, 117, p.panel, p.mint);
-    c.badge(27, 37, 266, "ENG CATEGORY  " + std::to_string(categories.focus + 1) + "/" +
+    c.badge(27, 37, 266, categories.title + "  " + std::to_string(categories.focus + 1) + "/" +
             std::to_string(categories.total), p.mintDim, p.mint);
     for (int i = 0; i < int(categories.names.size()) && !categories.names[i].empty(); ++i) {
         const int y = 50 + 11 * i;
         const bool selected = categories.first + i == categories.focus;
-        if (selected) c.box(31, y, 258, 11, p.mintDim, p.mint);
-        c.label(35, y, 250, categories.names[i], selected ? p.mint : p.text);
+        if (selected) c.box(31, y, 258, 11, p.mintDim, p.text);
+        c.label(35, y, 250, categories.names[i], selected ? p.text : p.muted);
     }
     c.label(33, 138, 254, "F/X Move   ENTER Select   ESC Cancel", p.muted);
 }
@@ -951,7 +954,8 @@ void draw_tracks(IGfx& gfx, const TrackView& v, bool dark) {
     else if (v.fx.visible) fx_rack(c, v.fx);
     else fallback(c, v);
     if (v.modal.kind != ModalKind::None) modal(c, v.modal);
-    else if (v.engine.categories.total) engine_categories(c, v.engine.categories);
+    else if (v.engine.categories.total) control_chooser(c, v.engine.categories);
+    else if (v.auto_chooser.total) control_chooser(c, v.auto_chooser);
     else if (v.fx.choice >= 0) fx_browser(c, v.fx);
     else hud(c, v, top);
     softkeys(c, v, top);

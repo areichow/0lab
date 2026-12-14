@@ -218,11 +218,13 @@ void TrackViewModel::select(const LabProject& p, int slot) {
     plugin_group_.clear();
     plugin_symbol_.clear();
     plugin_category_.reset();
+    native_category_.reset();
+    auto_chooser_.reset();
     plugin_page_ = plugin_cell_ = 0;
     engine_notice_.clear();
     if (page_ == Screen::Eng) second_pane_ = false;
     step_ = chain_ = parameter_ = lane_ = field_ = 0;
-    pattern_bank_ = cc_lane_ = ribbon_selection_ = -1;
+    pattern_bank_ = ribbon_selection_ = -1;
     prop_target_ = p.tracks[slot].kind == TRACK_DRUM ? PropTarget::Velocity : PropTarget::Gate;
     range_ = {};
 }
@@ -234,8 +236,10 @@ void TrackViewModel::install(LabProject& settings, TrackProject p, std::string n
     previous_screen_ = Screen::Tracks;
     overdub_ = second_pane_ = false;
     app_.with_polyphonic([this](auto& s) { s.set_dub(false); s.set_dub_length(length_); });
-    pattern_bank_ = cc_lane_ = ribbon_selection_ = -1;
+    pattern_bank_ = ribbon_selection_ = -1;
     performance_snapshot_.reset();
+    auto_lanes_.clear();
+    last_control_lanes_.clear();
     mute_gestures_ = {};
     range_ = {};
     scope_ = app::Scope::None;
@@ -741,22 +745,13 @@ void TrackViewModel::action(std::string_view key, bool shift) {
                     pattern.rotate(key == "rotate_back" ? -1 : 1); refresh_pattern(); dirty();
                 }
             } else {
-                const bool cc = cc_lane_ >= 0;
-                const auto count = s.control_count(slot);
-                if (!cc && !count) return;
-                if (key == "g" || key == "f") {
-                    if (cc) cc_lane_ = wrap(cc_lane_ + (shift ? -1 : 1), track_cc_end - track_cc_base);
-                    else for (unsigned i = 0; i < count; ++i) {
-                        parameter_ = wrap(parameter_ + (shift ? -1 : 1), count);
-                        if (s.control_available(slot, parameter_, true)) break;
-                    }
-                    return;
-                }
+                const int address = auto_address(s, slot);
+                if (address < 0) return;
+                const bool cc = track_cc_parameter(address);
+                const int index = cc ? address - track_cc_base : s.control_index(slot, address);
                 if (!pattern_editing) { status_ = "Pattern busy"; return; }
                 if (key == "enter" || key == "h" || key == "backspace" || delta) {
-                    if (!cc && !s.control_available(slot, parameter_, true)) return;
-                    float value = cc ? 0 : s.control_base(slot, parameter_);
-                    const int address = cc ? track_cc_base + cc_lane_ : s.control_address(slot, parameter_);
+                    float value = cc ? 0 : s.control_base(slot, index);
                     uint32_t tick = unsigned(step_) * LAB_STEP;
                     bool exists = false;
                     for (auto point : pattern.points)
@@ -767,15 +762,16 @@ void TrackViewModel::action(std::string_view key, bool shift) {
                         }
                     const bool remove = key == "backspace" || (key == "enter" && exists);
                     if (key == "backspace" && exists && !destructive("Delete automation point",
-                        cc ? "CC" + std::to_string(cc_lane_) : s.control_name(slot, parameter_),
+                        cc ? "CC" + std::to_string(index) : s.control_name(slot, index),
                         pattern.name + " step " + std::to_string(step_ + 1))) return;
                     const int amount = delta * (shift ? 10 : 1);
                     if (amount) value = cc ? std::clamp(value + amount, 0.f, 127.f) :
-                        s.control_adjust(slot, parameter_, value, amount);
+                        s.control_adjust(slot, index, value, amount);
                     const auto replacement = remove ? std::nullopt : std::optional<float>(value);
-                    s.history.describe(remove ? "Delete automation point" : "Edit automation", gesture);
+                    s.history.describe(remove ? "Delete automation point" : "Edit automation",
+                        amount ? gesture + "/" + std::to_string(address) : "");
                     if (!cc) {
-                        if (!s.pattern_control(slot, pattern.id, step_, parameter_, replacement))
+                        if (!s.pattern_control(slot, pattern.id, step_, index, replacement))
                             status_ = "Point unchanged or capacity reached";
                     } else if ((!remove && !exists && !p.content_room()) || !pattern.point_at(tick, address, replacement))
                         status_ = "Point unchanged or capacity reached";
@@ -1143,19 +1139,15 @@ void TrackViewModel::refresh() {
         const auto& cursor = s.track_transport.cursor(slot);
         if (follow_ && cursor.active == pattern.id && cursor.step >= 0) step_ = cursor.step;
         step_ = std::clamp(step_, 0, pattern.steps - 1);
-        const int controls = s.control_count(slot);
-        if (body == Screen::Auto && cc_lane_ < 0 && controls) {
-            parameter_ = std::clamp(parameter_, 0, controls - 1);
-            for (int i = 0; i < controls && !s.control_available(slot, parameter_, true); ++i)
-                parameter_ = (parameter_ + 1) % controls;
-        }
+        if (auto_chooser_ && (auto_chooser_->owner != selected_ ||
+            auto_chooser_->pattern != part.selected)) auto_chooser_.reset();
     });
 }
 
 TrackView TrackViewModel::snapshot() {
     TrackView v;
     v.recording_master = app_.recording_master();
-    v.input_overlay = browsing() || help_ || fx_destination_ >= 0 || plugin_category_.has_value();
+    v.input_overlay = browsing() || help_ || fx_destination_ >= 0 || plugin_category_ || native_category_ || auto_chooser_;
     v.time_drawer = page_ == Screen::TimeDrawer;
     v.screen = v.time_drawer ? time_underlay_ : page_;
     v.octave = octave_;

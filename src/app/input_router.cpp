@@ -355,7 +355,7 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
     if (key == esc) {
         if (!event.repeat && !esc_down_ms_ && !event.ctrl && !event.meta) {
             esc_down_ms_ = event.timestamp_ms;
-            esc_can_quit_ = !event.alt && !event.shift && !alt_pressed_;
+            esc_can_quit_ = !event.alt && !event.shift && !alt_pressed_ && !context.control_chooser;
             esc_quit_fired_ = false;
             esc_dismissed_shift_ = shift_active() && alt_mode_ == AltMode::Off && !context.overlay;
             if (esc_dismissed_shift_) unwind(context);

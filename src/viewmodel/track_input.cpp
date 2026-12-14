@@ -11,10 +11,11 @@ using app::InputAction;
 using app::Scope;
 
 app::InputContext TrackViewModel::input_context() {
-    return {confirming(), naming(), browsing() || help_ || fx_destination_ >= 0 || plugin_category_.has_value(),
+    return {confirming(), naming(), browsing() || help_ || fx_destination_ >= 0 || plugin_category_ || native_category_ || auto_chooser_,
             page_ == Screen::Play,
             seq_view_mode() == SeqViewMode::Drum, page_ == Screen::TimeDrawer,
-            page_ == Screen::Seq && ribbon_selection_ < 0, dialog_.action == PatternAction::Clear};
+            page_ == Screen::Seq && ribbon_selection_ < 0, dialog_.action == PatternAction::Clear,
+            bool(plugin_category_ || native_category_ || auto_chooser_)};
 }
 
 void TrackViewModel::show(Screen screen) {
@@ -156,8 +157,13 @@ void TrackViewModel::steer(int key) {
         action(key == 'f' ? "pattern_up" : "pattern_down");
         return;
     }
-    if (page_ == Screen::Auto && second_pane_ && (key == 'z' || key == 'c')) {
-        action("f", key == 'z');
+    if (page_ == Screen::Auto) {
+        if (key == 'z' || key == 'c') {
+            if (second_pane_) action(key == 'z' ? "a" : "d");
+            else step_auto_lane(key == 'z' ? -1 : 1);
+        } else if (key == 'f' || key == 'x') {
+            if (second_pane_) action(key == 'f' ? "a" : "d");
+        }
         return;
     }
     if (page_ == Screen::Tracks) {
@@ -194,6 +200,10 @@ void TrackViewModel::property(int key) {
     const bool coarse = key == 'k' || key == 'n';
     if (page_ == Screen::TimeDrawer) {
         adjust_time(time_field_, (key == 'b' || key == 'n' ? -1 : 1) * (coarse ? 10 : 1));
+        return;
+    }
+    if (page_ == Screen::Auto) {
+        if (second_pane_) action(key == 'b' || key == 'n' ? "7" : "8", coarse);
         return;
     }
     const int delta = key == 'b' || key == 'k' ? -1 : 1;
@@ -387,11 +397,11 @@ void TrackViewModel::softkey(int key) {
         }
         if (key == 8) action("clear");
     } else if (page_ == Screen::Auto) {
-        if (key == 4) action("f");
+        if (key == 4) open_auto_chooser();
         if (key == 5) action("write_automation");
         if (key == 6) action("resume_automation");
         if (key == 7) follow_ = !follow_;
-        if (key == 8) cc_lane_ = cc_lane_ < 0 ? 74 : -1;
+        if (key == 8) toggle_auto_cc();
     } else if (page_ == Screen::TimeDrawer) {
         time_mode_blocked_ = false;
         if (key == 4) performance({InputAction::TapTempo, static_cast<int>(lv_tick_get())});
@@ -535,19 +545,22 @@ void TrackViewModel::input(app::InputCommand command) {
 }
 
 void TrackViewModel::dispatch_input(app::InputCommand command) {
-    if (plugin_category_) {
+    if (plugin_category_ || native_category_ || auto_chooser_) {
+        const auto close = [this] {
+            plugin_category_.reset();
+            native_category_.reset();
+            auto_chooser_.reset();
+        };
         switch (command.action) {
             case InputAction::Steer:
-                app_.with_polyphonic([&](auto& s) {
-                    const int slot = lab_track_find(&s.seq.project, selected_);
-                    if (slot >= 0 && s.is_plugin(slot)) plugin_eng_input(command, s, slot);
-                    else plugin_category_.reset();
-                });
+                if (auto_chooser_) auto_chooser_input(command.value);
+                else if (!native_eng_input(command)) close();
                 return;
-            case InputAction::Unwind: plugin_category_.reset(); return;
+            case InputAction::Unwind: close(); return;
             case InputAction::Panic:
             case InputAction::Reset:
-            case InputAction::QuitRequested: plugin_category_.reset(); break;
+            case InputAction::QuitRequested: close(); break;
+            case InputAction::Transport: break;
             case InputAction::NoteUp:
             case InputAction::System: break;
             case InputAction::TrackMute:
@@ -605,6 +618,10 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
             if (!command.argument) name_key(key == LV_KEY_PREV ? '\t' : key);
             break;
         case InputAction::Screen:
+            if (command.screen == Screen::Auto && page_ == Screen::Eng && command.argument == 0) {
+                auto_from_engine();
+                break;
+            }
             if (page_ != Screen::TimeDrawer || command.screen != time_underlay_) {
                 if (command.screen == Screen::Eng) second_pane_ = false;
                 if (command.screen == Screen::RouteFx) fx_page_ = 0;
@@ -682,6 +699,7 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
                     });
                     select_pattern(0, pattern, true);
                 } else if (page_ == Screen::Seq) toggle_step();
+                else if (page_ == Screen::Auto && !second_pane_) open_auto_chooser();
                 else action("enter");
             } else if (key == '\b' || key == 127) {
                 if (page_ == Screen::Seq && !help_ && !confirming() && ribbon_selection_ < 0) delete_seq();

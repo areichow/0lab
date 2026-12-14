@@ -71,7 +71,7 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
         const int slot = lab_track_find(&s.seq.project, selected_);
         if (slot >= 0 && s.is_plugin(slot)) { handled = plugin_eng_input(command, s, slot); return; }
         if (!native_engine(s, slot)) return;
-        if (action == InputAction::Edit) return;
+
         handled = true;
         const auto& d = s.descriptor(slot);
         const auto& track = s.seq.project.tracks[slot];
@@ -114,14 +114,38 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
             return;
         }
 
-        if (second_pane_ && action == InputAction::Steer) {
-            if (key == 'z' || key == 'c')
-                set_scope(std::clamp(voice + (key == 'z' ? -1 : 1), -1, int(d.voice_count) - 1));
+        if (native_category_) {
+            if (key == '\n') {
+                set_scope(*native_category_ - 1);
+                native_category_.reset();
+            } else if (key == 'f' || key == 'x') {
+                *native_category_ = std::clamp(*native_category_ + (key == 'x' ? 1 : -1), 0, int(d.voice_count));
+            }
             return;
         }
+        if (second_pane_) {
+            if (action == InputAction::Edit) { native_category_ = voice + 1; return; }
+            if (action == InputAction::Steer) {
+                if (key == 'z' || key == 'c')
+                    set_scope(std::clamp(voice + (key == 'z' ? -1 : 1), -1, int(d.voice_count) - 1));
+                return;
+            }
+        }
         auto indices = scope_controls(s, slot, focus.voice);
-        if (action == InputAction::PageStep)
-            focus.page = std::clamp(focus.page + key, 0, scope_page_count(indices) - 1);
+        if (action == InputAction::PageStep) {
+            const int page = std::clamp(focus.page + key, 0, scope_page_count(indices) - 1);
+            const int count = std::min(cards_per_page, int(indices.size()) - page * cards_per_page);
+            if (page != focus.page && count > 0 && focus.card >= count) {
+                const auto distance = [&](int cell) {
+                    return std::abs(cell / 2 - focus.card / 2) + std::abs(cell % 2 - focus.card % 2);
+                };
+                int nearest = 0;
+                for (int cell = 1; cell < count; ++cell)
+                    if (distance(cell) < distance(nearest)) nearest = cell;
+                focus.card = nearest;
+            }
+            focus.page = page;
+        }
         const int first = focus.page * cards_per_page;
         const int count = std::min(cards_per_page, int(indices.size()) - first);
         if (count <= 0) return;
@@ -131,8 +155,8 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
         if (action == InputAction::Steer) {
             const int row = std::clamp(card / 2 + (key == 'x') - (key == 'f'), 0, (count - 1) / 2);
             const int col = std::clamp(card % 2 + (key == 'c') - (key == 'z'), 0, 1);
-            const int next = std::min(2 * row + col, count - 1);
-            if (next != card) focus.card = next;
+            const int next = 2 * row + col;
+            if (next < count) focus.card = next;
         } else if (action == InputAction::Property && !second_pane_) {
             adjust_engine_control(s, slot, index, key);
         } else if (action == InputAction::Softkey && key == 6 && !second_pane_) {
@@ -326,10 +350,19 @@ void TrackViewModel::engine_view(TrackView& v, const PolyphonicSession& s, int s
 
     view.valid = true;
     view.scope_focus = v.second_pane;
-    view.focus = v.second_pane || count == 0 ? -1 : std::min(focus.card, count - 1);
+    view.focus = count == 0 ? -1 : std::min(focus.card, count - 1);
     v.pager = "PG" + std::to_string(page + 1) + "/" + std::to_string(pages);
     v.page_back = page > 0;
     v.page_forward = page + 1 < pages;
+    if (native_category_) {
+        auto& popup = view.categories;
+        popup.title = "ENG CATEGORY";
+        popup.total = int(d.voice_count) + 1;
+        popup.focus = std::clamp(*native_category_, 0, popup.total - 1);
+        popup.first = std::clamp(popup.focus - 3, 0, std::max(0, popup.total - int(popup.names.size())));
+        for (int i = 0; i < int(popup.names.size()) && popup.first + i < popup.total; ++i)
+            popup.names[i] = scope_name(d, popup.first + i - 1);
+    }
     if (d.kind == TRACK_DRUM) {
         view.info = d.name;
         view.scope = scope_name(d, voice);
@@ -356,7 +389,7 @@ void TrackViewModel::engine_view(TrackView& v, const PolyphonicSession& s, int s
             s.control_normal(slot, index, base), s.control_normal(slot, index, effective)};
     }
     view.notice = engine_notice_;
-    if (view.focus >= 0) {
+    if (!view.scope_focus && view.focus >= 0) {
         const auto index = view.cards[view.focus].index;
         if (s.learning_cc(slot, index)) view.notice = "LRN CC CH" + std::to_string(track.channel);
         else if (view.notice.empty()) {
@@ -456,8 +489,10 @@ bool TrackViewModel::plugin_eng_input(app::InputCommand command, PolyphonicSessi
     engine_notice_.clear();
     if (plugin_category_) {
         if (key == '\n') {
-            page = plugin_page(cards, part, cards.groups[*plugin_category_].id, 0, 0, {});
+            const int choice = std::clamp(*plugin_category_, 0, int(cards.groups.size()) - 1);
             plugin_category_.reset();
+            if (choice == page.group) return true;
+            page = plugin_page(cards, part, cards.groups[choice].id, 0, 0, {});
             plugin_symbol_.clear();
         } else {
             *plugin_category_ = std::clamp(*plugin_category_ + (key == 'x') - (key == 'f'),
@@ -560,7 +595,7 @@ void TrackViewModel::plugin_engine_view(TrackView& v, const PolyphonicSession& s
     auto& view = v.engine;
     view.valid = true;
     view.scope_focus = v.second_pane;
-    view.focus = v.second_pane ? -1 : page.cell;
+    view.focus = page.cell;
     view.scope = info ? info->name : "Missing LV2";
     const auto error = s.plugin_error(slot);
     view.info = std::string(error.empty() ? "[OK] " : "[ERR] ") + category_name(cards.groups[page.group]);
@@ -570,6 +605,7 @@ void TrackViewModel::plugin_engine_view(TrackView& v, const PolyphonicSession& s
     v.page_forward = current < total;
     if (plugin_category_) {
         auto& popup = view.categories;
+        popup.title = "ENG CATEGORY";
         popup.total = cards.groups.size();
         popup.focus = std::clamp(*plugin_category_, 0, popup.total - 1);
         popup.first = std::clamp(popup.focus - 3, 0, std::max(0, popup.total - int(popup.names.size())));
@@ -595,15 +631,147 @@ void TrackViewModel::plugin_engine_view(TrackView& v, const PolyphonicSession& s
             const float effective = s.control_value(slot, index);
             view.cards[i] = {index, s.control_name(slot, index), s.control_text(slot, index, base),
                 s.control_normal(slot, index, base), s.control_normal(slot, index, effective)};
-            if (i == view.focus && s.learning_cc(slot, index))
+            if (!view.scope_focus && i == view.focus && s.learning_cc(slot, index))
                 view.notice = "LRN CC CH" + std::to_string(s.seq.project.tracks[slot].channel);
-            else if (i == view.focus && view.notice.empty()) {
+            else if (!view.scope_focus && i == view.focus && view.notice.empty()) {
                 if (s.writing()) view.notice = "WRT";
                 else if (s.control_overridden(slot, index)) view.notice = "OVR";
                 else if (s.control_cc(slot, index)) view.notice = "CC " + std::to_string(s.control_cc(slot, index) - 1);
             }
         }
     }
+}
+
+TrackViewModel::AutoLane TrackViewModel::auto_lane(const PolyphonicSession& s, int slot, int address) {
+    if (track_cc_parameter(address)) return {address, {}};
+    const int index = s.control_index(slot, address);
+    if (!s.control_available(slot, index, true)) return {};
+    const auto& part = s.tracks->parts[slot];
+    if (address >= track_fx_base) {
+        const auto& fx = part.fx_slots[(address - track_fx_base) / instrument::kFxMaxParams];
+        return {address, fx.lv2_uri.empty() ? std::to_string(int(fx.internal_id)) : fx.lv2_uri};
+    }
+    if (s.is_plugin(slot))
+        return {address, part.engine.plugin_uri + "/" + part.plugin_controls[index].symbol};
+    const auto& track = s.seq.project.tracks[slot];
+    return {address, std::to_string(track.engine) + "/" + s.descriptor(slot).parameters[index].id};
+}
+
+std::vector<TrackViewModel::AutoRow> TrackViewModel::auto_rows(const PolyphonicSession& s, int slot) {
+    std::vector<AutoRow> rows;
+    const auto append = [&](int index, const std::string& group) {
+        auto lane = auto_lane(s, slot, s.control_address(slot, index));
+        if (lane.address >= 0)
+            rows.push_back({std::move(lane), group.empty() ? s.control_name(slot, index) :
+                group + " / " + s.control_name(slot, index)});
+    };
+    const auto& d = s.descriptor(slot);
+    if (s.is_plugin(slot)) {
+        for (const auto& group : plugin_cards(s, slot).groups)
+            for (int index : group.ports) append(index, category_name(group));
+    } else {
+        for (int voice = -1; voice < int(d.voice_count); ++voice)
+            for (int index : scope_controls(s, slot, voice < 0 ? 0 : d.voices[voice].note))
+                append(index, scope_name(d, voice));
+    }
+    for (unsigned i = s.is_plugin(slot) ? s.tracks->parts[slot].plugin_controls.size() : d.parameter_count;
+         i < s.control_count(slot); ++i) append(i, {});
+    for (int cc = 0; cc < track_cc_end - track_cc_base; ++cc)
+        rows.push_back({{track_cc_base + cc, {}}, "MIDI CC " + std::to_string(cc)});
+    return rows;
+}
+
+int TrackViewModel::auto_address(const PolyphonicSession& s, int slot) const {
+    const auto it = auto_lanes_.find(selected_);
+    if (it == auto_lanes_.end()) {
+        for (unsigned i = 0; i < s.control_count(slot); ++i)
+            if (s.control_available(slot, i, true)) return s.control_address(slot, i);
+        return -1;
+    }
+    return auto_lane(s, slot, it->second.address) == it->second ? it->second.address : -1;
+}
+
+void TrackViewModel::auto_from_engine() {
+    auto& lane = auto_lanes_[selected_];
+    bool available = false;
+    app_.inspect_polyphonic([&](const auto& s) {
+        const int slot = lab_track_find(&s.seq.project, selected_);
+        if (slot < 0 || second_pane_ || !(native_engine(s, slot) || s.is_plugin(slot))) return;
+        TrackView view;
+        engine_view(view, s, slot);
+        if (view.engine.focus < 0) return;
+        const int index = view.engine.cards[view.engine.focus].index;
+        auto next = auto_lane(s, slot, s.control_address(slot, index));
+        if (next.address < 0) return;
+        last_control_lanes_[selected_] = lane = std::move(next);
+        available = true;
+    });
+    show(Screen::Auto);
+    second_pane_ = true;
+    status_ = available ? "" : "No automatable ENG control";
+}
+
+void TrackViewModel::open_auto_chooser() {
+    app_.inspect_polyphonic([&](const auto& s) {
+        const int slot = lab_track_find(&s.seq.project, selected_);
+        if (slot < 0) return;
+        auto rows = auto_rows(s, slot);
+        if (rows.empty()) return;
+        const int address = auto_address(s, slot);
+        const auto it = std::find_if(rows.begin(), rows.end(), [&](const auto& row) { return row.lane.address == address; });
+        const int initial = it == rows.end() ? 0 : int(it - rows.begin());
+        auto_chooser_ = AutoChooser{std::move(rows), selected_, s.tracks->parts[slot].selected, initial};
+    });
+}
+
+void TrackViewModel::auto_chooser_input(int key) {
+    auto& chooser = *auto_chooser_;
+    if (key == 'f' || key == 'x')
+        chooser.row = std::clamp(chooser.row + (key == 'x' ? 1 : -1), 0, int(chooser.rows.size()) - 1);
+    if (key != '\n') return;
+    const auto& lane = chooser.rows[chooser.row].lane;
+    app_.inspect_polyphonic([&](const auto& s) {
+        const int slot = lab_track_find(&s.seq.project, chooser.owner);
+        if (slot < 0 || selected_ != chooser.owner || s.tracks->parts[slot].selected != chooser.pattern) return;
+        if (!(auto_lane(s, slot, lane.address) == lane)) {
+            status_ = "Automation target unavailable";
+            return;
+        }
+        auto_lanes_[selected_] = lane;
+        if (!track_cc_parameter(lane.address)) last_control_lanes_[selected_] = lane;
+        status_.clear();
+    });
+    auto_chooser_.reset();
+}
+
+void TrackViewModel::step_auto_lane(int direction) {
+    app_.inspect_polyphonic([&](const auto& s) {
+        const int slot = lab_track_find(&s.seq.project, selected_);
+        if (slot < 0) return;
+        const auto rows = auto_rows(s, slot);
+        const int address = auto_address(s, slot);
+        const auto it = std::find_if(rows.begin(), rows.end(), [&](const auto& row) { return row.lane.address == address; });
+        const int next = it == rows.end() ? 0 : std::clamp(int(it - rows.begin()) + direction, 0, int(rows.size()) - 1);
+        const auto& lane = rows[next].lane;
+        auto_lanes_[selected_] = lane;
+        if (!track_cc_parameter(lane.address)) last_control_lanes_[selected_] = lane;
+        status_.clear();
+    });
+}
+
+void TrackViewModel::toggle_auto_cc() {
+    app_.inspect_polyphonic([&](const auto& s) {
+        const int slot = lab_track_find(&s.seq.project, selected_);
+        if (slot < 0) return;
+        const int address = auto_address(s, slot);
+        if (!track_cc_parameter(address)) {
+            if (address >= 0) last_control_lanes_[selected_] = auto_lane(s, slot, address);
+            auto_lanes_[selected_] = {track_cc_base + 74, {}};
+        } else if (const auto it = last_control_lanes_.find(selected_); it != last_control_lanes_.end()) {
+            auto_lanes_[selected_] = it->second;
+        } else auto_lanes_.erase(selected_);
+        status_.clear();
+    });
 }
 
 }

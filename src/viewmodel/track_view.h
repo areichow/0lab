@@ -53,11 +53,13 @@ struct AutomationView {
     bool writing = false, override = false, valid = false;
 };
 
+struct ControlChooserView {
+    std::array<std::string, 7> names;
+    std::string title;
+    int first = 0, focus = 0, total = 0;
+};
+
 struct EngineView {
-    struct Categories {
-        std::array<std::string, 8> names;
-        int first = 0, focus = 0, total = 0;
-    };
     struct Control {
         int index = -1;
         std::string name, value;
@@ -65,7 +67,7 @@ struct EngineView {
         bool asset = false;
     };
     std::array<Control, 8> cards;
-    Categories categories;
+    ControlChooserView categories;
     std::string scope, previous_scope, next_scope, info, notice;
     int focus = -1;
     bool valid = false, scope_focus = false;
@@ -126,6 +128,7 @@ struct TrackView {
     SequencerView seq;
     PatternBankView bank;
     AutomationView automation;
+    ControlChooserView auto_chooser;
     EngineView engine;
     PlayView keyboard;
     FxRackView fx;
