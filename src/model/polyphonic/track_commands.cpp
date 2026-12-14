@@ -284,7 +284,8 @@ bool TrackClipboard::copy(PolyphonicSession& session, int slot, ClipboardKind ki
             next.part_.use_chain = false;
         }
         const auto& settings = session.seq.project;
-        std::copy_n(settings.synth_base[slot], AMY_PARAMS, next.synth_base_.begin());
+        std::copy_n(settings.synth_base[slot], AMY_LEGACY_PARAMS, next.synth_base_.begin());
+        std::copy_n(settings.synth_edits[slot], AMY_EDIT_PARAMS, next.synth_edits_.begin());
         next.synth_controls_ = settings.synth_controls[slot];
         if (next.track_.kind == TRACK_DRUM) {
             for (int k = 0; k < DRUM_KITS; ++k) {
@@ -370,6 +371,7 @@ bool TrackClipboard::paste(PolyphonicSession& session, int slot, TrackId& select
             }
         } else {
             std::copy(synth_base_.begin(), synth_base_.end(), setup.synth_base[added]);
+            std::copy(synth_edits_.begin(), synth_edits_.end(), setup.synth_edits[added]);
             setup.synth_controls[added] = synth_controls_;
         }
         auto& part = candidate.parts[added];

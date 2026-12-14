@@ -72,6 +72,18 @@ const struct FmAlgorithm algorithms[33] = {
 };
 // End of MSFA stuff
 
+/* Expose the pinned routing to the editor in DX7 display order. */
+void amy_algorithm_operators(int algorithm, unsigned *carriers, unsigned *feedback) {
+    *carriers = *feedback = 0;
+    if (algorithm < 1 || algorithm > 32) return;
+    for (unsigned source = 0; source < MAX_ALGO_OPS; ++source) {
+        const uint8_t flags = algorithms[algorithm].ops[source];
+        const unsigned op = 1u << (MAX_ALGO_OPS - 1 - source);
+        if (!(flags & (OUT_BUS_ONE | OUT_BUS_TWO))) *carriers |= op;
+        if (flags & (FB_IN | FB_OUT)) *feedback |= op;
+    }
+}
+
 // a = 0
 static inline void zero(SAMPLE* a) {
     const size_t nbytes = AMY_BLOCK_SIZE * sizeof(SAMPLE);

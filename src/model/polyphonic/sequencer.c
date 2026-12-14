@@ -459,6 +459,7 @@ static bool change_allocation(LabSequencer *s, int t, int id, int voices)
     lab_release_source(s, t, LAB_MIDI);
     if (track->patch != id) {
         memset(s->project.synth_base[t], 0, sizeof s->project.synth_base[t]);
+        memset(s->project.synth_edits[t], 0, sizeof s->project.synth_edits[t]);
         s->project.synth_controls[t].bank = 0;
     }
     track->patch = id;

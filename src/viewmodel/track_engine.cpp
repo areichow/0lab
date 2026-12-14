@@ -24,6 +24,16 @@ std::vector<int> scope_controls(const PolyphonicSession& s, int slot, int voice)
     return indices;
 }
 
+std::string amy_control_group(int patch, int index) {
+    unsigned count;
+    const auto* panels = amy_panels(patch, &count);
+    for (unsigned group = 0; group < count; ++group)
+        for (unsigned page = 0; page < panels[group].pages; ++page)
+            for (int card : panels[group].cards[page])
+                if (card == index + 1) return panels[group].name;
+    return "AMY";
+}
+
 std::string scope_name(const InstrumentDescriptor& d, int index) {
     if (index < 0) return d.kind == TRACK_DRUM ? "KIT" : "PATCH";
     return d.voices[index].name;
@@ -78,12 +88,15 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
         const int key = command.value;
         auto& focus = engine_focus_;
         engine_notice_.clear();
-        const int voice = focus.voice ? instrument_voice(&d, focus.voice) : -1;
-        if (focus.voice && voice < 0) focus = {};
+        unsigned panel_count = 0;
+        const AmyPanel* panels = d.engine == ENGINE_AMY ? amy_panels(track.patch, &panel_count) : nullptr;
+        const int voice = !panels && focus.voice ? instrument_voice(&d, focus.voice) : -1;
+        const int category = panels ? std::clamp(focus.voice, 0, int(panel_count) - 1) : voice + 1;
+        const int categories = panels ? int(panel_count) : int(d.voice_count) + 1;
         const auto set_scope = [&](int index) {
-            const int note = index < 0 ? 0 : d.voices[index].note;
-            if (note != focus.voice) {
-                focus = {note, 0, 0};
+            const int scope = panels ? index : index == 0 ? 0 : d.voices[index - 1].note;
+            if (scope != focus.voice) {
+                focus = {scope, 0, 0};
                 status_.clear();
             }
         };
@@ -99,7 +112,7 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
         }
         if (action == InputAction::Softkey && key == 5) {
             if (d.kind == TRACK_DRUM) {
-                set_scope(voice + 1 >= int(d.voice_count) ? -1 : voice + 1);
+                set_scope((category + 1) % categories);
                 second_pane_ = false;
             } else {
                 native_choice_ = s.tracks->parts[slot].voice == VoiceMode::Mono ? 0 : 1;
@@ -116,40 +129,43 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
 
         if (native_category_) {
             if (key == '\n') {
-                set_scope(*native_category_ - 1);
+                set_scope(std::clamp(*native_category_, 0, categories - 1));
                 native_category_.reset();
             } else if (key == 'f' || key == 'x') {
-                *native_category_ = std::clamp(*native_category_ + (key == 'x' ? 1 : -1), 0, int(d.voice_count));
+                *native_category_ = std::clamp(*native_category_ + (key == 'x' ? 1 : -1), 0, categories - 1);
             }
             return;
         }
         if (second_pane_) {
-            if (action == InputAction::Edit) { native_category_ = voice + 1; return; }
+            if (action == InputAction::Edit) { native_category_ = category; return; }
             if (action == InputAction::Steer) {
                 if (key == 'z' || key == 'c')
-                    set_scope(std::clamp(voice + (key == 'z' ? -1 : 1), -1, int(d.voice_count) - 1));
+                    set_scope(std::clamp(category + (key == 'z' ? -1 : 1), 0, categories - 1));
                 return;
             }
         }
-        auto indices = scope_controls(s, slot, focus.voice);
-        if (action == InputAction::PageStep) {
-            const int page = std::clamp(focus.page + key, 0, scope_page_count(indices) - 1);
-            const int count = std::min(cards_per_page, int(indices.size()) - page * cards_per_page);
-            if (page != focus.page && count > 0 && focus.card >= count) {
-                const auto distance = [&](int cell) {
-                    return std::abs(cell / 2 - focus.card / 2) + std::abs(cell % 2 - focus.card % 2);
-                };
-                int nearest = 0;
-                for (int cell = 1; cell < count; ++cell)
-                    if (distance(cell) < distance(nearest)) nearest = cell;
-                focus.card = nearest;
-            }
-            focus.page = page;
+        auto indices = scope_controls(s, slot, panels || voice < 0 ? 0 : d.voices[voice].note);
+        const int pages = panels ? int(panels[category].pages) : scope_page_count(indices);
+        const int previous = std::clamp(focus.page, 0, pages - 1);
+        focus.page = action == InputAction::PageStep ? std::clamp(previous + key, 0, pages - 1) : previous;
+        const int first = panels ? 0 : focus.page * cards_per_page;
+        if (panels) {
+            indices.clear();
+            for (int item : panels[category].cards[focus.page])
+                if (item) indices.push_back(item - 1);
         }
-        const int first = focus.page * cards_per_page;
         const int count = std::min(cards_per_page, int(indices.size()) - first);
         if (count <= 0) return;
-        const int card = std::min(focus.card, count - 1);
+        if (focus.card >= count) {
+            const auto distance = [&](int cell) {
+                return std::abs(cell / 2 - focus.card / 2) + std::abs(cell % 2 - focus.card % 2);
+            };
+            int nearest = 0;
+            for (int cell = 1; cell < count; ++cell)
+                if (distance(cell) < distance(nearest)) nearest = cell;
+            focus.card = nearest;
+        }
+        const int card = focus.card;
         const int index = indices[first + card];
 
         if (action == InputAction::Steer) {
@@ -158,13 +174,14 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
             const int next = 2 * row + col;
             if (next < count) focus.card = next;
         } else if (action == InputAction::Property && !second_pane_) {
-            adjust_engine_control(s, slot, index, key);
+            if (s.control_active(slot, index)) adjust_engine_control(s, slot, index, key);
         } else if (action == InputAction::Softkey && key == 6 && !second_pane_) {
             s.learn_cc(slot, index, true);
             status_.clear();
         } else if (action == InputAction::Softkey && key == 7) {
-            ask("Factory reset Base", track.name, "Stored Base values replaced",
-                [this, owner = selected_, engine = track.engine, patch = track.patch, note = focus.voice] {
+            auto reset_controls = scope_controls(s, slot, panels ? 0 : focus.voice);
+            ask("Factory reset Base", track.name, "Stored Base values and overrides replaced",
+                [this, owner = selected_, engine = track.engine, patch = track.patch, note = panels ? 0 : focus.voice] {
                     app_.with_polyphonic([&](auto& session) {
                         const int target = lab_track_find(&session.seq.project, owner);
                         if (!native_engine(session, target) || selected_ != owner) return;
@@ -177,7 +194,17 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
                         }
                     });
                 });
-            dialog_.scope_label = scope_name(d, voice) + " (" + std::to_string(indices.size()) + " controls)";
+            dialog_.scope_label = std::string(panels ? "Full AMY patch" : scope_name(d, voice)) +
+                " (" + std::to_string(reset_controls.size()) + " controls)";
+            for (int index : reset_controls) {
+                const auto& control = d.parameters[index];
+                const bool stored = panels && index >= AMY_LEGACY_PARAMS ?
+                    lab_amy_edit(&s.seq.project, slot, index) != AMY_UNSET_EDIT :
+                    control.native_control == MIX_NATIVE_LEVEL || control.native_control == MIX_NATIVE_PAN ?
+                    s.control_base(slot, index) != control.initial : lab_base_const(&s.seq.project, slot)[index] != 0;
+                if (stored) dialog_.base_values.push_back((panels ? amy_control_group(track.patch, index) + " / " : "") +
+                    s.control_name(slot, index) + "  " + s.control_text(slot, index, s.control_base(slot, index)));
+            }
         }
     });
     return handled;
@@ -196,8 +223,8 @@ void TrackViewModel::adjust_engine_control(PolyphonicSession& s, int slot, int i
             return;
         }
         auto label = std::string(recording ? "Record " : "Adjust ") + s.control_name(slot, index);
-        auto gesture = "eng/" + std::to_string(selected_) + "/" + std::to_string(index);
-        if (native_engine(s, slot) && !s.writing() && !recording)
+        auto gesture = "eng/" + std::to_string(selected_) + "/" + std::to_string(s.control_address(slot, index));
+        if (native_engine(s, slot) && !recording && (!s.writing() || !s.control_available(slot, index, true)))
             s.history.describe_native_base(selected_, {index}, std::move(label), std::move(gesture));
         else s.history.describe(std::move(label), std::move(gesture));
     }
@@ -341,11 +368,19 @@ void TrackViewModel::engine_view(TrackView& v, const PolyphonicSession& s, int s
     const auto& track = s.seq.project.tracks[slot];
     const auto& d = s.descriptor(slot);
     const auto& focus = engine_focus_;
-    const int voice = focus.voice ? instrument_voice(&d, focus.voice) : -1;
-    const auto indices = scope_controls(s, slot, voice < 0 ? 0 : focus.voice);
-    const int pages = scope_page_count(indices);
+    unsigned panel_count = 0;
+    const AmyPanel* panels = d.engine == ENGINE_AMY ? amy_panels(track.patch, &panel_count) : nullptr;
+    const int voice = !panels && focus.voice ? instrument_voice(&d, focus.voice) : -1;
+    const int category = panels ? std::clamp(focus.voice, 0, int(panel_count) - 1) : voice + 1;
+    auto indices = scope_controls(s, slot, panels || voice < 0 ? 0 : focus.voice);
+    const int pages = panels ? int(panels[category].pages) : scope_page_count(indices);
     const int page = std::clamp(focus.page, 0, pages - 1);
-    const int first = page * cards_per_page;
+    const int first = panels ? 0 : page * cards_per_page;
+    if (panels) {
+        indices.clear();
+        for (int item : panels[category].cards[page])
+            if (item) indices.push_back(item - 1);
+    }
     const int count = std::min(cards_per_page, int(indices.size()) - first);
 
     view.valid = true;
@@ -357,11 +392,11 @@ void TrackViewModel::engine_view(TrackView& v, const PolyphonicSession& s, int s
     if (native_category_) {
         auto& popup = view.categories;
         popup.title = "ENG CATEGORY";
-        popup.total = int(d.voice_count) + 1;
+        popup.total = panels ? int(panel_count) : int(d.voice_count) + 1;
         popup.focus = std::clamp(*native_category_, 0, popup.total - 1);
         popup.first = std::clamp(popup.focus - 3, 0, std::max(0, popup.total - int(popup.names.size())));
         for (int i = 0; i < int(popup.names.size()) && popup.first + i < popup.total; ++i)
-            popup.names[i] = scope_name(d, popup.first + i - 1);
+            popup.names[i] = panels ? panels[popup.first + i].name : scope_name(d, popup.first + i - 1);
     }
     if (d.kind == TRACK_DRUM) {
         view.info = d.name;
@@ -375,18 +410,33 @@ void TrackViewModel::engine_view(TrackView& v, const PolyphonicSession& s, int s
         if (voice + 1 < int(d.voice_count)) view.next_scope = scope_name(d, voice + 1) + " >";
     } else {
         const auto* patch = lab_patch(track.patch);
-        view.scope = patch ? patch->name : d.name;
-        view.info = std::string(v.mode == SeqViewMode::Mono ? "MONO " : "POLY ") +
-            std::to_string(track.voices) + " " + std::to_string(lab_voices(&s.seq.project)) + "/" +
-            std::to_string(LAB_MAX_VOICES) + "V " + std::to_string(lab_oscillators(&s.seq.project)) +
-            "/" + std::to_string(LAB_OSCS) + "O";
+        view.patch = (track.patch < 128 ? std::string("Juno ") : "") + (patch ? patch->name : d.name);
+        view.scope = panels[category].name;
+        if (const auto* name = panels[category].page_name[page]) view.page_name = name;
+        view.info = std::to_string(lab_voices(&s.seq.project)) + "/" + std::to_string(LAB_MAX_VOICES) +
+            "V" + std::to_string(lab_oscillators(&s.seq.project)) + "/" + std::to_string(LAB_OSCS) + "O";
+        v.pager = std::to_string(page + 1) + "/" + std::to_string(pages);
+        if (track.patch >= 128 && category == 0) {
+            unsigned carriers, feedback;
+            amy_algorithm_operators(int(s.control_value(slot, AMY_DX_ALGORITHM)), &carriers, &feedback);
+            const auto operators = [](unsigned mask) {
+                std::string names;
+                for (int i = 0; i < 6; ++i) if (mask & (1u << i)) {
+                    if (!names.empty()) names += ',';
+                    names += std::to_string(i + 1);
+                }
+                return names;
+            };
+            view.summary = "Carriers  " + operators(carriers) + "     Feedback  " + operators(feedback);
+        }
     }
     for (int i = 0; i < count; ++i) {
         const int index = indices[first + i];
         const float base = s.control_base(slot, index);
         const float effective = s.control_value(slot, index);
         view.cards[i] = {index, s.control_name(slot, index), s.control_text(slot, index, base),
-            s.control_normal(slot, index, base), s.control_normal(slot, index, effective)};
+            s.control_normal(slot, index, base), s.control_normal(slot, index, effective),
+            false, s.control_active(slot, index), d.parameters[index].automatable};
     }
     view.notice = engine_notice_;
     if (!view.scope_focus && view.focus >= 0) {
@@ -669,6 +719,13 @@ std::vector<TrackViewModel::AutoRow> TrackViewModel::auto_rows(const PolyphonicS
     if (s.is_plugin(slot)) {
         for (const auto& group : plugin_cards(s, slot).groups)
             for (int index : group.ports) append(index, category_name(group));
+    } else if (d.engine == ENGINE_AMY) {
+        unsigned count;
+        const auto* panels = amy_panels(s.seq.project.tracks[slot].patch, &count);
+        for (unsigned category = 0; category < count; ++category)
+            for (unsigned page = 0; page < panels[category].pages; ++page)
+                for (int item : panels[category].cards[page])
+                    if (item) append(item - 1, panels[category].name);
     } else {
         for (int voice = -1; voice < int(d.voice_count); ++voice)
             for (int index : scope_controls(s, slot, voice < 0 ? 0 : d.voices[voice].note))

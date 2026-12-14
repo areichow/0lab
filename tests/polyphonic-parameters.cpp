@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "polyphonic/project_file.h"
 #include "polyphonic/session.h"
+#include "polyphonic/track_file.h"
 #include "wav_pcm.h"
 
 #include <algorithm>
@@ -62,7 +63,7 @@ static void compare_sounds(const char* reel_path) {
     PCM reel;
     for (int patch : {31, 18, 4, 14, 129, 135}) {
         const auto baseline = comparison(patch, -1, -1);
-        for (int p = 1; p < AMY_PARAMS; ++p) {
+        for (int p = 1; p < AMY_LEGACY_PARAMS; ++p) {
             if (!amy_parameter_available(patch, p)) continue;
             const int value = d.parameters[p].maximum;
             const auto edit = comparison(patch, p, value);
@@ -80,6 +81,100 @@ static void compare_sounds(const char* reel_path) {
     assert(chords == comparison(31, AMY_PARAM_CUTOFF, 96, true));
     assert(chords == comparison(31, AMY_PARAM_RESONANCE, 125, true, true));
     if (reel_path) write_pcm(reel_path, reel);
+}
+
+static void native_panels(const std::filesystem::path& folder) {
+    using namespace model;
+    const auto& descriptor = *amy_descriptor();
+    assert(std::string_view(descriptor.parameters[1].id) == "cutoff");
+    assert(std::string_view(descriptor.parameters[10].id) == "pan");
+    assert(int(AMY_PARAMS) < track_engine_parameters_max);
+
+    for (const int patch : {31, 18, 4, 14, 129, 135}) {
+        LabProject settings{};
+        lab_project_init(&settings);
+        settings.tracks[0].patch = patch;
+        auto project = track_project_blank(settings);
+        auto session = std::make_unique<PolyphonicSession>(instrument::make_amy());
+        assert(session->prepare() && session->install_tracks(settings, std::move(project)));
+        auto& s = *session;
+        auto& part = s.tracks->parts[0];
+        std::bitset<AMY_PARAMS> addresses;
+        unsigned count;
+        const auto* panels = amy_panels(patch, &count);
+        assert(count == (patch < 128 ? 5 : 10));
+        for (unsigned group = 0; group < count; ++group) {
+            for (unsigned page = 0; page < panels[group].pages; ++page) {
+                for (int cell : panels[group].cards[page]) {
+                    if (!cell) continue;
+                    const int index = cell - 1;
+                    assert(!addresses.test(index) && s.control_available(0, index));
+                    assert(s.control_address(0, index) == index && s.control_index(0, index) == index);
+                    addresses.set(index);
+                    const auto& parameter = descriptor.parameters[index];
+                    assert(!s.control_text(0, index, s.control_base(0, index)).empty());
+                    if (!parameter.automatable) assert(!s.control_available(0, index, true));
+                    if (index < AMY_LEGACY_PARAMS) continue;
+                    assert(lab_amy_edit(&s.seq.project, 0, index) == AMY_UNSET_EDIT);
+                    assert(s.control_base(0, index) >= parameter.minimum && s.control_base(0, index) <= parameter.maximum);
+                    assert(s.set_parameter(0, index, parameter.maximum));
+                    assert(s.control_base(0, index) == parameter.maximum);
+                    assert(s.set_parameter(0, index, parameter.minimum - 1));
+                    assert(s.control_base(0, index) == parameter.minimum);
+                    if (s.control_available(0, index, true))
+                        assert(s.pattern_control(0, part.selected, 0, index, float(parameter.maximum)));
+                }
+            }
+        }
+        for (int i = 0; i < AMY_PARAMS; ++i) assert(addresses.test(i) == amy_parameter_available(patch, i));
+        const auto path = folder / "native-panels.ztrack";
+        assert(!track_file_save(path, s.seq.project, *s.tracks, true));
+        LabProject reopened{};
+        TrackProject loaded;
+        assert(!track_file_load(path, reopened, loaded));
+        assert(loaded.parts[0].find(part.selected)->points == part.find(part.selected)->points);
+        for (int i = AMY_LEGACY_PARAMS; i < AMY_PARAMS; ++i)
+            assert(lab_amy_edit(&reopened, 0, i) == lab_amy_edit(&s.seq.project, 0, i));
+        assert(lab_voices(&reopened) == lab_voices(&settings) && lab_oscillators(&reopened) == lab_oscillators(&settings));
+
+        if (patch == 135) {
+            const int mode = AMY_DX_OP1 + AMY_OP_MODE, ratio = AMY_DX_OP1 + AMY_OP_RATIO;
+            const int fixed = AMY_DX_OP1 + AMY_OP_FIXED;
+            assert(!s.set_control(0, fixed, 4400, true));
+            assert(s.set_control(0, ratio, 1001, true));
+            assert(s.set_control(0, mode, 1, true));
+            assert(s.set_control(0, fixed, 4401, true));
+            assert(!s.set_control(0, ratio, 2000, true) && s.control_base(0, ratio) == 1001);
+            assert(s.set_control(0, mode, 0, true));
+            assert(s.control_base(0, ratio) == 1001 && s.control_base(0, fixed) == 4401);
+            s.history.reset(s, true);
+            std::string error;
+            auto snapshot = s.capture_performance(error);
+            s.history.describe_native_base(part.owner, {mode, ratio, fixed}, "Reset DX7 tuning");
+            assert(s.reset_parameters(0, std::vector<int>{mode, ratio, fixed}));
+            s.history.collect(s);
+            assert(s.history.restore(s, false, error));
+            assert(s.control_base(0, ratio) == 1001 && s.control_base(0, fixed) == 4401);
+            assert(s.history.restore(s, true, error));
+            assert(lab_amy_edit(&s.seq.project, 0, ratio) == AMY_UNSET_EDIT);
+            assert(snapshot && s.restore_performance(*snapshot, error));
+            assert(s.control_base(0, ratio) == 1001 && s.control_base(0, fixed) == 4401);
+        }
+    }
+    for (const auto& [patch, control, value] : std::vector<std::tuple<int, int, int>>{
+            {31, AMY_JUNO_PULSE, 30}, {31, AMY_JUNO_WIDTH, 20}, {31, AMY_JUNO_FILTER_ENV, -100},
+            {31, AMY_JUNO_HPF, 3}, {31, AMY_JUNO_AMP_MODE, 1}, {135, AMY_DX_ALGORITHM, 32},
+            {135, AMY_DX_OP1 + AMY_OP_MODE, 1}, {135, AMY_DX_OP1 + AMY_OP_LEVEL, 0},
+            {135, AMY_DX_PITCH_EG + 5, -240}}) {
+        const auto change = distance(comparison(patch, control, value), comparison(patch, -1, -1));
+        if (change <= .25) std::fprintf(stderr, "Patch %d %s: PCM delta %.4f\n",
+            patch, descriptor.parameters[control].id, change);
+        assert(change > .25);
+    }
+    unsigned carriers, feedback;
+    amy_algorithm_operators(32, &carriers, &feedback);
+    assert(carriers == 63 && feedback == 32);
+    std::puts("AMY panel inventory, factory values, audible edits, identity and project round trips passed");
 }
 
 static void tick(model::PolyphonicSession& session, int blocks = 1) {
@@ -229,5 +324,6 @@ int main(int argc, char** argv) {
     assert(argc == 2 || argc == 4);
     compare_sounds(argc == 4 ? argv[2] : nullptr);
     commands(argv[1]);
+    native_panels(argv[1]);
     if (argc == 4) example(argv[1], argv[3]);
 }

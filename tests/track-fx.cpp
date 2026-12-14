@@ -440,6 +440,74 @@ static void metronome_pcm() {
     assert(on[28] != on[2 * (22050 + 14)]); // Accented downbeat.
 }
 
+static void dub_count_boundary() {
+    using namespace model;
+    LabProject settings{};
+    lab_project_init(&settings);
+    settings.bpm = 120;
+    settings.midi = 1;
+    auto project = track_project_blank(settings);
+    PolyphonicSession session(make_amy());
+    assert(session.prepare() && session.install_tracks(settings, std::move(project)));
+    auto& part = session.tracks->parts[0];
+    const auto pattern = part.selected;
+    const auto track = part.owner;
+    session.select_encoder_track(0);
+    const auto play = [&](int pitch, int velocity) {
+        session.keys_for_track(track, pitch, velocity, 0);
+    };
+    const auto midi = [&](int pitch, int velocity) {
+        const uint8_t bytes[]{0x90, uint8_t(pitch), uint8_t(velocity)};
+        session.midi(bytes, sizeof bytes);
+    };
+    std::array<int16_t, PHRASE_BLOCK * 2> block{};
+    const auto render = [&] { session.render(block.data(), PHRASE_BLOCK, 2); };
+
+    session.set_dub(true);
+    session.set_count_in(2);
+    assert(session.start_entry(0) && session.track_transport.count_beats() == 8);
+    render();
+    session.toggle_transport();
+    assert(!session.playing() && !session.track_transport.counting_in());
+
+    session.set_count_in(1);
+    assert(session.start_entry(0) && session.track_transport.count_beats() == 4);
+    play(51, 95);
+    midi(52, 92);
+    render();
+    assert(session.track_transport.cursor(0).step == -1);
+    assert(std::any_of(block.begin(), block.end(), [](auto sample) { return sample != 0; }));
+    play(51, 0);
+    midi(52, 0);
+    render();
+
+    // Input queued immediately before the block that crosses the audio boundary
+    // remains monitor-only, including its later release.
+    for (int i = 2; i < 345; ++i) render();
+    assert(session.track_transport.preroll());
+    play(53, 93);
+    midi(54, 91);
+    render();
+    assert(session.track_transport.cursor(0).step == 0 && !session.track_transport.preroll());
+    play(53, 0);
+    midi(54, 0);
+    render();
+    play(58, 91);
+    midi(59, 90);
+    render();
+    session.prepare_realtime();
+    const auto& notes = part.find(pattern)->notes;
+    assert(notes.size() == 2 && notes[0].pitch == 58 && notes[1].pitch == 59);
+    assert(notes[0].duration == LAB_STEP && notes[1].duration == LAB_STEP);
+    session.toggle_transport();
+
+    assert(session.start_entry(0));
+    session.set_dub(false);
+    assert(session.track_transport.count_beats() == 4);
+    for (int i = 0; i < 346; ++i) render();
+    assert(session.track_transport.cursor(0).step == 0 && !session.track_transport.preroll());
+}
+
 static void live_capture_history() {
     using namespace model;
     LabProject settings{};
@@ -875,6 +943,7 @@ int main(int argc, char** argv) {
     live_native_history();
     live_drum_control();
     metronome_pcm();
+    dub_count_boundary();
     live_capture_history();
     restart_finished_transport();
     live_performance_history();

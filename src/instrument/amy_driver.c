@@ -16,12 +16,37 @@ extern uint16_t *voice_to_base_osc, *osc_to_voice;
    ROM patches. The project admits at most LAB_OSCS occupied oscillators. */
 enum { AMY_OSC_STORAGE = 320 };
 typedef struct {
+    uint32_t time[5];
+    float value[5];
+    uint8_t type;
+} EnvelopeRom;
+
+typedef struct {
+    float level, ratio, frequency, lfo;
+    int32_t scaling;
+    EnvelopeRom eg;
+} OperatorRom;
+
+typedef struct {
     uint16_t base;
-    float cutoff, resonance, sustain, pulse, saw, feedback;
-    uint32_t adsr[3];
-    uint32_t operators[6][5];
+    float cutoff, key_follow, filter_eg, filter_lfo, resonance;
+    float gain, amp_eg, amp_gate, width, pwm, dco_gain[4], pitch[3], pitch_lfo[3];
+    float lfo_rate, lfo_eg, head_pitch, head_pitch_eg, head_pitch_lfo;
+    uint16_t lfo_wave;
+    uint8_t algorithm;
+    EnvelopeRom head_eg, gate_eg, lfo_env;
+    OperatorRom op[6];
 } VoiceDefaults;
 static VoiceDefaults rom[LAB_TRACKS][LAB_MAX_TRACK_VOICES];
+static SAMPLE rom_eq[LAB_TRACKS][3];
+static int rom_display[LAB_TRACKS][AMY_PARAMS];
+static int edits[LAB_TRACKS][AMY_PARAMS];
+static unsigned dirty[LAB_TRACKS];
+enum { DIRTY_DX_OPS = 63, DIRTY_DX_PITCH = 64, DIRTY_LFO = 128, DIRTY_DX_ALGORITHM = 256, DIRTY_JUNO = 512 };
+static const uint16_t lfo_waves[] = {SINE, TRIANGLE, SAW_UP, SAW_DOWN, PULSE, NOISE};
+static const float hpf_db[4][3] = {{7, -3, -3}, {0, 0, 0}, {-8, 0, 0}, {-15, 8, 8}};
+static SAMPLE hpf_gain[4][3];
+
 static int patch[LAB_TRACKS], voice_count[LAB_TRACKS];
 static float pan[LAB_TRACKS], pan_target[LAB_TRACKS];
 
@@ -84,6 +109,8 @@ void amy_driver_start(void)
     memset(patch, 0, sizeof patch);
     memset(voice_count, 0, sizeof voice_count);
     amy_start(config);
+    for (int i = 0; i < 4; ++i)
+        for (int b = 0; b < 3; ++b) hpf_gain[i][b] = F2S(powf(10, hpf_db[i][b] / 20));
 }
 
 void amy_driver_stop(void)
@@ -129,6 +156,116 @@ bool amy_driver_can_allocate(int track, int id, int count)
     return true;
 }
 
+static EnvelopeRom read_eg(const struct synthinfo *osc, unsigned set)
+{
+    EnvelopeRom eg = {.type = osc->eg_type[set]};
+    for (int i = 0; i < 5; ++i) {
+        AMY_UNSET(eg.time[i]);
+        if (i < osc->max_num_breakpoints[set]) {
+            eg.time[i] = osc->breakpoint_times[set][i];
+            eg.value[i] = osc->breakpoint_values[set][i];
+        }
+    }
+    return eg;
+}
+
+static void set_eg(struct synthinfo *osc, unsigned set, const EnvelopeRom *eg)
+{
+    osc->eg_type[set] = eg->type;
+    for (unsigned i = 0; i < 5 && i < osc->max_num_breakpoints[set]; ++i) {
+        osc->breakpoint_times[set][i] = eg->time[i];
+        osc->breakpoint_values[set][i] = eg->value[i];
+    }
+}
+
+static int milliseconds(uint32_t samples)
+{
+    return AMY_IS_UNSET(samples) ? 0 : (int)lround(samples * (1000.0 / AMY_SAMPLE_RATE));
+}
+
+static uint32_t samples(int milliseconds)
+{
+    return ((uint32_t)milliseconds * (AMY_SAMPLE_RATE / 100) + 5) / 10;
+}
+
+static int level_from_gain(float gain, float full)
+{
+    return gain <= 0.000188f ? 0 : (int)lroundf(99 + 8 * log2f(gain / full));
+}
+
+static float gain_from_level(int level, float full)
+{
+    return level == 0 ? 0 : full * exp2f((level - 99) * .125f);
+}
+
+static void read_dx_display(int *display, const VoiceDefaults *r)
+{
+    display[AMY_DX_ALGORITHM] = r->algorithm;
+    for (int op = 0; op < 6; ++op) {
+        const OperatorRom *o = &r->op[op];
+        int *v = &display[AMY_DX_OP1 + op * AMY_OP_PARAMS];
+        const bool ratio = AMY_IS_SET(o->ratio);
+        v[AMY_OP_MODE] = ratio ? 0 : 1;
+        v[AMY_OP_RATIO] = ratio ? lroundf(exp2f(o->ratio) * 1000) : 1000;
+        v[AMY_OP_FIXED] = ratio ? 4400 : lroundf(freq_of_logfreq(o->frequency) * 10);
+        v[AMY_OP_LEVEL] = level_from_gain(o->level, 2);
+        v[AMY_OP_AMP_LFO] = lroundf(o->lfo * 100);
+        int fields[DX7_SCALE_NUM_FIELDS];
+        dx7_scale_unpack(o->scaling, fields);
+        for (int i = 0; i < 5; ++i) v[AMY_OP_BREAKPOINT + i] = fields[i];
+        v[AMY_OP_RATE] = fields[5];
+        v[AMY_OP_VEL] = fields[6];
+        v[AMY_OP_L0] = level_from_gain(o->eg.value[0], 1);
+        for (int seg = 0; seg < 4; ++seg) {
+            v[AMY_OP_T1 + 2 * seg] = milliseconds(o->eg.time[seg + 1]);
+            v[AMY_OP_L1 + 2 * seg] = level_from_gain(o->eg.value[seg + 1], 1);
+        }
+    }
+    for (int seg = 0; seg < 4; ++seg) {
+        display[AMY_DX_PITCH_EG + 2 * seg] = milliseconds(r->head_eg.time[seg + 1]);
+        display[AMY_DX_PITCH_EG + 2 * seg + 1] =
+            lroundf((r->head_eg.value[seg + 1] - 1) * r->head_pitch_eg * 120);
+    }
+    display[AMY_DX_PITCH_EG + 8] = lroundf((r->head_eg.value[0] - 1) * r->head_pitch_eg * 120);
+    for (int i = 0; i < 6; ++i) if (lfo_waves[i] == r->lfo_wave) display[AMY_DX_SHAPE] = i;
+    display[AMY_DX_RATE] = lroundf(freq_of_logfreq(r->lfo_rate) * 100);
+    display[AMY_DX_DELAY] = milliseconds(r->lfo_env.time[0]);
+    display[AMY_DX_PITCH_LFO] = lroundf(r->head_pitch_lfo * 120);
+}
+
+static void read_rom_display(int track)
+{
+    int *display = rom_display[track];
+    const VoiceDefaults *r = &rom[track][0];
+    for (int i = 0; i < AMY_PARAMS; ++i) display[i] = amy_parameter_default(patch[track], i);
+    if (patch[track] >= 128) read_dx_display(display, r);
+    else {
+        display[AMY_JUNO_RANGE] = 1 + lroundf(r->pitch[0]);
+        for (int i = 0; i < 4; ++i) display[AMY_JUNO_PULSE + i] = lroundf(r->dco_gain[i] * 100);
+        display[AMY_JUNO_WIDTH] = lroundf(r->width * 100);
+        display[AMY_JUNO_PWM] = lroundf(r->pwm * 100);
+        display[AMY_JUNO_KEY_FOLLOW] = lroundf(r->key_follow * 100);
+        display[AMY_JUNO_FILTER_ENV] = lroundf(r->filter_eg * 10);
+        display[AMY_JUNO_FILTER_LFO] = lroundf(r->filter_lfo * 10);
+        for (int i = 0; i < 4; ++i)
+            if (!memcmp(rom_eq[track], hpf_gain[i], sizeof rom_eq[track])) display[AMY_JUNO_HPF] = i;
+        display[AMY_JUNO_RATE] = lroundf(freq_of_logfreq(r->lfo_rate) * 100);
+        display[AMY_JUNO_DELAY] = milliseconds(r->lfo_env.time[0]);
+        display[AMY_JUNO_PITCH_LFO] = lroundf(r->pitch_lfo[0] * 120);
+        display[AMY_JUNO_AMP_MODE] = r->amp_eg == 0;
+        display[AMY_JUNO_GAIN] = lroundf(r->gain * 100);
+    }
+    for (int i = AMY_LEGACY_PARAMS; i < AMY_PARAMS; ++i) {
+        const InstrumentParameter *p = &amy_descriptor()->parameters[i];
+        display[i] = MAX(p->minimum, MIN(p->maximum, display[i]));
+    }
+}
+
+int amy_driver_rom_value(int track, int parameter)
+{
+    return patch[track] ? rom_display[track][parameter] : amy_parameter_default(0, parameter);
+}
+
 bool amy_driver_patch(int track, int id, int count)
 {
     if (!amy_driver_can_allocate(track, id, count)) return false;
@@ -148,23 +285,51 @@ bool amy_driver_patch(int track, int id, int count)
         VoiceDefaults *r = &rom[track][i];
         r->base = voice_to_base_osc[voices[i]];
         struct synthinfo *head = synth[r->base];
+        const struct synthinfo *lfo = synth[r->base + 1];
+        r->head_eg = read_eg(head, 0);
+        r->lfo_env = read_eg(lfo, 0);
+        r->lfo_rate = lfo->logfreq_coefs[COEF_CONST];
+        r->lfo_wave = lfo->wave;
+        r->lfo_eg = lfo->amp_coefs[COEF_EG0];
         if (id < 128) {
-            r->pulse = synth[r->base + 2]->amp_coefs[COEF_CONST];
-            r->saw = synth[r->base + 3]->amp_coefs[COEF_CONST];
+            r->gate_eg = read_eg(head, 1);
             r->cutoff = head->filter_logfreq_coefs[COEF_CONST];
+            r->key_follow = head->filter_logfreq_coefs[COEF_NOTE];
+            r->filter_eg = head->filter_logfreq_coefs[COEF_EG0];
+            r->filter_lfo = head->filter_logfreq_coefs[COEF_MOD0];
             r->resonance = head->resonance;
-            r->sustain = head->breakpoint_values[0][1];
-            memcpy(r->adsr, head->breakpoint_times[0], sizeof r->adsr);
+            r->gain = head->amp_coefs[COEF_CONST];
+            r->amp_eg = head->amp_coefs[COEF_EG0];
+            r->amp_gate = head->amp_coefs[COEF_EG1];
+            r->width = synth[r->base + 2]->duty_coefs[COEF_CONST];
+            r->pwm = synth[r->base + 2]->duty_coefs[COEF_MOD0];
+            for (int osc = 0; osc < 4; ++osc) {
+                const struct synthinfo *dco = synth[r->base + 2 + osc];
+                r->dco_gain[osc] = dco->amp_coefs[COEF_CONST];
+                if (osc < 3) {
+                    r->pitch[osc] = dco->logfreq_coefs[COEF_CONST];
+                    r->pitch_lfo[osc] = dco->logfreq_coefs[COEF_MOD0];
+                }
+            }
         } else {
-            r->feedback = head->feedback;
-            for (int op = 0; op < 6; ++op)
-                memcpy(r->operators[op], synth[r->base + 2 + op]->breakpoint_times[0],
-                       sizeof r->operators[op]);
+            r->algorithm = head->algorithm;
+            r->head_pitch = head->logfreq_coefs[COEF_CONST];
+            r->head_pitch_eg = head->logfreq_coefs[COEF_EG0];
+            r->head_pitch_lfo = head->logfreq_coefs[COEF_MOD0];
+            for (int op = 0; op < 6; ++op) {
+                const struct synthinfo *osc = synth[head->algo_source[5 - op]];
+                r->op[op] = (OperatorRom){osc->amp_coefs[COEF_CONST], osc->logratio,
+                    osc->logfreq_coefs[COEF_CONST], osc->amp_coefs[COEF_MOD0], osc->dx7_scale, read_eg(osc, 0)};
+            }
         }
     }
+    memcpy(rom_eq[track], amy_global.bus[track]->eq.eq, sizeof rom_eq[track]);
+    read_rom_display(track);
+    dirty[track] = 0;
     for (int p = 0; p < AMY_PARAMS; ++p) {
         smooth[track][p] = amy_parameter_default(id, p);
         target[track][p] = -1;
+        edits[track][p] = AMY_UNSET_EDIT;
     }
     return true;
 }
@@ -200,8 +365,176 @@ void amy_driver_level(int track, int level)
 
 void amy_driver_parameter(int track, int parameter, int value)
 {
-    if (patch[track] && amy_parameter_available(patch[track], parameter))
+    if (!patch[track] || !amy_parameter_available(patch[track], parameter)) return;
+    if (parameter < AMY_LEGACY_PARAMS) {
         target[track][parameter] = value;
+        return;
+    }
+    if (value == edits[track][parameter]) return;
+    edits[track][parameter] = value;
+    unsigned group = DIRTY_JUNO;
+    if (parameter == AMY_DX_ALGORITHM) group = DIRTY_DX_ALGORITHM;
+    else if (parameter >= AMY_DX_OP1 && parameter < AMY_DX_PITCH_EG)
+        group = 1u << ((parameter - AMY_DX_OP1) / AMY_OP_PARAMS);
+    else if (parameter >= AMY_DX_PITCH_EG && parameter < AMY_DX_SHAPE) group = DIRTY_DX_PITCH;
+    else if (parameter >= AMY_DX_SHAPE) group = DIRTY_LFO;
+    dirty[track] |= group;
+}
+
+static float edited(int raw, float factory, float units)
+{
+    return raw == AMY_UNSET_EDIT ? factory : raw / units;
+}
+
+static void juno_cutoff(struct synthinfo *head, const VoiceDefaults *r, int follow, float cutoff)
+{
+    const float tracking = edited(follow, r->key_follow, 100);
+    const float reference = logfreq_for_midi_note(60);
+    head->filter_logfreq_coefs[COEF_NOTE] = tracking;
+    head->filter_logfreq_coefs[COEF_CONST] = r->cutoff + (cutoff - 48) / 12 + (r->key_follow - tracking) * reference;
+}
+
+static void apply_lfo(struct synthinfo *lfo, const VoiceDefaults *r, int shape, int rate, int delay)
+{
+    const uint16_t wave = shape == AMY_UNSET_EDIT ? r->lfo_wave : lfo_waves[shape];
+    lfo->logfreq_coefs[COEF_CONST] = rate == AMY_UNSET_EDIT ? r->lfo_rate : logfreq_of_freq(rate * .01f);
+    if (lfo->wave != wave) {
+        lfo->wave = wave;
+        osc_note_on(lfo->osc, freq_of_logfreq(lfo->logfreq_coefs[COEF_CONST]));
+    }
+    EnvelopeRom eg = r->lfo_env;
+    lfo->amp_coefs[COEF_EG0] = delay == AMY_UNSET_EDIT ? r->lfo_eg : 1;
+    if (delay != AMY_UNSET_EDIT) {
+        eg = (EnvelopeRom){{samples(delay), 0, 0, UINT32_MAX, UINT32_MAX}, {0, 1, 0}, ENVELOPE_LINEAR};
+    }
+    set_eg(lfo, 0, &eg);
+}
+
+static void apply_juno(int track, const VoiceDefaults *r)
+{
+    struct synthinfo *head = synth[r->base];
+    const int *e = edits[track];
+    const int wave = smooth[track][AMY_PARAM_WAVE];
+    const int range = e[AMY_JUNO_RANGE];
+    for (int i = 0; i < 4; ++i) {
+        struct synthinfo *dco = synth[r->base + 2 + i];
+        const int gain_setting = e[AMY_JUNO_PULSE + i];
+        float gain = edited(gain_setting, r->dco_gain[i], 100);
+        if (i < 2 && wave) gain = wave == i + 1 ? edited(gain_setting, 1, 100) : 0;
+        dco->amp_coefs[COEF_CONST] = gain == 0 && (gain_setting != AMY_UNSET_EDIT || (i < 2 && wave)) ? -1 : gain;
+        if (i < 3) {
+            dco->logfreq_coefs[COEF_CONST] = range == AMY_UNSET_EDIT ? r->pitch[i] : range - 1 - (i == 2);
+            dco->logfreq_coefs[COEF_MOD0] = edited(e[AMY_JUNO_PITCH_LFO], r->pitch_lfo[i], 120);
+        }
+    }
+    struct synthinfo *pulse = synth[r->base + 2];
+    pulse->duty_coefs[COEF_CONST] = edited(e[AMY_JUNO_WIDTH], r->width, 100);
+    pulse->duty_coefs[COEF_MOD0] = edited(e[AMY_JUNO_PWM], r->pwm, 100);
+    juno_cutoff(head, r, e[AMY_JUNO_KEY_FOLLOW], smooth[track][AMY_PARAM_CUTOFF]);
+    head->filter_logfreq_coefs[COEF_EG0] = edited(e[AMY_JUNO_FILTER_ENV], r->filter_eg, 10);
+    head->filter_logfreq_coefs[COEF_MOD0] = edited(e[AMY_JUNO_FILTER_LFO], r->filter_lfo, 10);
+    const float gain = edited(e[AMY_JUNO_GAIN], r->gain, 100);
+    head->amp_coefs[COEF_CONST] = e[AMY_JUNO_GAIN] == 0 ? -1 : gain;
+    const bool gate = e[AMY_JUNO_AMP_MODE] == 1;
+    head->amp_coefs[COEF_EG0] = gate ? 0 : r->amp_eg;
+    head->amp_coefs[COEF_EG1] = gate ? 1 : r->amp_gate;
+    const EnvelopeRom key_gate = {{0, 0, 0, UINT32_MAX, UINT32_MAX}, {1, 1, 0}, ENVELOPE_LINEAR};
+    set_eg(head, 1, gate ? &key_gate : &r->gate_eg);
+    apply_lfo(synth[r->base + 1], r, AMY_UNSET_EDIT, e[AMY_JUNO_RATE], e[AMY_JUNO_DELAY]);
+}
+
+static void apply_operator(int track, struct synthinfo *osc, const OperatorRom *r, int op)
+{
+    const int *e = edits[track] + AMY_DX_OP1 + op * AMY_OP_PARAMS;
+    const bool was_ratio = AMY_IS_SET(r->ratio);
+    const bool ratio = e[AMY_OP_MODE] == AMY_UNSET_EDIT ? was_ratio : e[AMY_OP_MODE] == 0;
+    if (ratio) {
+        osc->logratio = e[AMY_OP_RATIO] == AMY_UNSET_EDIT ? (was_ratio ? r->ratio : 0) : log2f(e[AMY_OP_RATIO] * .001f);
+        osc->logfreq_coefs[COEF_CONST] = r->frequency;
+    } else {
+        AMY_UNSET(osc->logratio);
+        osc->logfreq_coefs[COEF_CONST] = e[AMY_OP_FIXED] == AMY_UNSET_EDIT ?
+            (was_ratio ? logfreq_of_freq(440) : r->frequency) : logfreq_of_freq(e[AMY_OP_FIXED] * .1f);
+    }
+    const int level = e[AMY_OP_LEVEL];
+    osc->amp_coefs[COEF_CONST] = level == AMY_UNSET_EDIT ? r->level : level ? gain_from_level(level, 2) : -1;
+    osc->amp_coefs[COEF_MOD0] = level == 0 ? 0 : edited(e[AMY_OP_AMP_LFO], r->lfo, 100);
+    int fields[DX7_SCALE_NUM_FIELDS];
+    dx7_scale_unpack(r->scaling, fields);
+    for (int i = 0; i < 5; ++i) if (e[AMY_OP_BREAKPOINT + i] != AMY_UNSET_EDIT) fields[i] = e[AMY_OP_BREAKPOINT + i];
+    if (e[AMY_OP_RATE] != AMY_UNSET_EDIT) fields[5] = e[AMY_OP_RATE];
+    if (e[AMY_OP_VEL] != AMY_UNSET_EDIT) fields[6] = e[AMY_OP_VEL];
+    osc->dx7_scale = dx7_scale_pack(fields);
+
+    EnvelopeRom eg = r->eg;
+    const float trim = smooth[track][AMY_PARAM_FM_ENVELOPE] / 50;
+    if (e[AMY_OP_L0] != AMY_UNSET_EDIT) eg.value[0] = gain_from_level(e[AMY_OP_L0], 1);
+    for (int seg = 0; seg < 4; ++seg) {
+        const int t = e[AMY_OP_T1 + 2 * seg], l = e[AMY_OP_L1 + 2 * seg];
+        if (t != AMY_UNSET_EDIT) eg.time[seg + 1] = samples(t);
+        if (trim != 1 && AMY_IS_SET(eg.time[seg + 1])) eg.time[seg + 1] = eg.time[seg + 1] * trim;
+        if (l != AMY_UNSET_EDIT) eg.value[seg + 1] = gain_from_level(l, 1);
+    }
+    // Slot zero is the ROM's initial level preceding the four timed segments.
+    if (AMY_IS_SET(eg.time[0]) && trim != 1) eg.time[0] = eg.time[0] * trim;
+    set_eg(osc, 0, &eg);
+}
+
+static void apply_pitch_eg(int track, struct synthinfo *head, const VoiceDefaults *r)
+{
+    const int *e = edits[track] + AMY_DX_PITCH_EG;
+    EnvelopeRom eg = r->head_eg;
+    bool explicit_level = e[8] != AMY_UNSET_EDIT;
+    for (int seg = 0; seg < 4; ++seg) {
+        if (e[2 * seg] != AMY_UNSET_EDIT) eg.time[seg + 1] = samples(e[2 * seg]);
+        explicit_level |= e[2 * seg + 1] != AMY_UNSET_EDIT;
+    }
+    head->logfreq_coefs[COEF_CONST] = r->head_pitch;
+    head->logfreq_coefs[COEF_EG0] = r->head_pitch_eg;
+    if (explicit_level) {
+        // Keep AMY's release state positive while representing signed pitch offsets.
+        const float bias = 5;
+        head->logfreq_coefs[COEF_CONST] += r->head_pitch_eg - bias;
+        head->logfreq_coefs[COEF_EG0] = 1;
+        eg.type = ENVELOPE_LINEAR;
+        eg.value[0] = bias + edited(e[8], (eg.value[0] - 1) * r->head_pitch_eg, 120);
+        for (int seg = 0; seg < 4; ++seg)
+            eg.value[seg + 1] = bias + edited(e[2 * seg + 1], (eg.value[seg + 1] - 1) * r->head_pitch_eg, 120);
+    }
+    set_eg(head, 0, &eg);
+}
+
+static void apply_edits(int track)
+{
+    const unsigned groups = dirty[track];
+    dirty[track] = 0;
+    if (!groups) return;
+    const int *e = edits[track];
+    if (groups & DIRTY_JUNO) {
+        const SAMPLE *eq = e[AMY_JUNO_HPF] == AMY_UNSET_EDIT ? rom_eq[track] : hpf_gain[e[AMY_JUNO_HPF]];
+        SAMPLE *current = amy_global.bus[track]->eq.eq;
+        if (memcmp(current, eq, sizeof rom_eq[track])) {
+            memcpy(current, eq, sizeof rom_eq[track]);
+            parametric_eq_update(track);
+        }
+    }
+    for (int i = 0; i < voice_count[track]; ++i) {
+        const VoiceDefaults *r = &rom[track][i];
+        if (groups & DIRTY_JUNO) {
+            apply_juno(track, r);
+            continue;
+        }
+        struct synthinfo *head = synth[r->base];
+        if (groups & DIRTY_DX_ALGORITHM)
+            head->algorithm = e[AMY_DX_ALGORITHM] == AMY_UNSET_EDIT ? r->algorithm : e[AMY_DX_ALGORITHM];
+        if (groups & DIRTY_DX_PITCH) apply_pitch_eg(track, head, r);
+        if (groups & DIRTY_LFO) {
+            apply_lfo(synth[r->base + 1], r, e[AMY_DX_SHAPE], e[AMY_DX_RATE], e[AMY_DX_DELAY]);
+            head->logfreq_coefs[COEF_MOD0] = edited(e[AMY_DX_PITCH_LFO], r->head_pitch_lfo, 120);
+        }
+        for (unsigned op = 0; op < 6; ++op)
+            if (groups & (1u << op)) apply_operator(track, synth[head->algo_source[5 - op]], &r->op[op], op);
+    }
 }
 
 static void apply_parameter(int track, int parameter, float value)
@@ -214,12 +547,16 @@ static void apply_parameter(int track, int parameter, float value)
         pan_target[track] = value;
         return;
     }
+    if (parameter == AMY_PARAM_WAVE || parameter == AMY_PARAM_FM_ENVELOPE) {
+        dirty[track] |= parameter == AMY_PARAM_WAVE ? DIRTY_JUNO : DIRTY_DX_OPS;
+        return;
+    }
     for (int i = 0; i < voice_count[track]; ++i) {
         const VoiceDefaults *r = &rom[track][i];
         struct synthinfo *head = synth[r->base];
         switch (parameter) {
             case AMY_PARAM_CUTOFF:
-                head->filter_logfreq_coefs[COEF_CONST] = r->cutoff + (value - 48) / 12;
+                juno_cutoff(head, r, edits[track][AMY_JUNO_KEY_FOLLOW], value);
                 break;
             case AMY_PARAM_RESONANCE:
                 head->resonance = r->resonance * (value / 50);
@@ -228,25 +565,15 @@ static void apply_parameter(int track, int parameter, float value)
             case AMY_PARAM_DECAY:
             case AMY_PARAM_RELEASE: {
                 int stage = parameter == AMY_PARAM_RELEASE ? 2 : parameter - AMY_PARAM_ATTACK;
-                head->breakpoint_times[0][stage] = r->adsr[stage] * (value / 50);
+                head->breakpoint_times[0][stage] = r->head_eg.time[stage] * (value / 50);
                 break;
             }
             case AMY_PARAM_SUSTAIN:
-                head->breakpoint_values[0][1] = value <= 50 ? r->sustain * (value / 50) :
-                    r->sustain + (1 - r->sustain) * ((value - 50) / 50);
-                break;
-            case AMY_PARAM_WAVE:
-                synth[r->base + 2]->amp_coefs[COEF_CONST] = value == 0 ? r->pulse : value == 1;
-                synth[r->base + 3]->amp_coefs[COEF_CONST] = value == 0 ? r->saw : value == 2;
+                head->breakpoint_values[0][1] = value <= 50 ? r->head_eg.value[1] * (value / 50) :
+                    r->head_eg.value[1] + (1 - r->head_eg.value[1]) * ((value - 50) / 50);
                 break;
             case AMY_PARAM_FM_FEEDBACK:
                 head->feedback = value / 100;
-                break;
-            case AMY_PARAM_FM_ENVELOPE:
-                for (int op = 0; op < 6; ++op)
-                    for (int stage = 0; stage < 5; ++stage)
-                        synth[r->base + 2 + op]->breakpoint_times[0][stage] =
-                            r->operators[op][stage] * (value / 50);
                 break;
         }
     }
@@ -256,7 +583,7 @@ const int16_t *amy_driver_render(void)
 {
     for (int t = 0; t < LAB_TRACKS; ++t) {
         if (!patch[t]) continue;
-        for (int p = 0; p < AMY_PARAMS; ++p) {
+        for (int p = 0; p < AMY_LEGACY_PARAMS; ++p) {
             if (!amy_parameter_available(patch[t], p)) continue;
             const bool fm = p == AMY_PARAM_FM_FEEDBACK;
             const float factory = amy_parameter_default(patch[t], p);
@@ -269,6 +596,7 @@ const int16_t *amy_driver_render(void)
             *current = !ramp || *current < 0 || (diff > -.05f && diff < .05f) ? goal : *current + diff * .42f;
             apply_parameter(t, p, *current);
         }
+        apply_edits(t);
     }
     return amy_simple_fill_buffer();
 }

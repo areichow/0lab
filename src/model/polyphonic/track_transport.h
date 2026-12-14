@@ -45,7 +45,7 @@ public:
     void rebind(const TrackProject& previous, const TrackProject&, const LabProject&,
                 const std::bitset<LAB_TRACKS>& refresh_gates);
     void live(const TrackProject&, int slot, Source, int pitch, int velocity, bool monitor = true,
-              bool mirror_drums = true, int key_slot = -1);
+              bool mirror_drums = true, int key_slot = -1, bool pre_count = false);
     void record_cc(int slot, int cc, int value);
     bool record_point(int slot, int parameter, float value, std::optional<uint32_t> tick = {});
     bool recording_points(int slot) const { return take_slot_ == slot && !take_armed_ && playing_; }
@@ -59,6 +59,7 @@ public:
     bool commit_take(TrackProject&);
     void cancel_take();
     bool taking() const { return take_slot_ >= 0; }
+    bool owns_take(int slot) const { return take_slot_ == slot || (pending_take() && finished_slot_ == slot); }
     bool preroll() const { return preroll_end_.has_value(); }
     std::optional<uint64_t> count_end() const;
     bool counting_in() const { return count_end().has_value(); }
@@ -100,7 +101,7 @@ private:
     void assign(const TrackProject&, bool first);
     void until(TrackProject&, const LabProject&, double ticks, bool inclusive);
     void track_until(TrackProject&, const LabProject&, int, double, bool);
-    void capture(const TrackProject&, int, Source, int, int, int key_slot = -1);
+    void capture(const TrackProject&, int, Source, int, int, int key_slot = -1, bool pre_count = false);
     void finish_take();
     void publish_take(TrackPattern&);
     TrackPattern replacement_;

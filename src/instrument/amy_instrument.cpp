@@ -69,7 +69,8 @@ public:
     void parameter(int track, int index, int value) override {
         if (!valid_track(track) || !patches_[track] || !amy_parameter_available(patches_[track], index)) return;
         const auto& control = descriptor().parameters[index];
-        if (value == -1 || (value >= control.minimum && value <= control.maximum))
+        if (value == (index < AMY_LEGACY_PARAMS ? -1 : AMY_UNSET_EDIT) ||
+            (value >= control.minimum && value <= control.maximum))
             amy_driver_parameter(track, index, value);
     }
 

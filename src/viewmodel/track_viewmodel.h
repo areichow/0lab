@@ -196,6 +196,8 @@ private:
     struct Dialog : Confirmation {
         std::optional<model::PatternAction> action;
         std::string scope_label;
+        std::vector<std::string> base_values;
+        int base_offset = 0;
         model::TrackId track = 0;
         model::PatternId pattern = 0;
         model::PatternRange range;

@@ -292,7 +292,10 @@ bool PolyphonicSession::restore_performance(const PerformanceState& snapshot, st
             if (track.kind == TRACK_DRUM) {
                 std::copy_n(snapshot.settings.base[lab_kit_bank(&saved)], DRUM_CONTROLS,
                     settings.base[lab_kit_bank(&track)]);
-            } else std::copy_n(snapshot.settings.synth_base[from], AMY_PARAMS, settings.synth_base[i]);
+            } else if (track.engine != ENGINE_AMY || (track.patch < 128) == (saved.patch < 128)) {
+                std::copy_n(snapshot.settings.synth_base[from], AMY_LEGACY_PARAMS, settings.synth_base[i]);
+                std::copy_n(snapshot.settings.synth_edits[from], AMY_EDIT_PARAMS, settings.synth_edits[i]);
+            }
             for (auto& control : part.plugin_controls) {
                 const auto match = std::find_if(state.controls.begin(), state.controls.end(),
                     [&](const auto& stored) { return stored.symbol == control.symbol; });
@@ -475,7 +478,8 @@ int PolyphonicSession::macro_control(int t, int macro) const {
         const auto& binding = tracks->parts[t].macros[macro];
         if (binding.source == MacroBinding::Source::Unmapped) return -1;
         if (binding.source == MacroBinding::Source::Engine)
-            return unsigned(binding.param) < engine_control_count(t) ? binding.param : -1;
+            return unsigned(binding.param) < engine_control_count(t) && control_available(t, binding.param, true) ?
+                binding.param : -1;
         if (binding.source == MacroBinding::Source::FxSlot) return fx_slot_parameter(t, binding.slot, binding.param);
     }
     if (!is_plugin(t)) return lab_encoder_parameter(&seq.project, t, macro);

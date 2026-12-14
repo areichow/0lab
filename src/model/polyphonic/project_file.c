@@ -33,7 +33,7 @@ static const char tracks_header[] = "ZEROACID POLYPHONIC 5\n";
 static const char poly_header[] = "ZEROACID POLYPHONIC 3\n";
 static const char synth_header[] = "ZEROACID POLYPHONIC 4\n";
 
-static bool read_kit(FILE *f, uint8_t *base, LabKit *kit, const InstrumentDescriptor *d)
+static bool read_kit(FILE *f, uint8_t *base, LabKit *kit, const InstrumentDescriptor *d, uint32_t *edits)
 {
     char text[128], key[32];
     int voice, step, value, used;
@@ -43,12 +43,19 @@ static bool read_kit(FILE *f, uint8_t *base, LabKit *kit, const InstrumentDescri
         if (base && sscanf(text, "base %31s %3d %3d%n", key, &voice, &value, &used) == 3 &&
             end_row(text, used)) {
             int parameter = instrument_parameter(d, key, voice);
-            if (parameter < 0 || value < 0 || value > 127 || base[parameter]) return false;
+            if (parameter < 0 || (d->engine == ENGINE_AMY && parameter >= AMY_LEGACY_PARAMS) ||
+                value < 0 || value > 127 || base[parameter]) return false;
             base[parameter] = value + 1;
+        } else if (edits && sscanf(text, "edit %31s %7d%n", key, &value, &used) == 2 && end_row(text, used)) {
+            int parameter = instrument_parameter(d, key, 0);
+            if (parameter < AMY_LEGACY_PARAMS || edits[parameter - AMY_LEGACY_PARAMS] ||
+                value < d->parameters[parameter].minimum || value > d->parameters[parameter].maximum) return false;
+            edits[parameter - AMY_LEGACY_PARAMS] = value - d->parameters[parameter].minimum + 1;
         } else if (kit && sscanf(text, "auto %31s %3d %3d %3d%n", key, &voice, &step, &value, &used) == 4 &&
                    end_row(text, used)) {
             int parameter = instrument_parameter(d, key, voice);
-            if (value < 0 || lab_automation_find(kit, parameter, step) >= 0 ||
+            if ((d->engine == ENGINE_AMY && parameter >= AMY_LEGACY_PARAMS) ||
+                value < 0 || lab_automation_find(kit, parameter, step) >= 0 ||
                 !lab_automation_set(kit, parameter, step, value)) return false;
         } else return false;
     }
@@ -120,7 +127,7 @@ static bool read_legacy(FILE *f, LabProject *p, bool poly)
         if (!read_track(f, &p->tracks[t], t, poly) || !read_notes(f, pattern, t, p->tracks[t].kind, p->next_id)) return false;
     for (int k = 0; poly && k < DRUM_KITS; ++k) {
         const InstrumentDescriptor *d = instrument_descriptor(ENGINE_6W6 + k);
-        if (!kit_header(f, d) || !read_kit(f, p->base[k], &pattern->kits[k], d)) return false;
+        if (!kit_header(f, d) || !read_kit(f, p->base[k], &pattern->kits[k], d, NULL)) return false;
     }
     return true;
 }
@@ -129,7 +136,7 @@ static bool read_synth(FILE *f, int t, uint8_t *base, LabKit *kit)
 {
     char text[128], heading[] = "synth a amy\n";
     heading[6] += t;
-    return row(f, text) && !strcmp(text, heading) && read_kit(f, base, kit, amy_descriptor());
+    return row(f, text) && !strcmp(text, heading) && read_kit(f, base, kit, amy_descriptor(), NULL);
 }
 
 static bool read_pattern(FILE *f, LabPattern *pattern, uint32_t next, bool synth)
@@ -142,7 +149,7 @@ static bool read_pattern(FILE *f, LabPattern *pattern, uint32_t next, bool synth
     }
     for (int k = 0; k < DRUM_KITS; ++k) {
         const InstrumentDescriptor *d = instrument_descriptor(ENGINE_6W6 + k);
-        if (!kit_header(f, d) || !read_kit(f, NULL, &pattern->kits[k], d)) return false;
+        if (!kit_header(f, d) || !read_kit(f, NULL, &pattern->kits[k], d, NULL)) return false;
     }
     for (int t = 0; t < LAB_SYNTHS; ++t) {
         if (synth) {
@@ -197,11 +204,11 @@ static bool read_controls(FILE *f, LabProject *p)
     return true;
 }
 
-static bool read_part_kit(FILE *f, int t, const InstrumentDescriptor *d, uint8_t *base, LabKit *lane)
+static bool read_part_kit(FILE *f, int t, const InstrumentDescriptor *d, uint8_t *base, LabKit *lane, uint32_t *edits)
 {
     char text[128], heading[32];
     snprintf(heading, sizeof heading, "part %c %s\n", track_symbol(t), d->id);
-    return row(f, text) && !strcmp(text, heading) && read_kit(f, base, lane, d);
+    return row(f, text) && !strcmp(text, heading) && read_kit(f, base, lane, d, edits);
 }
 
 static bool read_output(FILE *f, LabTrack *track)
@@ -261,12 +268,12 @@ static bool read_tracks(FILE *f, LabProject *p)
             for (int k = 0; k < DRUM_KITS; ++k) {
                 const int bank = kit_slot * DRUM_KITS + k;
                 const InstrumentDescriptor *d = instrument_descriptor(ENGINE_6W6 + k);
-                if (!read_part_kit(f, t, d, p->base[bank], NULL) ||
+                if (!read_part_kit(f, t, d, p->base[bank], NULL, NULL) ||
                     !read_bank(f, t, d, &p->drum_controls[bank])) return false;
             }
         } else {
             const InstrumentDescriptor *d = lab_descriptor(p, t);
-            if (!read_part_kit(f, t, d, p->synth_base[t], NULL) ||
+            if (!read_part_kit(f, t, d, p->synth_base[t], NULL, track->engine == ENGINE_AMY ? p->synth_edits[t] : NULL) ||
                 !read_bank(f, t, d, &p->synth_controls[t])) return false;
         }
     }
@@ -292,8 +299,8 @@ static bool read_track_pattern(FILE *f, const LabProject *p, LabPattern *pattern
         if (track->kind == TRACK_DRUM) {
             for (int k = 0; k < DRUM_KITS; ++k)
                 if (!read_part_kit(f, t, instrument_descriptor(ENGINE_6W6 + k), NULL,
-                                   &pattern->kits[track->kit_slot * DRUM_KITS + k])) return false;
-        } else if (!read_part_kit(f, t, lab_descriptor(p, t), NULL, &pattern->levels[t])) return false;
+                                   &pattern->kits[track->kit_slot * DRUM_KITS + k], NULL)) return false;
+        } else if (!read_part_kit(f, t, lab_descriptor(p, t), NULL, &pattern->levels[t], NULL)) return false;
     }
     return row(f, text) && !strcmp(text, "endpattern\n");
 }
@@ -324,7 +331,7 @@ static bool read_song(FILE *f, LabProject *p, bool synth, bool tracks)
             if (!read_track(f, &p->tracks[t], t, true)) return false;
         for (int k = 0; k < DRUM_KITS; ++k) {
             const InstrumentDescriptor *d = instrument_descriptor(ENGINE_6W6 + k);
-            if (!kit_header(f, d) || !read_kit(f, p->base[k], NULL, d)) return false;
+            if (!kit_header(f, d) || !read_kit(f, p->base[k], NULL, d, NULL)) return false;
         }
         for (int t = 0; synth && t < LAB_SYNTHS; ++t)
             if (!read_synth(f, t, p->synth_base[t], NULL)) return false;
@@ -405,11 +412,15 @@ static void write_notes(FILE *f, const LabPattern *pattern, int track)
 }
 
 static void write_controls(FILE *f, const char *group, int track, const InstrumentDescriptor *d,
-                           const uint8_t *base, const LabKit *kit)
+                           const uint8_t *base, const LabKit *kit, const uint32_t *edits)
 {
     fprintf(f, "%s %c %s\n", group, track_symbol(track), d->id);
-    for (unsigned i = 0; base && i < d->parameter_count; ++i)
+    const unsigned base_count = d->engine == ENGINE_AMY ? AMY_LEGACY_PARAMS : d->parameter_count;
+    for (unsigned i = 0; base && i < base_count; ++i)
         if (base[i]) fprintf(f, "base %s %d %d\n", d->parameters[i].id, d->parameters[i].voice, base[i] - 1);
+    for (int i = AMY_LEGACY_PARAMS; edits && i < AMY_PARAMS; ++i)
+        if (edits[i - AMY_LEGACY_PARAMS])
+            fprintf(f, "edit %s %d\n", d->parameters[i].id, (int)edits[i - AMY_LEGACY_PARAMS] - 1 + d->parameters[i].minimum);
     for (int i = 0; kit && i < kit->count; ++i) {
         const LabAutomation *e = &kit->events[i];
         const InstrumentParameter *param = &d->parameters[e->parameter];
@@ -420,13 +431,13 @@ static void write_controls(FILE *f, const char *group, int track, const Instrume
 
 static void write_kit(FILE *f, int k, const uint8_t *base, const LabKit *kit)
 {
-    write_controls(f, "kit", LAB_DRUM, instrument_descriptor(ENGINE_6W6 + k), base, kit);
+    write_controls(f, "kit", LAB_DRUM, instrument_descriptor(ENGINE_6W6 + k), base, kit, NULL);
 }
 
 static bool has_bank_data(const LabControlBank *bank)
 {
     if (bank->bank) return true;
-    for (int i = 0; i < DRUM_CONTROLS; ++i)
+    for (int i = 0; i < LAB_NATIVE_CONTROLS; ++i)
         if (bank->cc[i]) return true;
     return false;
 }
@@ -446,7 +457,7 @@ static bool has_synth_edits(const LabProject *p)
         if (has_bank_data(&p->drum_controls[k])) return true;
     for (int t = 0; t < LAB_SYNTHS; ++t) {
         if (has_bank_data(&p->synth_controls[t])) return true;
-        for (int i = 1; i < AMY_PARAMS; ++i)
+        for (int i = 1; i < AMY_LEGACY_PARAMS; ++i)
             if (p->synth_base[t][i]) return true;
         for (int slot = 0; slot < LAB_PATTERNS; ++slot) {
             if (!p->patterns[slot].id) continue;
@@ -475,6 +486,9 @@ static void write_track(FILE *f, int t, const LabTrack *track, bool poly)
 static bool needs_track_format(const LabProject *p)
 {
     if (p->explicit_tracks || p->sync_mode || p->sync_output[0] || p->next_track != LAB_INITIAL_TRACKS + 1 || p->track_count != LAB_INITIAL_TRACKS) return true;
+    for (int t = 0; t < LAB_TRACKS; ++t)
+        for (int parameter = 0; parameter < AMY_EDIT_PARAMS; ++parameter)
+            if (p->synth_edits[t][parameter]) return true;
     for (int t = 0; t < LAB_INITIAL_TRACKS; ++t)
         if (p->order[t] != t || p->tracks[t].solo || p->tracks[t].pan ||
             p->tracks[t].voices != (t == LAB_DRUM ? 0 : LAB_VOICES)) return true;
@@ -497,12 +511,12 @@ static void write_tracks(FILE *f, const LabProject *p)
             for (int k = 0; k < DRUM_KITS; ++k) {
                 const int bank = track->kit_slot * DRUM_KITS + k;
                 const InstrumentDescriptor *d = instrument_descriptor(ENGINE_6W6 + k);
-                write_controls(f, "part", t, d, p->base[bank], NULL);
+                write_controls(f, "part", t, d, p->base[bank], NULL, NULL);
                 write_control_bank(f, t, d, &p->drum_controls[bank]);
             }
         } else {
             const InstrumentDescriptor *d = lab_descriptor(p, t);
-            write_controls(f, "part", t, d, p->synth_base[t], NULL);
+            write_controls(f, "part", t, d, p->synth_base[t], NULL, track->engine == ENGINE_AMY ? p->synth_edits[t] : NULL);
             write_control_bank(f, t, d, &p->synth_controls[t]);
         }
     }
@@ -519,8 +533,8 @@ static void write_track_pattern(FILE *f, const LabProject *p, const LabPattern *
         if (track->kind == TRACK_DRUM) {
             for (int k = 0; k < DRUM_KITS; ++k)
                 write_controls(f, "part", t, instrument_descriptor(ENGINE_6W6 + k), NULL,
-                               &pattern->kits[track->kit_slot * DRUM_KITS + k]);
-        } else write_controls(f, "part", t, lab_descriptor(p, t), NULL, &pattern->levels[t]);
+                               &pattern->kits[track->kit_slot * DRUM_KITS + k], NULL);
+        } else write_controls(f, "part", t, lab_descriptor(p, t), NULL, &pattern->levels[t], NULL);
     }
 }
 
@@ -561,7 +575,7 @@ static bool write_project(FILE *f, const LabProject *p, bool poly)
         for (int k = 0; poly && k < DRUM_KITS; ++k) write_kit(f, k, p->base[k], NULL);
         if (synth) {
             for (int t = 0; t < LAB_SYNTHS; ++t) {
-                write_controls(f, "synth", t, amy_descriptor(), p->synth_base[t], NULL);
+                write_controls(f, "synth", t, amy_descriptor(), p->synth_base[t], NULL, NULL);
             }
             for (int t = 0; t < LAB_SYNTHS; ++t)
                 write_control_bank(f, t, amy_descriptor(), &p->synth_controls[t]);
@@ -586,7 +600,7 @@ static bool write_project(FILE *f, const LabProject *p, bool poly)
         for (int t = 0; t < LAB_SYNTHS; ++t) {
             const LabKit *kit = &pattern->levels[t];
             if (synth) {
-                write_controls(f, "synth", t, amy_descriptor(), NULL, kit);
+                write_controls(f, "synth", t, amy_descriptor(), NULL, kit, NULL);
                 continue;
             }
             fprintf(f, "level %c\n", track_symbol(t));

@@ -102,7 +102,7 @@ void TrackTransport::drum_hit(const TrackProject& p, int t, Source source, int p
 }
 
 void TrackTransport::live(const TrackProject& p, int t, Source source, int pitch, int velocity, bool monitor,
-                          bool mirror_drums, int key_slot) {
+                          bool mirror_drums, int key_slot, bool pre_count) {
     if (t < 0 || t >= LAB_TRACKS || !p.parts[t].owner) return;
     if (pitch < 0 || pitch > 127 || velocity < 0 || velocity > 127) {
         if (take_slot_ == t && !take_armed_ && source != Sequence) take_full_ = true;
@@ -116,7 +116,7 @@ void TrackTransport::live(const TrackProject& p, int t, Source source, int pitch
             gate = {t, pitch};
         } else if (gate.track != t || gate.pitch != pitch) return;
     }
-    capture(p, t, source, pitch, velocity, owned_key ? key_slot : -1);
+    capture(p, t, source, pitch, velocity, owned_key ? key_slot : -1, pre_count);
     if (owned_key && !velocity) keyboard_[key_slot] = {};
     if (!monitor) return;
     if (p.parts[t].engine.type == TrackType::Drums) {
@@ -545,14 +545,14 @@ void TrackTransport::record_cc(int slot, int cc, int value) {
     if (cc >= 0 && cc < track_cc_end - track_cc_base) record_point(slot, track_cc_base + cc, float(value));
 }
 
-void TrackTransport::capture(const TrackProject& p, int slot, Source source, int pitch, int velocity, int key_slot) {
+void TrackTransport::capture(const TrackProject& p, int slot, Source source, int pitch, int velocity, int key_slot, bool pre_count) {
     if (take_slot_ != slot || source == Sequence) return;
     if (source == Midi) {
         auto& prior = pre_take_midi_[pitch];
         if (!velocity && prior) { --prior; return; }
-        if (velocity && take_armed_ && prior < UINT16_MAX) ++prior;
+        if (velocity && (take_armed_ || pre_count) && prior < UINT16_MAX) ++prior;
     }
-    if (take_armed_ || !playing_) return;
+    if (take_armed_ || pre_count || !playing_) return;
     auto& open = take_held_[source - 1][pitch];
     if (!velocity) {
         const int index = key_slot >= 0 ? keyboard_[key_slot].take_note : open.first;

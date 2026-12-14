@@ -439,7 +439,7 @@ bool TrackViewModel::macro_input(app::InputCommand command) {
             macro_choices_.clear();
             fx_choice_ = 0;
             for (unsigned i = 0; i < s.control_count(track); ++i) {
-                if (!s.control_available(track, i)) continue;
+                if (!s.control_available(track, i, true)) continue;
                 const int address = s.control_address(track, i);
                 if (int(i) == index) fx_choice_ = macro_choices_.size();
                 const int relative = address - track_fx_base;

@@ -15,6 +15,7 @@ bool amy_driver_patch(int track, int id, int voices);
 void amy_driver_unallocate(int track);
 void amy_driver_note(int track, int pitch, int velocity);
 void amy_driver_release(int track);
+int amy_driver_rom_value(int track, int parameter);
 void amy_driver_parameter(int track, int parameter, int value);
 void amy_driver_level(int track, int level);
 const int16_t *amy_driver_render(void);

@@ -241,6 +241,7 @@ static int track_add(LabProject *p, EngineId engine, const char *name, int sourc
         memcpy(p->drum_controls + to, p->drum_controls + from, DRUM_KITS * sizeof p->drum_controls[0]);
     } else {
         memcpy(p->synth_base[t], p->synth_base[source], sizeof p->synth_base[t]);
+        memcpy(p->synth_edits[t], p->synth_edits[source], sizeof p->synth_edits[t]);
         p->synth_controls[t] = p->synth_controls[source];
     }
     for (int i = 0; i < LAB_PATTERNS; ++i) {
@@ -284,6 +285,7 @@ bool lab_track_delete(LabProject *p, int t)
         if (track->kind == TRACK_DRUM) for (int k = 0; k < DRUM_KITS; ++k) lab_kit_clear(&pattern->kits[bank + k]);
     }
     memset(p->synth_base[t], 0, sizeof p->synth_base[t]);
+    memset(p->synth_edits[t], 0, sizeof p->synth_edits[t]);
     p->synth_controls[t] = (LabControlBank){0};
     if (track->kind == TRACK_DRUM) {
         memset(p->base + bank, 0, DRUM_KITS * sizeof p->base[0]);
@@ -594,7 +596,7 @@ int lab_mix_level_index(const InstrumentDescriptor *d)
 
 int lab_mix_pan_index(const InstrumentDescriptor *d)
 {
-    return d->engine == ENGINE_MIDI ? -1 : (int)d->parameter_count - 1;
+    return d->engine == ENGINE_MIDI ? -1 : d->engine == ENGINE_AMY ? AMY_PARAM_PAN : (int)d->parameter_count - 1;
 }
 
 int lab_parameter_base(const LabProject *p, int track, int parameter)
@@ -602,8 +604,18 @@ int lab_parameter_base(const LabProject *p, int track, int parameter)
     const InstrumentDescriptor *d = lab_descriptor(p, track);
     if (parameter == lab_mix_level_index(d)) return p->tracks[track].level;
     if (parameter == lab_mix_pan_index(d)) return p->tracks[track].pan + 50;
+    if (d->engine == ENGINE_AMY && parameter >= AMY_LEGACY_PARAMS) {
+        const int edited = lab_amy_edit(p, track, parameter);
+        return edited == AMY_UNSET_EDIT ? lab_parameter_default(p, track, parameter) : edited;
+    }
     int raw = lab_base_const(p, track)[parameter];
     return raw ? raw - 1 : lab_parameter_default(p, track, parameter);
+}
+
+int lab_amy_edit(const LabProject *p, int track, int parameter)
+{
+    const uint32_t encoded = p->synth_edits[track][parameter - AMY_LEGACY_PARAMS];
+    return encoded ? (int)(encoded - 1) + amy_descriptor()->parameters[parameter].minimum : AMY_UNSET_EDIT;
 }
 
 const uint8_t *lab_base_const(const LabProject *p, int t)
@@ -649,7 +661,8 @@ int lab_control_bank_count(const LabProject *p, int track)
 {
     int count = 0;
     const InstrumentDescriptor *d = lab_descriptor(p, track);
-    for (unsigned i = 0; i < d->parameter_count; ++i)
+    const unsigned count_limit = d->engine == ENGINE_AMY ? AMY_LEGACY_PARAMS : d->parameter_count;
+    for (unsigned i = 0; i < count_limit; ++i)
         count += lab_parameter_available(p, track, i);
     return (count + LAB_ENCODERS - 1) / LAB_ENCODERS;
 }
@@ -660,7 +673,8 @@ int lab_encoder_parameter(const LabProject *p, int track, int index)
     const LabControlBank *bank = lab_control_bank(p, track);
     int remaining = bank->bank * LAB_ENCODERS + index;
     const InstrumentDescriptor *d = lab_descriptor(p, track);
-    for (unsigned i = 0; i < d->parameter_count; ++i)
+    const unsigned count_limit = d->engine == ENGINE_AMY ? AMY_LEGACY_PARAMS : d->parameter_count;
+    for (unsigned i = 0; i < count_limit; ++i)
         if (lab_parameter_available(p, track, i) && remaining-- == 0) return i;
     return -1;
 }
@@ -704,10 +718,11 @@ bool lab_cc_valid(const LabProject *p)
         if (!d) return false;
         const LabControlBank *bank = lab_control_bank(p, t);
         if (bank->bank >= lab_control_bank_count(p, t)) return false;
-        for (int i = 0; i < DRUM_CONTROLS; ++i) {
+        for (int i = 0; i < LAB_NATIVE_CONTROLS; ++i) {
             if (!bank->cc[i]) continue;
             const int cc = bank->cc[i] - 1;
-            if ((unsigned)i >= d->parameter_count || !lab_cc_allowed(cc) || used[track->channel][cc]) return false;
+            if ((unsigned)i >= d->parameter_count || !lab_cc_allowed(cc) || used[track->channel][cc] ||
+                (d->engine == ENGINE_AMY && i >= AMY_LEGACY_PARAMS && !d->parameters[i].automatable)) return false;
             used[track->channel][cc] = true;
         }
     }
@@ -721,7 +736,8 @@ static bool points_valid(const LabKit *kit, const InstrumentDescriptor *d, unsig
         const LabAutomation *e = &kit->events[i];
         if (!d || e->step >= bars * LAB_STEPS ||
             lab_automation_find(kit, e->parameter, e->step) != i ||
-            e->parameter >= d->parameter_count || !d->parameters[e->parameter].automatable ||
+            e->parameter >= d->parameter_count || (d->engine == ENGINE_AMY && e->parameter >= AMY_LEGACY_PARAMS) ||
+            !d->parameters[e->parameter].automatable ||
             e->value < d->parameters[e->parameter].minimum ||
             e->value > d->parameters[e->parameter].maximum) return false;
     }
@@ -767,17 +783,22 @@ bool lab_project_valid(const LabProject *p)
             drum_slots |= 1u << track->kit_slot;
         }
         if (track->engine == ENGINE_MIDI) {
-            for (int i = 0; i < AMY_PARAMS; ++i)
+            for (int i = 0; i < AMY_LEGACY_PARAMS; ++i)
                 if (p->synth_base[t][i] && (i >= LAB_MIDI_CCS || p->synth_base[t][i] > 128)) return false;
         }
         if (track->engine == ENGINE_AMY) {
             if (track->kit_slot || !lab_resources_fit(p, t, track->patch, track->voices)) return false;
             if (p->synth_base[t][AMY_PARAM_LEVEL] || p->synth_base[t][AMY_PARAM_PAN]) return false;
-            for (int i = 1; i < AMY_PARAMS; ++i) {
+            for (int i = 1; i < AMY_LEGACY_PARAMS; ++i) {
                 const int value = p->synth_base[t][i] - 1;
                 if (value >= 0 && (!amy_parameter_available(track->patch, i) ||
                     value < d->parameters[i].minimum || value > d->parameters[i].maximum)) return false;
             }
+        }
+        for (int i = AMY_LEGACY_PARAMS; i < AMY_PARAMS; ++i) {
+            const uint32_t raw = p->synth_edits[t][i - AMY_LEGACY_PARAMS];
+            if (raw && (track->engine != ENGINE_AMY || !amy_parameter_available(track->patch, i) ||
+                raw > (uint32_t)(d->parameters[i].maximum - d->parameters[i].minimum + 1))) return false;
         }
     }
     for (int i = 0; i < p->entry_count; ++i)

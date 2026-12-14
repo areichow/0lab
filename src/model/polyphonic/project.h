@@ -84,9 +84,10 @@ typedef struct {
     unsigned notes, ends, points;
 } LabTrim;
 
+enum { LAB_NATIVE_CONTROLS = (int)AMY_PARAMS > (int)DRUM_CONTROLS ? (int)AMY_PARAMS : (int)DRUM_CONTROLS };
 typedef struct {
     uint8_t bank;
-    uint8_t cc[DRUM_CONTROLS]; /* Zero unbound, otherwise MIDI CC + 1. */
+    uint8_t cc[LAB_NATIVE_CONTROLS]; /* Zero unbound, otherwise MIDI CC + 1. */
 } LabControlBank;
 
 typedef struct {
@@ -96,7 +97,9 @@ typedef struct {
     uint8_t track_count, order[LAB_TRACKS], sync_mode;
     char sync_output[LAB_MIDI_PORT];
     LabTrack tracks[LAB_TRACKS];
-    uint8_t synth_base[LAB_TRACKS][AMY_PARAMS];
+    uint8_t synth_base[LAB_TRACKS][AMY_LEGACY_PARAMS];
+    /* Zero means ROM. Otherwise: descriptor steps above minimum, plus one. */
+    uint32_t synth_edits[LAB_TRACKS][AMY_EDIT_PARAMS];
     uint8_t base[LAB_KIT_BANKS][DRUM_CONTROLS]; /* Zero means factory; otherwise value + 1. */
     LabControlBank synth_controls[LAB_TRACKS], drum_controls[LAB_KIT_BANKS];
     LabPattern patterns[LAB_PATTERNS];
@@ -118,6 +121,7 @@ unsigned lab_voices(const LabProject *);
 int lab_kit_bank(const LabTrack *);
 bool lab_sequence_audible(const LabProject *, int track);
 const LabControlBank *lab_control_bank(const LabProject *, int track);
+int lab_amy_edit(const LabProject *, int track, int parameter);
 const uint8_t *lab_base_const(const LabProject *, int track);
 const LabKit *lab_parameter_lane_const(const LabProject *, int track, int slot);
 void lab_project_clear(LabProject *);

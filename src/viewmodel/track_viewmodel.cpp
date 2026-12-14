@@ -135,6 +135,8 @@ void TrackViewModel::confirm_key(std::string_view key) {
         constexpr int units[] = {LAB_BAR, PHRASE_BEAT, LAB_STEP / 2};
         if (d.field == 2) d.range.first = std::clamp<int>(int(d.range.first) + delta * units[d.unit], 0, d.range.end - LAB_STEP / 2);
         if (d.field == 3) d.range.end = std::clamp<int>(int(d.range.end) + delta * units[d.unit], d.range.first + LAB_STEP / 2, d.end);
+    } else if (!d.base_values.empty() && field) {
+        d.base_offset = std::clamp(d.base_offset + field, 0, std::max(0, int(d.base_values.size()) - 3));
     } else if (d.action == PatternAction::Quantize) {
         if (field) d.field = wrap(d.field + field, 5);
         if (!delta) return;
@@ -161,6 +163,12 @@ void TrackViewModel::dialog_view(TrackView& v) const {
     modal.target = d.target;
     modal.scope = d.scope_label;
     modal.loss = d.detail;
+    if (!d.base_values.empty()) {
+        modal.kind = ModalKind::EngineReset;
+        modal.hint = "F/X  " + std::to_string(d.base_offset + 1) + "/" + std::to_string(d.base_values.size());
+        for (int i = 0; i < 3 && i + d.base_offset < int(d.base_values.size()); ++i)
+            modal.fields[i] = d.base_values[d.base_offset + i];
+    }
     if (d.action == PatternAction::Halve || d.action == PatternAction::Trim)
         modal.scope = std::to_string(d.range.first) + " surviving gates clipped";
     if (d.action == PatternAction::Clear) {
@@ -297,7 +305,8 @@ void TrackViewModel::mixed_example() {
         track.level = level;
         const uint8_t cc[] = {1, 7, 10, 74};
         std::copy_n(cc, LAB_MIDI_CCS, track.send_cc);
-        std::fill_n(settings.synth_base[slot], AMY_PARAMS, 0);
+        std::fill_n(settings.synth_base[slot], AMY_LEGACY_PARAMS, 0);
+        std::fill_n(settings.synth_edits[slot], AMY_EDIT_PARAMS, 0);
         settings.synth_controls[slot] = {};
         return true;
     };

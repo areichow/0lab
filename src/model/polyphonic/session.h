@@ -139,6 +139,7 @@ public:
     unsigned bank(int) const;
     int control_cc(int, int) const;
     bool control_available(int, int, bool automate = false) const;
+    bool control_active(int track, int index) const;
     float control_value(int, int) const;
     float control_base(int, int) const;
     float control_normal(int, int, float) const;
@@ -245,7 +246,7 @@ private:
     std::array<DubNote, 256> dub_notes_{};
     unsigned dub_note_count_ = 0;
     unsigned click_left_ = 0, click_period_ = 0;
-    double monitor_beat_frame_ = 0;
+    double monitor_beat_frame_ = 0, monitor_period_ = 0;
     uint64_t monitor_beat_ = 0;
     uint64_t transport_lead_in_ = 0;
     unsigned engine_control_count(int) const;
@@ -296,7 +297,7 @@ private:
     LabControlBank& editable_bank(int track);
     void clear_live();
     static void track_output(void*, LabSound, int, int, int);
-    void track_midi_byte(uint8_t, uint32_t excluded_tracks);
+    void track_midi_byte(uint8_t, uint32_t excluded_tracks, bool pre_count);
     void track_disconnect();
     void release_engine_auditions(int slot);
     static void output(void*, LabSound, int, int, int);
@@ -306,6 +307,7 @@ private:
         int pitch, value;
         uint32_t excluded_tracks = 0;
         int key_slot = -1;
+        bool pre_count = false;
     };
     void queue(Event);
     void consume();
@@ -347,7 +349,7 @@ private:
     std::unique_ptr<instrument::Instrument> engine_;
     MidiBytesParser parser_{};
     uint32_t midi_excluded_tracks_ = 0;
-    bool midi_explicit_status_ = false;
+    bool midi_explicit_status_ = false, midi_pre_count_ = false;
     std::array<Event, 512> events_{};
     unsigned read_ = 0, write_ = 0, overflows_ = 0;
     bool recover_ = false;

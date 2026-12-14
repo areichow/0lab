@@ -25,11 +25,13 @@ All legacy MiniAcid, v5 Groovebox, and pre-v2 Track workspace shortcut tables ha
    - **Local Edit Verbs:** `D` (Duplicate), `Y` (Yank/Copy), `J` (Paste), `⌫` (Delete/Clear)
 3. **`Esc` climbs out (long-press = Quit); `Ctrl+Esc` = Panic; `↵ OK` commits (`DO IT`); `Tab` hops panes.**
    - All confirmation modals consistently map `Esc` → `CANCEL` and `Enter/Return` (`↵ OK`) → `DO IT`, blocking underlying sequencer commands while open.
-   - `Space` always starts/stops transport immediately (except inside text entry prompts).
+   - `Space` starts transport or pre-roll and stops either immediately. TIME `6 CNT` sets the pre-roll for a stopped DUB or TAKE start. `5 MTR` cycles OFF, REC, ON, CNT IN and ALWAYS.
 4. **`G` leader accepts strictly Numbers & Places (`GO:`):**
    - Examples: `G 12` (jump to track 12), `G 3p1` (track 3, pattern 1), `G 12r` (track 12 on `ROUTE/FX`), `G p4 ↵` (live-queue pattern 4 on current track).
    - `G G` swaps to your previous screen; `G + <3 / 9>` flips softkeys `4–8` between Ribbon (`P Q A E R`) and Global (`T I S W O`) destinations.
 5. **`V` scope selection + plain `F/Z/X/C` arrows; `Ctrl` owns Project, Clipboard, WAV & Undo.**
+   - In SEQ, Backspace clears the focused step with the remembered options. Ctrl+Backspace opens the options. Either opens scoped Clear when a range is active. Ctrl+3/9 pages pitch in the unscoped POLY grid.
+   - In ENG, Tab switches between cards and the category strip. Enter on the strip opens its chooser. A opens the focused control in AUTO. AUTO 4 PRM or Enter on the selector opens the parameter chooser.
    - Tap `V` (`Beat`) → `VV` (`Bar`) → `VVV` (`Pattern`), then use plain `F/Z/X/C` to adjust the selection box (`Esc` clears scope).
    - `Ctrl+S` Save, `Ctrl+O` Files, `Ctrl+N` New Project, `Ctrl+Q` Quit, `Ctrl+R` Master WAV Record, `Ctrl+C / Ctrl+X / Ctrl+V` Clipboard, `Ctrl+Z / Ctrl+Y` Undo/Redo (including live macro moves, snapshots, and mutes).
 6. **Purple `Shift` = Music only (`[🎹 KEYB]`); Mint `Alt` = Live Console + Snapshots (`[🎛 PERF]`).**

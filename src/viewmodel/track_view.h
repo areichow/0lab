@@ -64,11 +64,11 @@ struct EngineView {
         int index = -1;
         std::string name, value;
         float base = 0, effective = 0;
-        bool asset = false;
+        bool asset = false, active = true, effective_marker = true;
     };
     std::array<Control, 8> cards;
     ControlChooserView categories;
-    std::string scope, previous_scope, next_scope, info, notice;
+    std::string scope, previous_scope, next_scope, info, notice, patch, page_name, summary;
     int focus = -1;
     bool valid = false, scope_focus = false;
 };
@@ -116,7 +116,7 @@ struct PlayView {
     bool drums = false, latch = false, meters = true;
 };
 
-enum class ModalKind { None, Confirm, Clear, Quantize, Text };
+enum class ModalKind { None, EngineReset, Confirm, Clear, Quantize, Text };
 struct TrackModalView {
     ModalKind kind = ModalKind::None;
     std::string title, target, scope, loss, hint;

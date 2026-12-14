@@ -129,7 +129,19 @@ def exercise(trial, dark):
         with wave.open(str(next(trial.wavs.glob("*.wav"))), "rb") as wav:
             assert wav.getnframes() > 44100
             assert not any(wav.readframes(wav.getnframes()))
-        keys("5", "5", "5", "space", "escape")
+        keys("5", "5", "space")  # ALWAYS continues through a stopped master capture.
+        assert sound_window() > 5000
+        previous = set(trial.wavs.glob("*.wav"))
+        keys("ctrl+r")
+        assert sound_window() > 5000
+        keys("ctrl+r")
+        trial.wait(lambda: bool(set(trial.wavs.glob("*.wav")) - previous), "stopped WAV")
+        trial.wait(trial.recording_ready, "stopped WAV committed")
+        stopped = next(iter(set(trial.wavs.glob("*.wav")) - previous))
+        with wave.open(str(stopped), "rb") as wav:
+            assert wav.getnframes() > 44100
+            assert not any(wav.readframes(wav.getnframes()))
+        keys("5", "escape")
         assert sound_window() == 0
 
         if dark:

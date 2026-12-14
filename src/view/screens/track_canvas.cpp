@@ -221,10 +221,14 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
                 engine.scope_focus ? p.text : p.border);
             c.label(126, 21, 127, engine.info, engine.scope_focus ? p.mint : p.text);
         } else {
-            c.box(4, 20, 117, 12, engine.scope_focus ? p.cyanDim : p.card,
-                engine.scope_focus ? p.text : p.border);
-            c.label(7, 21, 111, engine.scope, engine.scope_focus ? p.cyan : p.text);
-            c.label(126, 21, 130, engine.info, p.muted);
+            c.label(4, 21, 98, engine.patch, p.text);
+            c.badge(102, 20, 64, engine.scope, engine.scope_focus ? p.cyanDim : p.card,
+                    engine.scope_focus ? p.text : p.borderStrong);
+            c.label(166, 21, 48, engine.page_name, p.muted);
+            c.label(214, 21, 84, engine.info, p.muted, GfxFont::kDinaCompact, Align::Right);
+            c.gfx.fillRect(298, 21, 1, 10, p.borderStrong);
+            c.label(300, 21, 18, v.pager, p.text, GfxFont::kDinaCompact, Align::Right);
+            return;
         }
         c.badge(260, 20, 56, v.pager, p.card, p.borderStrong);
         return;
@@ -361,6 +365,7 @@ void live_keys(const Canvas& c, const PlayView& play) {
         c.label(6, 42, 308, play.chord, p.peach, GfxFont::kDinaBold);
     }
 
+    c.gfx.drawRect(2, 62, 316, 89, play.focus >= 0 ? p.border : p.text);
     for (int i = 0; i < int(model::musical_keys.size()); ++i) {
         const auto key = model::musical_keys[i];
         if (play.drums && key.lane() < 0) continue;
@@ -639,7 +644,7 @@ void automation(const Canvas& c, const TrackView& v) {
         const int selected = v.seq.step % 16;
         const int x = step_x(selected);
         c.gfx.drawRect(x, 42, 14, 90, v.second_pane ? p.text : p.borderStrong);
-        if (v.second_pane) c.gfx.fillRect(x, yy(view.bars[selected]), 14, 2, p.text);
+        if (v.second_pane) c.gfx.fillRect(x, std::max(43, yy(view.bars[selected]) - 4), 14, 2, p.text);
     }
     c.box(6, 140, 308, 12, p.panel, p.border);
     c.label(10, 141, 241, v.status == "No automatable ENG control" ? v.status : view.inspector, p.text);
@@ -656,15 +661,16 @@ void slider(const Canvas& c, const EngineView::Control& control, int x, int y, i
     c.box(x, y, width, height, fill, selected ? p.text : p.border);
     c.gfx.setFont(GfxFont::kDinaCompact);
     const int value_width = std::min(62, int(control.value.size()) * c.gfx.textWidth("M"));
-    c.label(x + 5, y + 4, width - 14 - value_width, control.name, selected ? p.peach : p.muted);
-    c.label(x + width - 6 - value_width, y + 4, value_width, control.value, p.text,
+    c.label(x + 5, y + 4, width - 14 - value_width, control.name, selected ? p.text : p.muted);
+    c.label(x + width - 6 - value_width, y + 4, value_width, control.value, control.active ? p.text : p.muted,
         GfxFont::kDinaCompact, Align::Right);
     const int bar_width = width - 10;
     c.gfx.fillRect(x + 5, y + 17, bar_width, 5, trough);
     const int base = std::lround(bar_width * control.base);
-    if (base) c.gfx.fillRect(x + 5, y + 17, base, 5, bar);
+    if (base) c.gfx.fillRect(x + 5, y + 17, base, 5, control.active ? bar : p.borderStrong);
     const int tick = std::min(bar_width - 2, int(std::lround(bar_width * control.effective)));
-    c.gfx.fillRect(x + 5 + tick, y + 15, 2, 9, p.text);
+    if (control.effective_marker)
+        c.gfx.fillRect(x + 5 + tick, y + 15, 2, 9, control.active ? p.text : p.muted);
 }
 
 void engine_cards(const Canvas& c, const EngineView& v, bool drum) {
@@ -685,6 +691,7 @@ void engine_cards(const Canvas& c, const EngineView& v, bool drum) {
         slider(c, card, x, y, 152, 26, selected, p.card, p.bg, drum ? p.peach : p.cyan);
         if (retained && v.scope_focus) c.gfx.drawRect(x, y, 152, 26, p.borderStrong);
     }
+    if (!v.summary.empty()) c.label(12, 100, 296, v.summary, p.muted);
     if (v.cards.front().index < 0 && !v.cards.back().asset) c.label(12, 45, 296, "No available controls", p.muted);
 }
 
@@ -898,6 +905,12 @@ void modal(const Canvas& c, const TrackModalView& view) {
             c.label(33, 110, 180, view.loss, p.peach);
             c.label(214, 110, 74, view.hint, p.muted, GfxFont::kDinaCompact, Align::Right);
         } else c.label(33, 121, 185, "SCOPE " + view.hint, p.muted);
+    } else if (view.kind == ModalKind::EngineReset) {
+        c.label(32, 55, 256, view.target + " / " + view.scope, p.text);
+        for (int i = 0; i < 3 && !view.fields[i].empty(); ++i)
+            c.label(34, 69 + 12 * i, 250, view.fields[i], p.text);
+        c.label(34, 109, 200, "Stored Base and overrides replaced", p.peach);
+        c.label(228, 109, 60, view.hint, p.muted, GfxFont::kDinaCompact, Align::Right);
     } else if (view.kind == ModalKind::Text) {
         c.box(32, 69, 256, 20, p.card, ink);
         c.label(36, 73, 248, view.target, p.text);

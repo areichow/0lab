@@ -21,7 +21,7 @@ static int home_key(SDL_Event *event, unsigned step) {
     // Printable keys use SDL_TEXTINPUT. Ctrl chords and navigation use keydown.
     static const char *const keys[] = {
         "4", "shift", "A", "unkey", "unshift", "z", "6", "6", "n", "6", "n",
-        "a", "enter", "b", "p", "n", "7", "7", "n", "tab", "5", "Fill", "enter",
+        "a", "tab", "enter", "b", "p", "n", "7", "7", "n", "tab", "5", "Fill", "enter",
         "q", "5", "esc", "2", "2", "enter", "x", "enter",
         "g", "esc", "w", "esc", "save", "Phase3", "enter", "quit", "enter"
     };

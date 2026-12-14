@@ -56,16 +56,16 @@ for dark in (True, False):
         focus_project = root / "data/zeroacid/tracks/ENGFOCUS.ztrack"
         with trial.launch("native-focus"):
             trial.wait(lambda: "ZeroAcid v2 boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
-            trial.keys("e", "c")
+            trial.keys("e", "tab", "c", "tab")
             cutoff = capture(trial, "cutoff-before-paging")
-            trial.keys("9", "c", "x")
+            trial.keys("tab", "c", "c", "c", "tab", "x", "c")
             pan = capture(trial, "pan-before-paging")
             assert capture(trial, "pan-after-repaint") == pan
-            trial.keys("3")
-            assert capture(trial, "cutoff-after-paging") == cutoff
-            trial.keys("9")
-            assert capture(trial, "pan-after-paging") == pan
-            trial.keys("3", "b", "ctrl+s", *"engfocus", "return")
+            trial.keys("tab", "z", "z", "z", "tab")
+            assert capture(trial, "cutoff-after-category-change") == cutoff
+            trial.keys("tab", "c", "c", "c", "tab", "x", "c")
+            assert capture(trial, "pan-after-category-change") == pan
+            trial.keys("tab", "z", "z", "z", "tab", "b", "ctrl+s", *"engfocus", "return")
             trial.wait(focus_project.exists, "save the restored Cutoff edit")
             saved = focus_project.read_text()
             assert "base cutoff 0 47\n" in saved
@@ -82,7 +82,7 @@ for dark in (True, False):
                 trial.keys("e", "ctrl+s")
                 trial.wait(lambda: trial.log.read_text().count("Tracks Saved ENGFOCUS") == count, "save after ENG exit")
                 assert focus_project.read_text() == saved
-            trial.keys("c", "k", "ctrl+s")
+            trial.keys("tab", "c", "tab", "k", "ctrl+s")
             trial.wait(lambda: trial.log.read_text().count("Tracks Saved ENGFOCUS") == 6, "save octave cutoff")
             assert "base cutoff 0 59\n" in focus_project.read_text()
             trial.keys("n", "ctrl+s")
@@ -97,10 +97,10 @@ for dark in (True, False):
             trial.keys("9", "c", "x")
             capture(trial, "partial-page")
             trial.keys("3")
-            trial.keys("q", "shift+f", "z", "a", "4", "n")
+            trial.keys("q", "shift+f", "z", "e", "tab", "c", "tab", "a", "k")
             trial.keys("p", "4", *"other", "return", "z", "space", "c")
             capture(trial, "different-editing-pattern")
-            trial.keys("e", "z", "f", "c")
+            trial.keys("e")
             capture(trial, "automated")
             trial.keys("m")
             capture(trial, "override")

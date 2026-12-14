@@ -117,9 +117,9 @@ def timed_workflow():
             time_keys("steady playback")
             time_keys("discovery", "5")
             time_keys("load Drive", "return")
-            trial.keys("x", "5", *(["x"] * 8))
+            trial.keys("x", "5", *(["x"] * 10))
             time_keys("load LV2", "return")
-            trial.keys("5", *(["x"] * 10), "return")
+            trial.keys("5", *(["x"] * 12), "return")
             time_keys("failed replacement", "return")
             # Two-stage move includes saving the live LV2 instance for history.
             trial.keys("6", "x")
@@ -129,7 +129,7 @@ def timed_workflow():
             assert rack[2][3] == "urn:zeroacid:test:stereo-effect", rack
             trial.keys("5", "return")
             time_keys("replace LV2 with Drive", "return")
-            trial.keys("f", "5", *(["x"] * 8))
+            trial.keys("f", "5", *(["x"] * 10))
             time_keys("load LV2 again", "return")
             time_operation("save replaced rack", lambda: save(trial, project))
             rack, moved_points, moved_notes = project_data(project)
@@ -200,7 +200,7 @@ for dark in (True, False):
             screenshot(trial, "load-internal")
             trial.keys("return", "tab", "k", "x", "x", "x", "x", "m")
             screenshot(trial, "last-slider")
-            trial.keys("tab", "x", "5", *(["x"] * 9))
+            trial.keys("tab", "x", "5", *(["x"] * 11))
             screenshot(trial, "unavailable-plugin")
             trial.keys("return", "x", "return")  # Unsupported metadata, then a failed probe.
             time.sleep(.4)
@@ -220,10 +220,10 @@ for dark in (True, False):
             screenshot(trial, "replace-confirmation")
             trial.keys("8", "x", "space", "escape")
             assert save(trial, project) == (loaded, points, notes)
-            trial.keys("5", *(["x"] * 10), "return", "return")
+            trial.keys("5", *(["x"] * 12), "return", "return")
             time.sleep(.4)
             assert save(trial, project) == (loaded, points, notes)
-            trial.keys("f", "a", *(["f"] * 5), "m", "r")
+            trial.keys("f", "a", "4", "x", "x", "return", "tab", "m", "r")
             _, points, _ = save(trial, project)
             assert len(points) == 1 and points[0].split()[:3] == [b"point", b"0", b"1144"], points
             assert math.isclose(float(points[0].split()[3]), 15.96, abs_tol=1e-5), points

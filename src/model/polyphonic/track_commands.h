@@ -65,7 +65,8 @@ private:
     ClipboardKind kind_ = ClipboardKind::Empty;
     LabTrack track_{};
     TrackPart part_;
-    std::array<uint8_t, AMY_PARAMS> synth_base_{};
+    std::array<uint8_t, AMY_LEGACY_PARAMS> synth_base_{};
+    std::array<uint32_t, AMY_EDIT_PARAMS> synth_edits_{};
     LabControlBank synth_controls_{};
     std::array<std::array<uint8_t, DRUM_CONTROLS>, DRUM_KITS> drum_base_{};
     std::array<LabControlBank, DRUM_KITS> drum_controls_{};

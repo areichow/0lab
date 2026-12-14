@@ -182,7 +182,8 @@ static void home_and_overlays(bool dark) {
     screen::draw_tracks(frame, view, dark);
     assert(frame.at(4, 20) == mint && frame.at(39, 20) == peach);
     assert(frame.at(6, 37) == mint && frame.at(162, 37) == yellow);
-    assert(frame.at(70, 126) == peach);
+    const auto focus = dark ? 0xeef2f7u : 0x1f2225u;
+    assert(frame.at(6, 109) == focus && frame.at(70, 126) == focus);
     view.screen = model::Screen::Auto;
     view.automation.valid = true;
     view.automation.parameters[0] = {"CUT", true};
@@ -193,6 +194,12 @@ static void home_and_overlays(bool dark) {
     view.automation.writing = view.automation.override = true;
     screen::draw_tracks(frame, view, dark);
     assert(frame.at(10, 88) == yellow && frame.at(21, 67) == cyan);
+    assert(frame.at(6, 37) == focus && frame.at(12, 42) == focus);
+    view.second_pane = false;
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(3, 19) == focus && frame.at(12, 42) != focus);
+    view.second_pane = true;
+    screen::draw_tracks(frame, view, dark);
     assert(frame.at(255, 145) == red);
     const auto base = frame.pixels;
     view.shift = true;
@@ -261,9 +268,10 @@ static void engine_cards(bool dark) {
     TrackView view;
     view.screen = model::Screen::Eng;
     view.engine.valid = true;
-    view.engine.scope = "Synth Bass I";
-    view.engine.info = "MONO 1 5/32V 30/208O";
-    view.pager = "PG2/2";
+    view.engine.patch = "Juno Synth Bass I";
+    view.engine.scope = "VCF";
+    view.engine.info = "5/32V30/208O";
+    view.pager = "1/1";
     view.engine.cards[0] = {1, "Cutoff offset", "24st", .25f, .75f};
     view.engine.cards[7] = {10, "Pan", "50", .5f, .5f};
     view.engine.focus = 0;
@@ -290,7 +298,7 @@ static void engine_cards(bool dark) {
     view.engine.scope_focus = true;
     view.engine.focus = -1;
     screen::draw_tracks(frame, view, dark);
-    assert(frame.at(111, 20) == peach && frame.at(20, 55) == peach);
+    assert(frame.at(111, 20) == text && frame.at(20, 55) == peach);
     assert(frame.at(6, 37) != text);
 
     view.mode = model::SeqViewMode::Poly;
@@ -436,7 +444,7 @@ static void play_keys(bool dark) {
     assert(frame.at(6 + 7 * 39, 37) == border);
     assert(frame.at(6 + 3 * 31, 64) == background && frame.at(6 + 9 * 31, 64) == border);
     assert(frame.at(6 + 2 * 31, 108) == peach && frame.at(6 + 8 * 31 + 28, 148) == border);
-    assert(frame.at(4, 20) == cyan && frame.at(135, 156) == cyan);
+    assert(frame.at(4, 20) == (dark ? 0xeef2f7u : 0x1f2225u) && frame.at(135, 156) == cyan);
     play.scale = "Minor";
     play.keys[model::musical_key('r')] = {"G4", false, true};
     screen::draw_tracks(frame, view, dark);
