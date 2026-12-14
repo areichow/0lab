@@ -2,6 +2,7 @@
 
 These instructions apply to Imp and anyone planning, implementing, or reviewing work in this repository.
 
+
 ## Physical Zero testing and profiling
 
 The project owner authorizes local project agents to use the physical Zero for in-scope testing and profiling. From the workstation on the same network, connect with `ssh rev@zero` on port 22 using the workstation's existing SSH credentials. Use `rev` by default. For installing a new .deb release or profiling operation that requires elevated privileges, the owner also provides `ssh root@zero`.
@@ -14,11 +15,13 @@ ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=5 rev@zero '
 
 The verified response is `rev`, `zero`, `aarch64`. If the network sandbox requires approval, request it for the specific SSH operation. Report the actual connection error if the device is unavailable. Identify the build running on the device when reporting measurements, and check for another active test before starting a timed run.
 
-## UI Standards
-- Confirmation Dialogs
-Use CANCEL and DO IT consistently for confirmation dialogs. Esc always cancels and Enter/Return always executes the displayed action.
 
-Display the operation, target, scope, and consequential data loss. While a dialog owns input, its keys must not trigger underlying sequencer commands.
+## UI Standards
+
+- Allowing the user to move fast and efficiently is a high priority goal. If we are performing an action we can Undo safely, perform the action without a confirmation dialog.
+- Confirmation Dialogs
+Use CANCEL and DO IT consistently for confirmation dialogs. Esc always cancels and Enter/Return always executes the displayed action. Display the operation, target, scope, and consequential data loss. While a dialog owns input, its keys must not trigger underlying sequencer commands.
+
 
 ### State and data integrity
 
@@ -29,6 +32,7 @@ Display the operation, target, scope, and consequential data loss. While a dialo
 - Preserve stable identities and event ownership across navigation, paging, replacement and history operations.
 - Verify cancellation, confirmation, undo and persistence for destructive or structural changes.
 
+
 ### Real-time audio
 
 - Preserve the established real-time rendering constraints.
@@ -36,6 +40,7 @@ Display the operation, target, scope, and consequential data loss. While a dialo
 - Evaluate audible and timing regressions against matched workloads and builds.
 - Distinguish startup and intentional stream transitions from steady-state playback interruptions.
 - Profile before optimizing.
+
 
 ## Commit each completed change
 
@@ -55,6 +60,22 @@ git ci -m "<brief description of the change>"
 - Check `git status --short --branch` after committing. In the handoff, give the commit hashes and subjects, checks run, and any verification still requiring a physical Zero. If a commit fails, resolve the failure or report the specific blocker.
 - Keep commits local unless the user requests a push or publication.
 
+
+## Hardware test fixtures
+
+When owner acceptance requires test fixtures, Imp must generate and stage all required project files, WAV files and supporting assets before handing off the work package.
+
+- Use `.local/owner-tests/wp-<ID>/` on the workstation and `/home/rev/owner-tests/wp-<ID>/` on the physical Zero.
+- Include all fixtures required by the documented acceptance procedure, including any necessary independent copies for destructive tests.
+- Ensure fixtures are compatible with the delivered package revision.
+- Transfer fixtures to the Zero when available and verify successful transfer.
+- Preserve reproducible fixture generation commands or scripts in the repository.
+- Record the fixture directory and required files in the canonical implementation plan.
+- Do not overwrite the owner's existing projects or previously staged fixtures without authorization.
+
+The owner should be able to begin hardware acceptance immediately without manually constructing, generating or transferring test fixtures.
+
+
 ## Canonical documentation
 
 - `docs/v2-implementation-plan.md` is the authoritative source for implementation scope, work-package sequencing, owner decisions, findings, acceptance criteria and progress.
@@ -62,6 +83,12 @@ git ci -m "<brief description of the change>"
 - AGENTS.md defines standing contributor procedures.
 - Update existing documents in place. Do not create separate plans, handoff documents, status reports or competing specifications without owner approval.
 - Resolve discrepancies between specifications explicitly. Do not silently reinterpret requirements or change established design decisions.
+- Maintain one authoritative current implementation and acceptance status table in the canonical implementation plan.
+- Update status entries in place rather than appending superseding status reports.
+- Retain reusable specifications, acceptance procedures, architectural decisions, current build identity and unresolved findings.
+- Consolidate resolved findings and superseded verification records. Use Git history for historical implementation and test evidence.
+- Do not duplicate detailed test logs or chat handoffs in the implementation plan.
+
 
 ## Roles and authority
 
@@ -74,6 +101,7 @@ Perform only the assigned role.
 
 Changing roles requires explicit owner direction.
 
+
 ## Work-package execution
 
 - Start from the assigned work-package or checkpoint ID in the canonical implementation plan.
@@ -81,6 +109,7 @@ Changing roles requires explicit owner direction.
 - Complete independent work without unnecessary owner intervention. Escalate only consequential ambiguity, architectural conflicts or genuine blockers.
 - Record newly discovered out-of-scope defects in their owning packages rather than implementing unrelated corrections.
 - Stop at the assigned acceptance boundary. Do not advance to another package without authorization.
+
 
 ## Work-package packaging and deployment
 
@@ -101,6 +130,7 @@ If the Zero is unavailable or occupied, complete the package build and record in
 
 Package installation constitutes deployment of a test candidate, not owner acceptance.
 
+
 ## Planning and investigation discipline
 
 Perform only the investigation necessary for the assigned role and objective.
@@ -114,6 +144,7 @@ Perform only the investigation necessary for the assigned role and objective.
 - If an investigation becomes substantially broader than its original assignment, record the blocker and seek direction rather than continuing indefinitely.
 
 Optimize for accepted project progress per unit of reasoning and usage, not the comprehensiveness of the investigation.
+
 
 ## Verification and independent review
 
@@ -133,6 +164,7 @@ Classify findings as blocking defects, non-blocking defects or optional improvem
 
 Independent reviewers may be any owner-designated agent.
 
+
 ## Acceptance and hardware deferral
 
 Distinguish implementation completion, automated verification, independent review, physical hardware verification and owner acceptance.
@@ -142,6 +174,7 @@ Do not represent unperformed verification as passed.
 An explicit owner deferral permits progression only within the scope of the recorded exception. Preserve outstanding physical verification requirements for subsequent acceptance.
 
 Do not reopen resolved findings unless new evidence or corrective changes invalidate them.
+
 
 ## Handoffs
 
