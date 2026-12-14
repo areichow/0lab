@@ -31,18 +31,22 @@ def main():
             trial = workflow["Trial"](theme, args.binary, keyboard, None, "")
             path = theme / "data/zeroacid/tracks/PANELS.ztrack"
             path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(root / "fixtures/data/zeroacid/tracks/MIXED.ztrack", path)
+            fixtures = root / "fixtures/data/zeroacid/tracks"
+            shutil.copyfile(fixtures / "MIXED.ztrack", path)
+            clear = path.with_name("CLEAR.ztrack")
+            shutil.copyfile(fixtures / clear.name, clear)
             trial.config.write_text(trial.config.read_text().replace("dark_mode=1", f"dark_mode={int(dark)}"))
             keys = trial.keys
 
             def shot(label):
                 return source["ROUTING"]["screenshot"](trial, label)
 
-            def save():
-                count = trial.log.read_text().count("Tracks Saved PANELS")
+            def save(project=path):
+                message = "Tracks Saved " + project.stem
+                count = trial.log.read_text().count(message)
                 keys("ctrl+s")
-                trial.wait(lambda: trial.log.read_text().count("Tracks Saved PANELS") > count, "save panel edits")
-                return path.read_bytes()
+                trial.wait(lambda: trial.log.read_text().count(message) > count, "save panel or SEQ edits")
+                return project.read_bytes()
 
             with trial.launch("wp410-panels"):
                 keys("ctrl+o", "4", *"panels", "return")
@@ -92,7 +96,33 @@ def main():
                 assert save() == dx
                 keys("ctrl+y")
                 assert save() == reset
-                keys("space", "ctrl+q")
+                keys("space", "ctrl+o", "4", *"clear", "return")
+                trial.wait(lambda: "Tracks Opened CLEAR" in trial.log.read_text(), "open Clear fixture")
+                keys("k", "m")
+                assert b"note 375 54000 60 90\n" in save(clear)
+                keys("n", "b")
+                assert b"note 375 24000 60 90\n" in save(clear)
+                first_bar = shot("poly-pitch-page-origin")
+                keys("ctrl+3")
+                assert shot("poly-pitch-page-up") != first_bar
+                keys("ctrl+9")
+                assert shot("poly-pitch-page-restored") == first_bar
+                keys(*(["ctrl+3"] * 7))
+                endpoint = shot("poly-pitch-high")
+                keys("ctrl+3")
+                assert shot("poly-pitch-high-clamped") == endpoint
+                keys(*(["ctrl+9"] * 12))
+                endpoint = shot("poly-pitch-low")
+                keys("ctrl+9")
+                assert shot("poly-pitch-low-clamped") == endpoint
+                keys(*(["ctrl+3"] * 5))
+                keys("9", *(["c"] * 15), "k")
+                assert b"note 744100 23900 60 90\n" in save(clear)
+                keys("n")
+                assert b"note 744100 1 60 90\n" in save(clear)
+                keys("m", "6", "6", "6", "m")
+                assert b"note 744101 6001 60 90\n" in save(clear)
+                keys("ctrl+q")
     print(f"Juno and DX-7 SDL panels, authored AUTO, persistence and live reset passed in both palettes. {root}")
 
 
