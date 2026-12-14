@@ -28,7 +28,7 @@
           <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <h1 class="text-2xl md:text-3xl font-bold tracking-tight">ZEROACID</h1>
             <span class="text-2xl md:text-3xl font-bold tracking-tight text-[var(--primary)]">320×170 Screen Layout Studio</span>
-            <span class="text-xs font-mono px-2 py-0.5 rounded border border-[var(--primary)] text-[var(--primary)]">v2 · Engine-Aligned (16 Views + 6 Overlays)</span>
+            <span class="text-xs font-mono px-2 py-0.5 rounded border border-[var(--primary)] text-[var(--primary)]">v2 · Engine-Aligned</span>
           </div>
           <p class="text-sm text-[var(--muted-foreground)]">
             Moves the Track Ribbon into compact Row-1 pips (<span class="font-mono text-[var(--foreground)]">·[Q]····</span>) to reclaim all 320 px of Row 2 for musical state, voice scopes, odd-length loop walls, and LV2/MIDI routing.
@@ -55,7 +55,7 @@
             <span>1. Header + Ribbon Pips</span>
             <span class="text-[var(--primary)]">y = 0..17 (18 px)</span>
           </div>
-          <p class="text-[var(--muted-foreground)]">Track stripe, ID, compact 6-pip Ribbon (<span class="font-mono text-[var(--foreground)]">P[Q]AERL</span>), <span class="font-mono text-[var(--foreground)]">0 ●DUB/TAKE</span>, <span class="font-mono text-[var(--foreground)]">PAT/SNG ▶124.0</span>, <span class="font-mono text-[var(--foreground)]">REC</span> while the master WAV is recording.</p>
+          <p class="text-[var(--muted-foreground)]">Track stripe, ID, compact 6-pip Ribbon (<span class="font-mono text-[var(--foreground)]">P[Q]AERL</span>), <span class="font-mono text-[var(--foreground)]">0 ●DUB/TAKE</span>, <span class="font-mono text-[var(--foreground)]">PAT/SNG ▶124.0</span>, <span class="font-mono text-[var(--foreground)]">REC</span> while the master WAV is recording. During pre-roll show DUB or TAKE with the remaining beats in the record indicator.</p>
         </div>
 
         <div class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] p-3 space-y-1">
@@ -89,7 +89,7 @@
       <div class="xl:col-span-8 bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-4">
         <div class="space-y-2">
           <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Select Screen / Variant (16 Views)</span>
+            <span class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Select Screen / Variant</span>
             <span class="text-xs font-mono text-[var(--muted-foreground)]">Click bezel keys below LCD to test live interaction</span>
           </div>
           <div id="screen-buttons" class="flex flex-wrap gap-1.5"></div>
@@ -118,7 +118,7 @@
 
               <!-- 320x170 LCD Frame -->
               <div class="rounded-lg border-4 border-[#1e2430] shadow-lg overflow-hidden shrink-0 bg-black">
-                <canvas id="main-canvas" width="320" height="170" class="pixel-canvas block"></canvas>
+                <canvas id="main-canvas" width="320" height="170" tabindex="0" aria-label="Zero LCD layout preview" class="pixel-canvas block"></canvas>
               </div>
 
               <!-- Right Shoulder Bezel (TAB) -->
@@ -188,11 +188,23 @@
       </aside>
     </section>
 
-    <!-- 3. ALL-16-VIEWS CONTACT SHEET -->
+    <section id="wp410-eng" class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-3 text-sm">
+      <h2 class="font-semibold">WP 4.10 · AMY Juno and DX-7 ENG panels</h2>
+      <p>Row 2 contains the ROM family/patch, the focusable category, the voice/oscillator budget and the page within the category. Each page uses the common 2-column × 4-row card layout, in row order. Cards show stored Base and the effective marker where applicable. Empty cells do not take focus.</p>
+      <ul class="list-disc pl-5 space-y-2">
+        <li><strong>Juno.</strong> DCO, VCF, ENV, LFO and VCA/Output each occupy one page. The DCO shows the wave choice, range, pulse/saw/sub/noise levels and pulse-width controls. Chorus is in the Route/FX rack.</li>
+        <li><strong>DX-7.</strong> Algorithm shows routing number, feedback, the global operator time trim and a read-only carrier/feedback summary. Each OP1–OP6 category has Tone, EG and Scaling pages. Pitch EG has two pages. LFO and Output have one page each. Tone leaves the inactive Ratio or Fixed Hz card visible and subdued.</li>
+        <li><strong>Chooser.</strong> ENG Category and AUTO Parameter use a single scrolling column at x=25..294, y=35..152, with up to seven rows, the staged selected row and position, and F/X, Enter and Esc in the footer. The list overlays the current view without shifting its selection or pager. It owns navigation while open. In AUTO, Tab switches the focus accent from the selector to the graph, including an empty focused step.</li>
+      </ul>
+      <p>TIME uses the existing METRO field for OFF, REC, ON, CNT IN and ALWAYS. The click feeds monitoring, including stopped ALWAYS. Pre-roll leaves the song and pattern cursors in place.</p>
+      <p>Focus the LCD preview and use Tab, Z/C and Enter to explore the AMY categories. Use 3/9 to page. F/X moves through an open list. The parameter values shown are examples. <a class="underline" href="v2-implementation-plan.md#4-native-amy-parameter-panels">Parameter coverage and behavior</a> · <a class="underline" href="zeroacid-navigation-map.html#wp410-keys">Navigation</a></p>
+    </section>
+
+    <!-- 3. CONTACT SHEET -->
     <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-4">
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-[var(--card-border)] pb-3">
         <div>
-          <h2 class="text-base font-semibold tracking-tight">All-16-Views 320×170 Contact Sheet</h2>
+          <h2 class="text-base font-semibold tracking-tight">320×170 Contact Sheet</h2>
           <p class="text-xs text-[var(--muted-foreground)]">Click any miniature view below to inspect and interact with it in the main Zero bezel simulator above.</p>
         </div>
         <span class="text-xs font-mono text-[var(--muted-foreground)]">Native 320×170 framebuffer · Dark &amp; Light theme synced</span>
@@ -258,7 +270,8 @@
       { id: 2, tag: 'T-02', name: 'ACID MONO', kind: 'MNO', colorKey: 'peach',  seq: 'seq_303',  eng: 'eng_synth' },
       { id: 3, tag: 'T-03', name: 'JUNO-Z',    kind: 'SYN', colorKey: 'cyan',   seq: 'seq_piano',eng: 'eng_synth' },
       { id: 4, tag: 'T-04', name: 'DX7 HW',    kind: 'MID', colorKey: 'purple', seq: 'seq_piano',eng: 'eng_midi' },
-      { id: 5, tag: 'T-05', name: 'SAMPLV1',   kind: 'PLG', colorKey: 'mint',   seq: 'seq_piano',eng: 'eng_lv2' }
+      { id: 5, tag: 'T-05', name: 'SAMPLV1',   kind: 'PLG', colorKey: 'mint',   seq: 'seq_piano',eng: 'eng_lv2' },
+      { id: 6, tag: 'T-06', name: 'DX-7',      kind: 'SYN', colorKey: 'cyan',   seq: 'seq_piano',eng: 'eng_dx7' }
     ];
 
     const SCREEN_DEFS = [
@@ -271,8 +284,10 @@
         desc: 'Polyphonic piano roll supporting unquantized 96k-tpq timing, overlapping notes, and decoupled Playing (▶A1) vs Editing (ED:A2) patterns.',
         regions: 'Row 2 shows ▶A1 ED:A2 »A3 and 128st FREE (unquantized vs Q16). Grid shows micro-offset note bars. Footer strip displays chord tone index and micro-timing: S21 E4(2/3) G:3.5 V:96 μ:+6%.',
         controls: [
+          '<strong>Backspace</strong> clears the step using remembered options. <strong>Ctrl+Backspace</strong> opens Clear options. With an active range, either opens scoped Clear.',
           '<strong>F / Z X C</strong>: Steer pitch row (▲/▼) and step (◀/▶); <strong>Tab</strong>: Cycle chord tones on step or hop to Ribbon.',
-          '<strong>K / B N M</strong>: Edit <strong>[PROP]</strong> (K/N = ±Oct/Beat, B/M = ±1).',
+          '<strong>K / B N M</strong>: GATE: K/N ±1/16 note, M/B ±1/64 note. MICRO remains independent.',
+          '<strong>Ctrl+3/9</strong> pages pitch up/down by twelve rows in the unscoped grid. Plain 3/9 moves bars.',
           '<strong>Shift Lock [🎹]</strong>: A..K & Q..I write pitches; N stacks chord; M ties +1; ↵ OK auditions.'
         ],
         softkeyHelp: [
@@ -293,6 +308,7 @@
         desc: '16-lane drum sequencer with clear visual End-of-Pattern loop walls (║) for odd polyrhythmic lengths like 15 steps.',
         regions: 'Row 2 shows the pattern length and timing. When length is divisible by four, empty cells on steps 1, 5, 9, 13 and subsequent beats use a contrasting neutral fill. Hits and loop walls retain their own styling.',
         controls: [
+          '<strong>Backspace</strong> clears the step using remembered options. <strong>Ctrl+Backspace</strong> opens Clear options. With an active range, either opens scoped Clear.',
           '<strong>F / Z X C</strong>: Select drum lane (▲/▼) and step (◀/▶); <strong>↵ OK</strong>: Toggle hit.',
           '<strong>Shift [🎹]</strong>: A..K (Pads 1–8) & Q..I (Pads 9–16) write hits.',
           '<strong>Alt [🎛]</strong>: Exact same A..K & Q..I keys mute those 16 drum lanes!'
@@ -315,6 +331,7 @@
         desc: 'Universal mono synth step column view (Pitch, Octave, Slide via gate overlap, Accent via vel ≥ 100) for AMY mono, LV2 mono, and External MIDI synths alike.',
         regions: 'Row 2 shows ▶A1 ED:A1 · 64st Q16 · MONO. Upper 16 columns show Note, Octave, Slide tie, and Accent; lower 4 mini-bars display live CUT · RES · ENV · DEC.',
         controls: [
+          '<strong>Backspace</strong> clears the step using remembered options. <strong>Ctrl+Backspace</strong> opens Clear options. With an active range, either opens scoped Clear.',
           '<strong>Z / C</strong>: Step ◀/▶; <strong>F / X</strong>: Step Grid ↔ Bottom Mono Macro strip.',
           '<strong>K / N</strong>: Octave +/−; <strong>B / M</strong>: Semitone −/+.',
           '<strong>Shift [🎹]</strong>: Step-enter pitches; X Accent; M Slide.'
@@ -359,39 +376,65 @@
         desc: 'Timed automation & MIDI CC 0–119 lanes showing active-lane dots (●), dashed Base sound line, live override (OVR), and sub-step points.',
         regions: 'Row 2 shows [●CUTOFF] ●RESO ENV CC74 + BASE:52% OVR. Main Graph draws 16 step bars, dashed Base reference, and cyan interpolated sub-step curve points.',
         controls: [
-          '<strong>Tab</strong>: Hop Parameter Selector ↔ Step Graph.',
+          '<strong>Tab</strong>: Move the focus accent between the Parameter Selector and the selected Graph step.',
+          '<strong>Enter on selector</strong> or <strong>4 PRM</strong>: open the parameter chooser. F/X stages, Enter selects, Esc cancels.',
+          '<strong>A from ENG</strong>: Open the automatable card on the same track and ED pattern.',
           '<strong>F / Z X C</strong>: Move step cursor or parameter; <strong>↵ OK</strong>: Add/remove point.',
-          '<strong>K / B N M</strong>: Edit value (±10% / ±1%).'
+          '<strong>K / B N M</strong>: K/N increases/decreases ten descriptor steps; M/B increases/decreases one.'
         ],
         softkeyHelp: [
           ['<3 / 9>', 'Step Bar ◀ / ▶'],
-          ['4 PRM', 'Browse synth / kit / LV2 / CC 0–119 parameters'],
+          ['4 PRM', 'Browse eligible engine, FX and MIDI CC lanes'],
           ['5 WRT', 'Arm live automation Write pass'],
-          ['6 LRP', 'Interpolate ramp between points'],
+          ['6 LRP', 'Resume current automation lane'],
           ['7 FLW', 'Toggle Playhead Follow'],
           ['8 CC', 'Switch Bar Graph ↔ Sub-Step Event Point List']
         ]
       },
       {
-        id: 'eng_synth', short: 'ENG · AMY Synth', key: 'E', axis: 'Ribbon · Engine (Synth)', ribbonIdx: 3,
+        id: 'eng_synth', short: 'ENG · AMY Juno', key: 'E', axis: 'Ribbon · Engine (Synth)', ribbonIdx: 3,
         trackName: 'T-03 JUNO-Z', trackColor: 'cyan',
-        pagerBase: 'PG', pagerCur: 1, pagerMax: 2,
-        props: ['1.42k', 'POLY:4'],
+        nativeFamily: 'JUNO', patch: 'P014', budget: '14/32V 42/208O',
+        pagerBase: 'PG', pagerCur: 1, pagerMax: 1,
+        props: ['DCO'],
         softkeys: ['4 ENG', '5 VCE', '6 LRN', '7 INT', '8 RTE'],
-        desc: 'AMY Juno/DX7 patch parameters showing stored Base value plus live/automated tick marker and global voice/oscillator budget.',
-        regions: 'Row 2 shows PATCH 014: JUNO BRASS · POLY 4 (14/32V 42/208O). 2×4 parameter cards render solid Base bar plus vertical tick for effective automated position.',
+        desc: 'Juno ROM controls in DCO, VCF, ENV, LFO and VCA/Output categories.',
+        regions: 'Row 2 carries the patch, category focus, resource budget and pager. The workspace shows Base and effective values in a 2×4 card grid.',
         controls: [
-          '<strong>F / Z X C</strong>: Move 2D across 2×4 parameter cards.',
-          '<strong>K / B N M</strong>: Adjust Base value (±10% / ±1%).',
-          '<strong>Shift Lock [🎹]</strong>: Audition notes while sculpting sound!'
+          '<strong>Tab</strong> switches between category and cards. With category focused, Z/C selects the adjacent category and Enter opens its chooser.',
+          '<strong>Chooser</strong>: F/X stages a row, Enter selects and Esc restores. Space controls transport.',
+          '<strong>Cards</strong>: F/Z/X/C selects. K/N and M/B edit coarse and fine. A opens AUTO for the focused eligible card. Shift auditions.'
         ],
         softkeyHelp: [
-          ['<3 / 9>', 'Page parameter banks'],
-          ['4 ENG', 'Choose Patch / Track Type (Synth, Drum, LV2, MIDI)'],
-          ['5 VCE', 'Set Mono/Poly voice allocation & Capture mode'],
-          ['6 LRN', 'MIDI CC Learn for focused parameter'],
-          ['7 INT', 'Reset ROM Base sound (CANCEL / DO IT)'],
-          ['8 RTE', 'Jump to Route/FX [R] MIDI & Macro mapping']
+          ['<3 / 9>', 'Page within category. Both arrows dim on single-page categories.'],
+          ['4 ENG', 'Open existing engine and patch chooser'],
+          ['5 VCE', 'Set mono/poly voice allocation'],
+          ['6 LRN', 'MIDI CC Learn for focused eligible card'],
+          ['7 INT', 'Reset stored Base for the AMY patch (CANCEL / DO IT)'],
+          ['8 RTE', 'Open Route/FX, including the Juno Chorus insert']
+        ]
+      },
+      {
+        id: 'eng_dx7', short: 'ENG · AMY DX-7', key: 'E', axis: 'Ribbon · Engine (Synth)', ribbonIdx: 3,
+        trackName: 'T-06 DX-7', trackColor: 'cyan',
+        nativeFamily: 'DX-7', patch: 'P129', budget: '14/32V 50/208O',
+        pagerBase: 'PG', pagerCur: 1, pagerMax: 1,
+        props: ['ALGORITHM'],
+        softkeys: ['4 ENG', '5 VCE', '6 LRN', '7 INT', '8 RTE'],
+        desc: 'DX-7 ROM editor with algorithm, six separate operator groups, pitch envelope, LFO and output.',
+        regions: 'The shared ENG grid presents one category at a time. Algorithm shows its number and carrier/feedback summary. Each operator pages through Tone, EG and Scaling.',
+        controls: [
+          '<strong>Tab</strong> switches between category and cards. With category focused, Z/C moves between Algorithm, OP1–OP6, Pitch EG, LFO and Output. Enter opens the list.',
+          '<strong>Chooser</strong>: F/X stages a row, Enter selects and Esc restores. Space controls transport.',
+          '<strong>Cards</strong>: F/Z/X/C selects. K/N and M/B edit coarse and fine. A opens AUTO for the focused eligible card. Shift auditions.'
+        ],
+        softkeyHelp: [
+          ['<3 / 9>', 'Page within operator or Pitch EG. Page labels follow the current category.'],
+          ['4 ENG', 'Open existing engine and patch chooser'],
+          ['5 VCE', 'Set mono/poly voice allocation'],
+          ['6 LRN', 'MIDI CC Learn for focused eligible card'],
+          ['7 INT', 'Reset stored Base for the AMY patch (CANCEL / DO IT)'],
+          ['8 RTE', 'Open Route/FX']
         ]
       },
       {
@@ -403,7 +446,7 @@
         desc: 'Tames Schwung 6W6/8W8/9W9 (72–101 controls) with a top Voice Scope Strip (KIT · 01:KCK · 02:SNR...) so you jump straight to any drum voice.',
         regions: 'Row 2 is a focusable Voice Scope Strip (KIT · [01:KCK] · 02:SNR · 03:CH · 04:OH). 2×4 cards show KICK synthesis params + MIDI input note mapping (IN:N36).',
         controls: [
-          '<strong>Tab</strong>: Hop between Voice Scope Strip and 2×4 Parameter Cards.',
+          '<strong>Tab</strong>: Hop between Voice Scope Strip and 2×4 Parameter Cards. On the strip, Z/C changes scope and Enter opens the Kit/Voice list. F/X moves, Enter selects, Esc cancels.',
           '<strong>F / Z X C</strong>: Choose voice or control; <strong>K / B N M</strong>: Edit value.',
           '<strong>Shift Lock [🎹]</strong>: Trigger drum pads while sculpting!'
         ],
@@ -506,10 +549,10 @@
         id: 'play', short: 'PLAY · Live Keys', key: 'L', axis: 'Ribbon · Live Play', ribbonIdx: 5,
         trackName: 'T-03 JUNO-Z', trackColor: 'cyan',
         pagerBase: 'OCT', pagerCur: 4, pagerMax: 8,
-        props: ['C MIN', 'VEL:100'],
+        props: ['C CHR', 'VEL:95'],
         softkeys: ['4 SCL', '5 ROT', '6 HLD', '7 VEL', '8 MCR'],
         desc: 'Dedicated live keys and 16-pad surface. In Chromatic the upper row holds sharps and its gaps move with the root. Scales use all 19 keys, ascending from A–L to Q–P. Esc returns to SEQ.',
-        regions: 'Row 2 shows scale, root, velocity and sounding notes. The top strip shows 8 live macro meters (M1..M8). The two rows below render Q–P and A–L as keys or A–K and Q–I as drum pads.',
+        regions: 'Row 2 shows scale, root, velocity and sounding notes. The top strip shows 8 live macro meters (M1..M8). Melodic keys show the pitch and octave in bold above the smaller physical letter. Inactive slots stay blank. Root and held indicators remain distinct. Drum pads retain their voice labels.',
         controls: [
           '<strong>Q–P &amp; A–L (Bare)</strong>: Play notes / 16 drum pads immediately on press.',
           '<strong>&lt;3 / 9&gt;</strong>: Octave −/+; <strong>0 (REC)</strong>: Tap while playing for MPC ●DUB!',
@@ -621,7 +664,8 @@
       { id: 'go',       label: 'G [GO: 3p4_] + Ribbon' },
       { id: 'quantize', label: 'Quantize Dialog' },
       { id: 'clear',    label: 'SEQ Clear Options' },
-      { id: 'category', label: 'LV2 Category List' },
+      { id: 'category', label: 'ENG Category List' },
+      { id: 'parameter', label: 'AUTO Parameter List' },
       { id: 'confirm',  label: 'Confirm Modal (DO IT)' }
     ];
 
@@ -636,7 +680,12 @@
       follow: true,
       propIdx: 0,
       trackIdx: 2,
-      pagerOffset: 0
+      pagerOffset: 0,
+      category: 0,
+      scopeFocus: false,
+      listIndex: 0,
+      autoLane: 0,
+      metro: 1
     };
 
     function isHostDark() {
@@ -668,6 +717,41 @@
       ctx.fillText(str, Math.floor(x), Math.floor(y));
     }
 
+    const JUNO_PAGES = [
+      ['DCO', [['DCO', 'WAVE=ROM Blend|RANGE=8′|PULSE=100%|SAW=0%|SUB=0%|NOISE=0%|WIDTH=50%|PWM=0%']]],
+      ['VCF', [['VCF', 'CUTOFF OFFSET=0 st|RESONANCE=50 ROM|KEY FOLLOW=28%|ENV DEPTH=5.3 oct|LFO DEPTH=0.1 oct|HPF=Strong Cut']]],
+      ['ENV', [['ENV', 'ATTACK=50 ROM|DECAY=50 ROM|SUSTAIN=50%|RELEASE=50 ROM']]],
+      ['LFO', [['LFO', 'RATE=2.98 Hz|DELAY=5 ms|DCO DEPTH=0 st']]],
+      ['VCA / OUTPUT', [['OUTPUT', 'AMP MODE=ENV|VOICE GAIN=100%|LEVEL=100%|PAN=C']]]
+    ];
+    const DX_OPERATOR = [
+      ['TONE', 'FREQ MODE=Ratio|RATIO=0.500×|FIXED HZ=—|OP LEVEL=99|AMP LFO=0%|VEL SENS=0|RATE SCALE=0'],
+      ['EG', 'T1=0 ms|L1=99|T2=21 ms|L2=98|T3=484 ms|L3=88|T4=48 ms|L4=0'],
+      ['SCALING', 'L0=0|BREAKPOINT=C3|LEFT DEPTH=0|RIGHT DEPTH=38|LEFT CURVE=+LIN|RIGHT CURVE=+LIN']
+    ];
+    const DX_PAGES = [
+      ['ALGORITHM', [['ROUTING', 'ALGORITHM=22|FEEDBACK=16%|OP EG TIME=50 ROM']]],
+      ...Array.from({ length: 6 }, (_, i) => ['OP' + (i + 1), DX_OPERATOR]),
+      ['PITCH EG', [['SEGMENTS', 'T1=0 ms|L1=0 st|T2=0 ms|L2=0 st|T3=0 ms|L3=0 st|T4=731 ms|L4=0 st'], ['INITIAL', 'L0=0 st']]],
+      ['LFO', [['MODULATION', 'SHAPE=Sine|RATE=6.17 Hz|DELAY=0 ms|PITCH DEPTH=0 st']]],
+      ['OUTPUT', [['MIX', 'LEVEL=100%|PAN=C']]]
+    ];
+    const AUTO_LANES = ['VCF · Cutoff Offset', 'VCF · Resonance', 'ENV · Attack', 'LFO · Rate',
+      'VCA/Output · Level', 'FX 1 · Drive', 'FX 1 · Mix', 'CC1 · MIDI', 'CC74 · MIDI'];
+    const METRO_MODES = ['OFF', 'REC', 'ON', 'CNT IN', 'ALWAYS'];
+
+    function nativePages(scr) {
+      return scr.id === 'eng_dx7' ? DX_PAGES : JUNO_PAGES;
+    }
+
+    function chooserRows(scr, overlay) {
+      if (overlay === 'parameter') return AUTO_LANES;
+      if (scr.nativeFamily) return nativePages(scr).map(([category]) => category);
+      if (scr.id === 'eng_drum') return ['KIT', '01 KICK', '02 SNARE', '03 CLOSED HAT', '04 OPEN HAT',
+        '05 LOW TOM', '06 MID TOM', '07 HIGH TOM', '08 CLAP'];
+      return ['GEN1', 'DCF1', 'LFO1', 'DCA1'];
+    }
+
     function drawFrame(ctx, scr, opts = {}) {
       const p = getPal();
       const follow = opts.follow !== undefined ? opts.follow : state.follow;
@@ -676,7 +760,11 @@
       const recState = opts.recState !== undefined ? opts.recState : state.recState;
       const masterRecording = opts.masterRecording ?? state.masterRecording;
       const overlay = opts.overlay !== undefined ? opts.overlay : 'none';
-      const pagerVal = Math.max(1, Math.min(scr.pagerMax, scr.pagerCur + (opts.pagerOffset ?? state.pagerOffset)));
+      const categoryIndex = opts.category ?? state.category;
+      const category = scr.nativeFamily ? nativePages(scr)[categoryIndex] : null;
+      const scopeFocus = opts.scopeFocus ?? state.scopeFocus;
+      const pagerMax = category ? category[1].length : scr.pagerMax;
+      const pagerVal = Math.max(1, Math.min(pagerMax, scr.pagerCur + (opts.pagerOffset ?? state.pagerOffset)));
 
       rRect(ctx, 0, 0, 320, 170, p.bg);
 
@@ -749,8 +837,16 @@
           txt(ctx, lbl, rx + 24, 22, act ? p.yellow : p.text, 7, act, 'center');
           rx += 52;
         });
+      } else if (category) {
+        txt(ctx, scr.nativeFamily + ' ' + scr.patch, 6, 22, p.text, 7, true);
+        rRect(ctx, 70, 20, 75, 12, scopeFocus ? p.yellowDim : p.card, true, scopeFocus ? p.yellow : p.border);
+        txt(ctx, category[0], 107, 22, scopeFocus ? p.yellow : p.text, 7, true, 'center');
+        txt(ctx, scr.budget, 156, 22, p.muted, 7, true);
+        const pageLabel = pagerMax > 1 ? category[1][pagerVal - 1][0] : 'PG';
+        rRect(ctx, 236, 20, 80, 12, p.card, true, p.border);
+        txt(ctx, pageLabel + ' ' + pagerVal + '/' + pagerMax, 276, 22, p.text, 7, true, 'center');
       } else {
-        drawSubHeader(ctx, scr, p, pagerVal);
+        drawSubHeader(ctx, scr, p, pagerVal, scopeFocus);
         const propLabel = scr.props[propIdx % scr.props.length];
         rRect(ctx, 214, 20, 44, 12, p.cyanDim, true, p.cyan);
         txt(ctx, `[${propLabel}]`, 236, 22, p.cyan, 7, true, 'center');
@@ -766,8 +862,8 @@
       else if (scr.id === 'seq_drum') drawSeqDrum(ctx, p, playing);
       else if (scr.id === 'seq_303') drawSeq303(ctx, p);
       else if (scr.id === 'pat') drawPat(ctx, p);
-      else if (scr.id === 'auto') drawAuto(ctx, p);
-      else if (scr.id === 'eng_synth') drawEngSynth(ctx, p);
+      else if (scr.id === 'auto') drawAuto(ctx, p, scopeFocus);
+      else if (category) drawEngNative(ctx, p, category, pagerVal, scopeFocus);
       else if (scr.id === 'eng_drum') drawEngDrum(ctx, p);
       else if (scr.id === 'eng_lv2') drawEngLv2(ctx, p);
       else if (scr.id === 'eng_midi') drawEngMidi(ctx, p);
@@ -783,7 +879,7 @@
       let softkeys = scr.softkeys;
       let softTone = 'base';
       if (overlay === 'time') {
-        drawTimeDrawer(ctx, p);
+        drawTimeDrawer(ctx, p, state.metro);
         softkeys = ['4 TAP', '5 MTR', '6 CNT', '7 QNT', '8 MOD'];
         softTone = 'cyan';
       } else if (overlay === 'alt') {
@@ -800,8 +896,9 @@
         softTone = 'yellow';
       } else if (overlay === 'quantize') {
         drawQuantizeModal(ctx, p);
-      } else if (overlay === 'category') {
-        drawEngCategoryList(ctx, p);
+      } else if (overlay === 'category' || overlay === 'parameter') {
+        drawChooser(ctx, p, scr, overlay, state.listIndex);
+        softkeys = ['', '', '', '', ''];
       } else if (overlay === 'clear') {
         drawStepClear(ctx, p);
       } else if (overlay === 'confirm') {
@@ -812,7 +909,7 @@
       rRect(ctx, 0, 154, 320, 16, p.panel);
       rRect(ctx, 0, 154, 320, 1, p.border);
       rRect(ctx, 1, 156, 18, 12, p.card, true, p.border);
-      const pageKeys = !['time', 'clear', 'confirm', 'quantize', 'category'].includes(overlay);
+      const pageKeys = !['time', 'clear', 'confirm', 'quantize', 'category', 'parameter'].includes(overlay);
       txt(ctx, '<3', 10, 158, pageKeys && overlay !== 'alt' && (overlay === 'go' || pagerVal > 1) ? p.peach : p.muted, 8, true, 'center');
 
       const xs = [21, 78, 135, 192, 249];
@@ -827,10 +924,10 @@
       });
 
       rRect(ctx, 306, 156, 13, 12, p.card, true, p.border);
-      txt(ctx, overlay === 'alt' ? '9' : '9>', 312, 158, pageKeys && (overlay === 'go' || overlay === 'alt' || pagerVal < scr.pagerMax) ? p.peach : p.muted, 8, true, 'center');
+      txt(ctx, overlay === 'alt' ? '9' : '9>', 312, 158, pageKeys && (overlay === 'go' || overlay === 'alt' || pagerVal < pagerMax) ? p.peach : p.muted, 8, true, 'center');
     }
 
-    function drawSubHeader(ctx, scr, p, pagerVal) {
+    function drawSubHeader(ctx, scr, p, pagerVal, scopeFocus) {
       if (scr.id === 'seq_piano') {
         rRect(ctx, 4, 20, 32, 12, p.mintDim, true, p.mint);
         txt(ctx, '▶A1', 20, 22, p.mint, 7, true, 'center');
@@ -848,11 +945,11 @@
         txt(ctx, 'CHAIN: ON', 35, 22, p.purple, 7, true, 'center');
         txt(ctx, '▶A1 ED:A2 · 352st TOT', 71, 22, p.muted, 7, false);
       } else if (scr.id === 'auto') {
-        txt(ctx, '[●CUT] ●RES ENV CC74', 5, 22, p.peach, 7, true);
+        const lane = AUTO_LANES[state.autoLane];
+        rRect(ctx, 4, 20, 143, 12, scopeFocus ? p.yellowDim : p.card, true, scopeFocus ? p.yellow : p.border);
+        txt(ctx, lane, 8, 22, scopeFocus ? p.yellow : p.muted, 7, true);
         rRect(ctx, 152, 20, 56, 12, p.yellowDim, true, p.yellow);
         txt(ctx, 'B:52% OVR', 180, 22, p.yellow, 7, true, 'center');
-      } else if (scr.id === 'eng_synth') {
-        txt(ctx, 'P014: JUNO BRASS · 14/32V 42/208O', 6, 22, p.cyan, 7, true);
       } else if (scr.id === 'eng_drum') {
         const scopes = ['KIT', '01:KCK', '02:SNR', '03:CH'];
         let sx = 4;
@@ -1018,8 +1115,8 @@
       });
     }
 
-    function drawAuto(ctx, p) {
-      rRect(ctx, 6, 37, 308, 98, p.card, true, p.border);
+    function drawAuto(ctx, p, scopeFocus) {
+      rRect(ctx, 6, 37, 308, 98, p.card, true, scopeFocus ? p.border : p.yellow);
       // Dashed Base Reference Line at 52%
       for (let dx = 10; dx < 310; dx += 6) {
         rRect(ctx, dx, 84, 3, 1, p.yellow);
@@ -1034,8 +1131,8 @@
         const h = (v / 100) * 86;
         const y = 131 - h;
         const sel = i === 4;
-        rRect(ctx, x, y, 14, h, sel ? p.peach : p.peachDim, true, sel ? p.text : false);
-        rRect(ctx, x, y, 14, 2, sel ? p.cyan : p.peach);
+        rRect(ctx, x, y, 14, h, p.peachDim, true, sel ? (scopeFocus ? p.borderStrong : p.yellow) : false);
+        rRect(ctx, x, y, 14, 2, sel && !scopeFocus ? p.yellow : p.peach);
         if (i === 0) ctx.moveTo(x + 7, y);
         else ctx.lineTo(x + 7, y);
       });
@@ -1058,9 +1155,11 @@
         const col = i % 2, row = Math.floor(i / 2);
         const x = 6 + col * 156, y = 37 + row * 28.5;
         const sel = i === focusIdx;
-        rRect(ctx, x, y, 152, 26, p.card, true, sel ? p.text : p.border);
-        txt(ctx, pr[0], x + 5, y + 4, sel ? p.peach : p.muted, 8, true);
-        txt(ctx, pr[1], x + 146, y + 4, p.text, 8, true, 'right');
+        const enabled = pr[1] !== '—';
+        rRect(ctx, x, y, 152, 26, p.card, true, sel ? p.yellow : p.border);
+        txt(ctx, pr[0], x + 5, y + 4, sel ? p.yellow : p.muted, 8, true);
+        txt(ctx, pr[1], x + 146, y + 4, enabled ? p.text : p.muted, 8, true, 'right');
+        if (!enabled) return;
         rRect(ctx, x + 5, y + 17, 142, 5, p.bg);
         rRect(ctx, x + 5, y + 17, 142 * pr[2], 5, pr[3]);
         if (pr[4] !== undefined) {
@@ -1069,13 +1168,18 @@
       });
     }
 
-    function drawEngSynth(ctx, p) {
-      drawSliderGrid(ctx, p, [
-        ['WAVE', 'SAW+SUB', 0.72, p.cyan],  ['ATTACK', '12 ms', 0.18, p.cyan],
-        ['CUTOFF', '1.42k', 0.64, p.peach, 0.72], ['DECAY', '420ms', 0.55, p.cyan],
-        ['RESO', '34%', 0.34, p.cyan, 0.45], ['MIDI CC', 'CC74', 0.58, p.purple],
-        ['CHORUS', 'MODE II', 0.65, p.mint], ['UNISON', '2x 18%', 0.24, p.cyan]
-      ], 2);
+    function drawEngNative(ctx, p, category, pageNumber, scopeFocus) {
+      const [section, pages] = category;
+      const [, cardText] = pages[pageNumber - 1];
+      const cards = cardText.split('|').map((pair, i) => {
+        const [label, value] = pair.split('=');
+        return [label, value, [0.42, 0.65, 0.8, 0.54][i % 4], p.cyan];
+      });
+      if (section === 'VCF') cards[0][4] = 0.58;
+      drawSliderGrid(ctx, p, cards, scopeFocus ? -1 : 0);
+      if (section === 'ALGORITHM') {
+        txt(ctx, 'CARRIERS  1 · 3 · 4 · 5    FEEDBACK  6', 10, 102, p.text, 8, true);
+      }
     }
 
     function drawEngDrum(ctx, p) {
@@ -1087,16 +1191,21 @@
       ], 1);
     }
 
-    function drawEngCategoryList(ctx, p) {
-      rRect(ctx, 25, 35, 270, 117, p.panel, true, p.mint);
-      rRect(ctx, 27, 37, 266, 12, p.mintDim, true, p.mint);
-      txt(ctx, 'ENG CATEGORY  2/6', 160, 39, p.mint, 8, true, 'center');
-      ['Oscillator', 'Filter', 'Amp', 'LFO', 'Effects', 'Output'].forEach((name, i) => {
-        const y = 50 + 11 * i;
-        if (i === 1) rRect(ctx, 31, y, 258, 11, p.mintDim, true, p.mint);
-        txt(ctx, name, 35, y, i === 1 ? p.mint : p.text, 8);
+    function drawChooser(ctx, p, scr, overlay, selected) {
+      const rows = chooserRows(scr, overlay);
+      const first = Math.max(0, Math.min(selected - 3, rows.length - 7));
+      const title = overlay === 'parameter' ? 'AUTO PARAMETER' : 'ENG CATEGORY';
+      rRect(ctx, 25, 35, 270, 117, p.panel, true, p.yellow);
+      rRect(ctx, 27, 37, 266, 12, p.yellowDim, true, p.yellow);
+      txt(ctx, title, 35, 39, p.yellow, 8, true);
+      txt(ctx, (selected + 1) + '/' + rows.length, 285, 39, p.yellow, 8, true, 'right');
+      rows.slice(first, first + 7).forEach((name, i) => {
+        const y = 50 + 12 * i;
+        const active = first + i === selected;
+        if (active) rRect(ctx, 31, y, 258, 12, p.yellowDim, true, p.yellow);
+        txt(ctx, name, 35, y + 2, active ? p.yellow : p.text, 8);
       });
-      txt(ctx, 'F/X Move   ENTER Select   ESC Cancel', 33, 138, p.muted, 8);
+      txt(ctx, 'F/X Move   ENTER Select   ESC Cancel', 33, 139, p.text, 8);
     }
 
     function drawStepClear(ctx, p) {
@@ -1178,22 +1287,20 @@
         rRect(ctx, x + 4, 49, 28, 4, p.bg);
         rRect(ctx, x + 4, 49, 28 * m[1], 4, m[2]);
       });
-      const rowQ = ['Q','W','E','R','T','Y','U','I','O','P'];
-      const rowA = ['A','S','D','F','G','H','J','K','L'];
-      rowQ.forEach((k, i) => {
+      const rows = [
+        { keys: 'QWERTYUIOP', notes: ['', 'C#3', 'D#3', '', 'F#3', 'G#3', 'A#3', '', 'C#4', 'D#4'], y: 64, h: 39 },
+        { keys: 'ASDFGHJKL', notes: ['C3', 'D3', 'E3', 'F3', 'G3', 'A3', 'B3', 'C4', 'D4'], y: 108, h: 41 }
+      ];
+      rows.forEach(row => row.notes.forEach((note, i) => {
         const x = 6 + i * 31;
-        const on = [2, 6].includes(i), root = i === 5;
-        rRect(ctx, x, 64, 29, 39, on ? p.cyanDim : root ? p.mintDim : p.card, true, on ? p.cyan : root ? p.mint : p.border);
-        txt(ctx, k, x + 14, 69, on ? p.cyan : p.text, 9, true, 'center');
-        txt(ctx, ['D#5','F5','G5','G#5','A#5','C6','D6','D#6','F6','G6'][i], x + 14, 86, p.muted, 7, false, 'center');
-      });
-      rowA.forEach((k, i) => {
-        const x = 6 + i * 31;
-        const on = [0, 4].includes(i), root = i === 0 || i === 7;
-        rRect(ctx, x, 108, 29, 41, on ? p.peachDim : root ? p.mintDim : p.card, true, on ? p.peach : root ? p.mint : p.border);
-        txt(ctx, k, x + 14, 113, on ? p.peach : p.text, 9, true, 'center');
-        txt(ctx, ['C4','D4','D#4','F4','G4','G#4','A#4','C5','D5'][i], x + 14, 130, p.muted, 7, false, 'center');
-      });
+        const root = /^C[34]$/.test(note);
+        const on = row.keys[i] === 'A' || row.keys[i] === 'G';
+        rRect(ctx, x, row.y, 29, row.h, on ? p.cyanDim : root ? p.mintDim : p.card,
+          true, on ? p.cyan : root ? p.mint : p.border);
+        if (!note) return;
+        txt(ctx, note, x + 14, row.y + 6, root ? p.mint : on ? p.cyan : p.text, 10, true, 'center');
+        txt(ctx, row.keys[i], x + 14, row.y + 23, p.muted, 7, false, 'center');
+      }));
     }
 
     function drawTracks(ctx, p) {
@@ -1304,13 +1411,13 @@
     }
 
     // Overlays
-    function drawTimeDrawer(ctx, p) {
+    function drawTimeDrawer(ctx, p, metro) {
       rRect(ctx, 2, 74, 316, 79, p.panel, true, p.cyan);
       txt(ctx, 'TIME & TRANSPORT DRAWER [W]', 8, 78, p.cyan, 8, true);
       txt(ctx, 'ESC Close', 312, 78, p.muted, 8, false, 'right');
       const items = [
         ['BPM', '124.0', true],  ['SNG SWG', '54%', false], ['TRK SWG', 'INH', false],
-        ['METRO', 'REC', false], ['CNT-IN', '1 BAR', false], ['LAUNCH Q', '1 BAR', false]
+        ['METRO', METRO_MODES[metro], false], ['CNT-IN', '1 BAR', false], ['LAUNCH Q', 'BAR', false]
       ];
       items.forEach((it, i) => {
         const col = i % 3, row = Math.floor(i / 3);
@@ -1375,6 +1482,11 @@
       txt(ctx, '↵ OK · DO IT', 226, 119, p.red, 8, true, 'center');
     }
 
+    function openChooser(overlay, index) {
+      state.overlayId = overlay;
+      state.listIndex = index;
+    }
+
     function getActiveScreen() {
       return SCREEN_DEFS.find(s => s.id === state.screenId) || SCREEN_DEFS[0];
     }
@@ -1396,6 +1508,9 @@
           state.screenId = s.id;
           state.pagerOffset = 0;
           state.propIdx = 0;
+          state.category = 0;
+          state.scopeFocus = false;
+          state.overlayId = 'none';
           renderAll();
         });
         sWrap.appendChild(btn);
@@ -1414,7 +1529,15 @@
         }`;
         btn.textContent = o.label;
         btn.addEventListener('click', () => {
-          state.overlayId = o.id;
+          if (o.id === 'category' || o.id === 'parameter') {
+            const target = o.id === 'parameter' ? 'auto' : getActiveScreen().id.startsWith('eng') ? state.screenId : 'eng_synth';
+            if (state.screenId !== target) {
+              state.screenId = target;
+              state.category = 0;
+              state.pagerOffset = 0;
+            }
+            openChooser(o.id, o.id === 'parameter' ? state.autoLane : state.category);
+          } else state.overlayId = o.id;
           renderAll();
         });
         oWrap.appendChild(btn);
@@ -1475,7 +1598,17 @@
 
     function handleBezelKey(k) {
       const scr = getActiveScreen();
-      if (k === '1') {
+      if (state.overlayId === 'time') {
+        if (k !== '5') return;
+        state.metro = (state.metro + 1) % METRO_MODES.length;
+      } else if (['clear', 'confirm', 'quantize', 'parameter', 'category'].includes(state.overlayId)) {
+        return;
+      } else if (k === '4' && scr.id === 'auto') {
+        openChooser('parameter', state.autoLane);
+      } else if (scr.nativeFamily && (k === '3' || k === '9')) {
+        const pages = nativePages(scr)[state.category][1];
+        state.pagerOffset = Math.max(0, Math.min(pages.length - 1, state.pagerOffset + (k === '9' ? 1 : -1)));
+      } else if (k === '1') {
         state.trackIdx = (state.trackIdx + TRACKS.length - 1) % TRACKS.length;
         if (state.screenId.startsWith('seq')) state.screenId = TRACKS[state.trackIdx].seq;
         else if (state.screenId.startsWith('eng')) state.screenId = TRACKS[state.trackIdx].eng;
@@ -1502,6 +1635,11 @@
       } else if (k === '0') {
         state.recState = (state.recState + 1) % 3;
       }
+      if (k === '1' || k === '2') {
+        state.category = 0;
+        state.pagerOffset = 0;
+        state.scopeFocus = false;
+      }
       renderAll();
     }
 
@@ -1514,10 +1652,11 @@
       ctx.imageSmoothingEnabled = false;
       drawFrame(ctx, scr, { overlay: state.overlayId });
 
-      const pagerVal = Math.max(1, Math.min(scr.pagerMax, scr.pagerCur + state.pagerOffset));
+      const maxPages = scr.nativeFamily ? nativePages(scr)[state.category][1].length : scr.pagerMax;
+      const pagerVal = Math.max(1, Math.min(maxPages, scr.pagerCur + state.pagerOffset));
       const recStr = state.recState === 1 ? '●DUB' : state.recState === 2 ? '●TAKE' : 'REC OFF';
       document.getElementById('sim-status-line').textContent =
-        `${scr.trackName} · ${state.playing ? '▶ PLAY' : '■ STOP'} 124.0 BPM · ${scr.pagerBase}${pagerVal}/${scr.pagerMax} · ${recStr}`;
+        `${scr.trackName} · ${state.playing ? '▶ PLAY' : '■ STOP'} 124.0 BPM · ${scr.pagerBase}${pagerVal}/${maxPages} · ${recStr}`;
     }
 
     function renderSpecPanel() {
@@ -1560,12 +1699,15 @@
         const miniCanvas = card.querySelector('canvas');
         const mctx = miniCanvas.getContext('2d');
         mctx.imageSmoothingEnabled = false;
-        drawFrame(mctx, scr, { overlay: 'none', follow: true, propIdx: 0, pagerOffset: 0, recState: 0, playing: true });
+        drawFrame(mctx, scr, { overlay: 'none', follow: true, propIdx: 0, pagerOffset: 0, recState: 0, playing: true, category: 0, scopeFocus: false });
 
         card.addEventListener('click', () => {
           state.screenId = scr.id;
           state.pagerOffset = 0;
           state.propIdx = 0;
+          state.category = 0;
+          state.scopeFocus = false;
+          state.overlayId = 'none';
           renderAll();
           window.scrollTo({ top: 0, behavior: 'smooth' });
         });
@@ -1602,23 +1744,62 @@
     });
     document.getElementById('hw-tab').addEventListener('click', () => {
       const scr = getActiveScreen();
-      if (scr.id.startsWith('seq') || scr.id === 'mixer') state.propIdx = (state.propIdx + 1) % scr.props.length;
+      if (state.overlayId !== 'none') return;
+      if (scr.nativeFamily || scr.id === 'auto' || scr.id === 'eng_drum' || scr.id === 'eng_lv2') state.scopeFocus = !state.scopeFocus;
+      else if (scr.id.startsWith('seq') || scr.id === 'mixer') state.propIdx = (state.propIdx + 1) % scr.props.length;
       else if (scr.id === 'fx_slots') state.screenId = 'fx_macros';
       else if (scr.id === 'fx_macros') state.screenId = 'fx_slots';
       renderAll();
     });
     document.getElementById('hw-enter').addEventListener('click', () => {
-      if (['confirm', 'go', 'quantize', 'clear', 'category'].includes(state.overlayId)) state.overlayId = 'none';
+      const scr = getActiveScreen();
+      if (state.overlayId === 'category' || state.overlayId === 'parameter') {
+        if (state.overlayId === 'parameter') state.autoLane = state.listIndex;
+        else if (state.category !== state.listIndex) {
+          state.category = state.listIndex;
+          state.pagerOffset = 0;
+        }
+        state.overlayId = 'none';
+      } else if (state.overlayId !== 'none') state.overlayId = 'none';
+      else if (state.scopeFocus && (scr.nativeFamily || scr.id === 'eng_drum' || scr.id === 'eng_lv2'))
+        openChooser('category', state.category);
+      else if (state.scopeFocus && scr.id === 'auto') openChooser('parameter', state.autoLane);
       else if (state.screenId === 'tracks') state.screenId = 'seq_piano';
       renderAll();
     });
 
     window.addEventListener('themechange', renderAll);
     window.addEventListener('keydown', event => {
-      if (!event.repeat && event.ctrlKey && event.key.toLowerCase() === 'r') {
+      const key = event.key.toLowerCase();
+      const scr = getActiveScreen();
+      if (event.ctrlKey && key === 'backspace' && scr.id.startsWith('seq') && state.overlayId === 'none') {
+        event.preventDefault();
+        if (!event.repeat) {
+          state.overlayId = 'clear';
+          renderAll();
+        }
+      } else if (event.ctrlKey && key === 'r' && !event.repeat && state.overlayId === 'none') {
         event.preventDefault();
         state.masterRecording = !state.masterRecording;
         renderAll();
+      } else if (!event.ctrlKey && !event.altKey && !event.metaKey && event.target.id === 'main-canvas') {
+        const inChooser = state.overlayId === 'category' || state.overlayId === 'parameter';
+        if (key === 'escape' || key === 'enter' || key === ' ' || (key === 'tab' && !event.shiftKey)) {
+          event.preventDefault();
+          if (!event.repeat) document.getElementById({ escape: 'hw-esc', enter: 'hw-enter', ' ': 'hw-space', tab: 'hw-tab' }[key]).click();
+        } else if (inChooser && (key === 'f' || key === 'x')) {
+          const maxRow = chooserRows(scr, state.overlayId).length - 1;
+          state.listIndex = Math.max(0, Math.min(maxRow, state.listIndex + (key === 'f' ? -1 : 1)));
+          renderAll();
+        } else if (state.overlayId === 'none' && scr.nativeFamily && state.scopeFocus && (key === 'z' || key === 'c')) {
+          const next = Math.max(0, Math.min(nativePages(scr).length - 1, state.category + (key === 'z' ? -1 : 1)));
+          if (next !== state.category) {
+            state.category = next;
+            state.pagerOffset = 0;
+            renderAll();
+          }
+        } else if (key === '3' || key === '9' || (key === '4' && scr.id === 'auto') ||
+                   (key === '5' && state.overlayId === 'time')) handleBezelKey(key);
       }
     });
     renderAll();

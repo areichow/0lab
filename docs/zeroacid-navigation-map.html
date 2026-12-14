@@ -237,9 +237,9 @@
             <div class="p-2.5 rounded-lg border tone-ctrl">
               <div class="flex items-center justify-between font-semibold">
                 <span class="badge-ctrl">CTRL (Yellow) · PROJECT &amp; UNDO</span>
-                <span class="font-mono text-[var(--muted-foreground)]">Chord Only (No Nav)</span>
+                <span class="font-mono text-[var(--muted-foreground)]">Project + SEQ chords</span>
               </div>
-              <p class="text-[var(--muted-foreground)] mt-1">Ctrl+Esc MIDI/Audio Panic, Ctrl+Q Quit, Ctrl+S Save, Ctrl+O Files, Ctrl+N New, Ctrl+C/X/V Clipboard, Ctrl+R Master WAV, Ctrl+Z/Y Undo/Redo (incl. live moves &amp; mutes).</p>
+              <p class="text-[var(--muted-foreground)] mt-1">Ctrl+Esc MIDI/Audio Panic, Ctrl+Q Quit, Ctrl+S Save, Ctrl+O Files, Ctrl+N New, Ctrl+C/X/V Clipboard, Ctrl+R Master WAV, Ctrl+Z/Y Undo/Redo, Ctrl+Backspace SEQ Clear options, Ctrl+3/9 POLY SEQ pitch pages.</p>
             </div>
 
             <div class="p-2.5 rounded-lg border tone-fn">
@@ -313,9 +313,9 @@
         <article class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] p-3.5 flex gap-3">
           <div class="text-2xl font-bold font-mono badge-fn leading-none pt-0.5">5</div>
           <div class="space-y-1 text-xs">
-            <h3 class="font-semibold text-sm">V + plain arrows selects; Ctrl owns Project &amp; Undo</h3>
+            <h3 class="font-semibold text-sm">V + plain arrows selects; Ctrl adds SEQ shortcuts</h3>
             <p class="text-[var(--muted-foreground)]">
-              Tap <span class="font-mono text-[var(--foreground)]">V</span> (Beat) → <span class="font-mono text-[var(--foreground)]">VV</span> (Bar) → <span class="font-mono text-[var(--foreground)]">VVV</span> (Pattern), then plain <span class="font-mono text-[var(--foreground)]">F/Z/X/C</span> adjusts the box. <span class="font-mono text-[var(--foreground)]">Ctrl</span> does zero navigation: strictly Project, Clipboard, WAV, and <span class="font-mono text-[var(--foreground)]">Ctrl+Z/Y</span> (including live moves &amp; mutes).
+              Tap <span class="font-mono text-[var(--foreground)]">V</span> (Beat) → <span class="font-mono text-[var(--foreground)]">VV</span> (Bar) → <span class="font-mono text-[var(--foreground)]">VVV</span> (Pattern), then plain <span class="font-mono text-[var(--foreground)]">F/Z/X/C</span> adjusts the box. Use Ctrl+Backspace for Clear options and Ctrl+3/9 for pitch pages in the unscoped POLY SEQ grid. Plain 3/9 still moves horizontally.
             </p>
           </div>
         </article>
@@ -332,8 +332,19 @@
       </div>
     </section>
 
+    <section id="wp410-keys" class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-3 text-sm">
+      <h2 class="font-semibold">WP 4.10 · Screen shortcuts and focus</h2>
+      <ul class="list-disc pl-5 space-y-2">
+        <li><strong>SEQ.</strong> Backspace clears the focused pitch/lane and step automation/CC according to the remembered toggles. Ctrl+Backspace opens Clear options. Either key opens scoped Clear with an active range. F/X selects the toggle, Z/C changes it, Enter applies, and Esc cancels. GATE uses K/N for ±1/16 note and M/B for ±1/64 note. In the base unscoped POLY SEQ grid, Ctrl+3/9 moves pitch up/down one octave. F/X still moves one row and 3/9 moves bars.</li>
+        <li><strong>ENG.</strong> Tab alternates cards and the category strip. On the strip, Z/C steps categories and Enter opens the list. F/X highlights a row, Enter selects, and Esc returns with the original scope/page/focus. Native 3/9 pages within the category or drum scope. LV2 3/9 still crosses categories. Space retains transport in the chooser. Juno categories are DCO, VCF, ENV, LFO and VCA/Output. DX-7 categories are Algorithm, OP1 through OP6, Pitch EG, LFO and Output.</li>
+        <li><strong>AUTO.</strong> Bare A from ENG opens the active automatable card on the same track and ED pattern. An unavailable target leaves the prior valid lane or an empty selection with feedback. Tab shifts the active highlight between selector and curve. 4 PRM or Enter on the selector browses all eligible engine, FX and MIDI CC lanes. F/X moves, Enter selects, and Esc cancels. In the curve K/N raises/lowers by ten descriptor steps and M/B by one.</li>
+        <li><strong>TIME.</strong> 5 MTR cycles OFF, REC, ON, CNT IN and ALWAYS. CNT IN clicks only during pre-roll; ALWAYS also runs while stopped. 6 CNT sets OFF, 1 BAR or 2 BARS for a stopped DUB or TAKE start. Live notes sound during the count. Capture takes fresh attacks from the boundary. Space stops immediately, including during the count.</li>
+      </ul>
+      <p><a class="underline" href="zeroacid-screen-layouts.html#wp410-eng">320×170 layouts</a> · <a class="underline" href="v2-implementation-plan.md#wp-410--editing-performance-and-native-engine-panels">Canonical implementation and verification</a></p>
+    </section>
+
     <footer class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-[var(--muted-foreground)] px-1 pb-2">
-      <span>ZeroAcid · Cardputer Zero Control Architecture v2 (Zero repository files modified)</span>
+      <span>ZeroAcid · Cardputer Zero Control Architecture v2</span>
       <span class="font-mono">320×170 · 5 Softkeys (4–8) · Shift=Music · Alt=Perf+Snap · W=Time · 0=MPC REC</span>
     </footer>
   </div>
@@ -370,7 +381,7 @@
           { label: 'MONO SEQ', dashed: true, note: '16-step Pitch, Octave, Slide & Accent for any mono synth/MIDI/LV2' },
           { label: 'POLY SEQ', dashed: true, note: 'Polyphonic piano roll, micro-timing & chord durations' }
         ],
-        details: 'Supports decoupled ▶Playing vs ED:Editing (edit ED:A2 silently while ▶A1 loops, then launch when ready). 4:MOD toggles POLY SEQ ↔ MONO SEQ; K/B N M edits [PROP]; 7:FLW toggles Follow; Shift enters music. In SEQ, tap Backspace to clear the focused note/lane and step automation and CC. Tap twice within 250 ms to open the Clear dialog before changing data. F/X selects Notes or Automation & CC, Z/C toggles it, Enter applies and Esc cancels. The toggles are remembered for the session. With a range scope active, Backspace opens the dialog directly. Ctrl+Z undoes a clear.'
+        details: 'Supports decoupled ▶Playing vs ED:Editing (edit ED:A2 silently while ▶A1 loops, then launch when ready). 4:MOD toggles POLY SEQ ↔ MONO SEQ; K/B N M edits [PROP]; 7:FLW toggles Follow; Shift enters music. Backspace immediately clears the step using the remembered options. Ctrl+Backspace opens options. With a range, either opens scoped Clear. Ctrl+Z undoes a clear. K/N changes GATE by ±1/16 note, M/B by ±1/64. Ctrl+3/9 pages pitch up/down in the unscoped base POLY grid.'
       },
       {
         id: 'auto', axis: 'A', keyBadge: 'A', name: 'AUTO', subtitle: 'Parameter & CC Lanes', bootHome: false,
@@ -380,19 +391,20 @@
           { label: 'STEP BARS', dashed: false, note: 'Timed parameter automation' },
           { label: 'POINT LIST', dashed: false, note: 'Sub-step events & CC 0–119' }
         ],
-        details: 'Sits right after SEQ [Q] on the ribbon. 7:FLW toggles Playhead Follow; K/B N M shapes bar levels (±1 / ±10%).'
+        details: 'A from ENG selects the focused automatable card for the same track and ED pattern. 4 PRM or Enter on the selector opens the parameter list. F/X browses, Enter selects, Esc cancels. Tab highlights the active pane. K/N raises/lowers curve values by ten steps, M/B by one. 7 FLW toggles Follow.'
       },
       {
         id: 'cfg', axis: 'A', keyBadge: 'E', name: 'ENG', subtitle: 'Engine, Voice & Routing', bootHome: false,
         pager: '<3 PG 1/3 9>', tabTarget: 'Voice/Group Scope ↔ 2×4 Grid',
         softkeys: ['4 ENG', '5 VCE', '6 LRN', '7 INT', '8 RTE'],
         chain: [
-          { label: 'SYNTH (Osc → Flt → Env)', dashed: true, note: 'AMY Juno / DX7 base sound' },
+          { label: 'AMY JUNO', dashed: true, note: 'DCO → VCF → ENV → LFO → VCA/Output' },
+          { label: 'AMY DX-7', dashed: true, note: 'Algorithm → OP1–OP6 → Pitch EG → LFO → Output' },
           { label: 'DRUM KIT (Bus → Voices)', dashed: true, note: '6W6 / 8W8 / 9W9 / 808' },
           { label: 'LV2 (Bank → Assets)', dashed: true, note: 'Plugin controls + embedded samples' },
           { label: 'EXT MIDI (Port/Ch/CC)', dashed: true, note: 'Out port, sync, PC, 4 CCs' }
         ],
-        details: '1-key jump [E]. Tab reaches top Voice/Port-Group Scope Strip (KIT · 01:KCK... for 72–101 param kits; LV2 port groups) while <3/9> pages across all LV2 categories or within the selected native scope. With the LV2 category focused, Z/C changes category, Enter opens the scrollable list, F/X moves, Enter selects, and Esc cancels. Base F/Z/X/C selects card; K/B N M adjusts; Shift Lock auditions notes live.'
+        details: '1-key jump [E]. Tab reaches top Voice/Port-Group Scope Strip (KIT · 01:KCK... for 72–101 param kits; LV2 port groups) while <3/9> pages across all LV2 categories or within the selected native scope. On the AMY, drum or LV2 strip, Z/C changes category/scope, Enter opens the scrollable list, F/X stages a row, Enter selects and Esc cancels. A on an automatable card opens its AUTO lane. Base F/Z/X/C selects card; K/B N M adjusts; Shift Lock auditions notes live.'
       },
       {
         id: 'fx', axis: 'A', keyBadge: 'R', name: 'FX', subtitle: 'Route & 4-Slot Insert Chain', bootHome: false,
@@ -413,7 +425,7 @@
           { label: 'SCALE / CHROMATIC KEYS', dashed: true, note: 'Scale degrees ascend A–L, then Q–P. Chromatic keeps naturals below sharps and moves the gaps with the root.' },
           { label: '16-PAD DRUM MATRIX', dashed: true, note: 'A..K pads 1–8, Q..I pads 9–16' }
         ],
-        details: 'Press L to enter PLAY. The Shift tiles show the C Chromatic map. 5 ROT moves the root and gaps. Every displayed key matching the root pitch class is marked in mint. Drum PLAY has no octave paging. Esc returns to SEQ. Tap 0 for live overdub.'
+        details: 'Press L to enter PLAY. The Shift tiles show the C Chromatic map. 5 ROT moves the root and gaps. The sounding pitch/octave is the primary label and the letter is secondary. Every displayed key matching the root pitch class is marked in mint. Drum PLAY has no octave paging. Esc returns to SEQ. Tap 0 for live overdub.'
       },
       // Axis B: Global Views + Time Drawer
       {
@@ -450,9 +462,9 @@
         softkeys: ['4 TAP', '5 MTR', '6 CNT', '7 QNT', '8 MODE'],
         chain: [
           { label: 'BPM & SWING', dashed: false, note: 'Tempo + Song/Track swing overrides' },
-          { label: 'METRO / COUNT-IN / LAUNCH Q', dashed: false, note: 'Click · 1–2 Bar Count · IMM / BEAT / BAR' }
+          { label: 'METRO / COUNT-IN / LAUNCH Q', dashed: false, note: 'OFF / REC / ON / CNT IN / ALWAYS · OFF / 1–2 Bar Count · IMM / BEAT / BAR' }
         ],
-        details: '1-key overlay [W] keeps Space 100% instant Play/Stop. Configure Count-In, Metronome, Swing, and IMM/BEAT/BAR mute/launch quantize.'
+        details: 'W opens the clock drawer. With count-in enabled, a stopped DUB or TAKE start counts before playback/capture. Space stops immediately, including during the count. 5 MTR switches monitor click modes and 6 CNT sets pre-roll. Esc restores the underlay and focus.'
       },
       {
         id: 'files', axis: 'B', keyBadge: 'O/U', name: 'FILES & SETUP', subtitle: 'Projects & Device I/O', bootHome: false,
@@ -470,15 +482,15 @@
       [
         { id: '1', base: 'Track −', zone: 'Fixed L', cls: 'tone-cyan', shift: 'Track −', alt_syn: 'Mute Trk 1', alt_drm: 'Mute Trk 1', go: 'Trk 1…', go_global: 'Trk 1…', scope: 'Beat 1' },
         { id: '2', base: 'Track +', zone: 'Fixed L', cls: 'tone-cyan', shift: 'Track +', alt_syn: 'Mute Trk 2', alt_drm: 'Mute Trk 2', go: 'Trk 2…', go_global: 'Trk 2…', scope: 'Beat 2' },
-        { id: '3', base: '◀ Page/Bar', zone: 'Corner L', cls: 'tone-fn', shift: '◀ Bar', alt_syn: 'Mute Trk 3', alt_drm: 'Mute Trk 3', go: 'Global 4–8', go_global: 'Ribbon 4–8', scope: '◀ Bar' },
+        { id: '3', base: '◀ Page/Bar · Ctrl: Pitch ↑', zone: 'Corner L', cls: 'tone-fn', shift: '◀ Bar', alt_syn: 'Mute Trk 3', alt_drm: 'Mute Trk 3', go: 'Global 4–8', go_global: 'Ribbon 4–8', scope: '◀ Bar' },
         { id: '4', base: 'Softkey 1', zone: 'Softkey', cls: '', shift: '4:SCALE', alt_syn: 'Mute Trk 4', alt_drm: 'Mute Trk 4', go: '4:PAT [P]', go_global: '4:TRKS [T]', scope: '4:QUANT' },
         { id: '5', base: 'Softkey 2', zone: 'Softkey', cls: '', shift: '5:ROOT', alt_syn: 'Mute Trk 5', alt_drm: 'Mute Trk 5', go: '5:SEQ [Q]', go_global: '5:MIXR [I]', scope: '5:COPY' },
         { id: '6', base: 'Softkey 3', zone: 'Softkey', cls: '', shift: '6:CHORD', alt_syn: 'Mute Trk 6', alt_drm: 'Mute Trk 6', go: '6:AUTO [A]', go_global: '6:SONG [S]', scope: '6:DUP' },
         { id: '7', base: 'Softkey 4', zone: 'Softkey', cls: '', shift: '7:STEP+', alt_syn: 'Mute Trk 7', alt_drm: 'Mute Trk 7', go: '7:ENG [E]', go_global: '7:TIME [W]', scope: '7:ROTATE' },
         { id: '8', base: 'Softkey 5', zone: 'Softkey', cls: '', shift: '8:VEL', alt_syn: 'Mute Trk 8', alt_drm: 'Mute Trk 8', go: '8:FX [R]', go_global: '8:FILE [O]', scope: '8:CLEAR' },
-        { id: '9', base: 'Page/Bar ▶', zone: 'Corner R', cls: 'tone-fn', shift: 'Bar ▶', alt_syn: 'Unmute All', alt_drm: 'Unmute All', go: 'Global 4–8', go_global: 'Ribbon 4–8', scope: 'Bar ▶' },
+        { id: '9', base: 'Page/Bar ▶ · Ctrl: Pitch ↓', zone: 'Corner R', cls: 'tone-fn', shift: 'Bar ▶', alt_syn: 'Unmute All', alt_drm: 'Unmute All', go: 'Global 4–8', go_global: 'Ribbon 4–8', scope: 'Bar ▶' },
         { id: '0', base: 'REC (●DUB/TAKE)', zone: 'Fixed R', cls: 'tone-rec', shift: '●DUB/TAKE', alt_syn: 'REC ●DUB', alt_drm: 'REC ●DUB', go: 'Trk 0…', go_global: 'Trk 0…', scope: '●DUB' },
-        { id: '⌫', base: 'SEQ Delete Step / Double-tap Options', zone: 'Right Edge', cls: '', shift: 'Clear Step', alt_syn: '↺ Snap-Back', alt_drm: '↺ Snap-Back', go: 'Backspace', go_global: 'Backspace', scope: 'Clear Scope' }
+        { id: '⌫', base: 'SEQ Delete Step · Ctrl+⌫ Options', zone: 'Right Edge', cls: '', shift: 'Clear Step', alt_syn: '↺ Snap-Back', alt_drm: '↺ Snap-Back', go: 'Backspace', go_global: 'Backspace', scope: 'Clear Scope' }
       ],
       [
         { id: 'SYM', base: 'Text Sym', zone: 'Mod Col', cls: '', shift: '—', alt_syn: '—', alt_drm: '—', go: '—', go_global: '—', scope: '—' },
@@ -495,7 +507,7 @@
       ],
       [
         { id: 'SHF', base: 'KEYB (Music)', zone: 'Mod Col', cls: 'tone-shift', shift: 'LOCKED ON', alt_syn: 'Solo Mute', alt_drm: 'Solo Lane', go: '—', go_global: '—', scope: '—' },
-        { id: 'A', base: 'Go AUTO', zone: 'Place [A]', cls: 'tone-cyan', shift: 'C / Pad 1', alt_syn: 'M1 Cutoff ▼', alt_drm: 'Mute Pad 1', go: 'AUTO', go_global: 'AUTO', scope: 'Select All' },
+        { id: 'A', base: 'Go AUTO · ENG Card Lane', zone: 'Place [A]', cls: 'tone-cyan', shift: 'C / Pad 1', alt_syn: 'M1 Cutoff ▼', alt_drm: 'Mute Pad 1', go: 'AUTO', go_global: 'AUTO', scope: 'Select All' },
         { id: 'S', base: 'Go SONG', zone: 'Place [S]', cls: 'tone-cyan', shift: 'D / Pad 2', alt_syn: 'M2 Reso ▼', alt_drm: 'Mute Pad 2', go: 'SONG', go_global: 'SONG', scope: '—' },
         { id: 'D', base: 'Duplicate', zone: 'Edit Verb', cls: '', shift: 'E / Pad 3', alt_syn: 'M3 Env ▼', alt_drm: 'Mute Pad 3', go: '—', go_global: '—', scope: 'Dup Scope' },
         { id: 'F', base: '▲ Cursor Up', zone: 'Left D-Pad', cls: 'tone-cyan', shift: 'F / Pad 4 ✓', alt_syn: 'M4 Decay ▼', alt_drm: 'Mute Pad 4', go: '—', go_global: '—', scope: 'Box ▲' },
