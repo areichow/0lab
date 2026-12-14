@@ -54,7 +54,12 @@ void TrackTransport::clear(const TrackProject& p, int t, Source source) {
             gate = {};
         }
     }
-    if (source == Midi) { gates.pedal = false; gates.sustained.reset(); gates.midi_down.reset(); }
+    if (source == Midi) {
+        gates.pedal = false;
+        gates.sustained.reset();
+        gates.midi_down.reset();
+        if (take_slot_ == t) pre_take_midi_.fill(0);
+    }
     if (source == Sequence) {
         if (gates.sequence_pedal) send_(context_, LAB_CC, t, 64, 0);
         gates.sequence_pedal = false;
@@ -113,7 +118,6 @@ void TrackTransport::live(const TrackProject& p, int t, Source source, int pitch
     }
     capture(p, t, source, pitch, velocity, owned_key ? key_slot : -1);
     if (owned_key && !velocity) keyboard_[key_slot] = {};
-    if (velocity && preroll_end_) return;
     if (!monitor) return;
     if (p.parts[t].engine.type == TrackType::Drums) {
         drum_hit(p, t, source, pitch, velocity, mirror_drums);
@@ -174,7 +178,27 @@ void TrackTransport::enter(const TrackProject& p, int t, PatternId id, uint64_t 
     }
 }
 
-bool TrackTransport::start(const TrackProject& p, const LabProject& settings, int section) {
+std::optional<uint64_t> TrackTransport::count_end() const {
+    if (preroll() && (!take_preroll_ || taking())) return preroll_end_;
+    if (playing_ && taking() && take_armed_ && take_count_in_) return take_not_before_;
+    return {};
+}
+
+bool TrackTransport::count_click(uint64_t tick) const {
+    const auto end = count_end();
+    const auto start = preroll() ? section_origin_ : take_count_start_;
+    return end && tick >= start && tick < *end;
+}
+
+int TrackTransport::count_beats() const {
+    const auto end = count_end();
+    if (!end) return 0;
+    const auto start = preroll() ? section_origin_ : take_count_start_;
+    return int(std::ceil(std::max(0.0, *end - std::max(now_, double(start))) / PHRASE_BEAT));
+}
+
+bool TrackTransport::start(const TrackProject& p, const LabProject& settings, int section,
+                           unsigned dub_count, std::optional<unsigned> take_count) {
     if (playing_ || (p.song && (section < 0 || section >= int(p.sections.size())))) return false;
     section_origin_ = 0;
     section_ = p.song ? section : -1;
@@ -193,10 +217,15 @@ bool TrackTransport::start(const TrackProject& p, const LabProject& settings, in
         cursors_[t].chain = -1;
         cursors_[t].swing_pair = UINT64_MAX;
     }
-    if (counting_in()) {
-        take_not_before_ += section_origin_;
-        preroll_end_ = take_not_before_;
-    } else assign(p, true);
+    take_preroll_ = taking();
+    const auto count = take_preroll_ ? take_count.value_or(take_not_before_) : dub_count;
+    if (take_preroll_) {
+        take_count_in_ = count != 0;
+        take_count_start_ = section_origin_;
+        take_not_before_ = section_origin_ + count;
+    }
+    if (count) preroll_end_ = section_origin_ + count;
+    else assign(p, true);
     return true;
 }
 
@@ -392,8 +421,9 @@ bool TrackTransport::advance(TrackProject& p, const LabProject& settings, double
     if (!playing_) return false;
     now_ = ticks;
     if (preroll_end_) {
-        if (taking() && ticks < *preroll_end_) return false;
-        section_origin_ = taking() ? *preroll_end_ : uint64_t(ticks);
+        const bool cancelled = take_preroll_ && !taking();
+        if (!cancelled && ticks < *preroll_end_) return false;
+        section_origin_ = cancelled ? uint64_t(ticks) : *preroll_end_;
         preroll_end_.reset();
         assign(p, true);
     }
@@ -473,6 +503,7 @@ bool TrackTransport::arm(const TrackProject& p, int slot, PatternId id, unsigned
     take_points_.clear();
     take_points_.reserve(track_points_max);
     take_held_ = {};
+    pre_take_midi_.fill(0);
     for (auto& gate : keyboard_) gate.take_note = -1;
     take_quantized_ = pattern->quantized;
     take_slot_ = slot;
@@ -483,8 +514,8 @@ bool TrackTransport::arm(const TrackProject& p, int slot, PatternId id, unsigned
     take_length_ = pattern->duration();
     take_count_in_ = count_in_ticks != 0;
     // A count-in starts at the next beat if the transport is already running.
-    const auto at = playing_ ? (uint64_t(now_) / PHRASE_BEAT + 1) * PHRASE_BEAT : 0;
-    take_not_before_ = (take_count_in_ ? at : playing_ ? uint64_t(now_) : 0) + count_in_ticks;
+    take_count_start_ = playing_ ? (uint64_t(now_) / PHRASE_BEAT + 1) * PHRASE_BEAT : 0;
+    take_not_before_ = (take_count_in_ ? take_count_start_ : playing_ ? uint64_t(now_) : 0) + count_in_ticks;
     return true;
 }
 uint32_t TrackTransport::take_tick(bool endpoint) const {
@@ -515,7 +546,13 @@ void TrackTransport::record_cc(int slot, int cc, int value) {
 }
 
 void TrackTransport::capture(const TrackProject& p, int slot, Source source, int pitch, int velocity, int key_slot) {
-    if (take_slot_ != slot || take_armed_ || !playing_ || source == Sequence) return;
+    if (take_slot_ != slot || source == Sequence) return;
+    if (source == Midi) {
+        auto& prior = pre_take_midi_[pitch];
+        if (!velocity && prior) { --prior; return; }
+        if (velocity && take_armed_ && prior < UINT16_MAX) ++prior;
+    }
+    if (take_armed_ || !playing_) return;
     auto& open = take_held_[source - 1][pitch];
     if (!velocity) {
         const int index = key_slot >= 0 ? keyboard_[key_slot].take_note : open.first;

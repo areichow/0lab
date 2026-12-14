@@ -11,7 +11,7 @@
 
 namespace model {
 
-enum class MetronomeMode { Off, Record, On };
+enum class MetronomeMode { Off, Record, On, CountIn, Always };
 
 struct TrackOverrides {
     uint64_t origin = UINT64_MAX;
@@ -176,7 +176,8 @@ public:
     void panic();
     bool render(int16_t*, size_t, unsigned channels = 1, int16_t* recording = nullptr);
     MetronomeMode metronome() const { return metronome_; }
-    void set_metronome(MetronomeMode mode) { metronome_ = mode; }
+    void set_metronome(MetronomeMode mode);
+    void set_count_in(unsigned bars) { count_in_ticks_ = bars * LAB_BAR; }
     void set_dub(bool enabled) { dub_ = enabled; last_engine_write_.reset(); }
     void set_dub_length(unsigned ticks) { dub_length_ = ticks; }
     bool recording_control(int slot, int index) const;
@@ -233,15 +234,20 @@ public:
 private:
     std::array<instrument::TrackFxRack, LAB_TRACKS> fx_racks_;
     void mix_metronome();
+    void restart_monitor_clock();
     MetronomeMode metronome_ = MetronomeMode::Off;
     bool dub_ = false;
     unsigned dub_length_ = LAB_STEP;
+    std::optional<unsigned> count_in_ticks_;
     bool dubbing(int slot) const;
     void record_dub_note(int slot, int pitch, int velocity);
     struct DubNote { int slot; PatternId pattern; TrackNote note; };
     std::array<DubNote, 256> dub_notes_{};
     unsigned dub_note_count_ = 0;
     unsigned click_left_ = 0, click_period_ = 0;
+    double monitor_beat_frame_ = 0;
+    uint64_t monitor_beat_ = 0;
+    uint64_t transport_lead_in_ = 0;
     unsigned engine_control_count(int) const;
     bool audio_track(int) const;
     void apply_fx_parameters(int);

@@ -405,9 +405,11 @@ static void metronome_pcm() {
         assert(session.prepare() && session.install_tracks(settings, std::move(project)));
         session.set_metronome(mode);
         session.set_dub(dub);
-        if (count_in_bars) assert(session.track_transport.arm(*session.tracks, 0,
+        session.set_count_in(std::max(0, count_in_bars));
+        if (count_in_bars > 0 && !dub) assert(session.track_transport.arm(*session.tracks, 0,
             session.tracks->parts[0].selected, count_in_bars * LAB_BAR));
-        assert(session.start_entry(0));
+        if (count_in_bars >= 0) assert(session.start_entry(0));
+        assert(session.track_transport.count_beats() == std::max(0, count_in_bars) * 4);
         std::vector<int16_t> pcm(2 * (44100 * 5));
         auto master = pcm;
         session.render(pcm.data(), pcm.size() / 2, 2, master.data());
@@ -420,6 +422,13 @@ static void metronome_pcm() {
     const auto on = render(MetronomeMode::On, false, 0);
     assert(render(MetronomeMode::Record, true, 0) == on);
     assert(render(MetronomeMode::Record, false, 2) == on);
+    assert(render(MetronomeMode::Always, false, -1) == on);
+    assert(render(MetronomeMode::Always, false, 0) == on);
+    assert(render(MetronomeMode::CountIn, false, 0) == off);
+    const auto count = render(MetronomeMode::CountIn, true, 1);
+    const auto boundary = count.begin() + 2 * 4 * 22050;
+    assert(std::equal(count.begin(), boundary, on.begin()));
+    assert(std::all_of(boundary, count.end(), [](auto sample) { return sample == 0; }));
     for (size_t beat = 0; beat < 10; ++beat) {
         const size_t frame = beat * 22050;
         assert(std::abs(on[2 * frame]) > 5000);

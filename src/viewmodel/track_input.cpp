@@ -284,7 +284,11 @@ void TrackViewModel::property(int key) {
 
 void TrackViewModel::adjust_time(int field, int delta) {
     const int direction = delta > 0 ? 1 : -1;
-    if (field == 4) { count_in_bars_ = (count_in_bars_ + direction + 3) % 3; return; }
+    if (field == 4) {
+        count_in_bars_ = (count_in_bars_ + direction + 3) % 3;
+        app_.with_polyphonic([this](auto& s) { s.set_count_in(count_in_bars_); });
+        return;
+    }
     if (field == 5) {
         launch_quantize_ = static_cast<LaunchQuantize>((int(launch_quantize_) + direction + 3) % 3);
         if (launch_quantize_ != LaunchQuantize::Imm) last_quantized_ = launch_quantize_;
@@ -293,7 +297,7 @@ void TrackViewModel::adjust_time(int field, int delta) {
     app_.with_polyphonic([&](auto& s) {
         auto& settings = s.seq.project;
         if (field == 3) {
-            s.set_metronome(static_cast<MetronomeMode>((int(s.metronome()) + direction + 3) % 3));
+            s.set_metronome(static_cast<MetronomeMode>((int(s.metronome()) + direction + 5) % 5));
             return;
         }
         if (field == 0) {
@@ -706,8 +710,14 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
             }
             if (key == 'r') {
                 if (app_.recording_active()) app_.stop_recording();
-                else if (!(app_.is_playing() ? app_.start_recording() : app_.capture_song()))
-                    status_ = "Start transport or select Song mode before WAV recording";
+                else {
+                    bool stopped_monitor = false;
+                    app_.inspect_polyphonic([&](const auto& s) {
+                        stopped_monitor = !s.tracks->song && s.metronome() == MetronomeMode::Always;
+                    });
+                    if (!(app_.is_playing() || stopped_monitor ? app_.start_recording() : app_.capture_song()))
+                        status_ = "Start transport or select Song mode before WAV recording";
+                }
             }
             break;
         case InputAction::System:

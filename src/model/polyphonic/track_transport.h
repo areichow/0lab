@@ -26,7 +26,8 @@ public:
     };
     using Send = void (*)(void*, LabSound, int, int, int);
     TrackTransport(void* context, Send send) : context_(context), send_(send) {}
-    bool start(const TrackProject&, const LabProject&, int section);
+    bool start(const TrackProject&, const LabProject&, int section,
+               unsigned dub_count = 0, std::optional<unsigned> take_count = {});
     bool start_at(const TrackProject&, const LabProject&, int slot, PatternId, int step);
     bool advance(TrackProject&, const LabProject&, double ticks);
     void stop(const TrackProject&, bool cancel_take = true);
@@ -58,7 +59,11 @@ public:
     bool commit_take(TrackProject&);
     void cancel_take();
     bool taking() const { return take_slot_ >= 0; }
-    bool counting_in() const { return taking() && take_armed_ && take_count_in_; }
+    bool preroll() const { return preroll_end_.has_value(); }
+    std::optional<uint64_t> count_end() const;
+    bool counting_in() const { return count_end().has_value(); }
+    bool count_click(uint64_t tick) const;
+    int count_beats() const;
     const std::vector<TrackNote>* captured_notes(int slot, PatternId id) const {
         return id == take_pattern_ && ((take_slot_ == slot && !take_armed_) || (pending_take() && slot == finished_slot_))
             ? &take_ : nullptr;
@@ -72,7 +77,7 @@ public:
         const int mono = gates_[slot].mono;
         return key.track == slot && (mono == -1 || mono == key.pitch);
     }
-    int section() const { return section_; }
+    int section() const { return preroll() ? -1 : section_; }
     uint64_t section_start() const { return section_origin_; }
     double position() const { return now_; }
     const Cursor& cursor(int slot) const { return cursors_[slot]; }
@@ -114,11 +119,12 @@ private:
     int section_ = -1, section_repeat_ = 0;
     bool playing_ = false;
     std::optional<uint64_t> preroll_end_;
+    bool take_preroll_ = false;
     int take_slot_ = -1, finished_slot_ = -1;
     PatternId take_pattern_ = 0;
     bool take_armed_ = false, take_ready_ = false, take_full_ = false;
     bool take_count_in_ = false;
-    uint64_t take_origin_ = 0, take_not_before_ = 0;
+    uint64_t take_origin_ = 0, take_not_before_ = 0, take_count_start_ = 0;
     uint32_t take_length_ = 0;
     int take_swing_ = 50;
     bool take_quantized_ = false;
@@ -129,5 +135,6 @@ private:
     struct CaptureGate { int first = -1, last = -1; };
     std::array<std::array<CaptureGate, 128>, 2> take_held_{};
     std::array<int, track_notes_max> take_next_{};
+    std::array<uint16_t, 128> pre_take_midi_{};
 };
 }

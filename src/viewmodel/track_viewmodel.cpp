@@ -1218,6 +1218,7 @@ TrackView TrackViewModel::snapshot() {
         v.song = p.song;
         v.dirty = s.history.dirty() || s.sample_pending();
         v.taking = s.track_transport.taking() || s.track_transport.pending_take();
+        v.count_beats = s.track_transport.count_beats();
         v.bpm = settings.bpm;
         v.type = part.engine.type;
         v.mode = v.type == TrackType::Drums ? SeqViewMode::Drum :
@@ -1268,7 +1269,7 @@ TrackView TrackViewModel::snapshot() {
         if (v.time_drawer) {
             const auto launch = launch_quantize_ == LaunchQuantize::Imm ? "IMM" :
                 launch_quantize_ == LaunchQuantize::Beat ? "1 BEAT" : "1 BAR";
-            constexpr const char* metro[]{"OFF", "REC", "ON"};
+            constexpr const char* metro[]{"OFF", "REC", "ON", "CNT IN", "ALWAYS"};
             constexpr const char* count[]{"OFF", "1 BAR", "2 BARS"};
             v.time_focus = time_field_;
             v.time_mode_blocked = time_mode_blocked_ && (v.taking || v.playing);

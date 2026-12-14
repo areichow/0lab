@@ -129,7 +129,7 @@ def exercise(trial, dark):
         with wave.open(str(next(trial.wavs.glob("*.wav"))), "rb") as wav:
             assert wav.getnframes() > 44100
             assert not any(wav.readframes(wav.getnframes()))
-        keys("5", "space", "escape")
+        keys("5", "5", "5", "space", "escape")
         assert sound_window() == 0
 
         if dark:
@@ -147,7 +147,7 @@ def exercise(trial, dark):
             notes = [tuple(map(int, row.split()[1:])) for row in take.splitlines() if row.startswith("note ")]
             assert len(notes) == 1 and notes[0][2:] == (50, 95), notes
             assert 0 <= notes[0][0] < 48000 and notes[0][1] > 0, notes
-            keys("w", "5", "5", "w")  # REC -> ON -> OFF.
+            keys("w", "5", "5", "5", "5", "w")  # REC through the remaining modes to OFF.
 
         keys("space", "alt+return", "alt+q", "alt+2")
         altered = save()

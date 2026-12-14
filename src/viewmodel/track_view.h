@@ -137,7 +137,7 @@ struct TrackView {
         int focus = -1;
     } macros;
     TrackModalView modal;
-    int track_count = 0, pattern_count = 0, time_focus = 0;
+    int track_count = 0, pattern_count = 0, time_focus = 0, count_beats = 0;
     std::array<bool, LAB_TRACKS> muted{}, soloed{};
     std::array<std::string, 6> time_fields;
     model::LaunchQuantize launch_quantize = model::LaunchQuantize::Bar;

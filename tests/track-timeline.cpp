@@ -151,12 +151,25 @@ int main(int argc, char** argv) {
                     assert(transport.cursor(0).step == -1);
                     assert(played.empty());
                 }
-                transport.live(project, 0, TrackTransport::Keyboard, 60, 90);
-                transport.live(project, 0, TrackTransport::Keyboard, 60, 0);
+                played.clear();
+                transport.live(project, 0, TrackTransport::Keyboard, 60, 90, true, true, 0);
+                transport.live(project, 0, TrackTransport::Midi, 67, 90);
+                assert(std::count_if(played.begin(), played.end(), [](const Hit& hit) {
+                    return std::get<0>(hit) == LAB_ATTACK;
+                }) == 2);
+                assert(!transport.captured_notes(0, pattern.id));
             }
             transport.advance(project, timing, first_tick);
             assert(!transport.counting_in() && transport.cursor(0).origin == first_tick);
-            if (!running) assert(played.empty());
+            if (!running && !bars) assert(played.empty());
+            if (bars) {
+                played.clear();
+                transport.live(project, 0, TrackTransport::Keyboard, 60, 0, true, true, 0);
+                transport.live(project, 0, TrackTransport::Midi, 67, 0);
+                assert(std::count_if(played.begin(), played.end(), [](const Hit& hit) {
+                    return std::get<0>(hit) == LAB_RELEASE;
+                }) == 2);
+            }
             transport.live(project, 0, TrackTransport::Keyboard, 64, 100);
             const auto* preview = transport.captured_notes(0, pattern.id);
             assert(preview && preview->size() == 1 && preview->front().pitch == 64);

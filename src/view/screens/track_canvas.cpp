@@ -129,12 +129,15 @@ void header(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
         constexpr std::string_view scopes[]{"", "V:BEAT", "V:BAR", "V:PAT"};
         c.badge(136, 3, 46, scopes[int(v.scope)], p.peachDim, p.peach);
     } else if (v.engine.valid && !v.engine.notice.empty()) {
-        c.label(136, 4, v.taking || v.overdub ? 48 : 86, v.engine.notice, p.peach);
+        c.label(136, 4, v.taking || v.overdub || v.count_beats ? 48 : 86, v.engine.notice, p.peach);
     } else if (ribbon < 0) {
         c.box(136, 3, 44, 12, p.card, p.border);
         c.label(137, 4, 42, "GLOBAL", p.mint, GfxFont::kDinaCompact, Align::Center);
     }
-    if (v.taking || v.overdub) {
+    if (v.count_beats) {
+        const std::string mode = v.taking ? "TAKE " : v.overdub ? "DUB " : "CNT ";
+        c.badge(186, 3, 36, mode + std::to_string(v.count_beats), p.redDim, p.red);
+    } else if (v.taking || v.overdub) {
         const auto ink = v.taking ? IGfxColor::White() : p.red;
         c.box(186, 3, 36, 12, v.taking ? p.red : p.redDim, p.red);
         c.gfx.fillRect(191, 7, 4, 4, ink);
