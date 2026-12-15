@@ -190,7 +190,7 @@
 
     <section id="wp410-eng" class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-3 text-sm">
       <h2 class="font-semibold">WP 4.10 · AMY Juno and DX-7 ENG panels</h2>
-      <p>Row 2 contains the ROM family/patch, the current category and section, the neighboring categories and the engine-wide page number. The voice/oscillator budget appears in the top status row when that space is available. Each page uses the common 2-column × 4-row card layout, in row order. Cards show stored Base and the effective marker where applicable. Empty cells do not take focus.</p>
+      <p>Row 2 contains the ROM family/patch, the current category and section, the neighboring categories and the engine-wide page number. The voice/oscillator budget appears in the top status row when that space is available. Each page uses the common 2-column × 4-row card layout, in row order. Cards show stored Base and the effective marker where applicable. Empty cells do not take focus. Tab moves the focus outline between the pane and its control. The outline uses a darker shade of the page accent, with the ENG chooser green as the fallback.</p>
       <ul class="list-disc pl-5 space-y-2">
         <li><strong>Juno.</strong> DCO, VCF, ENV, LFO and VCA/Output each occupy one page. The DCO shows the wave choice, range, pulse/saw/sub/noise levels and pulse-width controls. Chorus is in the Route/FX rack.</li>
         <li><strong>DX-7.</strong> Algorithm shows routing number, feedback, the global operator time trim and a read-only carrier/feedback summary. Each OP1–OP6 category has Tone, EG and Scaling pages. Pitch EG has two pages. LFO and Output have one page each. Tone leaves the inactive Ratio or Fixed Hz card visible and subdued.</li>
@@ -709,6 +709,11 @@
       }
     }
 
+    function focusOutline(accent) {
+      return '#' + [1, 3, 5].map(i => Math.floor(parseInt(accent.slice(i, i + 2), 16) * 3 / 4)
+        .toString(16).padStart(2, '0')).join('');
+    }
+
     function txt(ctx, str, x, y, color, size = 8, bold = false, align = 'left') {
       ctx.fillStyle = color;
       ctx.font = `${bold ? 'bold ' : ''}${size}px ui-monospace, SFMono-Regular, Menlo, monospace`;
@@ -866,8 +871,10 @@
           : chapter ? name + ' ' + (chapter === 'SEGMENTS' ? 'SEG' : chapter) : name;
         if (!drum && overlay === 'none') txt(ctx, scr.budget, 136, 4, p.muted, 7, true);
         txt(ctx, drum ? '8W8' : scr.nativeFamily + ' ' + scr.patch, 4, 22, p.text, 7, true);
-        rRect(ctx, 121, 20, 82, 12, scopeFocus ? p.yellowDim : p.card, true, scopeFocus ? p.yellow : p.border);
-        txt(ctx, scope, 162, 22, scopeFocus ? p.yellow : p.text, 7, true, 'center');
+        const accent = drum ? p.peach : p.cyan;
+        rRect(ctx, 121, 20, 82, 12, scopeFocus ? (drum ? p.peachDim : p.cyanDim) : p.card,
+          true, scopeFocus ? focusOutline(accent) : p.borderStrong);
+        txt(ctx, scope, 162, 22, scopeFocus ? p.text : p.borderStrong, 7, true, 'center');
         if (categoryIndex > 0) txt(ctx, '< ' + short(names[categoryIndex - 1]), 68, 22, p.muted, 7);
         if (categoryIndex + 1 < names.length) txt(ctx, short(names[categoryIndex + 1]) + ' >', 205, 22, p.muted, 7);
         rRect(ctx, 260, 20, 56, 12, p.card, true, p.border);
@@ -888,11 +895,11 @@
       if (scr.id === 'seq_piano') drawSeqPiano(ctx, p, playing);
       else if (scr.id === 'seq_drum') drawSeqDrum(ctx, p, playing);
       else if (scr.id === 'seq_303') drawSeq303(ctx, p);
-      else if (scr.id === 'pat') drawPat(ctx, p);
+      else if (scr.id === 'pat') drawPat(ctx, p, scopeFocus);
       else if (scr.id === 'auto') drawAuto(ctx, p, scopeFocus);
       else if (category) drawEngNative(ctx, p, category, localPage + 1, scopeFocus);
       else if (scr.id === 'eng_drum') drawEngDrum(ctx, p, categoryIndex, localPage, scopeFocus);
-      else if (scr.id === 'eng_lv2') drawEngLv2(ctx, p);
+      else if (scr.id === 'eng_lv2') drawEngLv2(ctx, p, scopeFocus);
       else if (scr.id === 'eng_midi') drawEngMidi(ctx, p);
       else if (scr.id === 'fx_slots') drawFxSlots(ctx, p);
       else if (scr.id === 'fx_macros') drawFxMacros(ctx, p);
@@ -973,15 +980,16 @@
         txt(ctx, '▶A1 ED:A2 · 352st TOT', 71, 22, p.muted, 7, false);
       } else if (scr.id === 'auto') {
         const lane = AUTO_LANES[state.autoLane];
-        rRect(ctx, 4, 20, 143, 12, scopeFocus ? p.yellowDim : p.card, true, scopeFocus ? p.yellow : p.border);
-        txt(ctx, lane, 8, 22, scopeFocus ? p.yellow : p.muted, 7, true);
+        rRect(ctx, 4, 20, 143, 12, p.card, true, scopeFocus ? focusOutline(p.peach) : p.border);
+        txt(ctx, lane, 8, 22, scopeFocus ? p.text : p.muted, 7, true);
         rRect(ctx, 152, 20, 56, 12, p.yellowDim, true, p.yellow);
         txt(ctx, 'B:52% OVR', 180, 22, p.yellow, 7, true, 'center');
       } else if (scr.id === 'eng_lv2') {
         const group = ['GEN1', 'GEN1', 'GEN1', 'DCF1', 'LFO1', 'DCA1'][pagerVal - 1];
         txt(ctx, 'samplv1.lv2', 6, 22, p.text, 7, true);
-        rRect(ctx, 122, 20, 134, 12, p.card, true, p.border);
-        txt(ctx, '[OK] ' + group, 126, 22, p.text, 7, true);
+        rRect(ctx, 122, 20, 134, 12, scopeFocus ? p.mintDim : p.card,
+          true, scopeFocus ? focusOutline(p.cyan) : p.border);
+        txt(ctx, '[OK] ' + group, 126, 22, scopeFocus ? p.mint : p.text, 7, true);
       } else if (scr.id === 'eng_midi') {
         txt(ctx, 'CH345:0→CH04 · IN:CH04 · THRU:OFF', 6, 22, p.purple, 7, true);
       } else if (scr.id === 'fx_slots') {
@@ -1107,7 +1115,9 @@
       });
     }
 
-    function drawPat(ctx, p) {
+    function drawPat(ctx, p, chainFocus) {
+      const outline = focusOutline(p.mint);
+      rRect(ctx, 4, 35, 312, 69, p.panel, false, chainFocus ? p.border : outline);
       const pats = [
         ['A1 MAIN', '64st Q16', '▶'], ['A2 FILL', '16st FR', 'ED'], ['A3 BRK', '15st Q16', '»'], ['A4 DRP', '64st Q16', ''],
         ['A5 BLD',  '32st FR', ''],  ['A6 END',  '128st Q', ''],   ['A7 —', '—', ''],            ['A8 —', '—', '']
@@ -1116,25 +1126,26 @@
         const col = i % 4, row = Math.floor(i / 4);
         const x = 6 + col * 78, y = 37 + row * 34;
         const sel = i === 1;
-        const bCol = pt[2] === '▶' ? p.mint : (pt[2] === '»' ? p.yellow : (sel ? p.text : p.border));
+        const bCol = pt[2] === '▶' ? p.mint : (pt[2] === '»' ? p.yellow : (sel ? (chainFocus ? p.borderStrong : outline) : p.border));
         rRect(ctx, x, y, 74, 30, sel ? p.peachDim : p.card, true, bCol);
         txt(ctx, pt[0], x + 4, y + 4, pt[1] === '—' ? p.muted : p.text, 8, true);
         txt(ctx, pt[1], x + 4, y + 17, p.muted, 7, false);
         if (pt[2]) txt(ctx, pt[2], x + 69, y + 4, pt[2] === '▶' ? p.mint : (pt[2] === '»' ? p.yellow : p.peach), 7, true, 'right');
       });
-      rRect(ctx, 6, 109, 308, 41, p.panel, true, p.border);
+      rRect(ctx, 6, 109, 308, 41, p.panel, true, chainFocus ? outline : p.border);
       txt(ctx, 'TRACK CHAIN (Tab to edit · 352st)', 11, 113, p.muted, 8, true);
       const chain = ['A1×2', 'A1×2', 'A2×1', 'A5×4', 'A6×1'];
       chain.forEach((c, i) => {
         const cx = 11 + i * 59;
-        rRect(ctx, cx, 126, 48, 18, i === 2 ? p.peachDim : p.card, true, i === 2 ? p.peach : p.border);
+        rRect(ctx, cx, 126, 48, 18, i === 2 ? p.peachDim : p.card, true, i === 2 ? (chainFocus ? outline : p.borderStrong) : p.border);
         txt(ctx, c, cx + 24, 131, p.text, 8, true, 'center');
         if (i < chain.length - 1) txt(ctx, '→', cx + 53, 131, p.muted, 8, false, 'center');
       });
     }
 
     function drawAuto(ctx, p, scopeFocus) {
-      rRect(ctx, 6, 37, 308, 98, p.card, true, scopeFocus ? p.border : p.yellow);
+      const outline = focusOutline(p.peach);
+      rRect(ctx, 6, 37, 308, 98, p.card, true, scopeFocus ? p.border : outline);
       // Dashed Base Reference Line at 52%
       for (let dx = 10; dx < 310; dx += 6) {
         rRect(ctx, dx, 84, 3, 1, p.yellow);
@@ -1149,8 +1160,8 @@
         const h = (v / 100) * 86;
         const y = 131 - h;
         const sel = i === 4;
-        rRect(ctx, x, y, 14, h, p.peachDim, true, sel ? (scopeFocus ? p.borderStrong : p.yellow) : false);
-        rRect(ctx, x, y, 14, 2, sel && !scopeFocus ? p.yellow : p.peach);
+        rRect(ctx, x, y, 14, h, p.peachDim, true, sel ? (scopeFocus ? p.borderStrong : outline) : false);
+        rRect(ctx, x, y, 14, 2, sel && !scopeFocus ? outline : p.peach);
         if (i === 0) ctx.moveTo(x + 7, y);
         else ctx.lineTo(x + 7, y);
       });
@@ -1168,14 +1179,14 @@
       txt(ctx, 'OVR', 312, 140, p.yellow, 8, true, 'right');
     }
 
-    function drawSliderGrid(ctx, p, items, focusIdx) {
+    function drawSliderGrid(ctx, p, items, focusIdx, outline = p.text) {
       items.forEach((pr, i) => {
         const col = i % 2, row = Math.floor(i / 2);
         const x = 6 + col * 156, y = 37 + row * 28.5;
         const sel = i === focusIdx;
         const enabled = pr[1] !== '—';
-        rRect(ctx, x, y, 152, 26, p.card, true, sel ? p.yellow : p.border);
-        txt(ctx, pr[0], x + 5, y + 4, sel ? p.yellow : p.muted, 8, true);
+        rRect(ctx, x, y, 152, 26, p.card, true, sel ? outline : p.border);
+        txt(ctx, pr[0], x + 5, y + 4, sel ? p.text : p.muted, 8, true);
         txt(ctx, pr[1], x + 146, y + 4, enabled ? p.text : p.muted, 8, true, 'right');
         if (!enabled) return;
         rRect(ctx, x + 5, y + 17, 142, 5, p.bg);
@@ -1194,7 +1205,9 @@
         return [label, value, [0.42, 0.65, 0.8, 0.54][i % 4], p.cyan];
       });
       if (section === 'VCF') cards[0][4] = 0.58;
-      drawSliderGrid(ctx, p, cards, scopeFocus ? -1 : 0);
+      const outline = focusOutline(p.cyan);
+      rRect(ctx, 4, 35, 312, 116, p.panel, false, scopeFocus ? p.border : outline);
+      drawSliderGrid(ctx, p, cards, scopeFocus ? -1 : 0, outline);
       if (section === 'ALGORITHM') {
         txt(ctx, 'CARRIERS  1 · 3 · 4 · 5    FEEDBACK  6', 10, 102, p.text, 8, true);
       }
@@ -1217,22 +1230,24 @@
         const values = [64, 48, 89, 0, 64, 7, 0, 0];
         return [label, label === 'Distortion' ? 'Off' : values[i] + 'pot', values[i] / 127, p.peach];
       });
-      drawSliderGrid(ctx, p, controls, scopeFocus ? -1 : 0);
+      const outline = focusOutline(p.peach);
+      rRect(ctx, 4, 35, 312, 116, p.panel, false, scopeFocus ? p.border : outline);
+      drawSliderGrid(ctx, p, controls, scopeFocus ? -1 : 0, outline);
     }
 
     function drawChooser(ctx, p, scr, overlay, selected) {
       const rows = chooserRows(scr, overlay);
       const first = Math.max(0, Math.min(selected - 3, rows.length - 7));
       const title = overlay === 'parameter' ? 'AUTO PARAMETER' : 'ENG CATEGORY';
-      rRect(ctx, 25, 35, 270, 117, p.panel, true, p.yellow);
-      rRect(ctx, 27, 37, 266, 12, p.yellowDim, true, p.yellow);
-      txt(ctx, title, 35, 39, p.yellow, 8, true);
-      txt(ctx, (selected + 1) + '/' + rows.length, 285, 39, p.yellow, 8, true, 'right');
+      rRect(ctx, 25, 35, 270, 117, p.panel, true, p.mint);
+      rRect(ctx, 27, 37, 266, 12, p.mintDim, true, p.mint);
+      txt(ctx, title, 35, 39, p.mint, 8, true);
+      txt(ctx, (selected + 1) + '/' + rows.length, 285, 39, p.mint, 8, true, 'right');
       rows.slice(first, first + 7).forEach((name, i) => {
         const y = 50 + 12 * i;
         const active = first + i === selected;
-        if (active) rRect(ctx, 31, y, 258, 12, p.yellowDim, true, p.yellow);
-        txt(ctx, name, 35, y + 2, active ? p.yellow : p.text, 8);
+        if (active) rRect(ctx, 31, y, 258, 12, p.mintDim, true, focusOutline(p.mint));
+        txt(ctx, name, 35, y + 2, active ? p.text : p.muted, 8);
       });
       txt(ctx, 'F/X Move   ENTER Select   ESC Cancel', 33, 139, p.text, 8);
     }
@@ -1253,13 +1268,15 @@
       txt(ctx, 'OK DO IT', 228, 128, p.yellow, 8, true, 'center');
     }
 
-    function drawEngLv2(ctx, p) {
+    function drawEngLv2(ctx, p, scopeFocus) {
+      const outline = focusOutline(p.cyan);
+      rRect(ctx, 4, 35, 312, 116, p.panel, false, scopeFocus ? p.border : outline);
       drawSliderGrid(ctx, p, [
         ['FLT CUT', '2.1kHz', 0.68, p.cyan],  ['FLT RESO', '42%', 0.42, p.cyan],
         ['AMP ATK', '4 ms', 0.08, p.mint],    ['AMP REL', '380ms', 0.54, p.mint],
         ['PITCH', '+0.0 st', 0.50, p.peach],  ['LOOP MOD', 'FWD', 0.65, p.purple],
         ['POLY', '8 VCE', 0.75, p.cyan],      ['ASSET', 'amen.wav 1.4M', 0.88, p.mint]
-      ], 7);
+      ], scopeFocus ? -1 : 7, outline);
     }
 
     function drawEngMidi(ctx, p) {
@@ -1268,26 +1285,27 @@
         ['PROGRAM', 'PC 012', 0.12, p.cyan],    ['SYNC', 'CLK+TRP', 1.0, p.mint],
         ['CC74 CUT', '88', 0.69, p.peach],      ['CC71 RES', '44', 0.35, p.cyan],
         ['CC91 RVB', '52', 0.41, p.mint],       ['CC93 CHR', '64', 0.50, p.cyan]
-      ], 4);
+      ], 4, focusOutline(p.peach));
     }
 
     function drawFxSlots(ctx, p) {
       const slots = [['1 SATURATOR','LV2',1], ['2 JUNO CHR','INT',2], ['3 TAPE DLY','INT',1], ['4 HALL RVB','BYP',0]];
       slots.forEach((s, i) => {
         const y = 38 + i * 28;
-        rRect(ctx, 6, y, 124, 25, s[2] === 2 ? p.card : p.panel, true, s[2] === 2 ? p.text : p.border);
+        rRect(ctx, 6, y, 124, 25, s[2] === 2 ? p.card : p.panel, true, s[2] === 2 ? p.borderStrong : p.border);
         rRect(ctx, 10, y + 10, 5, 5, s[2] > 0 ? p.mint : p.muted);
         txt(ctx, s[0], 19, y + 8, s[2] === 0 ? p.muted : p.text, 8, s[2] === 2);
         txt(ctx, s[1], 125, y + 8, s[2] === 0 ? p.muted : p.peach, 7, false, 'right');
       });
-      rRect(ctx, 134, 38, 180, 109, p.card, true, p.border);
+      const outline = focusOutline(p.cyan);
+      rRect(ctx, 134, 38, 180, 109, p.card, true, outline);
       txt(ctx, '2 · JUNO CHORUS', 140, 42, p.cyan, 8, true);
       txt(ctx, 'ACTIVE', 308, 42, p.mint, 8, true, 'right');
       const fxp = [['RATE','0.48Hz',0.38,p.cyan], ['DEPTH','64%',0.64,p.peach], ['MIX','38%',0.38,p.cyan]];
       fxp.forEach((f, i) => {
         const fy = 57 + i * 29;
         const sel = i === 1;
-        rRect(ctx, 139, fy, 170, 25, p.bg, true, sel ? p.text : p.border);
+        rRect(ctx, 139, fy, 170, 25, p.bg, true, sel ? outline : p.border);
         txt(ctx, f[0], 144, fy + 4, sel ? p.peach : p.muted, 8, true);
         txt(ctx, f[1], 303, fy + 4, p.text, 8, true, 'right');
         rRect(ctx, 144, fy + 17, 160, 5, p.panel);
@@ -1451,7 +1469,7 @@
       items.forEach((it, i) => {
         const col = i % 3, row = Math.floor(i / 3);
         const x = 8 + col * 102, y = 94 + row * 28;
-        rRect(ctx, x, y, 98, 24, p.card, true, it[2] ? p.text : p.border);
+        rRect(ctx, x, y, 98, 24, p.card, true, it[2] ? focusOutline(p.cyan) : p.border);
         txt(ctx, it[0], x + 5, y + 4, p.muted, 7, true);
         txt(ctx, it[1], x + 93, y + 11, it[2] ? p.peach : p.text, 8, true, 'right');
       });
@@ -1782,7 +1800,7 @@
     document.getElementById('hw-tab').addEventListener('click', () => {
       const scr = getActiveScreen();
       if (state.overlayId !== 'none') return;
-      if (scr.nativeFamily || scr.id === 'auto' || scr.id === 'eng_drum' || scr.id === 'eng_lv2') state.scopeFocus = !state.scopeFocus;
+      if (scr.nativeFamily || ['pat', 'auto', 'eng_drum', 'eng_lv2'].includes(scr.id)) state.scopeFocus = !state.scopeFocus;
       else if (scr.id.startsWith('seq') || scr.id === 'mixer') state.propIdx = (state.propIdx + 1) % scr.props.length;
       else if (scr.id === 'fx_slots') state.screenId = 'fx_macros';
       else if (scr.id === 'fx_macros') state.screenId = 'fx_slots';

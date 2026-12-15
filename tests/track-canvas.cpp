@@ -182,8 +182,10 @@ static void home_and_overlays(bool dark) {
     screen::draw_tracks(frame, view, dark);
     assert(frame.at(4, 20) == mint && frame.at(39, 20) == peach);
     assert(frame.at(6, 37) == mint && frame.at(162, 37) == yellow);
-    const auto focus = dark ? 0xeef2f7u : 0x1f2225u;
-    assert(frame.at(6, 109) == focus && frame.at(70, 126) == focus);
+    const auto green_focus = dark ? 0x279673u : 0x127842u;
+    const auto peach_focus = dark ? 0xb7795eu : 0x913009u;
+    const auto cyan_focus = dark ? 0x199eb2u : 0x016395u;
+    assert(frame.at(6, 109) == green_focus && frame.at(70, 126) == green_focus);
     view.screen = model::Screen::Auto;
     view.automation.valid = true;
     view.automation.parameters[0] = {"CUT", true};
@@ -194,10 +196,10 @@ static void home_and_overlays(bool dark) {
     view.automation.writing = view.automation.override = true;
     screen::draw_tracks(frame, view, dark);
     assert(frame.at(10, 88) == yellow && frame.at(21, 67) == cyan);
-    assert(frame.at(6, 37) == focus && frame.at(12, 42) == focus);
+    assert(frame.at(6, 37) == peach_focus && frame.at(12, 42) == peach_focus);
     view.second_pane = false;
     screen::draw_tracks(frame, view, dark);
-    assert(frame.at(3, 19) == focus && frame.at(12, 42) != focus);
+    assert(frame.at(3, 19) == peach_focus && frame.at(12, 42) != peach_focus);
     view.second_pane = true;
     screen::draw_tracks(frame, view, dark);
     assert(frame.at(255, 145) == red);
@@ -232,14 +234,13 @@ static void home_and_overlays(bool dark) {
     view.go = false;
     view.time_drawer = true;
     view.time_fields = {"120.0", "54%", "INH", "REC", "2 BARS", "1 BEAT"};
-    const auto text = dark ? 0xeef2f7u : 0x1f2225u;
     const auto border = dark ? 0x2e384bu : 0xcbd5e1u;
     for (int focus = 0; focus < 6; ++focus) {
         view.time_focus = focus;
         screen::draw_tracks(frame, view, dark);
         assert(frame.at(2, 74) == cyan && frame.at(2, 152) == cyan);
         for (int field = 0; field < 6; ++field)
-            assert(frame.at(8 + 102 * (field % 3), 94 + 28 * (field / 3)) == (focus == field ? text : border));
+            assert(frame.at(8 + 102 * (field % 3), 94 + 28 * (field / 3)) == (focus == field ? cyan_focus : border));
         for (auto label : {"4 TAP", "5 MTR", "6 CNT", "7 QNT", "8 MODE"}) assert(frame.says(label));
         for (const auto& value : view.time_fields) assert(frame.says(value));
     }
@@ -277,18 +278,22 @@ static void engine_cards(bool dark) {
     view.engine.focus = 0;
     Framebuffer frame;
     const auto text = dark ? 0xeef2f7u : 0x1f2225u;
+    const auto border = dark ? 0x2e384bu : 0xcbd5e1u;
+    const auto cyan_focus = dark ? 0x199eb2u : 0x016395u;
+    const auto peach_focus = dark ? 0xb7795eu : 0x913009u;
+    const auto green_focus = dark ? 0x279673u : 0x127842u;
     const auto bg = dark ? 0x0f131au : 0xffffffu;
     const auto cyan = dark ? 0x22d3eeu : 0x0284c7u;
     const auto peach = dark ? 0xf4a27eu : 0xc2410cu;
     screen::draw_tracks(frame, view, dark);
-    assert(frame.at(6, 37) == text);
+    assert(frame.at(4, 35) == cyan_focus && frame.at(6, 37) == cyan_focus);
     assert(frame.at(20, 55) == cyan && frame.at(85, 55) == bg);
     assert(frame.at(118, 52) == text);
     assert(frame.at(162, 37) == bg && frame.at(6, 66) == bg && frame.at(6, 94) == bg);
     assert(frame.at(171, 141) == cyan);
     view.shift = true;
     screen::draw_tracks(frame, view, dark);
-    assert(frame.at(6, 37) == text && frame.at(2, 120) == (dark ? 0xc084fc : 0x9333ea));
+    assert(frame.at(6, 37) == cyan_focus && frame.at(2, 120) == (dark ? 0xc084fc : 0x9333ea));
     view.shift = false;
     screen::draw_tracks(frame, view, dark);
     assert(frame.at(171, 141) == cyan);
@@ -296,10 +301,18 @@ static void engine_cards(bool dark) {
     view.type = model::TrackType::Drums;
     view.engine.scope = "1 Kick";
     view.engine.scope_focus = true;
-    view.engine.focus = -1;
     screen::draw_tracks(frame, view, dark);
-    assert(frame.at(111, 20) == text && frame.at(20, 55) == peach);
-    assert(frame.at(6, 37) != text);
+    assert(frame.at(118, 20) == peach_focus && frame.at(20, 55) == peach);
+    assert(frame.at(4, 35) == border && frame.at(6, 37) == (dark ? 0x64748bu : 0x475569u));
+    view.engine.scope_focus = false;
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(4, 35) == peach_focus && frame.at(6, 37) == peach_focus);
+    view.engine.categories.total = 1;
+    view.engine.categories.focus = 0;
+    view.engine.categories.names[0] = "Kick";
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(31, 50) == green_focus);
+    view.engine.categories.total = 0;
 
     view.mode = model::SeqViewMode::Poly;
     view.type = model::TrackType::Plugin;
@@ -309,9 +322,12 @@ static void engine_cards(bool dark) {
     view.engine.cards[7] = {-1, "ASSET", "sample-0.wav 44 KiB", 0, 0, true};
     view.engine.focus = 7;
     screen::draw_tracks(frame, view, dark);
-    assert(frame.at(162, 123) == text);
+    assert(frame.at(162, 123) == cyan_focus);
     assert(frame.at(165, 144) != bg); // Asset occupies the real bottom-right card.
     assert(frame.at(20, 55) == cyan && frame.at(118, 52) == text);
+    view.engine.scope_focus = true;
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(122, 20) == cyan_focus && frame.at(4, 35) == border);
 }
 
 static void fx_slots(bool dark) {
@@ -327,12 +343,13 @@ static void fx_slots(bool dark) {
     view.fx.sliders[1] = {7, "Tone", "6500 Hz", .7f, .7f};
     view.fx.sliders[2] = {8, "Bias", "0.1", .6f, .6f};
     const auto text = dark ? 0xeef2f7u : 0x1f2225u;
+    const auto cyan_focus = dark ? 0x199eb2u : 0x016395u;
     const auto border = dark ? 0x2e384bu : 0xcbd5e1u;
     const auto cyan = dark ? 0x22d3eeu : 0x0284c7u;
     const auto yellow = dark ? 0xfacc15u : 0xb45309u;
     Framebuffer frame;
     screen::draw_tracks(frame, view, dark);
-    assert(frame.at(6, 38) == text && frame.at(6, 66) == border && frame.at(6, 122) == border);
+    assert(frame.at(4, 36) == cyan_focus && frame.at(6, 38) == cyan_focus && frame.at(6, 66) == border && frame.at(6, 122) == border);
     assert(frame.at(134, 38) == border && frame.at(313, 146) == border);
     assert(frame.at(139, 57) == border && frame.at(139, 86) == border && frame.at(139, 115) == border);
     assert(frame.at(144, 74) == cyan && frame.at(264, 73) == text);
@@ -340,10 +357,10 @@ static void fx_slots(bool dark) {
     view.fx.parameter_focus = true;
     view.fx.focus = 1;
     screen::draw_tracks(frame, view, dark);
-    assert(frame.at(6, 38) != text && frame.at(139, 86) == text);
+    assert(frame.at(4, 36) == border && frame.at(134, 38) == cyan_focus && frame.at(139, 86) == cyan_focus);
     view.fx.destination = 3;
     screen::draw_tracks(frame, view, dark);
-    assert(frame.at(6, 122) == yellow && frame.at(139, 86) != text);
+    assert(frame.at(6, 122) == yellow && frame.at(139, 86) != cyan_focus);
 
     view.fx.destination = -1;
     view.fx.choice = 0;
@@ -396,7 +413,7 @@ static void routing_cards(bool dark) {
     const auto text = dark ? 0xeef2f7u : 0x1f2225u;
     Framebuffer frame;
     screen::draw_tracks(frame, view, dark);
-    assert(frame.at(6, 37) == border && frame.at(162, 123) == text);
+    assert(frame.at(6, 37) == border && frame.at(162, 123) == (dark ? 0x199eb2u : 0x016395u));
     assert(frame.at(302, 140) != frame.at(302, 139));
 
     view.screen = model::Screen::RouteFx;
@@ -422,6 +439,7 @@ static void routing_cards(bool dark) {
 static void play_keys(bool dark) {
     const auto background = dark ? 0x0f131au : 0xffffffu;
     const auto border = dark ? 0x2e384bu : 0xcbd5e1u;
+    const auto cyan_focus = dark ? 0x199eb2u : 0x016395u;
     const auto peach = dark ? 0xf4a27eu : 0xc2410cu;
     const auto cyan = dark ? 0x22d3eeu : 0x0284c7u;
     viewmodel::TrackView view;
@@ -444,7 +462,11 @@ static void play_keys(bool dark) {
     assert(frame.at(6 + 7 * 39, 37) == border);
     assert(frame.at(6 + 3 * 31, 64) == background && frame.at(6 + 9 * 31, 64) == border);
     assert(frame.at(6 + 2 * 31, 108) == peach && frame.at(6 + 8 * 31 + 28, 148) == border);
-    assert(frame.at(4, 20) == (dark ? 0xeef2f7u : 0x1f2225u) && frame.at(135, 156) == cyan);
+    assert(frame.at(4, 20) == cyan_focus && frame.at(78, 156) == cyan_focus && frame.at(135, 156) == cyan);
+    assert(frame.at(2, 62) == border);
+    play.focus = -1;
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(4, 20) == border && frame.at(2, 62) == cyan_focus);
     play.scale = "Minor";
     play.keys[model::musical_key('r')] = {"G4", false, true};
     screen::draw_tracks(frame, view, dark);
