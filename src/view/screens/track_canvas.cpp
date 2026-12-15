@@ -130,6 +130,8 @@ void header(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
         c.badge(136, 3, 46, scopes[int(v.scope)], p.peachDim, p.peach);
     } else if (v.engine.valid && !v.engine.notice.empty()) {
         c.label(136, 4, v.taking || v.overdub || v.count_beats ? 48 : 86, v.engine.notice, p.peach);
+    } else if (!v.engine.patch.empty() && !v.taking && !v.overdub && !v.count_beats) {
+        c.label(136, 4, 86, v.engine.info, p.muted);
     } else if (ribbon < 0) {
         c.box(136, 3, 44, 12, p.card, p.border);
         c.label(137, 4, 42, "GLOBAL", p.mint, GfxFont::kDinaCompact, Align::Center);
@@ -210,25 +212,22 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
         const auto& engine = v.engine;
         const bool drum = v.mode == model::SeqViewMode::Drum;
         if (drum) {
-            c.label(4, 21, 60, engine.info, p.muted);
-            c.label(66, 21, 43, engine.previous_scope, p.muted);
-            c.badge(111, 20, 94, engine.scope, engine.scope_focus ? p.peachDim : p.card,
+            c.label(4, 21, 54, engine.info, p.muted);
+            c.label(58, 21, 60, engine.previous_scope, p.muted);
+            c.badge(118, 20, 80, engine.scope, engine.scope_focus ? p.peachDim : p.card,
                 engine.scope_focus ? p.text : p.borderStrong);
-            c.label(208, 21, 49, engine.next_scope, p.muted);
+            c.label(199, 21, 60, engine.next_scope, p.muted);
         } else if (v.type == model::TrackType::Plugin) {
             c.label(6, 21, 114, engine.scope, p.text);
             c.box(122, 20, 134, 12, engine.scope_focus ? p.mintDim : p.card,
                 engine.scope_focus ? p.text : p.border);
             c.label(126, 21, 127, engine.info, engine.scope_focus ? p.mint : p.text);
         } else {
-            c.label(4, 21, 98, engine.patch, p.text);
-            c.badge(102, 20, 64, engine.scope, engine.scope_focus ? p.cyanDim : p.card,
+            c.label(4, 21, 64, engine.patch, p.text);
+            c.label(69, 21, 54, engine.previous_scope, p.muted);
+            c.badge(124, 20, 78, engine.scope, engine.scope_focus ? p.cyanDim : p.card,
                     engine.scope_focus ? p.text : p.borderStrong);
-            c.label(166, 21, 48, engine.page_name, p.muted);
-            c.label(214, 21, 84, engine.info, p.muted, GfxFont::kDinaCompact, Align::Right);
-            c.gfx.fillRect(298, 21, 1, 10, p.borderStrong);
-            c.label(300, 21, 18, v.pager, p.text, GfxFont::kDinaCompact, Align::Right);
-            return;
+            c.label(204, 21, 54, engine.next_scope, p.muted);
         }
         c.badge(260, 20, 56, v.pager, p.card, p.borderStrong);
         return;

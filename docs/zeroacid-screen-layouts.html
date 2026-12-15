@@ -190,7 +190,7 @@
 
     <section id="wp410-eng" class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-3 text-sm">
       <h2 class="font-semibold">WP 4.10 · AMY Juno and DX-7 ENG panels</h2>
-      <p>Row 2 contains the ROM family/patch, the focusable category, the voice/oscillator budget and the page within the category. Each page uses the common 2-column × 4-row card layout, in row order. Cards show stored Base and the effective marker where applicable. Empty cells do not take focus.</p>
+      <p>Row 2 contains the ROM family/patch, the current category and section, the neighboring categories and the engine-wide page number. The voice/oscillator budget appears in the top status row when that space is available. Each page uses the common 2-column × 4-row card layout, in row order. Cards show stored Base and the effective marker where applicable. Empty cells do not take focus.</p>
       <ul class="list-disc pl-5 space-y-2">
         <li><strong>Juno.</strong> DCO, VCF, ENV, LFO and VCA/Output each occupy one page. The DCO shows the wave choice, range, pulse/saw/sub/noise levels and pulse-width controls. Chorus is in the Route/FX rack.</li>
         <li><strong>DX-7.</strong> Algorithm shows routing number, feedback, the global operator time trim and a read-only carrier/feedback summary. Each OP1–OP6 category has Tone, EG and Scaling pages. Pitch EG has two pages. LFO and Output have one page each. Tone leaves the inactive Ratio or Fixed Hz card visible and subdued.</li>
@@ -395,11 +395,11 @@
         id: 'eng_synth', short: 'ENG · AMY Juno', key: 'E', axis: 'Ribbon · Engine (Synth)', ribbonIdx: 3,
         trackName: 'T-03 JUNO-Z', trackColor: 'cyan',
         nativeFamily: 'JUNO', patch: 'P014', budget: '14/32V 42/208O',
-        pagerBase: 'PG', pagerCur: 1, pagerMax: 1,
+        pagerBase: 'PG', pagerCur: 1, pagerMax: 5,
         props: ['DCO'],
         softkeys: ['4 ENG', '5 VCE', '6 LRN', '7 INT', '8 RTE'],
         desc: 'Juno ROM controls in DCO, VCF, ENV, LFO and VCA/Output categories.',
-        regions: 'Row 2 carries the patch, category focus, resource budget and pager. The workspace shows Base and effective values in a 2×4 card grid.',
+        regions: 'Row 2 shows the patch, current and neighboring categories and the engine-wide pager. The grid shows Base and effective values.',
         controls: [
           '<strong>Tab</strong> switches between category and cards. With category focused, Z/C selects the adjacent category and Enter opens its chooser.',
           '<strong>Chooser</strong>: F/X stages a row, Enter selects and Esc restores. Space controls transport.',
@@ -418,7 +418,7 @@
         id: 'eng_dx7', short: 'ENG · AMY DX-7', key: 'E', axis: 'Ribbon · Engine (Synth)', ribbonIdx: 3,
         trackName: 'T-06 DX-7', trackColor: 'cyan',
         nativeFamily: 'DX-7', patch: 'P129', budget: '14/32V 50/208O',
-        pagerBase: 'PG', pagerCur: 1, pagerMax: 1,
+        pagerBase: 'PG', pagerCur: 1, pagerMax: 23,
         props: ['ALGORITHM'],
         softkeys: ['4 ENG', '5 VCE', '6 LRN', '7 INT', '8 RTE'],
         desc: 'DX-7 ROM editor with algorithm, six separate operator groups, pitch envelope, LFO and output.',
@@ -429,7 +429,7 @@
           '<strong>Cards</strong>: F/Z/X/C selects. K/N and M/B edit coarse and fine. A opens AUTO for the focused eligible card. Shift auditions.'
         ],
         softkeyHelp: [
-          ['<3 / 9>', 'Page through all DX-7 categories and their pages. Page labels follow the current category.'],
+          ['<3 / 9>', 'Page through all DX-7 categories and their pages. The pager counts every page in the engine.'],
           ['4 ENG', 'Open existing engine and patch chooser'],
           ['5 VCE', 'Set mono/poly voice allocation'],
           ['6 LRN', 'MIDI CC Learn for focused eligible card'],
@@ -440,18 +440,18 @@
       {
         id: 'eng_drum', short: 'ENG · Drums (101p)', key: 'E', axis: 'Ribbon · Engine (Drums)', ribbonIdx: 3,
         trackName: 'T-01 8W8 KIT', trackColor: 'peach',
-        pagerBase: 'PG', pagerCur: 1, pagerMax: 2,
+        pagerBase: 'PG', pagerCur: 1, pagerMax: 18,
         props: ['DEC:72', 'IN:N36'],
         softkeys: ['4 KIT', '5 VCE', '6 LRN', '7 INT', '8 RTE'],
         desc: 'Tames Schwung 6W6/8W8/9W9 (72–101 controls) with a top Voice Scope Strip (KIT · 01:KCK · 02:SNR...) so you jump straight to any drum voice.',
-        regions: 'Row 2 is a focusable Voice Scope Strip (KIT · [01:KCK] · 02:SNR · 03:CH · 04:OH). 2×4 cards show KICK synthesis params + MIDI input note mapping (IN:N36).',
+        regions: 'Row 2 shows the kit and mapped note, the focused voice scope between its neighbors, and the engine-wide page number. The 2×4 grid shows controls for the current page.',
         controls: [
           '<strong>Tab</strong>: Hop between Voice Scope Strip and 2×4 Parameter Cards. On the strip, Z/C changes scope and Enter opens the Kit/Voice list. F/X moves, Enter selects, Esc cancels.',
           '<strong>F / Z X C</strong>: Choose voice or control; <strong>K / B N M</strong>: Edit value.',
           '<strong>Shift Lock [🎹]</strong>: Trigger drum pads while sculpting!'
         ],
         softkeyHelp: [
-          ['<3 / 9>', 'Page controls within selected voice / kit bus'],
+          ['<3 / 9>', 'Page through the kit-wide controls and every drum voice'],
           ['4 KIT', 'Switch Drum Engine (6W6 / 8W8 / 9W9 / 808 / 909 / CR78)'],
           ['5 VCE', 'Jump voice scope / Capture Quantize'],
           ['6 LRN', 'MIDI CC Learn on focused voice control'],
@@ -744,11 +744,28 @@
       return scr.id === 'eng_dx7' ? DX_PAGES : JUNO_PAGES;
     }
 
+    const DRUM_SCOPES = ['KIT', 'Kick', 'Snare', 'Closed Hat', 'Open Hat', 'Low Tom',
+      'Mid Tom', 'High Tom', 'Rim', 'Clap', 'Crash', 'Low Conga', 'Mid Conga', 'High Conga',
+      'Claves', 'Maracas', 'Cowbell'];
+
+    function nativePageCounts(scr) {
+      if (scr.nativeFamily) return nativePages(scr).map(([, pages]) => pages.length);
+      if (scr.id === 'eng_drum') return DRUM_SCOPES.map((_, i) => i === 0 ? 2 : 1);
+      return null;
+    }
+
+    function previewPager(scr, category, offset) {
+      const counts = nativePageCounts(scr);
+      if (!counts) return [Math.max(1, Math.min(scr.pagerMax, scr.pagerCur + offset)), scr.pagerMax, 0];
+      const page = Math.max(0, Math.min(counts[category] - 1, offset));
+      return [1 + page + counts.slice(0, category).reduce((a, b) => a + b, 0),
+        counts.reduce((a, b) => a + b, 0), page];
+    }
+
     function chooserRows(scr, overlay) {
       if (overlay === 'parameter') return AUTO_LANES;
       if (scr.nativeFamily) return nativePages(scr).map(([category]) => category);
-      if (scr.id === 'eng_drum') return ['KIT', '01 KICK', '02 SNARE', '03 CLOSED HAT', '04 OPEN HAT',
-        '05 LOW TOM', '06 MID TOM', '07 HIGH TOM', '08 CLAP'];
+      if (scr.id === 'eng_drum') return DRUM_SCOPES;
       return ['GEN1', 'DCF1', 'LFO1', 'DCA1'];
     }
 
@@ -763,8 +780,8 @@
       const categoryIndex = opts.category ?? state.category;
       const category = scr.nativeFamily ? nativePages(scr)[categoryIndex] : null;
       const scopeFocus = opts.scopeFocus ?? state.scopeFocus;
-      const pagerMax = category ? category[1].length : scr.pagerMax;
-      const pagerVal = Math.max(1, Math.min(pagerMax, scr.pagerCur + (opts.pagerOffset ?? state.pagerOffset)));
+      const [pagerVal, pagerMax, localPage] =
+        previewPager(scr, categoryIndex, opts.pagerOffset ?? state.pagerOffset);
 
       rRect(ctx, 0, 0, 320, 170, p.bg);
 
@@ -837,14 +854,24 @@
           txt(ctx, lbl, rx + 24, 22, act ? p.yellow : p.text, 7, act, 'center');
           rx += 52;
         });
-      } else if (category) {
-        txt(ctx, scr.nativeFamily + ' ' + scr.patch, 6, 22, p.text, 7, true);
-        rRect(ctx, 70, 20, 75, 12, scopeFocus ? p.yellowDim : p.card, true, scopeFocus ? p.yellow : p.border);
-        txt(ctx, category[0], 107, 22, scopeFocus ? p.yellow : p.text, 7, true, 'center');
-        txt(ctx, scr.budget, 156, 22, p.muted, 7, true);
-        const pageLabel = pagerMax > 1 ? category[1][pagerVal - 1][0] : 'PG';
-        rRect(ctx, 236, 20, 80, 12, p.card, true, p.border);
-        txt(ctx, pageLabel + ' ' + pagerVal + '/' + pagerMax, 276, 22, p.text, 7, true, 'center');
+      } else if (category || scr.id === 'eng_drum') {
+        const names = chooserRows(scr, 'category');
+        const drum = scr.id === 'eng_drum';
+        const name = names[categoryIndex];
+        const chapter = category && category[1].length > 1 ? category[1][localPage][0] : '';
+        const short = value => ({ 'ALGORITHM': 'ALGO', 'VCA / OUTPUT': 'VCA/OUT',
+          'Closed Hat': 'Closed H', 'High Conga': 'Hi Conga', 'Mid Conga': 'MidConga',
+          'Low Conga': 'Lo Conga' })[value] || value;
+        const scope = drum && categoryIndex ? categoryIndex + ' ' + name
+          : chapter ? name + ' ' + (chapter === 'SEGMENTS' ? 'SEG' : chapter) : name;
+        if (!drum && overlay === 'none') txt(ctx, scr.budget, 136, 4, p.muted, 7, true);
+        txt(ctx, drum ? '8W8' : scr.nativeFamily + ' ' + scr.patch, 4, 22, p.text, 7, true);
+        rRect(ctx, 121, 20, 82, 12, scopeFocus ? p.yellowDim : p.card, true, scopeFocus ? p.yellow : p.border);
+        txt(ctx, scope, 162, 22, scopeFocus ? p.yellow : p.text, 7, true, 'center');
+        if (categoryIndex > 0) txt(ctx, '< ' + short(names[categoryIndex - 1]), 68, 22, p.muted, 7);
+        if (categoryIndex + 1 < names.length) txt(ctx, short(names[categoryIndex + 1]) + ' >', 205, 22, p.muted, 7);
+        rRect(ctx, 260, 20, 56, 12, p.card, true, p.border);
+        txt(ctx, 'PG ' + pagerVal + '/' + pagerMax, 288, 22, p.text, 7, true, 'center');
       } else {
         drawSubHeader(ctx, scr, p, pagerVal, scopeFocus);
         const propLabel = scr.props[propIdx % scr.props.length];
@@ -863,8 +890,8 @@
       else if (scr.id === 'seq_303') drawSeq303(ctx, p);
       else if (scr.id === 'pat') drawPat(ctx, p);
       else if (scr.id === 'auto') drawAuto(ctx, p, scopeFocus);
-      else if (category) drawEngNative(ctx, p, category, pagerVal, scopeFocus);
-      else if (scr.id === 'eng_drum') drawEngDrum(ctx, p);
+      else if (category) drawEngNative(ctx, p, category, localPage + 1, scopeFocus);
+      else if (scr.id === 'eng_drum') drawEngDrum(ctx, p, categoryIndex, localPage, scopeFocus);
       else if (scr.id === 'eng_lv2') drawEngLv2(ctx, p);
       else if (scr.id === 'eng_midi') drawEngMidi(ctx, p);
       else if (scr.id === 'fx_slots') drawFxSlots(ctx, p);
@@ -910,7 +937,7 @@
       rRect(ctx, 0, 154, 320, 1, p.border);
       rRect(ctx, 1, 156, 18, 12, p.card, true, p.border);
       const pageKeys = !['time', 'clear', 'confirm', 'quantize', 'category', 'parameter'].includes(overlay);
-      txt(ctx, '<3', 10, 158, pageKeys && overlay !== 'alt' && (overlay === 'go' || (pagerVal > 1 || (category && categoryIndex > 0))) ? p.peach : p.muted, 8, true, 'center');
+      txt(ctx, '<3', 10, 158, pageKeys && overlay !== 'alt' && (overlay === 'go' || pagerVal > 1) ? p.peach : p.muted, 8, true, 'center');
 
       const xs = [21, 78, 135, 192, 249];
       const toneFill = softTone === 'mint' ? p.mintDim : softTone === 'purple' ? p.purpleDim : softTone === 'yellow' ? p.yellowDim : softTone === 'cyan' ? p.cyanDim : p.card;
@@ -924,7 +951,7 @@
       });
 
       rRect(ctx, 306, 156, 13, 12, p.card, true, p.border);
-      txt(ctx, overlay === 'alt' ? '9' : '9>', 312, 158, pageKeys && (overlay === 'go' || overlay === 'alt' || (pagerVal < pagerMax || (category && categoryIndex + 1 < nativePages(scr).length))) ? p.peach : p.muted, 8, true, 'center');
+      txt(ctx, overlay === 'alt' ? '9' : '9>', 312, 158, pageKeys && (overlay === 'go' || overlay === 'alt' || pagerVal < pagerMax) ? p.peach : p.muted, 8, true, 'center');
     }
 
     function drawSubHeader(ctx, scr, p, pagerVal, scopeFocus) {
@@ -950,15 +977,6 @@
         txt(ctx, lane, 8, 22, scopeFocus ? p.yellow : p.muted, 7, true);
         rRect(ctx, 152, 20, 56, 12, p.yellowDim, true, p.yellow);
         txt(ctx, 'B:52% OVR', 180, 22, p.yellow, 7, true, 'center');
-      } else if (scr.id === 'eng_drum') {
-        const scopes = ['KIT', '01:KCK', '02:SNR', '03:CH'];
-        let sx = 4;
-        scopes.forEach((sc, i) => {
-          const w = sc.length * 5.2 + 7;
-          rRect(ctx, sx, 20, w, 12, i === 1 ? p.peachDim : p.card, true, i === 1 ? p.peach : p.border);
-          txt(ctx, sc, sx + w/2, 22, i === 1 ? p.peach : p.muted, 7, i === 1, 'center');
-          sx += w + 3;
-        });
       } else if (scr.id === 'eng_lv2') {
         const group = ['GEN1', 'GEN1', 'GEN1', 'DCF1', 'LFO1', 'DCA1'][pagerVal - 1];
         txt(ctx, 'samplv1.lv2', 6, 22, p.text, 7, true);
@@ -1182,13 +1200,24 @@
       }
     }
 
-    function drawEngDrum(ctx, p) {
-      drawSliderGrid(ctx, p, [
-        ['KCK TUNE', '52 Hz', 0.42, p.peach], ['KCK DECAY', '310ms', 0.72, p.peach],
-        ['SWEEP', '68%', 0.68, p.cyan],       ['PUNCH', '84%', 0.84, p.peach],
-        ['DRIVE', '28%', 0.28, p.yellow],     ['DLY SEND', '12%', 0.12, p.mint],
-        ['LEVEL', '94%', 0.94, p.peach],      ['MIDI IN', 'NOTE 36', 0.36, p.purple]
-      ], 1);
+    function drawEngDrum(ctx, p, category, page, scopeFocus) {
+      const kit = [
+        'Distortion|Drive|Compression|Volume|Velocity depth|Reverb decay|Reverb tone|Reverb HPF',
+        'Reverb level|Delay time|Delay feedback|Delay tone|Delay HPF|Delay level|Track level|Pan'
+      ];
+      const voices = {
+        Kick: 'Tune|Attack|Decay|Tone|Drive|Distortion|Level',
+        Snare: 'Tune|Decay|Snappy|Drive|Distortion|Level|Reverb send|Delay send',
+        'Closed Hat': 'Tune|Decay|Drive|Distortion|Level|Choke|Reverb send|Delay send',
+        Maracas: 'Tune|Attack|Decay|Drive|Distortion|Level|Reverb send|Delay send'
+      };
+      const labels = category === 0 ? kit[page] : (voices[DRUM_SCOPES[category]] ||
+        'Tune|Decay|Drive|Distortion|Level|Reverb send|Delay send');
+      const controls = labels.split('|').map((label, i) => {
+        const values = [64, 48, 89, 0, 64, 7, 0, 0];
+        return [label, label === 'Distortion' ? 'Off' : values[i] + 'pot', values[i] / 127, p.peach];
+      });
+      drawSliderGrid(ctx, p, controls, scopeFocus ? -1 : 0);
     }
 
     function drawChooser(ctx, p, scr, overlay, selected) {
@@ -1605,17 +1634,17 @@
         return;
       } else if (k === '4' && scr.id === 'auto') {
         openChooser('parameter', state.autoLane);
-      } else if (scr.nativeFamily && (k === '3' || k === '9')) {
-        const categories = nativePages(scr);
-        const page = Math.max(0, Math.min(categories[state.category][1].length - 1, state.pagerOffset));
-        if (k === '9' && page + 1 === categories[state.category][1].length && state.category + 1 < categories.length) {
+      } else if ((scr.nativeFamily || scr.id === 'eng_drum') && (k === '3' || k === '9')) {
+        const categories = nativePageCounts(scr);
+        const page = Math.max(0, Math.min(categories[state.category] - 1, state.pagerOffset));
+        if (k === '9' && page + 1 === categories[state.category] && state.category + 1 < categories.length) {
           state.category++;
           state.pagerOffset = 0;
         } else if (k === '3' && page === 0 && state.category > 0) {
           state.category--;
-          state.pagerOffset = categories[state.category][1].length - 1;
+          state.pagerOffset = categories[state.category] - 1;
         } else {
-          state.pagerOffset = Math.max(0, Math.min(categories[state.category][1].length - 1, page + (k === '9' ? 1 : -1)));
+          state.pagerOffset = Math.max(0, Math.min(categories[state.category] - 1, page + (k === '9' ? 1 : -1)));
         }
       } else if (k === '1') {
         state.trackIdx = (state.trackIdx + TRACKS.length - 1) % TRACKS.length;
@@ -1661,8 +1690,7 @@
       ctx.imageSmoothingEnabled = false;
       drawFrame(ctx, scr, { overlay: state.overlayId });
 
-      const maxPages = scr.nativeFamily ? nativePages(scr)[state.category][1].length : scr.pagerMax;
-      const pagerVal = Math.max(1, Math.min(maxPages, scr.pagerCur + state.pagerOffset));
+      const [pagerVal, maxPages] = previewPager(scr, state.category, state.pagerOffset);
       const recStr = state.recState === 1 ? '●DUB' : state.recState === 2 ? '●TAKE' : 'REC OFF';
       document.getElementById('sim-status-line').textContent =
         `${scr.trackName} · ${state.playing ? '▶ PLAY' : '■ STOP'} 124.0 BPM · ${scr.pagerBase}${pagerVal}/${maxPages} · ${recStr}`;
@@ -1800,8 +1828,8 @@
           const maxRow = chooserRows(scr, state.overlayId).length - 1;
           state.listIndex = Math.max(0, Math.min(maxRow, state.listIndex + (key === 'f' ? -1 : 1)));
           renderAll();
-        } else if (state.overlayId === 'none' && scr.nativeFamily && state.scopeFocus && (key === 'z' || key === 'c')) {
-          const next = Math.max(0, Math.min(nativePages(scr).length - 1, state.category + (key === 'z' ? -1 : 1)));
+        } else if (state.overlayId === 'none' && (scr.nativeFamily || scr.id === 'eng_drum') && state.scopeFocus && (key === 'z' || key === 'c')) {
+          const next = Math.max(0, Math.min(nativePageCounts(scr).length - 1, state.category + (key === 'z' ? -1 : 1)));
           if (next !== state.category) {
             state.category = next;
             state.pagerOffset = 0;

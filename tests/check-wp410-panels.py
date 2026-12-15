@@ -3,11 +3,29 @@
 """Exercise both AMY families, lane jumps, and live scoped reset through SDL."""
 
 import argparse
+from io import BytesIO
 import os
 from pathlib import Path
+import re
 import runpy
 import shutil
 import tempfile
+
+from PIL import Image
+
+
+def assert_canvas_text(image, glyphs, x, width, expected, *, centered=False):
+    # Match the 6×10 Dina glyphs rendered on the 320×170 ENG strip.
+    if centered:
+        x += (width - len(expected) * 6) // 2
+    background = image.getpixel((x, 21))
+    for i, char in enumerate(expected):
+        start = (ord(char) - 32) * 10
+        actual = [
+            sum(0x80 >> col for col in range(6) if image.getpixel((x + i * 6 + col, 21 + row)) != background)
+            for row in range(10)
+        ]
+        assert actual == glyphs[start:start + 10], (expected, char, i, actual)
 
 
 def main():
@@ -16,6 +34,8 @@ def main():
     parser.add_argument("--results", type=Path)
     args = parser.parse_args()
     directory = Path(__file__).resolve().parent
+    dina = (directory.parent / "src/view/dina_bitmap.h").read_text().split("compact_rows[] = {", 1)[1].split("};", 1)[0]
+    glyphs = [int(value, 16) for value in re.findall(r"0x[0-9a-f]+", dina)]
     source = runpy.run_path(str(directory / "check-phase4-workflow.py"))
     generator = runpy.run_path(str(directory / "generate-wp410-fixtures.py"))
     root = args.results or Path(tempfile.mkdtemp(prefix="zeroacid-wp410-panels-"))
@@ -33,6 +53,10 @@ def main():
             path.parent.mkdir(parents=True, exist_ok=True)
             fixtures = root / "fixtures/data/zeroacid/tracks"
             shutil.copyfile(fixtures / "MIXED.ztrack", path)
+            kits = {"6w6": 11, "8w8": 18, "9w9": 21}
+            for kit in kits:
+                project = path.read_bytes().replace(b"track b drum 6w6 ", f"track b drum {kit} ".encode(), 1)
+                path.with_name(f"KIT{kit[0]}.ztrack").write_bytes(project)
             clear = path.with_name("CLEAR.ztrack")
             shutil.copyfile(fixtures / clear.name, clear)
             trial.config.write_text(trial.config.read_text().replace("dark_mode=1", f"dark_mode={int(dark)}"))
@@ -40,6 +64,11 @@ def main():
 
             def shot(label):
                 return source["ROUTING"]["screenshot"](trial, label)
+
+            def pager(label, page, total):
+                image = Image.open(BytesIO(shot(label))).convert("RGB")
+                assert_canvas_text(image, glyphs, 261, 54, f"PG {page}/{total}", centered=True)
+                return image
 
             def save(project=path):
                 message = "Tracks Saved " + project.stem
@@ -55,8 +84,16 @@ def main():
                 dco = shot("juno-dco")
                 keys("3")
                 assert shot("juno-first-clamped") == dco
+                for page in range(1, 6):
+                    pager(f"juno-page-{page}", page, 5)
+                    keys("9")
+                pager("juno-last-clamped", 5, 5)
+                keys(*(["3"] * 4))
+                assert shot("juno-returned") == dco
                 keys("c", "m", "9", "z", "k")
-                shot("juno-vcf")
+                vcf = pager("juno-vcf", 2, 5)
+                assert_canvas_text(vcf, glyphs, 69, 54, "< DCO")
+                assert_canvas_text(vcf, glyphs, 204, 54, "ENV >")
                 juno = save()
                 assert b"edit juno_range 1\n" in juno and b"base cutoff 0 60\n" in juno
                 keys("a", "return", "k")
@@ -70,7 +107,7 @@ def main():
                 shot("juno-chooser-cancel")
 
                 keys("g", "4", "return", "e", "m")
-                shot("dx-algorithm")
+                pager("dx-algorithm", 1, 23)
                 keys("9", "m", "c", "m")
                 assert b"edit op1_ratio " not in save()
                 keys("x", "z", "m")
@@ -79,6 +116,7 @@ def main():
                 shot("dx-eg")
                 keys("9", "m")
                 scaling = shot("dx-scaling")
+                pager("dx-scaling-number", 4, 23)
                 keys("9")
                 assert shot("dx-op2-tone") != scaling
                 keys("3")
@@ -87,6 +125,7 @@ def main():
                 scaling_first = shot("dx-scaling-first-card")
                 keys("tab", *(["9"] * 19))
                 output = shot("dx-output-strip")
+                pager("dx-output-number", 23, 23)
                 keys("9")
                 assert shot("dx-last-clamped") == output
                 keys("return")
@@ -138,8 +177,26 @@ def main():
                 assert b"note 744100 1 60 90\n" in save(clear)
                 keys("m", "6", "6", "6", "m")
                 assert b"note 744101 6001 60 90\n" in save(clear)
+                for kit, total in kits.items():
+                    keys("ctrl+o", "4", *f"kit{kit[0]}", "return")
+                    trial.wait(lambda: f"Tracks Opened KIT{kit[0]}" in trial.log.read_text(), f"open {kit}")
+                    keys("g", "2", "return", "e")
+                    for page in range(1, total + 1):
+                        image = pager(f"{kit}-page-{page}", page, total)
+                        if kit == "6w6" and page in (4, 5):
+                            assert_canvas_text(image, glyphs, 58, 60, "< Kick")
+                            assert_canvas_text(image, glyphs, 199, 60, "Closed H >")
+                            assert_canvas_text(image, glyphs, 119, 78, "2 Snare", centered=True)
+                        keys("9")
+                    pager(f"{kit}-last-clamped", total, total)
+                    keys("tab")
+                    for page in range(total - 1, 0, -1):
+                        keys("3")
+                        pager(f"{kit}-strip-page-{page}", page, total)
+                    keys("3", "tab")
+                    assert shot(f"{kit}-returned") == (theme / f"{kit}-page-1.png").read_bytes()
                 keys("ctrl+q")
-    print(f"Juno and DX-7 SDL panels, authored AUTO, persistence and live reset passed in both palettes. {root}")
+    print(f"Native ENG pager, AMY controls, AUTO, persistence and live reset passed in both palettes. {root}")
 
 
 if __name__ == "__main__":

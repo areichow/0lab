@@ -68,7 +68,7 @@ struct EngineView {
     };
     std::array<Control, 8> cards;
     ControlChooserView categories;
-    std::string scope, previous_scope, next_scope, info, notice, patch, page_name, summary;
+    std::string scope, previous_scope, next_scope, info, notice, patch, summary;
     int focus = -1;
     bool valid = false, scope_focus = false;
 };
