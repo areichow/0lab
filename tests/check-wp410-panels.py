@@ -52,8 +52,10 @@ def main():
                 keys("ctrl+o", "4", *"panels", "return")
                 trial.wait(lambda: "Tracks Opened PANELS" in trial.log.read_text(), "open mixed fixture")
                 keys("e")
-                shot("juno-dco")
-                keys("c", "m", "tab", "c", "tab", "k")
+                dco = shot("juno-dco")
+                keys("3")
+                assert shot("juno-first-clamped") == dco
+                keys("c", "m", "9", "z", "k")
                 shot("juno-vcf")
                 juno = save()
                 assert b"edit juno_range 1\n" in juno and b"base cutoff 0 60\n" in juno
@@ -69,14 +71,28 @@ def main():
 
                 keys("g", "4", "return", "e", "m")
                 shot("dx-algorithm")
-                keys("tab", "c", "tab", "m", "c", "m")
+                keys("9", "m", "c", "m")
                 assert b"edit op1_ratio " not in save()
                 keys("x", "z", "m")
                 shot("dx-tone-fixed")
                 keys("9", "m")
                 shot("dx-eg")
                 keys("9", "m")
-                shot("dx-scaling")
+                scaling = shot("dx-scaling")
+                keys("9")
+                assert shot("dx-op2-tone") != scaling
+                keys("3")
+                assert shot("dx-op1-scaling-restored") == scaling
+                keys("f")
+                scaling_first = shot("dx-scaling-first-card")
+                keys("tab", *(["9"] * 19))
+                output = shot("dx-output-strip")
+                keys("9")
+                assert shot("dx-last-clamped") == output
+                keys("return")
+                assert shot("dx-output-chooser") != output
+                keys("escape", *(["3"] * 19), "tab")
+                assert shot("dx-op1-scaling-returned") == scaling_first
                 dx = save()
                 assert b"edit dx_algorithm 20\n" in dx
                 assert b"edit op1_mode 1\n" in dx and b"edit op1_hz 4401\n" in dx

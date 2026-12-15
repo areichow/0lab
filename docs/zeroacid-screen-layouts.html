@@ -406,7 +406,7 @@
           '<strong>Cards</strong>: F/Z/X/C selects. K/N and M/B edit coarse and fine. A opens AUTO for the focused eligible card. Shift auditions.'
         ],
         softkeyHelp: [
-          ['<3 / 9>', 'Page within category. Both arrows dim on single-page categories.'],
+          ['<3 / 9>', 'Page across the Juno categories. The arrows dim at the ends of the family.'],
           ['4 ENG', 'Open existing engine and patch chooser'],
           ['5 VCE', 'Set mono/poly voice allocation'],
           ['6 LRN', 'MIDI CC Learn for focused eligible card'],
@@ -429,7 +429,7 @@
           '<strong>Cards</strong>: F/Z/X/C selects. K/N and M/B edit coarse and fine. A opens AUTO for the focused eligible card. Shift auditions.'
         ],
         softkeyHelp: [
-          ['<3 / 9>', 'Page within operator or Pitch EG. Page labels follow the current category.'],
+          ['<3 / 9>', 'Page through all DX-7 categories and their pages. Page labels follow the current category.'],
           ['4 ENG', 'Open existing engine and patch chooser'],
           ['5 VCE', 'Set mono/poly voice allocation'],
           ['6 LRN', 'MIDI CC Learn for focused eligible card'],
@@ -910,7 +910,7 @@
       rRect(ctx, 0, 154, 320, 1, p.border);
       rRect(ctx, 1, 156, 18, 12, p.card, true, p.border);
       const pageKeys = !['time', 'clear', 'confirm', 'quantize', 'category', 'parameter'].includes(overlay);
-      txt(ctx, '<3', 10, 158, pageKeys && overlay !== 'alt' && (overlay === 'go' || pagerVal > 1) ? p.peach : p.muted, 8, true, 'center');
+      txt(ctx, '<3', 10, 158, pageKeys && overlay !== 'alt' && (overlay === 'go' || (pagerVal > 1 || (category && categoryIndex > 0))) ? p.peach : p.muted, 8, true, 'center');
 
       const xs = [21, 78, 135, 192, 249];
       const toneFill = softTone === 'mint' ? p.mintDim : softTone === 'purple' ? p.purpleDim : softTone === 'yellow' ? p.yellowDim : softTone === 'cyan' ? p.cyanDim : p.card;
@@ -924,7 +924,7 @@
       });
 
       rRect(ctx, 306, 156, 13, 12, p.card, true, p.border);
-      txt(ctx, overlay === 'alt' ? '9' : '9>', 312, 158, pageKeys && (overlay === 'go' || overlay === 'alt' || pagerVal < pagerMax) ? p.peach : p.muted, 8, true, 'center');
+      txt(ctx, overlay === 'alt' ? '9' : '9>', 312, 158, pageKeys && (overlay === 'go' || overlay === 'alt' || (pagerVal < pagerMax || (category && categoryIndex + 1 < nativePages(scr).length))) ? p.peach : p.muted, 8, true, 'center');
     }
 
     function drawSubHeader(ctx, scr, p, pagerVal, scopeFocus) {
@@ -1606,8 +1606,17 @@
       } else if (k === '4' && scr.id === 'auto') {
         openChooser('parameter', state.autoLane);
       } else if (scr.nativeFamily && (k === '3' || k === '9')) {
-        const pages = nativePages(scr)[state.category][1];
-        state.pagerOffset = Math.max(0, Math.min(pages.length - 1, state.pagerOffset + (k === '9' ? 1 : -1)));
+        const categories = nativePages(scr);
+        const page = Math.max(0, Math.min(categories[state.category][1].length - 1, state.pagerOffset));
+        if (k === '9' && page + 1 === categories[state.category][1].length && state.category + 1 < categories.length) {
+          state.category++;
+          state.pagerOffset = 0;
+        } else if (k === '3' && page === 0 && state.category > 0) {
+          state.category--;
+          state.pagerOffset = categories[state.category][1].length - 1;
+        } else {
+          state.pagerOffset = Math.max(0, Math.min(categories[state.category][1].length - 1, page + (k === '9' ? 1 : -1)));
+        }
       } else if (k === '1') {
         state.trackIdx = (state.trackIdx + TRACKS.length - 1) % TRACKS.length;
         if (state.screenId.startsWith('seq')) state.screenId = TRACKS[state.trackIdx].seq;

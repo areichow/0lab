@@ -91,7 +91,7 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
         unsigned panel_count = 0;
         const AmyPanel* panels = d.engine == ENGINE_AMY ? amy_panels(track.patch, &panel_count) : nullptr;
         const int voice = !panels && focus.voice ? instrument_voice(&d, focus.voice) : -1;
-        const int category = panels ? std::clamp(focus.voice, 0, int(panel_count) - 1) : voice + 1;
+        int category = panels ? std::clamp(focus.voice, 0, int(panel_count) - 1) : voice + 1;
         const int categories = panels ? int(panel_count) : int(d.voice_count) + 1;
         const auto set_scope = [&](int index) {
             const int scope = panels ? index : index == 0 ? 0 : d.voices[index - 1].note;
@@ -147,7 +147,19 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
         auto indices = scope_controls(s, slot, panels || voice < 0 ? 0 : d.voices[voice].note);
         const int pages = panels ? int(panels[category].pages) : scope_page_count(indices);
         const int previous = std::clamp(focus.page, 0, pages - 1);
-        focus.page = action == InputAction::PageStep ? std::clamp(previous + key, 0, pages - 1) : previous;
+        focus.page = previous;
+        if (action == InputAction::PageStep) {
+            const int next = previous + key;
+            if (panels && next < 0 && category > 0) {
+                focus.voice = --category;
+                focus.page = int(panels[category].pages) - 1;
+            } else if (panels && next >= pages && category + 1 < categories) {
+                focus.voice = ++category;
+                focus.page = 0;
+            } else {
+                focus.page = std::clamp(next, 0, pages - 1);
+            }
+        }
         const int first = panels ? 0 : focus.page * cards_per_page;
         if (panels) {
             indices.clear();
@@ -387,8 +399,8 @@ void TrackViewModel::engine_view(TrackView& v, const PolyphonicSession& s, int s
     view.scope_focus = v.second_pane;
     view.focus = count == 0 ? -1 : std::min(focus.card, count - 1);
     v.pager = "PG" + std::to_string(page + 1) + "/" + std::to_string(pages);
-    v.page_back = page > 0;
-    v.page_forward = page + 1 < pages;
+    v.page_back = page > 0 || (panels && category > 0);
+    v.page_forward = page + 1 < pages || (panels && category + 1 < int(panel_count));
     if (native_category_) {
         auto& popup = view.categories;
         popup.title = "ENG CATEGORY";
