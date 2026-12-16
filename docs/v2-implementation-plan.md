@@ -261,6 +261,7 @@ This table is the authoritative record of current implementation and acceptance 
 | 5.4               | `MIXER [I]` 8-channel console & live metering                               | Complete — rev45 (`5341f2b`)                 | Pending (to be tested shortly)          | Owner physical Zero acceptance to be performed shortly (`/home/rev/owner-tests/wp-5.4/launch.sh`) |
 | 5.5               | `SONG [S]` polyrhythmic arrangement matrix                                  | Complete — rev46 (`97e341d`)                 | Pending (to be tested shortly)          | Owner physical Zero acceptance to be performed shortly on rev46 (`/home/rev/owner-tests/wp-5.5/launch.sh`) |
 | 5.6               | `FILES [O]` full project, template & WAV audition workflow                  | Complete — rev47 (`6b013c4`), desktop and Zero verified | Pending                              | Owner physical Zero acceptance on rev47 (`/home/rev/owner-tests/wp-5.6/launch.sh`) |
+| PLAY correction   | Project keyboard settings, cyan popover and held-note recording             | Complete — rev48 (`5093453`), desktop verified | Pending                                 | Owner deploys rev48 manually and verifies on the physical Zero |
 | AR5-A             | Independent review — identity, runtime loading & canonical global views     | Pending                                      | —                                       | Depends on WP 5.0–5.6 (`OD-5.1`, `OD-5.5`, `OD-5.6`, `OD-5.7` closed)                             |
 | 5.7               | `POLY SEQ` zoom, destructive pattern transpose & `PLAY` scale picker        | Planned                                      | Pending                                 | Depends on AR5-A and WP 5.3                                                                       |
 | 5.8               | Optional live input quantization                                            | Planned                                      | Pending                                 | Depends on AR5-A and WP 5.3                                                                       |
@@ -293,10 +294,15 @@ This table is the authoritative record of current implementation and acceptance 
 
 #### Current build and comparison evidence
 
+Rev48 (`5093453`), Debian `0lab` `0.3.0-rev48`, arm64, was built with `cp0-cross-package`. The package passed manifest, control metadata, contents, AArch64 ELF and executable identity checks. Installation and physical verification are pending manual owner deployment. The owner reported that the Zero was unavailable and directed Imp to skip the connection.
+
 Rev47 (`6b013c4`), Debian `0lab` `0.3.0-rev47`, arm64, was built with `cp0-cross-package` and passed package metadata, contents, ELF architecture, executable hash, template contents and `validate_app_builder.cmake` checks. The transferred package matched SHA-256. After the owner session closed, the Zero was upgraded from `0.3.0-rev46` to `0.3.0-rev47` with its existing configuration preserved. `dpkg-query` and the installed `/usr/bin/0lab` SHA-256 matched the verified package. Rev43 (`601e0a7`) remains the latest owner-accepted build. Prior candidate packages remain available for owner testing and rollback.
 
 | Verified artifact                                               | SHA-256                                                            |
 | --------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `dist/0lab_0.3.0_rev48_arm64.deb` (PLAY correction)            | `9407135c224dd03a391b2ae9b3a19c508a10d2ae3390b8e85fce9db99790a596` |
+| `build/cp0-cross/Release/0lab` and packaged `/usr/bin/0lab` (rev48) | `66dfd3d15158e6a74d6884380009b9fbbf689fedc68dba88f894f57e08924e2c` |
+| `build/linux-x86-64/Debug/0lab` (rev48)                       | `66039c5ca676d5ddc2a6b23568370745fa01a380f13a626efb9c538c07efffae` |
 | `dist/0lab_0.3.0_rev47_arm64.deb` (WP 5.6 test candidate)       | `e9fb61bbcb21d0d48cef80bccf8384c707840c8d589c6283b844d1512aa93a28` |
 | `build/cp0-cross/Release/0lab`, extracted executable and Zero `/usr/bin/0lab` (rev47) | `bef9b7a0766b5967228bda01a58a0bcab21a170ec8dcca97ee955401389b1a32` |
 | `build/linux-x86-64/Debug/0lab` (WP 5.6 desktop verification)   | `16eff904f9e66d314e034c1c0cdf0f7231b31bc96dd0194efc5a0617aab84f7f` |
@@ -864,6 +870,7 @@ Each decision below gates the listed package(s). Imp must not assume unapproved 
 - **Status:** **Implemented, verified on desktop & physical Zero probe, packaged & deployed as `0lab` `0.3.0-rev46` — awaiting owner physical Zero acceptance** (commits `157f6de`, `45e0a04`, `823d5ac`, `97e341d`, plus rev46 packaging/fixture/doc commit).
 - **Staged WP 5.5 owner fixtures:** Generated via `python3 tests/generate-wp55-fixtures.py` at `.local/owner-tests/wp-5.5/` (workstation) and `/home/rev/owner-tests/wp-5.5/` (physical Zero, verified by `sha256sum -c SHA256SUMS`): `data/0lab/tracks/WP55SONG.0tr` (26-track, 6-section polyrhythmic v12 arrangement spanning all 4 banks `TRK 1-8`..`25-32` with 7-step Bass + Chain, 15-step 6W6 Drums, Chords, DXLead, valid `»`, and amber/yellow silent-Continue `»∅` warnings), `WP55SONG_COPY.0tr` (disposable copy for destructive section add/rename/delete/save/reopen checks), `WP55SHORT.0tr` (compact 3-section ~6 s polyrhythmic arrangement for quick `8 WAV` + 1 s tail capture), `home/.0lab.conf`, `launch.sh` (`--light` option for light palette), `README.txt`, and `SHA256SUMS`.
 - **Automated & Zero probe verification (rev46):** Passed `check-track-timeline.sh`, `check-track-canvas.sh`, `check-input-router.sh`, `check-polyphonic-engine.sh`, `check-track-fx.sh`, `check-wp55-workflow.py` (both palettes + `8 WAV` song capture with 1 s tail + `.0tr` reload), `check-track-workflow.py`, `check-wp53-workflow.py` (both palettes), `check-wp54-workflow.py` (both palettes), `check-time-workflow.py` (both palettes), `validate_app_builder.cmake` on `dist/0lab_0.3.0_rev46_arm64.deb`, canonical HTML JS/dark-mode/`OD-5.5` validation, and physical Zero audio probe (`render_mean_us=710.90`, `render_max_us=962.34`, `callback_max_us=5.78`, `missing_frames=0`, `pulse_underflows=0`).
+- Non-blocking test-driver finding from rev48 verification. `check-external-midi.py` still uses `S, 6, C, Enter` to launch the second section. The script times out waiting for MIDI SPP on both the pre-change desktop build and rev48. An isolated rerun with the current `S, 6, X, Tab, Enter` sequence passed the complete external MIDI workflow in both palettes. Updating the standalone driver belongs to WP 5.5.
 - **Dependencies & gates:** `WP 5.0`, `WP 5.3`; `OD-5.5` approved.
 - **Scope & technical specification:**
   - Replace `SONG [S]` placeholder with canonical `drawSong` (`docs/zeroacid-screen-layouts.html`):
@@ -895,6 +902,28 @@ Each decision below gates the listed package(s). Imp must not assume unapproved 
     1. Run `/home/rev/owner-tests/wp-5.6/launch.sh`. Use `O`, `Tab`, `Z/C` and `F/X` to check focus, scrolling, metadata and System & I/O. Open `01GROOVE.0tr`, edit a MIXER level, and select `02LEGACY.ztrack` in FILES. Cancel with Esc and verify the level persists. Repeat with Enter to confirm. Use Ctrl+S to create `02LEGACY.0tr` and verify the original legacy entry remains. Try `03CORRUPT.0tr` with the previous project playing and verify its audio and transport continue.
     2. Use `5 SAV` to create a new name. For `05OVERWRITE`, cancel once, then confirm the overwrite and reopen the result. Rename `04DELETE.0tr` using `D`, cancel its Backspace delete once, then confirm. Use `6 TMP` and Enter to initialize each of Groove, 16-MIDI, 32-Mixed, and Blank. Verify counts of 3, 16, 32, and 3 tracks, and that each starts untitled. Check `8 DEV` opens SETUP.
     3. With transport stopped, use `7 WAV` to enter Recordings, select `01TAKE.wav`, and audition it with Enter or `7 WAV`. Verify immediate stop with Esc, view switch, Space, project load, and Ctrl+Esc. Verify `04SHORT.wav` stops at EOF and `03INVALID.wav` fails without changing the session. Rename and delete only `02DELETE.wav`. Capture one real take from `01GROOVE` using Space and Ctrl+R, stop capture and transport, then audition that take in FILES and confirm the saved project and take remain unchanged.
+
+#### Owner-assigned PLAY correction · rev48
+
+- `L` opens the cyan PLAY popover over the current screen. `Esc` dismisses it and restores that screen and its focus. Key, scale and octave are project settings and undoable. Projects with nondefault keyboard settings save a v13 `keyboard` row. Default settings save in v12, and v6–v12 projects load as C Chromatic at octave 3.
+- Melodic PLAY notes in DUB and TAKE use elapsed transport time from keydown to keyup, bounded by the remaining pattern length. PLAY latch can sustain the audition after the recorded gate ends. DUB retains the original track and pattern during a key hold. Drum pads remain triggers and SHIFT KEYB retains its existing step and live recording behavior.
+- Desktop verification passed for the router, canvas, timeline, polyphonic engine, track FX, track workspace, battery/SETUP, TIME and Phase 4 integration suites. The PLAY SDL workflow passed in both palettes with MIDI, PCM, exact ENG focus restoration, v13 save/reload, held-release ownership, latch and DUB/TAKE duration checks. The canonical HTML previews passed JavaScript syntax checks.
+- Owner fixtures in `.local/owner-tests/wp-play-rev48/` include `data/0lab/tracks/PLAYDUB.0tr`, `data/0lab/tracks/PLAYTAKE.0tr`, `home/.0lab.conf`, `launch.sh` and `SHA256SUMS`. Both projects are separate copies of the shipped Blank template. Workstation checksums passed. Manual transfer to `/home/rev/owner-tests/wp-play-rev48/` is pending.
+
+  To regenerate into a fresh directory, first generate the WP 5.6 staging files with `python3 tests/generate-wp56-fixtures.py` if needed, then run:
+
+  ```sh
+  fixture=.local/owner-tests/wp-play-rev48
+  mkdir -- "$fixture" &&
+    mkdir -p "$fixture/data/0lab/tracks" "$fixture/home" &&
+    cp assets/projects/templates/Blank.0tr "$fixture/data/0lab/tracks/PLAYDUB.0tr" &&
+    cp assets/projects/templates/Blank.0tr "$fixture/data/0lab/tracks/PLAYTAKE.0tr" &&
+    install -m 755 .local/owner-tests/wp-5.6/launch.sh "$fixture/launch.sh" &&
+    install -m 644 .local/owner-tests/wp-5.6/home/.0lab.conf "$fixture/home/.0lab.conf" &&
+    (cd "$fixture" && sha256sum launch.sh home/.0lab.conf data/0lab/tracks/*.0tr > SHA256SUMS)
+  ```
+
+- For physical acceptance after manual installation, verify the installed package revision and executable hash against the build evidence. Launch the isolated fixture session. Open PLAYDUB, enter PLAY from ENG with the category strip focused, and check the cyan panel, note input and exact screen/focus restoration on Esc. Set a nondefault key, scale and octave, save, reopen, and confirm the labels and sounding pitches. On Bass, record a short and a long PLAY note in DUB while the edit gate is 1.0, then repeat at 4.0 using a different pair of pitches. Verify distinct gates in SEQ and on replay. Open PLAYTAKE and record another short/long pair with a long enough pattern to release both before the end. Repeat with latch enabled and verify the recorded gate ends at keyup. Check both palettes and save/reopen each fixture.
 
 #### AR5-A · Independent Review Checkpoint — Identity, Runtime Loading & Canonical Global Views
 
