@@ -24,6 +24,7 @@ struct SequencerView {
     uint32_t first_tick = 0;
     int step = 0, steps = 16, pitch = 60, play_step = -1;
     int lane_first = 0, lane_count = 0, lane = 0;
+    int track_transpose = 0, skipped_notes = 0;
     bool quantized = false;
     std::string inspector, timing;
 };
@@ -32,6 +33,7 @@ struct PatternCardView {
     std::string tag, name;
     int steps = 0;
     bool quantized = false, playing = false, editing = false, queued = false;
+    bool start = false, start_chain = false, start_song = false;
 };
 
 struct PatternBankView {
@@ -132,6 +134,48 @@ struct BatteryView {
     int percent = -1;
 };
 
+enum class TrackFilter : uint8_t { All, Drums, Synth, Plugin, Midi };
+
+struct TracksView {
+    struct Row {
+        int track_number = 0;
+        std::string name;
+        std::string type_badge;
+        std::string engine_label;
+        std::string start_pattern;
+        model::TrackType type = model::TrackType::Synth;
+        bool mono = false;
+        bool active = false;
+        bool muted = false;
+        bool soloed = false;
+        bool selected = false;
+        bool start_play_icon = false;
+        bool start_queued = false;
+        bool start_song = false;
+        bool playing = false;
+        int8_t transpose = 0;
+        int skipped_notes = 0;
+        int step = 0;
+        int steps = 16;
+    };
+    static constexpr int kRowsPerPage = 6;
+    std::array<Row, kRowsPerPage> rows;
+    int row_count = 0;
+    int total_tracks = 0;
+    int filtered_tracks = 0;
+    int page = 0;
+    int pages = 1;
+    int voices_used = 0;
+    int voices_max = LAB_MAX_VOICES;
+    std::string asset_summary;
+    TrackFilter filter = TrackFilter::All;
+    bool filter_focus = false;
+    bool reorder_mode = false;
+    bool visible = false;
+    std::string notice;
+    ControlChooserView add_chooser;
+};
+
 struct SetupView {
     struct Row {
         std::string label;
@@ -162,6 +206,7 @@ struct TrackView {
     FxRackView fx;
     RoutingView routing;
     SetupView setup;
+    TracksView tracks;
     BatteryView battery;
     struct {
         std::array<EngineView::Control, LAB_ENCODERS> cards;

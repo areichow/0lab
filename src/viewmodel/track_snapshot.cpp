@@ -33,6 +33,8 @@ void TrackViewModel::play_view(TrackView& view, const PolyphonicSession& s, int 
         play.levels[i] = s.control_available(slot, index) ?
             s.control_normal(slot, index, s.control_value(slot, index)) : -1.f;
     }
+    const auto& part = s.tracks->parts[slot];
+    const int transpose = play.drums ? 0 : int(part.transpose);
     std::bitset<128> sounding;
     for (int i = 0; i < int(musical_keys.size()); ++i) {
         const auto key = musical_keys[i];
@@ -45,22 +47,24 @@ void TrackViewModel::play_view(TrackView& view, const PolyphonicSession& s, int 
             card.muted = lane >= 0 && (s.seq.project.tracks[slot].lane_mutes & (1u << lane));
             card.available = true;
         } else {
-            const int pitch = musical_pitch(key, octave_, play_scale_, play_root_);
+            const int raw_pitch = musical_pitch(key, octave_, play_scale_, play_root_);
+            const int pitch = raw_pitch >= 0 ? transposed_pitch(raw_pitch, transpose) : -1;
             card.available = pitch >= 0;
-            card.root = card.available && pitch % 12 == play_root_;
+            card.root = card.available && raw_pitch % 12 == play_root_;
             card.gap = play_scale_ == PlayScale::Chromatic && chromatic_semitone(key, play_root_) < 0;
             if (card.available) card.label = pitch_name(pitch);
         }
     }
     for (int i = 0; i < int(held_.size()); ++i) {
         const auto& held = held_[i];
-        if (held.track != selected_ || !s.track_transport.keyboard_sounding(slot, i)) continue;
+        const int sounded = s.track_transport.keyboard_sounding_pitch(slot, i);
+        if (held.track != selected_ || sounded < 0) continue;
         auto& card = play.keys[held.key_index];
         card.active = !card.muted;
         if (!play.drums) {
-            card.label = pitch_name(held.pitch);
+            card.label = pitch_name(sounded);
             card.root = held.pitch % 12 == play_root_;
-            sounding.set(held.pitch);
+            sounding.set(sounded);
         }
     }
     for (int pitch = 0; pitch < int(sounding.size()); ++pitch) {
@@ -80,6 +84,8 @@ void TrackViewModel::sequence_view(TrackView& view, const PolyphonicSession& s, 
     seq.steps = pattern.steps;
     seq.pitch = cursor_pitch_;
     seq.play_step = view.playing && cursor.active == pattern.id ? cursor.step : -1;
+    seq.track_transpose = part.engine.type == TrackType::Drums ? 0 : int(part.transpose);
+    seq.skipped_notes = int(pattern_skipped_transpose_count(part, pattern));
     seq.quantized = pattern.quantized;
     if (scope_ != app::Scope::None) {
         const uint32_t unit = scope_ == app::Scope::Pattern ? pattern.duration() :
@@ -148,7 +154,11 @@ void TrackViewModel::sequence_view(TrackView& view, const PolyphonicSession& s, 
     }
 }
 
-void TrackViewModel::pattern_bank_view(TrackView& view, const TrackPart& part, PatternId playing, PatternId queued) const {
+void TrackViewModel::pattern_bank_view(TrackView& view, const PolyphonicSession& s, int slot) const {
+    const auto& part = s.tracks->parts[slot];
+    const auto start = s.track_transport.resolve_start_pattern(*s.tracks, slot, 0);
+    const PatternId playing = start.active_pattern;
+    const PatternId queued = start.queued_pattern;
     auto& bank = view.bank;
     const auto position = [&](PatternId id) {
         return std::find_if(part.patterns.begin(), part.patterns.end(), [&](const auto& p) { return p.id == id; }) -
@@ -165,7 +175,11 @@ void TrackViewModel::pattern_bank_view(TrackView& view, const TrackPart& part, P
         auto& card = bank.cards[i];
         if (index >= int(part.patterns.size())) continue;
         const auto& p = part.patterns[index];
-        card = {tag(index), p.name, p.steps, p.quantized, p.id == playing, p.id == part.selected, p.id == queued};
+        const bool is_start = p.id == start.start_pattern;
+        const bool is_song = start.source == StartPatternInfo::Source::SongPattern ||
+                             start.source == StartPatternInfo::Source::SongChain;
+        card = {tag(index), p.name, p.steps, p.quantized, p.id == playing, p.id == part.selected, p.id == queued,
+                is_start, is_start && start.chained, is_start && is_song};
     }
     bank.chain_on = part.use_chain;
     const int focus = std::clamp(chain_, 0, std::max(0, int(part.chain.size()) - 1));
@@ -249,6 +263,181 @@ void TrackViewModel::automation_view(TrackView& view, const PolyphonicSession& s
     view.property = std::to_string(int(normalize(focus_value) * 100 + .5f)) + "%";
     automation.inspector = "B" + std::to_string(step_ / 16 + 1) + " S" + std::to_string(step_ + 1) + " " +
         name(selected) + " " + (cc ? std::to_string(int(focus_value)) : s.control_text(slot, selected, focus_value));
+}
+
+std::vector<int> TrackViewModel::filtered_track_slots(const PolyphonicSession& s) const {
+    std::vector<int> slots;
+    if (!s.tracks) return slots;
+    const auto& settings = s.seq.project;
+    slots.reserve(settings.track_count);
+    for (int i = 0; i < settings.track_count; ++i) {
+        const int slot = settings.order[i];
+        const auto type = s.tracks->parts[slot].engine.type;
+        if (tracks_filter_ == TrackFilter::All ||
+            (tracks_filter_ == TrackFilter::Drums && type == TrackType::Drums) ||
+            (tracks_filter_ == TrackFilter::Synth && type == TrackType::Synth) ||
+            (tracks_filter_ == TrackFilter::Plugin && type == TrackType::Plugin) ||
+            (tracks_filter_ == TrackFilter::Midi && type == TrackType::Midi)) {
+            slots.push_back(slot);
+        }
+    }
+    return slots;
+}
+
+void TrackViewModel::tracks_view(TrackView& view, const PolyphonicSession& s, int slot) const {
+    auto& tv = view.tracks;
+    tv.visible = true;
+    tv.filter = tracks_filter_;
+    tv.filter_focus = tracks_filter_focus_;
+    tv.reorder_mode = tracks_reorder_;
+    tv.notice = tracks_notice_;
+    const auto& settings = s.seq.project;
+    const auto& project = *s.tracks;
+    tv.total_tracks = settings.track_count;
+    tv.voices_used = int(lab_voices(&settings));
+    tv.voices_max = LAB_MAX_VOICES;
+
+    size_t asset_bytes = 0;
+    for (int i = 0; i < settings.track_count; ++i) {
+        const auto& part = project.parts[settings.order[i]];
+        for (const auto& asset : part.plugin_state.assets) asset_bytes += asset.bytes.size();
+        for (const auto& fx : part.fx_slots)
+            for (const auto& asset : fx.lv2_state.assets) asset_bytes += asset.bytes.size();
+    }
+    char asset_buf[32];
+    if (asset_bytes == 0) {
+        std::snprintf(asset_buf, sizeof asset_buf, "%d/%dV 0M", tv.voices_used, tv.voices_max);
+    } else if (asset_bytes < 10 * 1024 * 1024) {
+        std::snprintf(asset_buf, sizeof asset_buf, "%d/%dV %.1fM", tv.voices_used, tv.voices_max,
+                      double(asset_bytes) / (1024.0 * 1024.0));
+    } else {
+        std::snprintf(asset_buf, sizeof asset_buf, "%d/%dV %zuM", tv.voices_used, tv.voices_max,
+                      (asset_bytes + 512 * 1024) / (1024 * 1024));
+    }
+    tv.asset_summary = asset_buf;
+
+    const auto filtered = filtered_track_slots(s);
+    tv.filtered_tracks = int(filtered.size());
+    tv.pages = std::max(1, (tv.filtered_tracks + TracksView::kRowsPerPage - 1) / TracksView::kRowsPerPage);
+    int selected_idx = -1;
+    for (int i = 0; i < int(filtered.size()); ++i) {
+        if (filtered[i] == slot) { selected_idx = i; break; }
+    }
+    tv.page = selected_idx >= 0 ? selected_idx / TracksView::kRowsPerPage : 0;
+    view.pager = "PG " + std::to_string(tv.page + 1) + "/" + std::to_string(tv.pages);
+    view.page_back = tv.page > 0;
+    view.page_forward = tv.page + 1 < tv.pages;
+
+    const auto tag_of = [](const TrackPart& part, PatternId id) -> std::string {
+        for (size_t i = 0; i < part.patterns.size(); ++i)
+            if (part.patterns[i].id == id)
+                return std::string(1, char('A' + i / 8)) + std::to_string(i % 8 + 1);
+        return {};
+    };
+
+    const int first = tv.page * TracksView::kRowsPerPage;
+    tv.row_count = std::min(TracksView::kRowsPerPage, std::max(0, int(filtered.size()) - first));
+    for (int i = 0; i < tv.row_count; ++i) {
+        const int row_slot = filtered[first + i];
+        const auto& track = settings.tracks[row_slot];
+        const auto& part = project.parts[row_slot];
+        const auto& cursor = s.track_transport.cursor(row_slot);
+        auto& row = tv.rows[i];
+        row.track_number = lab_track_position(&settings, row_slot) + 1;
+        row.name = track.name;
+        row.type = part.engine.type;
+        row.mono = part.engine.type != TrackType::Drums && part.voice == VoiceMode::Mono;
+        row.muted = track.mute != 0;
+        row.soloed = track.solo != 0;
+        row.active = lab_sequence_audible(&settings, row_slot);
+        row.selected = row_slot == slot;
+        row.transpose = part.engine.type == TrackType::Drums ? 0 : part.transpose;
+        row.skipped_notes = int(track_skipped_transpose_count(part));
+        if (part.engine.type == TrackType::Drums) {
+            row.type_badge = "DRM";
+            row.engine_label = s.descriptor(row_slot).name;
+        } else if (part.engine.type == TrackType::Plugin) {
+            row.type_badge = "PLG";
+            const auto* plugin = instrument::lv2_plugin(part.engine.plugin_uri);
+            row.engine_label = plugin && !plugin->name.empty() ? plugin->name.substr(0, 6) : "LV2";
+        } else if (part.engine.type == TrackType::Midi) {
+            row.type_badge = "MID";
+            const int ch = track.send_channel ? track.send_channel : track.channel;
+            row.engine_label = std::string(ch < 10 ? "CH 0" : "CH ") + std::to_string(ch);
+        } else {
+            row.type_badge = row.mono ? "MNO" : "SYN";
+            if (amy_parameter_available(track.patch, AMY_DX_ALGORITHM)) row.engine_label = "DX-7";
+            else row.engine_label = "JUNO-Z";
+        }
+        const auto start = s.track_transport.resolve_start_pattern(project, row_slot, 0);
+        if (s.playing()) {
+            if (start.queued_pattern) {
+                const auto act = tag_of(part, start.active_pattern);
+                const auto q = tag_of(part, start.queued_pattern);
+                row.start_pattern = act.empty() ? (">" + q) : (act + ">" + q);
+                row.start_queued = true;
+            } else if (start.active_pattern) {
+                const auto act = tag_of(part, start.active_pattern);
+                if (start.chained) row.start_pattern = "CH:" + act;
+                else { row.start_pattern = act; row.start_play_icon = true; }
+            } else {
+                row.start_pattern = "--";
+            }
+        } else {
+            if (start.song_stopped || !start.start_pattern) {
+                row.start_pattern = "--";
+            } else {
+                const auto st = tag_of(part, start.start_pattern);
+                if (start.source == StartPatternInfo::Source::SongChain) {
+                    row.start_pattern = "CH:" + st;
+                    row.start_song = true;
+                } else if (start.source == StartPatternInfo::Source::SongPattern) {
+                    row.start_pattern = "S:" + st;
+                    row.start_song = true;
+                } else if (start.source == StartPatternInfo::Source::Chain) {
+                    row.start_pattern = "CH:" + st;
+                } else {
+                    row.start_pattern = st;
+                    row.start_play_icon = true;
+                }
+            }
+        }
+        if (s.playing() && cursor.pattern) {
+            row.playing = true;
+            row.step = std::clamp(cursor.step + 1, 0, cursor.pattern->steps);
+            row.steps = cursor.pattern->steps;
+        } else {
+            const auto* pat = start.start_pattern ? part.find(start.start_pattern) : part.find(part.selected);
+            row.playing = false;
+            row.step = 0;
+            row.steps = pat ? pat->steps : 16;
+        }
+    }
+
+    if (selected_idx >= 0) {
+        const auto& part = project.parts[slot];
+        if (part.engine.type == TrackType::Drums) {
+            view.property = "TRN:--";
+        } else {
+            const int tr = part.transpose;
+            const bool skipped = track_skipped_transpose_count(part) > 0;
+            view.property = (tr >= 0 ? (tr > 0 ? "TRN+" : "TRN:") : "TRN") + std::to_string(tr) +
+                (skipped ? "!" : "");
+        }
+    } else {
+        view.property = "TRN:--";
+    }
+
+    if (tracks_add_choice_) {
+        tv.add_chooser.title = "ADD TRACK";
+        tv.add_chooser.total = 4;
+        tv.add_chooser.first = 0;
+        tv.add_chooser.focus = std::clamp(*tracks_add_choice_, 0, 3);
+        tv.add_chooser.names[0] = "Synth (AMY Juno / DX-7)";
+        tv.add_chooser.names[1] = "Drums (6W6 / 8W8 / 9W9)";
+        tv.add_chooser.names[2] = "LV2 Plugin Instrument";
+        tv.add_chooser.names[3] = "External MIDI";
+    }
 }
 
 }

@@ -83,7 +83,7 @@ private:
     int musical_velocity() const { return accent_ && velocity_ < 100 ? 100 : velocity_; }
     void toggle_step();
     void sequence_view(TrackView&, const model::PolyphonicSession&, int slot) const;
-    void pattern_bank_view(TrackView&, const model::TrackPart&, model::PatternId playing, model::PatternId queued) const;
+    void pattern_bank_view(TrackView&, const model::PolyphonicSession&, int slot) const;
     void automation_view(TrackView&, const model::PolyphonicSession&, int slot) const;
     void page_pattern_bank(int direction);
     void plugin_engine_view(TrackView&, const model::PolyphonicSession&, int) const;
@@ -136,6 +136,11 @@ private:
     void setup_view(TrackView&) const;
     bool setup_dirty() const;
     void setup_sync_draft();
+    bool tracks_input(app::InputCommand);
+    void tracks_view(TrackView&, const model::PolyphonicSession&, int slot) const;
+    void tracks_add_chooser_input(int key);
+    std::vector<int> filtered_track_slots(const model::PolyphonicSession&) const;
+    bool adjust_track_transpose(model::PolyphonicSession&, int slot, int delta);
     bool fx_input(app::InputCommand);
     void fx_view(TrackView&, const model::PolyphonicSession&, int track) const;
     void fx_softkey(model::PolyphonicSession&, int track, int key);
@@ -245,6 +250,11 @@ private:
     bool setup_draft_loaded_ = false;
     model::ExternalSettings setup_draft_{};
     std::string setup_notice_;
+    TrackFilter tracks_filter_ = TrackFilter::All;
+    bool tracks_filter_focus_ = false;
+    bool tracks_reorder_ = false;
+    std::optional<int> tracks_add_choice_;
+    std::string tracks_notice_;
     std::vector<model::TrackNote> clipboard_;
     struct Held {
         int token = 0, pitch = 0, key_index = 0;

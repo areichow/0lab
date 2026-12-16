@@ -458,8 +458,13 @@ void TrackViewModel::browser_action(std::string_view key, bool discard) {
             if (held.track == s.seq.project.tracks[slot].id) held = {};
         select(s.seq.project, slot);
         s.select_encoder_track(slot);
-        page_ = Screen::Eng;
-        second_pane_ = false;
+        if (browser_ == Browser::Add && page_ == Screen::Tracks) {
+            if (tracks_filter_ != TrackFilter::All && tracks_filter_ != TrackFilter::Plugin)
+                tracks_filter_ = TrackFilter::All;
+        } else {
+            page_ = Screen::Eng;
+            second_pane_ = false;
+        }
         browser_ = Browser::None;
         status_ = choice.name;
     });
@@ -627,7 +632,17 @@ void TrackViewModel::name_key(int key) {
             s.history.describe("Create track");
             select(s.seq.project, added);
             s.select_encoder_track(added);
-            show(Screen::Eng);
+            if (page_ == Screen::Tracks) {
+                const auto added_type = s.tracks->parts[added].engine.type;
+                const bool matches = tracks_filter_ == TrackFilter::All ||
+                    (tracks_filter_ == TrackFilter::Drums && added_type == TrackType::Drums) ||
+                    (tracks_filter_ == TrackFilter::Synth && added_type == TrackType::Synth) ||
+                    (tracks_filter_ == TrackFilter::Midi && added_type == TrackType::Midi);
+                if (!matches) tracks_filter_ = TrackFilter::All;
+                tracks_notice_ = "Added track";
+            } else {
+                show(Screen::Eng);
+            }
         }
         ++s.seq.revision;
         prompt_ = Prompt::None;
@@ -1380,7 +1395,7 @@ TrackView TrackViewModel::snapshot() {
         return v;
     }
     v.recording_master = app_.recording_master();
-    v.input_overlay = browsing() || help_ || fx_destination_ >= 0 || plugin_category_ || native_category_ || auto_chooser_;
+    v.input_overlay = browsing() || help_ || fx_destination_ >= 0 || plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_;
     v.time_drawer = page_ == Screen::TimeDrawer;
     v.screen = v.time_drawer ? time_underlay_ : page_;
     v.octave = octave_;
@@ -1462,7 +1477,7 @@ TrackView TrackViewModel::snapshot() {
             v.page_back = step_ >= 16;
             v.page_forward = step_ / 16 < (pattern.steps - 1) / 16;
         }
-        if (v.screen == Screen::Tracks || v.screen == Screen::Mixer) {
+        if (v.screen == Screen::Mixer) {
             v.page_back = (position - 1) / 8 > 0;
             v.page_forward = (position - 1) / 8 < (settings.track_count - 1) / 8;
         }
@@ -1542,7 +1557,11 @@ TrackView TrackViewModel::snapshot() {
                 break;
             case Screen::Pat:
                 v.body_ready = true;
-                pattern_bank_view(v, part, cursor.active, cursor.queued);
+                pattern_bank_view(v, s, slot);
+                break;
+            case Screen::Tracks:
+                v.body_ready = true;
+                tracks_view(v, s, slot);
                 break;
             case Screen::Song:
                 v.rows[2] = std::string(p.song ? "Song" : "Pattern") + " mode  " + (p.loop ? "Loop" : "Once") +

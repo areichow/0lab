@@ -571,22 +571,22 @@
         id: 'tracks', short: 'TRACKS · 32 Overview', key: 'T', axis: 'Global · Esc from SEQ', ribbonIdx: -1,
         trackName: 'ALL 32 TRACKS', trackColor: 'mint',
         pagerBase: 'PG', pagerCur: 1, pagerMax: 6,
-        props: ['TRK:03', '14/32V'],
+        props: ['TRN:+3', '14/32V'],
         softkeys: ['4 +ADD', '5 DUP', '6 MUT', '7 SLO', '8 ORD'],
-        desc: '32-track workspace showing engine type, resource/LV2 asset usage, and live polyrhythmic loop progress bars per track (e.g. 11/15 vs 48/64).',
-        regions: 'Row 2 shows [ALL 32] DRM SYN PLG MID + VCE 14/32 · LV2 2/32MB. Rows show Track #, Mute dot, Name, Type badge, Engine, live step/length progress bar, and step count.',
+        desc: '32-track workspace showing engine type, start-pattern indicator, nondestructive track transpose (OD-5.6), resource/LV2 asset usage, and live polyrhythmic loop progress bars per track (e.g. 11/15 vs 48/64).',
+        regions: 'Row 2 shows [ALL N] DRM SYN PLG MID + VCE/LV2 summary + [PROP: TRN] + <3 PG 1/6 9>. Rows show Track #, Mute/Solo dot, Name, Type badge, Engine, start-pattern cue (▶A1/CH:A1/S:A1), Transpose badge (+3/-12/!), live progress bar, and step count.',
         controls: [
-          '<strong>F / X</strong>: Select track row; <strong>Z / C</strong>: Switch type filter.',
-          '<strong>↵ OK</strong>: Open highlighted track’s SEQ [Q].',
-          '<strong>Tab</strong>: Hop Filter Strip ↔ Track Rows.'
+          '<strong>F / X</strong>: Select track row (or move in 8 ORD); <strong>Z / C</strong>: Switch type filter.',
+          '<strong>B / M</strong>: Transpose ±1 st; <strong>K / N</strong>: Transpose ±12 st (drums excluded).',
+          '<strong>↵ OK</strong>: Open highlighted track’s SEQ [Q]; <strong>Tab</strong>: Hop Filter Strip ↔ Track Rows.'
         ],
         softkeyHelp: [
           ['<3 / 9>', 'Page Track List (6 per page across 32 tracks)'],
-          ['4 +ADD', 'Add Synth, Drum, LV2 Plugin, or External MIDI track'],
-          ['5 DUP', 'Duplicate track (notes, state, assets, automation)'],
+          ['4 +ADD', 'Open Add Track chooser (Synth, Drum, LV2 Plugin, External MIDI)'],
+          ['5 DUP', 'Duplicate track (notes, transpose, state, assets, automation)'],
           ['6 MUT', 'Toggle Track Mute'],
           ['7 SLO', 'Toggle Track Solo'],
-          ['8 ORD', 'Move Track Up/Down or Delete (CANCEL / DO IT)']
+          ['8 ORD', 'Reorder mode (4 UP / 5 DN / 6 REN / 7 DEL with CANCEL / DO IT / 8 DONE)']
         ]
       },
       {
@@ -1000,14 +1000,16 @@
         txt(ctx, 'C MINOR · ROOT:C · CHORD: C4·Eb4·G4', 6, 22, p.cyan, 7, true);
       } else if (scr.id === 'tracks') {
         const flt = ['ALL32','DRM','SYN','PLG','MID'];
-        let fx = 4;
+        let fx = 5;
         flt.forEach((f, i) => {
-          const w = f.length * 5 + 6;
+          const w = i === 0 ? 34 : 22;
           rRect(ctx, fx, 20, w, 12, i === 0 ? p.peachDim : p.card, true, i === 0 ? p.peach : p.border);
           txt(ctx, f, fx + w/2, 22, i === 0 ? p.peach : p.muted, 7, i === 0, 'center');
-          fx += w + 2;
+          fx += w + 1;
         });
-        txt(ctx, '14/32V', 174, 22, p.mint, 7, true);
+        txt(ctx, '14/32V 2M', 136, 22, p.mint, 7, true);
+        rRect(ctx, 214, 20, 44, 12, p.cyanDim, true, p.cyan);
+        txt(ctx, 'TRN+3', 236, 22, p.cyan, 7, true, 'center');
       } else if (scr.id === 'mixer') {
         txt(ctx, '[01-08] MST:-1.2dB CL:0 ●WAV 01:24', 6, 22, p.mint, 7, true);
       } else if (scr.id === 'song') {
@@ -1352,27 +1354,35 @@
 
     function drawTracks(ctx, p) {
       const rows = [
-        ['01', '8W8 KIT',   'DRM', '8W8',    p.peach, true,  11, 15],
-        ['02', 'ACID BASS', 'MNO', 'TB-303', p.peach, true,  48, 64],
-        ['03', 'JUNO CHRD', 'SYN', 'JUNO-Z', p.cyan,  true,  21, 128],
-        ['04', 'DX7 HW',    'MID', 'CH 04',  p.purple,false, 0,  256],
-        ['05', 'SAMPLV1',   'PLG', 'LV2',    p.mint,  true,  96, 128],
-        ['06', 'PADTHV1',   'PLG', 'LV2',    p.mint,  true,  16, 32]
+        ['01', '8W8 KIT',   'DRM', '8W8',    p.peach, true,  11, 15,  '▶A1',   '-'],
+        ['02', 'ACID BASS', 'MNO', 'JUNO-Z', p.peach, true,  48, 64,  'CH:A1', ''],
+        ['03', 'JUNO CHRD', 'SYN', 'JUNO-Z', p.cyan,  true,  21, 128, '▶A1',   '+3'],
+        ['04', 'DX7 HW',    'MID', 'CH 04',  p.purple,false, 0,  256, 'S:A2',  '-12'],
+        ['05', 'SAMPLV1',   'PLG', 'LV2',    p.mint,  true,  96, 128, '▶A1',   ''],
+        ['06', 'PADTHV1',   'PLG', 'LV2',    p.mint,  true,  16, 32,  '▶A1',   '+12!']
       ];
       rows.forEach((r, i) => {
         const y = 37 + i * 19;
         const sel = i === 2;
-        rRect(ctx, 4, y, 312, 17, sel ? p.card : p.bg, true, sel ? p.text : p.border);
+        rRect(ctx, 4, y, 312, 17, sel ? p.card : p.bg, true, sel ? focusOutline(p.mint) : p.border);
         txt(ctx, r[0], 7, y + 4, sel ? p.peach : p.muted, 8, sel);
-        rRect(ctx, 22, y + 6, 5, 5, r[5] ? p.mint : p.red);
-        txt(ctx, r[1], 31, y + 4, p.text, 8, sel);
-        rRect(ctx, 108, y + 3, 25, 11, p.panel, true, r[4]);
-        txt(ctx, r[2], 120, y + 5, r[4], 7, true, 'center');
-        txt(ctx, r[3], 139, y + 4, p.muted, 8, false);
+        rRect(ctx, 21, y + 6, 5, 5, r[5] ? p.mint : p.red);
+        txt(ctx, r[1], 29, y + 4, p.text, 8, sel);
+        rRect(ctx, 85, y + 3, 23, 11, p.panel, true, r[4]);
+        txt(ctx, r[2], 96, y + 5, r[4], 7, true, 'center');
+        txt(ctx, r[3], 111, y + 4, p.muted, 8, false);
+        txt(ctx, r[8], 149, y + 4, r[8].startsWith('S:') ? p.yellow : p.cyan, 7, true);
+        if (r[9] === '-') {
+          txt(ctx, '-', 199, y + 4, p.muted, 7, false, 'center');
+        } else if (r[9]) {
+          const warn = r[9].endsWith('!');
+          rRect(ctx, 185, y + 3, 28, 11, warn ? p.yellowDim : p.cyanDim, true, warn ? p.yellow : p.cyan);
+          txt(ctx, r[9], 199, y + 5, warn ? p.yellow : p.cyan, 7, true, 'center');
+        }
         // Live polyrhythmic progress bar
-        rRect(ctx, 198, y + 5, 56, 6, p.bg);
-        rRect(ctx, 198, y + 5, Math.round(56 * (r[6] / r[7])), 6, r[4]);
-        txt(ctx, `${String(r[6]).padStart(2,'0')}/${r[7]}`, 312, y + 4, sel ? p.peach : p.muted, 8, sel, 'right');
+        rRect(ctx, 216, y + 5, 54, 6, p.bg);
+        rRect(ctx, 216, y + 5, Math.round(54 * (r[6] / r[7])), 6, r[4]);
+        txt(ctx, `${String(r[6]).padStart(2,'0')}/${r[7]}`, 314, y + 4, sel ? p.peach : p.muted, 8, sel, 'right');
       });
     }
 

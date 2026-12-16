@@ -11,11 +11,11 @@ using app::InputAction;
 using app::Scope;
 
 app::InputContext TrackViewModel::input_context() {
-    return {confirming(), naming(), browsing() || help_ || fx_destination_ >= 0 || plugin_category_ || native_category_ || auto_chooser_,
+    return {confirming(), naming(), browsing() || help_ || fx_destination_ >= 0 || plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_,
             page_ == Screen::Play,
             seq_view_mode() == SeqViewMode::Drum, page_ == Screen::TimeDrawer,
             page_ == Screen::Seq && ribbon_selection_ < 0, dialog_.action == PatternAction::Clear,
-            bool(plugin_category_ || native_category_ || auto_chooser_)};
+            bool(plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_)};
 }
 
 void TrackViewModel::show(Screen screen) {
@@ -50,6 +50,10 @@ void TrackViewModel::show(Screen screen) {
         setup_notice_.clear();
         app_.rescan_external_io();
     }
+    tracks_reorder_ = false;
+    tracks_filter_focus_ = false;
+    tracks_add_choice_.reset();
+    tracks_notice_.clear();
     field_ = 0;
     second_pane_ = screen == Screen::RouteFx && fx_page_ == 2;
 }
@@ -635,6 +639,296 @@ bool TrackViewModel::setup_input(app::InputCommand command) {
     }
 }
 
+bool TrackViewModel::adjust_track_transpose(PolyphonicSession& s, int slot, int delta) {
+    if (!s.tracks || slot < 0 || slot >= LAB_TRACKS) return false;
+    const auto& part = s.tracks->parts[slot];
+    if (!part.owner) return false;
+    if (part.engine.type == TrackType::Drums) {
+        tracks_notice_ = "Drums cannot transpose";
+        status_ = tracks_notice_;
+        return false;
+    }
+    const int next = std::clamp(int(part.transpose) + delta, track_transpose_min, track_transpose_max);
+    tracks_notice_.clear();
+    if (next == part.transpose) return true;
+    if (!s.set_track_transpose(part.owner, next)) return false;
+    s.history.describe("Track transpose", "transpose/" + std::to_string(part.owner));
+    status_ = "Transpose " + std::string(next > 0 ? "+" : "") + std::to_string(next) + " st";
+    return true;
+}
+
+void TrackViewModel::tracks_add_chooser_input(int key) {
+    if (!tracks_add_choice_) return;
+    if (key == 'f') { *tracks_add_choice_ = std::max(0, *tracks_add_choice_ - 1); return; }
+    if (key == 'x') { *tracks_add_choice_ = std::min(3, *tracks_add_choice_ + 1); return; }
+    if (key != '\n') return;
+    const int choice = *tracks_add_choice_;
+    tracks_add_choice_.reset();
+    tracks_notice_.clear();
+    new_quantized_ = false;
+    if (choice == 0) { prompt_ = Prompt::Synth; typed_.clear(); }
+    else if (choice == 1) { prompt_ = Prompt::Drum; typed_.clear(); }
+    else if (choice == 2) {
+        ensure_lv2_catalog();
+        browser_ = Browser::Add;
+        plugin_index_ = 0;
+        detail_offset_ = 0;
+    } else if (choice == 3) { prompt_ = Prompt::Midi; typed_.clear(); }
+}
+
+bool TrackViewModel::tracks_input(app::InputCommand command) {
+    if (page_ != Screen::Tracks || browsing() || confirming() || naming() || help_ ||
+        ribbon_selection_ >= 0 || tracks_add_choice_) return false;
+    const int key = command.value;
+
+    const auto request_delete = [&] {
+        app_.with_polyphonic([&](auto& s) {
+            const auto& settings = s.seq.project;
+            const int slot = lab_track_find(&settings, selected_);
+            if (slot < 0) return;
+            if (settings.track_count <= 1) {
+                tracks_notice_ = "Cannot delete last track";
+                status_ = tracks_notice_;
+                return;
+            }
+            if (s.playing() || s.track_transport.taking() || s.track_transport.pending_take() || s.sample_pending()) {
+                tracks_notice_ = "Stop before deleting track";
+                status_ = tracks_notice_;
+                return;
+            }
+            const auto& track = settings.tracks[slot];
+            const auto& part = s.tracks->parts[slot];
+            size_t notes = 0;
+            for (const auto& pat : part.patterns) notes += pat.notes.size();
+            const int pos = lab_track_position(&settings, slot);
+            const auto owner = track.id;
+            ask("Delete track",
+                std::string(pos + 1 < 10 ? "T-0" : "T-") + std::to_string(pos + 1) + " " + track.name,
+                std::to_string(part.patterns.size()) + " patterns, " + std::to_string(notes) +
+                    " notes, routing and references lost",
+                [this, owner, pos] {
+                    app_.with_polyphonic([&](auto& session) {
+                        const int current = lab_track_find(&session.seq.project, owner);
+                        if (current < 0 || session.seq.project.track_count <= 1) return;
+                        if (session.delete_track(current)) {
+                            session.history.describe("Delete track");
+                            const int next_pos = std::min(pos, int(session.seq.project.track_count) - 1);
+                            const int next_slot = session.seq.project.order[next_pos];
+                            select(session.seq.project, next_slot);
+                            session.select_encoder_track(next_slot);
+                            tracks_reorder_ = false;
+                            tracks_notice_ = "Deleted track";
+                            status_ = tracks_notice_;
+                        }
+                    });
+                });
+            dialog_.scope_label = "Track & all patterns";
+        });
+    };
+
+    const auto duplicate_selected = [&] {
+        app_.with_polyphonic([&](auto& s) {
+            const int slot = lab_track_find(&s.seq.project, selected_);
+            if (slot < 0) return;
+            if (s.playing() || s.track_transport.taking() || s.track_transport.pending_take() || s.sample_pending()) {
+                tracks_notice_ = "Stop before duplicating";
+                status_ = tracks_notice_;
+                return;
+            }
+            TrackClipboard copy_buf;
+            std::string msg;
+            TrackId pasted = 0;
+            if (!copy_buf.copy(s, slot, ClipboardKind::Track, msg) ||
+                !copy_buf.paste(s, slot, pasted, msg)) {
+                tracks_notice_ = msg;
+                status_ = msg;
+                return;
+            }
+            s.history.describe("Duplicate track");
+            const int added = lab_track_find(&s.seq.project, pasted);
+            if (added >= 0) {
+                select(s.seq.project, added);
+                s.select_encoder_track(added);
+            }
+            tracks_notice_ = "Duplicated track";
+            status_ = tracks_notice_;
+        });
+    };
+
+    switch (command.action) {
+        case InputAction::Unwind:
+            tracks_notice_.clear();
+            if (tracks_reorder_) tracks_reorder_ = false;
+            else if (tracks_filter_focus_) tracks_filter_focus_ = false;
+            else if (tracks_filter_ != TrackFilter::All) tracks_filter_ = TrackFilter::All;
+            return true;
+        case InputAction::Pane:
+            tracks_reorder_ = false;
+            tracks_filter_focus_ = !tracks_filter_focus_;
+            tracks_notice_.clear();
+            return true;
+        case InputAction::Steer:
+            tracks_notice_.clear();
+            if (tracks_reorder_) {
+                if (key == 'f' || key == 'x') {
+                    app_.with_polyphonic([&](auto& s) {
+                        if (s.move_track(selected_, key == 'f' ? -1 : 1))
+                            s.history.describe("Move track");
+                    });
+                }
+                return true;
+            }
+            if (key == 'z' || key == 'c') {
+                const int cur = int(tracks_filter_);
+                const int next = std::clamp(cur + (key == 'c' ? 1 : -1), 0, 4);
+                if (next != cur) {
+                    tracks_filter_ = static_cast<TrackFilter>(next);
+                    app_.with_polyphonic([&](auto& s) {
+                        const auto filtered = filtered_track_slots(s);
+                        const int cur_slot = lab_track_find(&s.seq.project, selected_);
+                        if (!filtered.empty() && std::find(filtered.begin(), filtered.end(), cur_slot) == filtered.end()) {
+                            select(s.seq.project, filtered.front());
+                            s.select_encoder_track(filtered.front());
+                        }
+                    });
+                }
+                return true;
+            }
+            if ((key == 'f' || key == 'x') && !tracks_filter_focus_) {
+                app_.with_polyphonic([&](auto& s) {
+                    const auto filtered = filtered_track_slots(s);
+                    if (filtered.empty()) return;
+                    const int cur_slot = lab_track_find(&s.seq.project, selected_);
+                    auto it = std::find(filtered.begin(), filtered.end(), cur_slot);
+                    const int idx = it == filtered.end() ? 0 : int(it - filtered.begin());
+                    const int next = std::clamp(idx + (key == 'x' ? 1 : -1), 0, int(filtered.size()) - 1);
+                    select(s.seq.project, filtered[next]);
+                    s.select_encoder_track(filtered[next]);
+                });
+            }
+            return true;
+        case InputAction::PageStep:
+            tracks_notice_.clear();
+            if (tracks_reorder_) return true;
+            app_.with_polyphonic([&](auto& s) {
+                const auto filtered = filtered_track_slots(s);
+                if (filtered.empty()) return;
+                const int cur_slot = lab_track_find(&s.seq.project, selected_);
+                auto it = std::find(filtered.begin(), filtered.end(), cur_slot);
+                const int idx = it == filtered.end() ? 0 : int(it - filtered.begin());
+                const int cur_page = idx / TracksView::kRowsPerPage;
+                const int last_page = (int(filtered.size()) - 1) / TracksView::kRowsPerPage;
+                const int next_page = std::clamp(cur_page + key, 0, last_page);
+                if (next_page == cur_page) return;
+                const int target = std::min(next_page * TracksView::kRowsPerPage + idx % TracksView::kRowsPerPage,
+                                            int(filtered.size()) - 1);
+                select(s.seq.project, filtered[target]);
+                s.select_encoder_track(filtered[target]);
+            });
+            return true;
+        case InputAction::TrackStep:
+            tracks_notice_.clear();
+            action(key < 0 ? "prev_track" : "next_track");
+            app_.inspect_polyphonic([&](const auto& s) {
+                const auto filtered = filtered_track_slots(s);
+                const int cur_slot = lab_track_find(&s.seq.project, selected_);
+                if (std::find(filtered.begin(), filtered.end(), cur_slot) == filtered.end())
+                    tracks_filter_ = TrackFilter::All;
+            });
+            return true;
+        case InputAction::Property: {
+            const int delta = key == 'k' ? 12 : key == 'n' ? -12 : key == 'm' ? 1 : -1;
+            app_.with_polyphonic([&](auto& s) {
+                const auto filtered = filtered_track_slots(s);
+                const int slot = lab_track_find(&s.seq.project, selected_);
+                if (slot < 0 || (!filtered.empty() && std::find(filtered.begin(), filtered.end(), slot) == filtered.end()))
+                    return;
+                if (filtered.empty()) return;
+                adjust_track_transpose(s, slot, delta);
+            });
+            return true;
+        }
+        case InputAction::Edit:
+            tracks_notice_.clear();
+            if (key == '\n') {
+                if (tracks_reorder_) { tracks_reorder_ = false; return true; }
+                if (tracks_filter_focus_) { tracks_filter_focus_ = false; return true; }
+                bool has_target = false;
+                app_.inspect_polyphonic([&](const auto& s) {
+                    const auto filtered = filtered_track_slots(s);
+                    const int slot = lab_track_find(&s.seq.project, selected_);
+                    has_target = !filtered.empty() && std::find(filtered.begin(), filtered.end(), slot) != filtered.end();
+                });
+                if (has_target) show(Screen::Seq);
+                return true;
+            }
+            if (key == '\b' || key == 127) {
+                request_delete();
+                return true;
+            }
+            if (key == 'd') {
+                duplicate_selected();
+                return true;
+            }
+            return false;
+        case InputAction::Softkey:
+            tracks_notice_.clear();
+            if (tracks_reorder_) {
+                if (key == 4 || key == 5) {
+                    app_.with_polyphonic([&](auto& s) {
+                        if (s.move_track(selected_, key == 4 ? -1 : 1))
+                            s.history.describe("Move track");
+                    });
+                } else if (key == 6) {
+                    app_.inspect_polyphonic([&](const auto& s) {
+                        const int slot = lab_track_find(&s.seq.project, selected_);
+                        if (slot >= 0) {
+                            prompt_ = Prompt::RenameTrack;
+                            typed_ = s.seq.project.tracks[slot].name;
+                        }
+                    });
+                } else if (key == 7) {
+                    request_delete();
+                } else if (key == 8) {
+                    tracks_reorder_ = false;
+                }
+                return true;
+            }
+            if (key == 4) {
+                app_.inspect_polyphonic([&](const auto& s) {
+                    if (s.playing() || s.track_transport.taking() || s.track_transport.pending_take() || s.sample_pending()) {
+                        tracks_notice_ = "Stop before adding track";
+                        status_ = tracks_notice_;
+                    } else if (s.seq.project.track_count >= LAB_TRACKS) {
+                        tracks_notice_ = "Track limit reached";
+                        status_ = tracks_notice_;
+                    } else {
+                        tracks_add_choice_ = 0;
+                    }
+                });
+                return true;
+            }
+            if (key == 5) { duplicate_selected(); return true; }
+            if (key == 6) { action("mute"); return true; }
+            if (key == 7) { action("solo"); return true; }
+            if (key == 8) {
+                bool can_order = false;
+                app_.inspect_polyphonic([&](const auto& s) {
+                    can_order = s.seq.project.track_count > 0;
+                });
+                if (can_order) {
+                    tracks_filter_ = TrackFilter::All;
+                    tracks_filter_focus_ = false;
+                    tracks_reorder_ = true;
+                }
+                return true;
+            }
+            return false;
+        default:
+            return false;
+    }
+}
+
 void TrackViewModel::play_softkey(int key) {
     if (key <= 5 && seq_view_mode() == SeqViewMode::Drum) return;
     play_control_ = key;
@@ -731,16 +1025,21 @@ void TrackViewModel::input(app::InputCommand command) {
 }
 
 void TrackViewModel::dispatch_input(app::InputCommand command) {
-    if (plugin_category_ || native_category_ || auto_chooser_) {
+    if (plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_) {
         const auto close = [this] {
             plugin_category_.reset();
             native_category_.reset();
             auto_chooser_.reset();
+            tracks_add_choice_.reset();
         };
         switch (command.action) {
             case InputAction::Steer:
                 if (auto_chooser_) auto_chooser_input(command.value);
+                else if (tracks_add_choice_) tracks_add_chooser_input(command.value);
                 else if (!native_eng_input(command)) close();
+                return;
+            case InputAction::Edit:
+                if (tracks_add_choice_ && command.value == '\n') { tracks_add_chooser_input('\n'); return; }
                 return;
             case InputAction::Unwind: close(); return;
             case InputAction::Panic:
@@ -767,7 +1066,7 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
     }
     if (fx_input(command)) return;
     if (browsing() && command.action == InputAction::Project) return;
-    if (setup_input(command) || routing_input(command) || native_eng_input(command)) return;
+    if (setup_input(command) || tracks_input(command) || routing_input(command) || native_eng_input(command)) return;
     const int key = command.value;
     const char ch = static_cast<char>(key);
     const auto literal = std::string_view(&ch, 1);

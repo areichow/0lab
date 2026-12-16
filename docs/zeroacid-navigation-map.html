@@ -430,12 +430,12 @@
       // Axis B: Global Views + Time Drawer
       {
         id: 'tracks', axis: 'B', keyBadge: 'T', name: 'TRACKS', subtitle: '32-Track Overview', bootHome: false,
-        pager: '<3 PG 1/4 9>', tabTarget: 'Filter Strip ↔ Track Rows',
+        pager: '<3 PG 1/6 9>', tabTarget: 'Filter Strip ↔ Track Rows',
         softkeys: ['4 +ADD', '5 DUP', '6 MUT', '7 SLO', '8 ORD'],
         chain: [
-          { label: 'ALL · DRM · SYN · MNO · MID · PLG', dashed: false, note: 'Esc from SEQ [Q] lands here' }
+          { label: 'ALL · DRM · SYN · PLG · MID', dashed: false, note: 'Esc from SEQ [Q] lands here; 6 rows/page' }
         ],
-        details: '1-key jump [T]. F/X selects track; ↵ OK dives straight into that track’s SEQ [Q].'
+        details: '1-key jump [T]. F/X selects track; Z/C switches filter; B/M (±1 st) and K/N (±12 st) edit nondestructive track transpose (drums excluded); ↵ OK dives straight into that track’s SEQ [Q]. 4 +ADD opens Synth/Drum/LV2/MIDI chooser; 8 ORD toggles reorder/rename/delete (4 UP, 5 DN, 6 REN, 7 DEL, 8 DONE).'
       },
       {
         id: 'mixer', axis: 'B', keyBadge: 'I', name: 'MIXER', subtitle: '8-Channel Console', bootHome: false,

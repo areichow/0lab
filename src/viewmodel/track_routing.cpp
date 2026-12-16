@@ -13,7 +13,7 @@ enum Field { Port, Channel, Program, Sync, FirstCc };
 int wrap(int value, int count) { return (value % count + count) % count; }
 
 bool available_card(int card, bool external, bool drums) {
-    return external || card == Channel || card == Sync || (drums && card == Port);
+    return external || card == Channel || card == Sync || (drums && card == Port) || (!drums && card == Program);
 }
 }
 
@@ -196,9 +196,16 @@ bool TrackViewModel::routing_input(app::InputCommand command) {
                 else routing_notice_ = s.parameter_status();
             }
         } else if (field == Program) {
-            const auto revision = s.seq.revision;
-            s.change_program(slot, track.program + amount);
-            if (s.seq.revision != revision) s.history.describe("Change MIDI program", "program/" + std::to_string(selected_));
+            if (external) {
+                const auto revision = s.seq.revision;
+                s.change_program(slot, track.program + amount);
+                if (s.seq.revision != revision) s.history.describe("Change MIDI program", "program/" + std::to_string(selected_));
+            } else if (!drums) {
+                const int delta = key == 'k' ? 12 : key == 'n' ? -12 : key == 'm' ? 1 : -1;
+                adjust_track_transpose(s, slot, delta);
+                routing_notice_ = std::move(tracks_notice_);
+                tracks_notice_.clear();
+            }
         } else if (routing_cc_) {
             if (s.change_output_cc(slot, field - FirstCc, amount))
                 s.history.describe("Assign outgoing CC", "out-cc/" + std::to_string(selected_) + "/" + std::to_string(field));
@@ -261,7 +268,15 @@ void TrackViewModel::routing_view(TrackView& v, const PolyphonicSession& s, int 
     std::string sync_label = "GLOBAL SYNC";
     if (project.sync_mode) sync_label = std::string("SYNC ") + project.sync_output;
     card(Sync, std::move(sync_label), sync_names[project.sync_mode], project.sync_mode / 2.f, project.sync_mode / 2.f);
-    if (!external && !drums) return;
+    if (!external && !drums) {
+        const auto& part = s.tracks->parts[slot];
+        const int tr = part.transpose;
+        const bool skipped = track_skipped_transpose_count(part) > 0;
+        const std::string val = (tr > 0 ? "+" : "") + std::to_string(tr) + (skipped ? " st!" : " st");
+        const float norm = float(tr - track_transpose_min) / float(track_transpose_max - track_transpose_min);
+        card(Program, "TRANSPOSE", val, norm, norm);
+        return;
+    }
     card(Port, available ? "OUT PORT" : "PORT MISSING", port, destination[0] != 0, destination[0] != 0);
     if (!external) return;
     card(Program, "PROGRAM", track.program ? "PC " + std::to_string(track.program) : "OFF",

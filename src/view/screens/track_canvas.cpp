@@ -107,7 +107,7 @@ constexpr Keys base_keys[] = {
     {"4 PLG","5 VCE","6 RTE","7 SMP","8 RTE"},
     {"","","","",""},
     {"4 SCL","5 ROT","6 HLD","7 VEL","8 MCR"},
-    {"4 ADD","5 DUP","6 MUT","7 SLO","8 ORD"},
+    {"4 +ADD","5 DUP","6 MUT","7 SLO","8 ORD"},
     {"4 MUT","5 SLO","6 PAN","7 ALL","8 WAV"},
     {"4 SCT","5 ASN","6 MOD","7 LOP","8 WAV"},
     {"4 TAP","5 MTR","6 CNT","7 QNT","8 MODE"},
@@ -209,6 +209,37 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
             if (chord.size() > 18) chord = chord.substr(0, chord.rfind(' ', 16)) + " +";
             c.label(148, 21, 108, chord, p.peach);
             c.badge(260, 20, 56, v.pager, p.card, p.borderStrong);
+        }
+        return;
+    }
+    if (v.tracks.visible) {
+        const auto& tv = v.tracks;
+        const auto outline = focus_outline(p.mint);
+        const std::array<std::string, 5> labels{
+            "ALL" + std::to_string(tv.total_tracks), "DRM", "SYN", "PLG", "MID"
+        };
+        c.box(3, 19, 131, 14, p.bg, tv.filter_focus ? outline : p.border);
+        int fx = 5;
+        for (int i = 0; i < 5; ++i) {
+            const int w = i == 0 ? 34 : 22;
+            const bool active = int(tv.filter) == i;
+            const auto bdr = active ? (tv.filter_focus ? outline : p.peach) : p.border;
+            c.box(fx, 20, w, 12, active ? p.peachDim : p.card, bdr);
+            c.label(fx, 21, w, labels[i], active ? p.peach : p.muted, GfxFont::kDinaCompact, Align::Center);
+            fx += w + 1;
+        }
+        c.label(136, 21, 76, tv.asset_summary, p.mint);
+        if (!v.property.empty()) {
+            const bool warn = v.property.back() == '!';
+            const bool disabled = v.property.size() >= 2 && v.property.substr(v.property.size() - 2) == "--";
+            c.badge(214, 20, 44, v.property,
+                    warn ? p.yellowDim : disabled ? p.card : p.cyanDim,
+                    warn ? p.yellow : disabled ? p.muted : p.cyan,
+                    warn ? p.yellow : disabled ? p.border : p.cyan);
+        }
+        if (!v.pager.empty()) {
+            c.box(261, 20, 55, 12, p.card, p.border);
+            c.label(262, 21, 53, v.pager, p.text, GfxFont::kDinaCompact, Align::Center);
         }
         return;
     }
@@ -341,6 +372,8 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
     else if (v.macros.focus >= 0) keys = {"4 TGT", "5 LRN", "6 CLR", "7 8EN", "8 DEF"};
     else if (v.fx.visible && !v.fx.routing_only && v.fx.choice < 0 && v.fx.destination < 0)
         keys = {"4 BYP", "5 LOD", "6 MOV", "7 INT", "8 REM"};
+    else if (v.tracks.visible && v.tracks.reorder_mode)
+        keys = {"4 UP", "5 DN", "6 REN", "7 DEL", "8 DONE"};
     else if (v.screen == Screen::Play && v.keyboard.drums) keys[0] = keys[1] = "";
     std::array<std::string, 5> alt_keys;
     auto fill = p.card, border = p.border, text = p.text;
@@ -508,11 +541,14 @@ void piano(const Canvas& c, const SequencerView& seq) {
         const int x = tick_x(note.start, seq, gx, width);
         const int end = tick_x(note.start + note.duration, seq, gx, width);
         if (end <= x && x >= gx + width) continue;
+        const bool skipped = seq.track_transpose != 0 &&
+            model::transposed_pitch(note.pitch, seq.track_transpose) < 0;
         const bool selected = note.start / LAB_STEP == unsigned(seq.step) && note.pitch == seq.pitch;
         const int y = row_y(row) + 1;
         const int w = std::max(1, end - x);
-        c.gfx.fillRect(x, y, w, 6, selected || note.velocity >= 100 ? p.peach : p.cyan);
-        if (selected) c.gfx.drawRect(x, y, w, 6, p.text);
+        c.gfx.fillRect(x, y, w, 6, skipped ? p.redDim : selected || note.velocity >= 100 ? p.peach : p.cyan);
+        if (skipped) c.gfx.drawRect(x, y, w, 6, p.yellow);
+        else if (selected) c.gfx.drawRect(x, y, w, 6, p.text);
     }
     const int top = std::max(0, high - int(seq.scope.high_pitch));
     const int bottom = std::min(12, high - int(seq.scope.low_pitch) + 1);
@@ -522,7 +558,10 @@ void piano(const Canvas& c, const SequencerView& seq) {
     if (const int playing = play_column(seq); playing >= 0)
         c.gfx.fillRect(gx + playing * width / 16, 36, 1, 102, p.mint);
     c.box(4, 140, 312, 12, p.panel, p.border);
-    c.label(8, 141, 205, seq.inspector, p.text);
+    std::string inspector = seq.inspector;
+    if (seq.skipped_notes > 0)
+        inspector += " [SKP:" + std::to_string(seq.skipped_notes) + "]";
+    c.label(8, 141, 205, inspector, seq.skipped_notes > 0 ? p.yellow : p.text);
     c.label(215, 141, 97, "u:" + seq.timing, p.yellow, GfxFont::kDinaCompact, Align::Right);
 }
 
@@ -585,11 +624,14 @@ void mono(const Canvas& c, const SequencerView& seq) {
             (!notes[s + 1] || note->start + note->duration > notes[s + 1]->start);
         c.box(x, 37, cw - 1, 82, selected ? p.peachDim : p.card, selected ? p.text : p.border);
         c.label(x, 39, cw - 1, (s < 9 ? "0" : "") + std::to_string(s + 1), p.muted, GfxFont::kDinaCompact, Align::Center);
-        if (note) c.label(x, 54, cw - 1, pitch_label(note->pitch), p.text, GfxFont::kDinaCompact, Align::Center);
+        const bool skipped = note && seq.track_transpose != 0 &&
+            model::transposed_pitch(note->pitch, seq.track_transpose) < 0;
+        if (note) c.label(x, 54, cw - 1, pitch_label(note->pitch), skipped ? p.yellow : p.text, GfxFont::kDinaCompact, Align::Center);
         else c.gfx.fillRect(x + 8, 59, 2, 2, p.muted);
         if (accent) c.gfx.fillRect(x + 5, 72, 7, 6, p.peach);
         if (slide) c.gfx.fillRect(x + 3, 86, 12, 3, p.cyan);
-        c.label(x, 97, cw - 1, slide ? "SLD" : accent ? "ACC" : "", slide ? p.cyan : p.peach,
+        c.label(x, 97, cw - 1, skipped ? "SKP" : slide ? "SLD" : accent ? "ACC" : "",
+                skipped ? p.yellow : slide ? p.cyan : p.peach,
                 GfxFont::kDinaCompact, Align::Center);
         if (s == play_column(seq)) c.gfx.fillRect(x + 1, 116, cw - 3, 2, p.mint);
     }
@@ -626,10 +668,15 @@ void patterns(const Canvas& c, const TrackView& view) {
         }
         c.label(x + 4, y + 2, 66, card.tag + " " + card.name, p.text, GfxFont::kDinaBold);
         c.label(x + 4, y + 17, 54, std::to_string(card.steps) + "st " + (card.quantized ? "Q16" : "FR"), p.muted);
-        // Tight cards can show all three independent markers together.
+        // Tight cards can show independent markers together.
         if (card.playing) c.play(x + 51, y + 18, p.mint);
+        else if (card.start) {
+            const auto start_ink = card.start_song ? p.yellow : p.cyan;
+            if (card.start_chain) c.label(x + 48, y + 17, 13, "CH", start_ink);
+            else c.play(x + 51, y + 18, start_ink);
+        }
         if (card.queued) c.queue(x + 57, y + 19, p.yellow);
-        if (card.editing && !card.playing && !card.queued) c.label(x + 59, y + 17, 12, "ED", p.peach);
+        if (card.editing && !card.playing && !card.queued && !card.start) c.label(x + 59, y + 17, 12, "ED", p.peach);
         else if (card.editing) c.gfx.fillRect(x + 66, y + 21, 3, 3, p.peach);
     }
     c.box(6, 109, 308, 41, p.panel, view.second_pane ? outline : p.border);
@@ -996,6 +1043,74 @@ void modal(const Canvas& c, const TrackModalView& view) {
     c.gfx.drawPixel(188, y + 9, ink);
 }
 
+void tracks_screen(const Canvas& c, const TrackView& v) {
+    const auto& p = c.p;
+    const auto& tv = v.tracks;
+    const auto outline = focus_outline(p.mint);
+    c.gfx.drawRect(2, 35, 316, 117, !tv.filter_focus ? outline : p.border);
+    if (tv.row_count == 0) {
+        c.label(10, 52, 300, "No matching tracks", p.muted);
+    }
+    for (int i = 0; i < tv.row_count; ++i) {
+        const auto& row = tv.rows[i];
+        const int y = 37 + i * 19;
+        const bool sel = row.selected;
+        const auto accent = row.type == model::TrackType::Plugin ? p.mint :
+            row.type == model::TrackType::Midi ? p.purple :
+            (row.type == model::TrackType::Drums || row.mono) ? p.peach : p.cyan;
+        const auto fill = sel ? (tv.reorder_mode ? p.yellowDim : p.card) : p.bg;
+        const auto border = sel ? (tv.reorder_mode ? p.yellow : tv.filter_focus ? p.borderStrong : outline) : p.border;
+        c.box(4, y, 312, 17, fill, border);
+
+        const std::string num = (row.track_number < 10 ? "0" : "") + std::to_string(row.track_number);
+        c.label(7, y + 4, 12, num, sel ? p.peach : p.muted);
+
+        const auto dot = row.muted ? p.red : row.soloed ? p.cyan : row.active ? p.mint : p.muted;
+        c.gfx.fillRect(21, y + 6, 5, 5, dot);
+
+        c.label(29, y + 4, 54, row.name, sel ? p.text : p.text);
+
+        c.box(85, y + 3, 23, 11, p.panel, accent);
+        c.label(86, y + 4, 21, row.type_badge, accent, GfxFont::kDinaCompact, Align::Center);
+
+        c.label(111, y + 4, 36, row.engine_label, p.muted);
+
+        const auto start_ink = row.start_queued ? p.yellow :
+            row.playing ? p.mint : row.start_song ? p.yellow :
+            row.start_pattern == "--" ? p.muted : p.cyan;
+        if (row.start_play_icon) {
+            c.play(150, y + 5, start_ink);
+            c.label(156, y + 4, 26, row.start_pattern, start_ink);
+        } else {
+            c.label(149, y + 4, 34, row.start_pattern, start_ink);
+        }
+
+        if (row.type == model::TrackType::Drums) {
+            c.label(185, y + 4, 28, "-", p.muted, GfxFont::kDinaCompact, Align::Center);
+        } else if (row.transpose != 0) {
+            const bool warn = row.skipped_notes > 0;
+            const std::string badge = (row.transpose > 0 ? "+" : "") + std::to_string(row.transpose) +
+                (warn ? "!" : "");
+            c.box(185, y + 3, 28, 11, warn ? p.yellowDim : p.cyanDim, warn ? p.yellow : p.cyan);
+            c.label(186, y + 4, 26, badge, warn ? p.yellow : p.cyan, GfxFont::kDinaCompact, Align::Center);
+        }
+
+        c.gfx.fillRect(216, y + 5, 54, 6, p.bg);
+        if (row.steps > 0 && row.step > 0) {
+            const int fill_w = std::clamp(int(std::lround(54.0 * double(row.step) / double(row.steps))), 1, 54);
+            c.gfx.fillRect(216, y + 5, fill_w, 6, accent);
+        }
+
+        const std::string step_str = (row.step < 10 ? "0" : "") + std::to_string(row.step) + "/" +
+            std::to_string(row.steps);
+        c.label(272, y + 4, 42, step_str, sel ? p.peach : p.muted, GfxFont::kDinaCompact, Align::Right);
+    }
+    if (!tv.notice.empty()) {
+        c.box(44, 138, 232, 13, p.panel, p.peach);
+        c.label(48, 140, 224, tv.notice, p.peach, GfxFont::kDinaCompact, Align::Center);
+    }
+}
+
 void setup_screen(const Canvas& c, const TrackView& v) {
     const auto& p = c.p;
     const auto& s = v.setup;
@@ -1046,6 +1161,7 @@ void draw_tracks(IGfx& gfx, const TrackView& v, bool dark) {
     } else if (v.body_ready && v.screen == Screen::Pat) patterns(c, v);
     else if (v.body_ready && v.screen == Screen::Auto) automation(c, v);
     else if (v.body_ready && v.screen == Screen::Play) live_keys(c, v.keyboard);
+    else if (v.tracks.visible) tracks_screen(c, v);
     else if (v.setup.visible) setup_screen(c, v);
     else if (v.routing.visible) routing_cards(c, v.routing);
     else if (v.engine.valid) engine_cards(c, v.engine, v.mode == model::SeqViewMode::Drum);
@@ -1053,6 +1169,7 @@ void draw_tracks(IGfx& gfx, const TrackView& v, bool dark) {
     else if (v.fx.visible) fx_rack(c, v.fx);
     else fallback(c, v);
     if (v.modal.kind != ModalKind::None) modal(c, v.modal);
+    else if (v.tracks.add_chooser.total) control_chooser(c, v.tracks.add_chooser);
     else if (v.engine.categories.total) control_chooser(c, v.engine.categories);
     else if (v.auto_chooser.total) control_chooser(c, v.auto_chooser);
     else if (v.fx.choice >= 0) fx_browser(c, v.fx);
