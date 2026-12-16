@@ -2,6 +2,7 @@
 #pragma once
 #include "base_viewmodel.h"
 #include "confirmation.h"
+#include "device_status.h"
 #include "track_view.h"
 #include "../app/input_router.h"
 #include "polyphonic/track_file.h"
@@ -16,6 +17,7 @@ public:
     explicit TrackViewModel(BaseViewModel&);
     bool open(bool blank = false, ProgressPresenter startup_progress = {});
     void set_progress_presenter(ProgressPresenter presenter) { progress_presenter_ = std::move(presenter); }
+    void set_device_status(const platform::DeviceStatus& status, bool battery_low);
     bool browsing() const { return browser_ != Browser::None; }
     bool mode();
     void discard_or(std::string operation, std::function<void()>);
@@ -130,6 +132,10 @@ private:
     bool routing_input(app::InputCommand);
     void routing_view(TrackView&, const model::PolyphonicSession&, int) const;
     void show_routing(bool pads);
+    bool setup_input(app::InputCommand);
+    void setup_view(TrackView&) const;
+    bool setup_dirty() const;
+    void setup_sync_draft();
     bool fx_input(app::InputCommand);
     void fx_view(TrackView&, const model::PolyphonicSession&, int track) const;
     void fx_softkey(model::PolyphonicSession&, int track, int key);
@@ -233,6 +239,12 @@ private:
         model::Screen screen = model::Screen::Seq;
     } loading_;
     std::optional<model::PolyphonicSession::SampleStage> sample_stage_;
+    platform::DeviceStatus device_status_{};
+    bool battery_low_ = false;
+    int setup_row_ = 0;
+    bool setup_draft_loaded_ = false;
+    model::ExternalSettings setup_draft_{};
+    std::string setup_notice_;
     std::vector<model::TrackNote> clipboard_;
     struct Held {
         int token = 0, pitch = 0, key_index = 0;

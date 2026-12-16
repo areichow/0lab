@@ -6,7 +6,12 @@
 
 #pragma once
 
+#include <atomic>
+#include <condition_variable>
 #include <cstdint>
+#include <mutex>
+#include <string_view>
+#include <thread>
 
 namespace platform {
 
@@ -19,8 +24,51 @@ struct DeviceStatus {
     bool battery_present{false};
     bool battery_charging{false};
     int32_t battery_percent{-1};
+    int32_t cpu_temp_c{-1};
+    float load_avg_1m{-1.0f};
 };
 
+// Parse an override string such as "15", "15,charging", "15+", "15 discharging", or "none".
+bool parse_battery_override(std::string_view text, DeviceStatus& status);
+
 DeviceStatus read_device_status();
+
+// Pure state machine for OD-5.7 non-modal <= 15% low-battery warning with >= 20%
+// and unplug/discharge hysteresis, charging suppression, and unavailable handling.
+struct BatteryAlertState {
+    static constexpr int32_t kLowThresholdPercent = 15;
+    static constexpr int32_t kRearmThresholdPercent = 20;
+
+    bool low_active{false};
+    bool armed{true};
+    bool was_charging{false};
+
+    // Returns true only on the transition that should trigger a non-modal warning toast.
+    bool update(const DeviceStatus& status);
+};
+
+// Non-blocking background poller so sysfs / I2C fuel-gauge reads never stall UI or audio.
+class DeviceStatusMonitor {
+public:
+    explicit DeviceStatusMonitor(int poll_interval_ms = 6000);
+    ~DeviceStatusMonitor();
+
+    DeviceStatusMonitor(const DeviceStatusMonitor&) = delete;
+    DeviceStatusMonitor& operator=(const DeviceStatusMonitor&) = delete;
+
+    DeviceStatus snapshot() const;
+    void refresh_now();
+
+private:
+    void run();
+
+    int poll_interval_ms_;
+    mutable std::mutex mutex_;
+    std::condition_variable cv_;
+    DeviceStatus latest_{};
+    bool wake_{false};
+    bool quitting_{false};
+    std::thread worker_;
+};
 
 } // namespace platform

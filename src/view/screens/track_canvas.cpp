@@ -112,7 +112,7 @@ constexpr Keys base_keys[] = {
     {"4 SCT","5 ASN","6 MOD","7 LOP","8 WAV"},
     {"4 TAP","5 MTR","6 CNT","7 QNT","8 MODE"},
     {"4 LOAD","5 SAVE","6 NEW","7 WAV","8 SET"},
-    {"4 THEME","","","",""}
+    {"4 THM","5 AUD","6 MID","7 SAV","8 RST"}
 };
 
 void header(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
@@ -123,9 +123,9 @@ void header(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
         v.type == model::TrackType::Midi ? p.purple : v.mode != model::SeqViewMode::Poly ? p.peach : p.cyan;
     c.gfx.fillRect(0, 2, 3, 14, stripe);
     const std::string_view title = ribbon < 0 ? screen_names[int(v.screen)] : std::string_view(v.track_label);
-    c.label(6, 2, v.dirty ? 72 : 79, title, p.text, GfxFont::kDinaBold);
-    if (v.dirty) c.label(78, 3, 7, "*", p.peach);
-    int x = 86;
+    c.label(5, 2, v.dirty ? 63 : 70, title, p.text, GfxFont::kDinaBold);
+    if (v.dirty) c.label(68, 3, 7, "*", p.peach);
+    int x = 76;
     for (int i = 0; i < 6; ++i) {
         if (i == ribbon) {
             const char key = "PQAERL"[i];
@@ -136,36 +136,52 @@ void header(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
             x += 6;
         }
     }
-    if (top == Layer::Shift) c.badge(136, 3, 36, "KEYB", p.purpleDim, p.purple);
-    else if (top == Layer::Alt) c.badge(136, 3, 48, v.alt == app::AltMode::Locked ? "PERFLCK" : "PERF", p.mintDim, p.mint);
-    else if (top == Layer::Go && v.go) c.badge(136, 3, 48, "GO:" + v.go_buffer + "_", p.yellowDim, p.yellow);
+    if (top == Layer::Shift) c.badge(121, 3, 32, "KEYB", p.purpleDim, p.purple);
+    else if (top == Layer::Alt) c.badge(121, 3, 44, v.alt == app::AltMode::Locked ? "PERFLCK" : "PERF", p.mintDim, p.mint);
+    else if (top == Layer::Go && v.go) c.badge(121, 3, 44, "GO:" + v.go_buffer + "_", p.yellowDim, p.yellow);
     else if (top == Layer::Scope) {
         constexpr std::string_view scopes[]{"", "V:BEAT", "V:BAR", "V:PAT"};
-        c.badge(136, 3, 46, scopes[int(v.scope)], p.peachDim, p.peach);
+        c.badge(121, 3, 42, scopes[int(v.scope)], p.peachDim, p.peach);
     } else if (v.engine.valid && !v.engine.notice.empty()) {
-        c.label(136, 4, v.taking || v.overdub || v.count_beats ? 48 : 86, v.engine.notice, p.peach);
+        c.label(121, 4, v.taking || v.overdub || v.count_beats ? 44 : 82, v.engine.notice, p.peach);
     } else if (!v.engine.patch.empty() && !v.taking && !v.overdub && !v.count_beats) {
-        c.label(136, 4, 86, v.engine.info, p.muted);
+        c.label(121, 4, 82, v.engine.info, p.muted);
     } else if (ribbon < 0) {
-        c.box(136, 3, 44, 12, p.card, p.border);
-        c.label(137, 4, 42, "GLOBAL", p.mint, GfxFont::kDinaCompact, Align::Center);
+        c.box(121, 3, 42, 12, p.card, p.border);
+        c.label(122, 4, 40, "GLOBAL", p.mint, GfxFont::kDinaCompact, Align::Center);
     }
     if (v.count_beats) {
         const std::string mode = v.taking ? "TAKE " : v.overdub ? "DUB " : "CNT ";
-        c.badge(186, 3, 36, mode + std::to_string(v.count_beats), p.redDim, p.red);
+        c.badge(166, 3, 38, mode + std::to_string(v.count_beats), p.redDim, p.red);
     } else if (v.taking || v.overdub) {
         const auto ink = v.taking ? IGfxColor::White() : p.red;
-        c.box(186, 3, 36, 12, v.taking ? p.red : p.redDim, p.red);
-        c.gfx.fillRect(191, 7, 4, 4, ink);
-        c.label(199, 4, 20, v.taking ? "TAK" : "DUB", ink);
+        c.box(166, 3, 38, 12, v.taking ? p.red : p.redDim, p.red);
+        c.gfx.fillRect(171, 7, 4, 4, ink);
+        c.label(179, 4, 22, v.taking ? "TAK" : "DUB", ink);
     }
-    c.box(224, 2, 70, 14, p.card, p.border);
+    c.box(205, 2, 60, 14, p.card, p.border);
     const auto ink = v.playing ? p.mint : p.muted;
-    c.label(229, 4, 22, v.song ? "SNG" : "PAT", ink);
-    if (v.playing) c.play(253, 6, ink);
-    else c.gfx.fillRect(253, 7, 5, 5, ink);
-    c.label(264, 4, 26, std::to_string(v.bpm), ink);
-    if (v.recording_master) c.badge(296, 3, 22, "REC", p.redDim, p.red);
+    c.label(208, 4, 18, v.song ? "SNG" : "PAT", ink);
+    if (v.playing) c.play(228, 6, ink);
+    else c.gfx.fillRect(228, 7, 5, 5, ink);
+    c.label(236, 4, 26, std::to_string(v.bpm), ink);
+    if (v.recording_master) c.badge(266, 3, 21, "REC", p.redDim, p.red);
+    if (v.battery.present && v.battery.percent >= 0) {
+        if (v.battery.low) {
+            c.badge(288, 3, 31, std::to_string(v.battery.percent) + "%!", p.red, IGfxColor::White(), p.red);
+        } else if (v.battery.charging) {
+            const std::string text = v.battery.percent >= 100
+                ? "100%"
+                : ("+" + std::to_string(v.battery.percent) + "%");
+            c.badge(288, 3, 31, text, p.mintDim, p.mint);
+        } else {
+            const bool warn_soon = v.battery.percent <= 25;
+            c.badge(288, 3, 31, std::to_string(v.battery.percent) + "%",
+                    warn_soon ? p.yellowDim : p.card,
+                    warn_soon ? p.yellow : p.text,
+                    warn_soon ? p.yellow : p.borderStrong);
+        }
+    }
 }
 
 void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
@@ -194,6 +210,16 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
             c.label(148, 21, 108, chord, p.peach);
             c.badge(260, 20, 56, v.pager, p.card, p.borderStrong);
         }
+        return;
+    }
+    if (v.setup.visible) {
+        const bool has_notice = !v.setup.notice.empty();
+        c.label(6, 21, 248, has_notice ? v.setup.notice :
+                (v.setup.dirty ? "UNSAVED CONFIG  7 SAV / 8 RST" : "HARDWARE & SYSTEM SETUP"),
+                has_notice ? p.peach : (v.setup.dirty ? p.yellow : p.muted));
+        c.badge(258, 20, 58, v.setup.dirty ? "UNSAVED" : "SAVED",
+                v.setup.dirty ? p.yellowDim : p.mintDim,
+                v.setup.dirty ? p.yellow : p.mint);
         return;
     }
     if (v.routing.visible) {
@@ -970,6 +996,34 @@ void modal(const Canvas& c, const TrackModalView& view) {
     c.gfx.drawPixel(188, y + 9, ink);
 }
 
+void setup_screen(const Canvas& c, const TrackView& v) {
+    const auto& p = c.p;
+    const auto& s = v.setup;
+    const auto focus_bdr = focus_outline(p.cyan);
+    for (int i = 0; i < SetupView::kRowCount; ++i) {
+        const int y = 37 + i * 12;
+        const bool focused = i == s.focus;
+        const auto& row = s.rows[i];
+        c.box(4, y, 194, 11, focused ? p.cyanDim : p.card, focused ? focus_bdr : p.border);
+        c.label(8, y + 1, 66, row.label, focused ? p.cyan : p.muted);
+        const auto val_ink = focused ? p.text : (row.modified ? p.yellow : (row.active ? p.mint : p.text));
+        c.label(75, y + 1, 119, row.value, val_ink, GfxFont::kDinaCompact, Align::Right);
+    }
+    c.box(202, 37, 114, 107, p.panel, p.border);
+    c.label(206, 40, 106, "DIAGNOSTICS", p.mint, GfxFont::kDinaBold);
+    c.gfx.fillRect(204, 52, 110, 1, p.border);
+    const auto draw_diag = [&](int y, std::string_view tag, const std::string& val, IGfxColor ink) {
+        c.label(206, y, 26, tag, p.muted);
+        c.label(232, y, 80, val, ink, GfxFont::kDinaCompact, Align::Right);
+    };
+    const auto bat_ink = v.battery.low ? p.red : (v.battery.charging ? p.mint : p.text);
+    draw_diag(57, "BAT", s.diag_battery, bat_ink);
+    draw_diag(74, "SYS", s.diag_cpu, p.text);
+    draw_diag(91, "AUD", s.diag_audio, p.cyan);
+    draw_diag(108, "MID", s.diag_midi, p.purple);
+    draw_diag(125, "ENC", s.diag_encoder, p.peach);
+}
+
 void fallback(const Canvas& c, const TrackView& v) {
     for (size_t row = 0; row < v.rows.size(); ++row)
         c.label(7, 36 + int(row) * 15, 306, v.rows[row], row == 0 || row == 2 ? c.p.text : c.p.muted);
@@ -992,6 +1046,7 @@ void draw_tracks(IGfx& gfx, const TrackView& v, bool dark) {
     } else if (v.body_ready && v.screen == Screen::Pat) patterns(c, v);
     else if (v.body_ready && v.screen == Screen::Auto) automation(c, v);
     else if (v.body_ready && v.screen == Screen::Play) live_keys(c, v.keyboard);
+    else if (v.setup.visible) setup_screen(c, v);
     else if (v.routing.visible) routing_cards(c, v.routing);
     else if (v.engine.valid) engine_cards(c, v.engine, v.mode == model::SeqViewMode::Drum);
     else if (v.macros.focus >= 0) macro_cards(c, v);

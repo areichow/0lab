@@ -137,6 +137,80 @@ void BaseViewModel::configure_external(const model::ExternalSettings& settings) 
     playback_->set_external_sink(settings.usb_audio ? settings.audio_sink : "");
 }
 
+void BaseViewModel::set_config_context(bool saved_dark_mode, const model::ExternalSettings& saved_external,
+                                       ConfigSaver saver) {
+    saved_dark_mode_ = saved_dark_mode;
+    saved_external_settings_ = saved_external;
+    config_saver_ = std::move(saver);
+}
+
+bool BaseViewModel::apply_audio_settings(bool usb_audio, const std::string& audio_sink, std::string& error) {
+    error.clear();
+    const std::string target_sink = usb_audio ? audio_sink : "";
+    if (!playback_->reconfigure_external_sink(target_sink, error)) {
+        return false;
+    }
+    external_settings_.usb_audio = usb_audio;
+    external_settings_.audio_sink = audio_sink;
+    io_->configure(external_settings_);
+    return true;
+}
+
+bool BaseViewModel::apply_midi_settings(bool midi_in, const std::string& source,
+                                        bool midi_out, const std::string& destination,
+                                        std::string& error) {
+    error.clear();
+    io_->rescan();
+    const auto status = io_->status();
+    if (midi_in && !source.empty() &&
+        !platform::ExternalIo::midi_port_available(source, status.midi_ports, false)) {
+        error = "MIDI source unavailable - rolled back";
+        return false;
+    }
+    if (midi_out && !destination.empty() &&
+        !platform::ExternalIo::midi_port_available(destination, status.midi_ports, true)) {
+        error = "MIDI dest unavailable - rolled back";
+        return false;
+    }
+    external_settings_.midi_in = midi_in;
+    external_settings_.source = source;
+    external_settings_.midi_out = midi_out;
+    external_settings_.destination = destination;
+    io_->configure(external_settings_);
+    return true;
+}
+
+bool BaseViewModel::apply_encoder_settings(bool encoder, const std::string& bus, std::string& error) {
+    error.clear();
+    if (encoder && !platform::ExternalIo::valid_i2c_bus(bus)) {
+        error = "Invalid I2C bus - rolled back";
+        return false;
+    }
+    external_settings_.encoder = encoder;
+    external_settings_.encoder_bus = bus;
+    io_->configure(external_settings_);
+    return true;
+}
+
+bool BaseViewModel::save_user_config(std::string& error) {
+    error.clear();
+    if (!config_saver_) {
+        error = "Config path unavailable";
+        return false;
+    }
+    if (!config_saver_(is_dark_mode(), external_settings_, error)) {
+        return false;
+    }
+    saved_dark_mode_ = is_dark_mode();
+    saved_external_settings_ = external_settings_;
+    return true;
+}
+
+void BaseViewModel::revert_user_config() {
+    set_dark_mode(saved_dark_mode_);
+    configure_external(saved_external_settings_);
+}
+
 platform::PlaybackState BaseViewModel::refresh_playback_status() {
     if (song_capture_pending_ && recording_.ready()) {
         song_capture_pending_ = false;

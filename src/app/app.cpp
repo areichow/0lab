@@ -12,6 +12,7 @@
 
 #include "application_config.h"
 #include "asset_manager.h"
+#include "device_status.h"
 #include "logger.h"
 #include "linux_input.h"
 #include "screenshot_service.h"
@@ -143,6 +144,12 @@ public:
         });
         timer_ = lv_timer_create([](lv_timer_t* timer) {
             auto& self = *static_cast<TrackController*>(lv_timer_get_user_data(timer));
+            const auto ds = self.device_monitor_.snapshot();
+            if (self.battery_alert_.update(ds)) {
+                self.toast_.show("LOW BATTERY " + std::to_string(ds.battery_percent) + "%",
+                                 view::widgets::ToastTone::Error, 4000);
+            }
+            self.tracks_.set_device_status(ds, self.battery_alert_.low_active);
             self.tracks_.refresh();
             self.router_.tick(lv_tick_get(), self.tracks_.input_context());
             const auto result = self.system_controls_.poll();
@@ -230,6 +237,8 @@ private:
     InputRouter router_;
     std::array<std::optional<platform::KeyboardEvent>, 5> aliases_{};
     platform::SystemControls system_controls_;
+    platform::DeviceStatusMonitor device_monitor_{6000};
+    platform::BatteryAlertState battery_alert_{};
     lv_timer_t* timer_ = nullptr;
 };
 
@@ -359,6 +368,14 @@ int Application::run(bool reference_size) {
                                standard_font ? standard_font : LV_FONT_DEFAULT);
     }
     view_model.configure_external(config.external);
+    view_model.set_config_context(config.dark_mode, config.external,
+        [config_path, hotkeys = config.hotkeys](bool dark, const model::ExternalSettings& ext, std::string& err) {
+            ApplicationConfig next;
+            next.dark_mode = dark;
+            next.external = ext;
+            next.hotkeys = hotkeys;
+            return save_application_config(config_path, next, err);
+        });
 
     TrackController controller(view_model, editor, display, config);
     if (!controller.start(update_splash)) {

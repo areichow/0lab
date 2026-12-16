@@ -1273,8 +1273,99 @@ void TrackViewModel::refresh() {
     });
 }
 
+void TrackViewModel::set_device_status(const platform::DeviceStatus& status, bool battery_low) {
+    device_status_ = status;
+    battery_low_ = battery_low;
+}
+
+void TrackViewModel::setup_sync_draft() {
+    setup_draft_ = app_.external_settings();
+    setup_draft_loaded_ = true;
+}
+
+bool TrackViewModel::setup_dirty() const {
+    if (app_.is_dark_mode() != app_.saved_dark_mode()) return true;
+    const auto& saved = app_.saved_external_settings();
+    const auto& draft = setup_draft_loaded_ ? setup_draft_ : app_.external_settings();
+    return draft.usb_audio != saved.usb_audio ||
+           draft.audio_sink != saved.audio_sink ||
+           draft.midi_in != saved.midi_in ||
+           draft.source != saved.source ||
+           draft.midi_out != saved.midi_out ||
+           draft.destination != saved.destination ||
+           draft.encoder != saved.encoder ||
+           draft.encoder_bus != saved.encoder_bus;
+}
+
+void TrackViewModel::setup_view(TrackView& v) const {
+    auto& s = v.setup;
+    s.visible = true;
+    s.focus = std::clamp(setup_row_, 0, SetupView::kRowCount - 1);
+    s.dirty = setup_dirty();
+    s.notice = setup_notice_;
+    const auto& draft = setup_draft_loaded_ ? setup_draft_ : app_.external_settings();
+    const auto& saved = app_.saved_external_settings();
+    const auto ext = app_.external_status();
+    const auto compact_name = [](const std::string& val, const char* fallback) -> std::string {
+        if (val.empty()) return fallback;
+        if (val.size() <= 19) return val;
+        if (val.rfind("alsa:hw:CARD=", 0) == 0) return val.substr(13);
+        return val.substr(val.size() - 19);
+    };
+    s.rows[0] = {"THEME", app_.is_dark_mode() ? "Dark" : "Light", app_.is_dark_mode(),
+                 app_.is_dark_mode() != app_.saved_dark_mode()};
+    s.rows[1] = {"USB AUD", draft.usb_audio ? "On" : "Off", draft.usb_audio,
+                 draft.usb_audio != saved.usb_audio};
+    s.rows[2] = {"SINK", compact_name(draft.audio_sink, "Default"), !draft.audio_sink.empty(),
+                 draft.audio_sink != saved.audio_sink};
+    s.rows[3] = {"MIDI IN", draft.midi_in ? "On" : "Off", draft.midi_in,
+                 draft.midi_in != saved.midi_in};
+    s.rows[4] = {"SOURCE", compact_name(draft.source, "Auto"), !draft.source.empty(),
+                 draft.source != saved.source};
+    s.rows[5] = {"MIDI OUT", draft.midi_out ? "On" : "Off", draft.midi_out,
+                 draft.midi_out != saved.midi_out};
+    s.rows[6] = {"DEST", compact_name(draft.destination, "Auto"), !draft.destination.empty(),
+                 draft.destination != saved.destination};
+    s.rows[7] = {"8ENC", draft.encoder ? "On" : "Off", draft.encoder,
+                 draft.encoder != saved.encoder};
+    s.rows[8] = {"I2C BUS", compact_name(draft.encoder_bus, "/dev/i2c-1"), !draft.encoder_bus.empty(),
+                 draft.encoder_bus != saved.encoder_bus};
+
+    if (device_status_.battery_present && device_status_.battery_percent >= 0) {
+        s.diag_battery = std::to_string(device_status_.battery_percent) + "%" +
+            (device_status_.battery_charging ? " CHG" : (battery_low_ ? " LOW!" : " BAT"));
+    } else {
+        s.diag_battery = "-- (N/A)";
+    }
+    if (device_status_.cpu_temp_c > 0 && device_status_.load_avg_1m >= 0.0f) {
+        char buf[32];
+        std::snprintf(buf, sizeof buf, "%dC %.2f", device_status_.cpu_temp_c, device_status_.load_avg_1m);
+        s.diag_cpu = buf;
+    } else if (device_status_.cpu_temp_c > 0) {
+        s.diag_cpu = std::to_string(device_status_.cpu_temp_c) + "C";
+    } else if (device_status_.load_avg_1m >= 0.0f) {
+        char buf[24];
+        std::snprintf(buf, sizeof buf, "L %.2f", device_status_.load_avg_1m);
+        s.diag_cpu = buf;
+    } else {
+        s.diag_cpu = "--";
+    }
+    const auto pstate = app_.playback_state();
+    const char* st = pstate == platform::PlaybackState::Playing ? "RUN" :
+                     pstate == platform::PlaybackState::Opening ? "OPEN" :
+                     pstate == platform::PlaybackState::Error ? "ERR" : "STOP";
+    s.diag_audio = std::string(st) + (app_.external_audio_connected() ? " USB" : " DEF");
+    if (ext.input && ext.output) s.diag_midi = "IN+OUT(" + std::to_string(ext.midi_ports.size()) + ")";
+    else if (ext.input) s.diag_midi = "IN(" + std::to_string(ext.midi_ports.size()) + ")";
+    else if (ext.output) s.diag_midi = "OUT(" + std::to_string(ext.midi_ports.size()) + ")";
+    else s.diag_midi = std::to_string(ext.midi_ports.size()) + " PORTS";
+    s.diag_encoder = ext.encoder ? "LINKED" : (draft.encoder ? "WAIT" : "OFF");
+}
+
 TrackView TrackViewModel::snapshot() {
     TrackView v;
+    v.battery = {device_status_.battery_present, device_status_.battery_charging,
+                 battery_low_, device_status_.battery_percent};
     if (loading_.active) {
         v.screen = loading_.screen;
         v.track_label = loading_.track_label;
@@ -1474,7 +1565,7 @@ TrackView TrackViewModel::snapshot() {
                 play_view(v, s, slot);
                 break;
             case Screen::Setup:
-                v.rows[2] = "4 Theme";
+                setup_view(v);
                 break;
             case Screen::Files:
                 v.rows[2] = name_.empty() ? "Untitled track project" : name_;

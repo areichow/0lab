@@ -52,8 +52,20 @@ public:
     void publish_controls(const model::SynthControls& before, const model::SynthControls& after) {
         io_->publish_controls(before, after);
     }
+    using ConfigSaver = std::function<bool(bool dark_mode, const model::ExternalSettings&, std::string& error)>;
     void configure_external(const model::ExternalSettings& settings);
+    void set_config_context(bool saved_dark_mode, const model::ExternalSettings& saved_external, ConfigSaver saver);
+    const model::ExternalSettings& external_settings() const { return external_settings_; }
+    const model::ExternalSettings& saved_external_settings() const { return saved_external_settings_; }
+    bool saved_dark_mode() const { return saved_dark_mode_; }
+    bool apply_audio_settings(bool usb_audio, const std::string& audio_sink, std::string& error);
+    bool apply_midi_settings(bool midi_in, const std::string& source, bool midi_out, const std::string& destination, std::string& error);
+    bool apply_encoder_settings(bool encoder, const std::string& bus, std::string& error);
+    bool save_user_config(std::string& error);
+    void revert_user_config();
+    void rescan_external_io() { if (io_) io_->rescan(); }
     platform::ExternalStatus external_status() const { return io_->status(); }
+    platform::PlaybackState playback_state() const { return playback_->state(); }
     bool external_audio_connected() const { return playback_->external_connected(); }
     bool recording_active() const { return recording_.active(); }
     bool recording_master() const { return recording_.ready(); }
@@ -77,6 +89,9 @@ private:
     platform::MasterRecording recording_;
     bool song_capture_pending_ = false;
     model::ExternalSettings external_settings_;
+    model::ExternalSettings saved_external_settings_;
+    bool saved_dark_mode_ = false;
+    ConfigSaver config_saver_;
     std::optional<platform::ExternalIo> io_{std::in_place, pattern_};
     std::string groove_baseline_;
     std::optional<platform::PatternPlayback> playback_{std::in_place, pattern_, recording_};

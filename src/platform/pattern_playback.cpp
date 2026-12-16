@@ -309,9 +309,62 @@ void PatternPlayback::set_external_sink(std::string sink) {
     changed_.notify_one();
 }
 
+bool PatternPlayback::reconfigure_external_sink(std::string sink, std::string& error) {
+    error.clear();
+    if (sink.empty()) {
+        set_external_sink("");
+        return true;
+    }
+    std::unique_lock lock(mutex_);
+    const std::string previous = sink_;
+    const bool already_same = (sink_ == sink && routed_ && state_ == PlaybackState::Playing);
+    if (already_same) return true;
+    sink_ = sink;
+    const unsigned target = ++route_version_;
+    changed_.notify_one();
+    if (!requested_) {
+        // Stream is stopped; validate against known devices if any.
+        lock.unlock();
+        const auto sinks = available_sinks();
+        if (!sinks.empty() && std::find(sinks.begin(), sinks.end(), sink) == sinks.end()) {
+            set_external_sink(previous);
+            error = "Audio sink unavailable";
+            return false;
+        }
+        return true;
+    }
+    const bool completed = changed_.wait_for(lock, std::chrono::milliseconds(800), [this, target] {
+        return quitting_ || !requested_ || route_applied_version_ >= target;
+    });
+    const bool ok = completed && routed_ && state_ == PlaybackState::Playing;
+    if (!ok) {
+        sink_ = previous;
+        ++route_version_;
+        changed_.notify_one();
+        error = "Audio sink unavailable - rolled back";
+        return false;
+    }
+    return true;
+}
+
 bool PatternPlayback::external_connected() const {
     std::lock_guard lock(mutex_);
     return routed_;
+}
+
+std::vector<std::string> PatternPlayback::available_sinks() {
+    std::vector<std::string> result;
+#if USE_DESKTOP
+    if (SDL_WasInit(SDL_INIT_AUDIO) || SDL_InitSubSystem(SDL_INIT_AUDIO) == 0) {
+        const int count = SDL_GetNumAudioDevices(0);
+        for (int i = 0; i < count; ++i) {
+            if (const char* name = SDL_GetAudioDeviceName(i, 0); name && *name) {
+                result.emplace_back(name);
+            }
+        }
+    }
+#endif
+    return result;
 }
 
 void PatternPlayback::run() {
@@ -389,8 +442,10 @@ void PatternPlayback::run() {
             opened = routed || output->start(queue, "");
             lock.lock();
             routed_ = routed;
+            route_applied_version_ = version;
             if (opened) {
                 state_ = PlaybackState::Playing;
+                changed_.notify_all();
                 while (!quitting_ && requested_ && route_version_ == version) {
                     lock.unlock();
                     if (!output->started() && routed) {

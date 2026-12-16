@@ -45,6 +45,11 @@ void TrackViewModel::show(Screen screen) {
     ribbon_selection_ = -1;
     if (page_ == Screen::Pat) pattern_bank_ = -1;
     if (page_ == Screen::Mixer) mixer_prop_ = PropTarget::Level;
+    if (page_ == Screen::Setup) {
+        if (!setup_draft_loaded_) setup_sync_draft();
+        setup_notice_.clear();
+        app_.rescan_external_io();
+    }
     field_ = 0;
     second_pane_ = screen == Screen::RouteFx && fx_page_ == 2;
 }
@@ -450,7 +455,184 @@ void TrackViewModel::softkey(int key) {
         if (key == 7) action("u");
         if (key == 8) show(Screen::RouteFx);
     } else if (page_ == Screen::Play) play_softkey(key);
-    else if (page_ == Screen::Setup && key == 4) app_.toggle_dark_mode();
+}
+
+bool TrackViewModel::setup_input(app::InputCommand command) {
+    if (page_ != Screen::Setup || browsing() || confirming() || naming() || ribbon_selection_ >= 0) return false;
+    if (!setup_draft_loaded_) setup_sync_draft();
+    const auto cycle_string = [](std::string& value, const std::vector<std::string>& options, int delta) {
+        if (options.empty()) return;
+        const auto it = std::find(options.begin(), options.end(), value);
+        const int idx = it == options.end() ? 0 : int(it - options.begin());
+        const int next = (idx + (delta < 0 ? -1 : 1) + int(options.size())) % int(options.size());
+        value = options[next];
+    };
+    const auto apply_audio = [&] {
+        std::string err;
+        if (!app_.apply_audio_settings(setup_draft_.usb_audio, setup_draft_.audio_sink, err)) {
+            setup_draft_.usb_audio = app_.external_settings().usb_audio;
+            setup_draft_.audio_sink = app_.external_settings().audio_sink;
+            setup_notice_ = err;
+            status_ = err;
+            return false;
+        }
+        setup_notice_ = setup_draft_.usb_audio && !setup_draft_.audio_sink.empty()
+            ? "Audio sink active" : "Default audio active";
+        status_ = setup_notice_;
+        return true;
+    };
+    const auto apply_midi = [&](bool rescan_msg) {
+        std::string err;
+        if (!app_.apply_midi_settings(setup_draft_.midi_in, setup_draft_.source,
+                                      setup_draft_.midi_out, setup_draft_.destination, err)) {
+            const auto& cur = app_.external_settings();
+            setup_draft_.midi_in = cur.midi_in;
+            setup_draft_.source = cur.source;
+            setup_draft_.midi_out = cur.midi_out;
+            setup_draft_.destination = cur.destination;
+            setup_notice_ = err;
+            status_ = err;
+            return false;
+        }
+        if (rescan_msg) {
+            const auto ext = app_.external_status();
+            setup_notice_ = "MIDI rescanned (" + std::to_string(ext.midi_ports.size()) + " ports)";
+            status_ = setup_notice_;
+        }
+        return true;
+    };
+    const auto apply_encoder = [&] {
+        std::string err;
+        if (!app_.apply_encoder_settings(setup_draft_.encoder, setup_draft_.encoder_bus, err)) {
+            const auto& cur = app_.external_settings();
+            setup_draft_.encoder = cur.encoder;
+            setup_draft_.encoder_bus = cur.encoder_bus;
+            setup_notice_ = err;
+            status_ = err;
+            return false;
+        }
+        setup_notice_ = setup_draft_.encoder ? "8Encoder enabled" : "8Encoder off";
+        status_ = setup_notice_;
+        return true;
+    };
+    const auto save_config = [&] {
+        std::string err;
+        if (!app_.save_user_config(err)) {
+            setup_notice_ = err;
+            status_ = err;
+            return;
+        }
+        setup_notice_ = "Saved ~/.0lab.conf";
+        status_ = setup_notice_;
+    };
+    const auto adjust_row = [&](int delta) {
+        setup_notice_.clear();
+        const auto ext = app_.external_status();
+        switch (setup_row_) {
+            case 0:
+                app_.toggle_dark_mode();
+                setup_notice_ = app_.is_dark_mode() ? "Theme: Dark" : "Theme: Light";
+                break;
+            case 1:
+                setup_draft_.usb_audio = !setup_draft_.usb_audio;
+                apply_audio();
+                break;
+            case 2: {
+                std::vector<std::string> sinks{""};
+                for (const auto& s : ext.audio_sinks)
+                    if (std::find(sinks.begin(), sinks.end(), s) == sinks.end()) sinks.push_back(s);
+                for (const auto& s : platform::PatternPlayback::available_sinks())
+                    if (std::find(sinks.begin(), sinks.end(), s) == sinks.end()) sinks.push_back(s);
+                if (!setup_draft_.audio_sink.empty() &&
+                    std::find(sinks.begin(), sinks.end(), setup_draft_.audio_sink) == sinks.end())
+                    sinks.push_back(setup_draft_.audio_sink);
+                cycle_string(setup_draft_.audio_sink, sinks, delta);
+                if (setup_draft_.usb_audio) apply_audio();
+                break;
+            }
+            case 3:
+                setup_draft_.midi_in = !setup_draft_.midi_in;
+                apply_midi(false);
+                break;
+            case 4: {
+                std::vector<std::string> ports{""};
+                for (const auto& p : ext.midi_ports)
+                    if (std::find(ports.begin(), ports.end(), p) == ports.end()) ports.push_back(p);
+                if (!setup_draft_.source.empty() &&
+                    std::find(ports.begin(), ports.end(), setup_draft_.source) == ports.end())
+                    ports.push_back(setup_draft_.source);
+                cycle_string(setup_draft_.source, ports, delta);
+                apply_midi(false);
+                break;
+            }
+            case 5:
+                setup_draft_.midi_out = !setup_draft_.midi_out;
+                apply_midi(false);
+                break;
+            case 6: {
+                std::vector<std::string> ports{""};
+                for (const auto& p : ext.midi_ports)
+                    if (std::find(ports.begin(), ports.end(), p) == ports.end()) ports.push_back(p);
+                if (!setup_draft_.destination.empty() &&
+                    std::find(ports.begin(), ports.end(), setup_draft_.destination) == ports.end())
+                    ports.push_back(setup_draft_.destination);
+                cycle_string(setup_draft_.destination, ports, delta);
+                apply_midi(false);
+                break;
+            }
+            case 7:
+                setup_draft_.encoder = !setup_draft_.encoder;
+                apply_encoder();
+                break;
+            case 8: {
+                std::vector<std::string> buses{"/dev/i2c-1", "/dev/i2c-0", "/dev/i2c-2", "/dev/i2c-3"};
+                if (!setup_draft_.encoder_bus.empty() &&
+                    std::find(buses.begin(), buses.end(), setup_draft_.encoder_bus) == buses.end())
+                    buses.push_back(setup_draft_.encoder_bus);
+                cycle_string(setup_draft_.encoder_bus, buses, delta);
+                apply_encoder();
+                break;
+            }
+            default: break;
+        }
+    };
+
+    switch (command.action) {
+        case InputAction::Steer:
+            if (command.value == 'f') { setup_row_ = std::max(0, setup_row_ - 1); setup_notice_.clear(); return true; }
+            if (command.value == 'x') { setup_row_ = std::min(SetupView::kRowCount - 1, setup_row_ + 1); setup_notice_.clear(); return true; }
+            if (command.value == 'z' || command.value == 'c') { adjust_row(command.value == 'c' ? 1 : -1); return true; }
+            return false;
+        case InputAction::Property:
+            if (command.value == 'b' || command.value == 'n') { adjust_row(-1); return true; }
+            if (command.value == 'm' || command.value == 'k') { adjust_row(1); return true; }
+            return false;
+        case InputAction::Edit:
+            if (command.value == '\n') { adjust_row(1); return true; }
+            return false;
+        case InputAction::Softkey:
+            if (command.value == 4) {
+                app_.toggle_dark_mode();
+                setup_notice_ = app_.is_dark_mode() ? "Theme: Dark" : "Theme: Light";
+                return true;
+            }
+            if (command.value == 5) { apply_audio(); return true; }
+            if (command.value == 6) { apply_midi(true); return true; }
+            if (command.value == 7) { save_config(); return true; }
+            if (command.value == 8) {
+                app_.revert_user_config();
+                setup_sync_draft();
+                setup_notice_ = "Reverted unsaved setup";
+                status_ = setup_notice_;
+                return true;
+            }
+            return false;
+        case InputAction::Project:
+            if (command.value == 's') { save_config(); return true; }
+            return false;
+        default:
+            return false;
+    }
 }
 
 void TrackViewModel::play_softkey(int key) {
@@ -585,7 +767,7 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
     }
     if (fx_input(command)) return;
     if (browsing() && command.action == InputAction::Project) return;
-    if (routing_input(command) || native_eng_input(command)) return;
+    if (setup_input(command) || routing_input(command) || native_eng_input(command)) return;
     const int key = command.value;
     const char ch = static_cast<char>(key);
     const auto literal = std::string_view(&ch, 1);

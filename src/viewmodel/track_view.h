@@ -125,6 +125,33 @@ struct TrackModalView {
     float progress = 0.0f;
 };
 
+struct BatteryView {
+    bool present = false;
+    bool charging = false;
+    bool low = false;
+    int percent = -1;
+};
+
+struct SetupView {
+    struct Row {
+        std::string label;
+        std::string value;
+        bool active = false;
+        bool modified = false;
+    };
+    static constexpr int kRowCount = 9;
+    std::array<Row, kRowCount> rows;
+    int focus = 0;
+    bool dirty = false;
+    bool visible = false;
+    std::string notice;
+    std::string diag_battery;
+    std::string diag_cpu;
+    std::string diag_audio;
+    std::string diag_midi;
+    std::string diag_encoder;
+};
+
 struct TrackView {
     SequencerView seq;
     PatternBankView bank;
@@ -134,6 +161,8 @@ struct TrackView {
     PlayView keyboard;
     FxRackView fx;
     RoutingView routing;
+    SetupView setup;
+    BatteryView battery;
     struct {
         std::array<EngineView::Control, LAB_ENCODERS> cards;
         std::array<std::string, LAB_ENCODERS> cc;

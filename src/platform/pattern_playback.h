@@ -5,6 +5,7 @@
 #include <mutex>
 #include <thread>
 #include <string>
+#include <vector>
 
 namespace model {
 class Pattern;
@@ -25,7 +26,9 @@ public:
     PlaybackState state() const;
     void suspend();
     void set_external_sink(std::string sink);
+    bool reconfigure_external_sink(std::string sink, std::string& error);
     bool external_connected() const;
+    static std::vector<std::string> available_sinks();
 
 private:
     void run();
@@ -38,6 +41,7 @@ private:
     std::string sink_;
     bool routed_ = false;
     unsigned route_version_ = 0;
+    unsigned route_applied_version_ = 0;
     bool requested_ = false;
     bool quitting_ = false;
     std::thread worker_;

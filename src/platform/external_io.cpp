@@ -30,6 +30,32 @@ void ExternalIo::configure(const model::ExternalSettings& settings) {
     ++revision_;
 }
 
+void ExternalIo::rescan() {
+    std::lock_guard lock(mutex_);
+    ++rescan_revision_;
+}
+
+bool ExternalIo::valid_i2c_bus(const std::string& bus) {
+    return bus.rfind("/dev/i2c-", 0) == 0 && bus.size() > 9 &&
+           bus.find_first_not_of("0123456789", 9) == std::string::npos;
+}
+
+bool ExternalIo::midi_port_available(const std::string& id, const std::vector<std::string>& discovered, bool for_write) {
+    if (id.empty()) return true;
+#if defined(__linux__)
+    if (id.rfind("/dev/pts/", 0) == 0 && id.size() > 9 &&
+        id.find_first_not_of("0123456789", 9) == std::string::npos) {
+        const int fd = ::open(id.c_str(), (for_write ? O_WRONLY : O_RDONLY) | O_NONBLOCK | O_CLOEXEC | O_NOCTTY);
+        if (fd < 0) return false;
+        ::close(fd);
+        return true;
+    }
+#else
+    (void)for_write;
+#endif
+    return std::find(discovered.begin(), discovered.end(), id) != discovered.end();
+}
+
 void ExternalIo::publish_controls(const model::SynthControls& before, const model::SynthControls& after) {
     if (before == after) return;
     std::lock_guard lock(mutex_);
@@ -357,6 +383,7 @@ void ExternalIo::run() {
     model::ExternalSettings settings;
     ExternalStatus state;
     unsigned revision = ~0u;
+    unsigned rescan_revision = 0;
     auto scan = std::chrono::steady_clock::time_point{};
     auto encoder_wake = scan;
     bool seeded = false;
@@ -406,6 +433,10 @@ void ExternalIo::run() {
                 changed = true;
                 revision = revision_;
                 next = settings_;
+            }
+            if (rescan_revision != rescan_revision_) {
+                rescan_revision = rescan_revision_;
+                scan = {};
             }
         }
         const bool active_polyphonic = pattern_.polyphonic();
