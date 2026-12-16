@@ -518,5 +518,224 @@ int main(int argc, char** argv) {
     assert(track_file_save(path, loaded, copy, true));
     assert(!track_file_load(path, loaded, copy));
     assert(copy.parts[1].patterns[0].steps == 1024);
-    std::cout << "Track file, 1024 steps, step 900 automation, shared swing, chain queue, sections, mono and recording passed\n";
+
+    // WP 5.3: Nondestructive track-wide transpose (OD-5.6), held-note ownership,
+    // DUB/TAKE untransposed capture, out-of-range skipping, drum exclusion,
+    // start-pattern resolution, and TRACKS 12 / v11 compatibility.
+    {
+        LabProject ts{};
+        auto tp = track_project_example(ts);
+        tp.song = false;
+        tp.parts[0].use_chain = false;
+        tp.parts[0].voice = VoiceMode::Poly;
+        tp.parts[1].voice = VoiceMode::Mono;
+        auto& p0 = *tp.parts[0].find(tp.parts[0].launch);
+        auto& p1 = *tp.parts[1].find(tp.parts[1].launch);
+        p0.notes.clear();
+        p0.points.clear();
+        p0.steps = 16;
+        // Normal note (60) + high note (120) + low note (5) for out-of-range skip tests.
+        p0.notes.push_back({0, LAB_STEP * 4, 60, 100});
+        p0.notes.push_back({LAB_STEP * 2, LAB_STEP, 120, 90});
+        p0.notes.push_back({LAB_STEP * 4, LAB_STEP, 5, 80});
+        p0.prepare();
+        p1.notes.clear();
+        p1.points.clear();
+        p1.steps = 16;
+        p1.notes.push_back({0, LAB_STEP * 2, 48, 95});
+        p1.prepare();
+
+        // 1. Drum exclusion & validation bounds.
+        tp.parts[LAB_DRUM].transpose = 5;
+        assert(!tp.valid(ts));
+        tp.parts[LAB_DRUM].transpose = 0;
+        tp.parts[0].transpose = 49;
+        assert(!tp.valid(ts));
+        tp.parts[0].transpose = -49;
+        assert(!tp.valid(ts));
+        tp.parts[0].transpose = 12;
+        assert(tp.valid(ts));
+        // Stored notes must never be mutated; out-of-range count reflects pitch 120 + 12 = 132.
+        assert(p0.notes[0].pitch == 60 && p0.notes[1].pitch == 120 && p0.notes[2].pitch == 5);
+        assert(pattern_skipped_transpose_count(tp.parts[0], p0) == 1);
+        assert(track_skipped_transpose_count(tp.parts[0]) == 1);
+
+        // 2. Sequence playback applies transpose once, skips out-of-range without clamping,
+        //    and releases active sequence notes at their original sounding pitch when transpose changes mid-note!
+        std::vector<Hit> tr_events;
+        TrackTransport tr(&tr_events, [](void* ctx, LabSound kind, int track, int item, int vel) {
+            if (kind == LAB_ATTACK || kind == LAB_RELEASE)
+                static_cast<std::vector<Hit>*>(ctx)->emplace_back(kind, track, item, vel);
+        });
+        assert(tr.start(tp, ts, 0));
+        // Tick 0: pitch 60 + 12 -> 72 attacks on track 0; track 1 plays 48; drum track 2 plays untransposed 36.
+        tr.advance(tp, ts, LAB_STEP);
+        assert(std::find(tr_events.begin(), tr_events.end(), Hit{LAB_ATTACK, 0, 72, 100}) != tr_events.end());
+        assert(std::find(tr_events.begin(), tr_events.end(), Hit{LAB_ATTACK, 1, 48, 95}) != tr_events.end());
+        assert(std::find(tr_events.begin(), tr_events.end(), Hit{LAB_ATTACK, LAB_DRUM, 36, 110}) != tr_events.end());
+        // Change transpose mid-note from +12 to -7 while pitch 60 (sounding 72) is still held!
+        tp.parts[0].transpose = -7;
+        tr_events.clear();
+        // Tick 2*LAB_STEP: pitch 120 - 7 = 113 attacks (in range now!).
+        tr.advance(tp, ts, LAB_STEP * 2 + 1);
+        assert(std::find(tr_events.begin(), tr_events.end(), Hit{LAB_ATTACK, 0, 113, 90}) != tr_events.end());
+        tr_events.clear();
+        // Tick 4*LAB_STEP: pitch 60 releases -> MUST release sounding pitch 72 (not 53!),
+        // and pitch 5 - 7 = -2 -> MUST be skipped (not clamped to 0!).
+        tr.advance(tp, ts, LAB_STEP * 4 + 1);
+        assert(std::find(tr_events.begin(), tr_events.end(), Hit{LAB_RELEASE, 0, 72, 0}) != tr_events.end());
+        assert(std::none_of(tr_events.begin(), tr_events.end(), [](const Hit& h) {
+            return std::get<0>(h) == LAB_ATTACK && std::get<1>(h) == 0 && std::get<2>(h) == 0;
+        }));
+        tr.stop(tp);
+
+        // 3. Held-note ownership across transpose changes: Keyboard (owned slot), MIDI + sustain pedal, Mono mode.
+        tr_events.clear();
+        tp.parts[0].transpose = 5;
+        // Keyboard owned key_slot 0: raw 60 sounds at 65.
+        tr.live(tp, 0, TrackTransport::Keyboard, 60, 100, true, true, 0);
+        assert((tr_events.back() == Hit{LAB_ATTACK, 0, 65, 100}));
+        // Change transpose while key is held!
+        tp.parts[0].transpose = -12;
+        tr_events.clear();
+        // Release key_slot 0 with raw 60 -> MUST release 65!
+        tr.live(tp, 0, TrackTransport::Keyboard, 60, 0, true, true, 0);
+        assert((tr_events == std::vector<Hit>{{LAB_RELEASE, 0, 65, 0}}));
+
+        // Keyboard out-of-range press (120 + 12 = 132) skips attack and skips release even if transpose returns to 0.
+        tp.parts[0].transpose = 12;
+        tr_events.clear();
+        tr.live(tp, 0, TrackTransport::Keyboard, 120, 100, true, true, 1);
+        assert(tr_events.empty());
+        tp.parts[0].transpose = 0;
+        tr.live(tp, 0, TrackTransport::Keyboard, 120, 0, true, true, 1);
+        assert(tr_events.empty());
+
+        // MIDI + Sustain pedal + overlapping raw pitches resolving to same sounding pitch across transpose change.
+        tp.parts[0].transpose = 5;
+        tr_events.clear();
+        tr.live(tp, 0, TrackTransport::Midi, 60, 100); // sounds 65
+        assert((tr_events == std::vector<Hit>{{LAB_ATTACK, 0, 65, 100}}));
+        tr.pedal(tp, 0, true);
+        tr_events.clear();
+        tr.live(tp, 0, TrackTransport::Midi, 60, 0); // sustained at 65
+        assert(tr_events.empty());
+        tp.parts[0].transpose = 0;
+        tr.live(tp, 0, TrackTransport::Midi, 65, 90); // raw 65 also sounds 65
+        tr.pedal(tp, 0, false); // raw 65 is STILL down -> 65 must stay sounding!
+        assert(tr_events.empty());
+        tr.live(tp, 0, TrackTransport::Midi, 65, 0); // now 65 releases cleanly!
+        assert((tr_events == std::vector<Hit>{{LAB_RELEASE, 0, 65, 0}}));
+
+        // Mono mode held-note ownership across transpose change.
+        tp.parts[1].transpose = 0;
+        tr_events.clear();
+        tr.live(tp, 1, TrackTransport::Keyboard, 60, 100, true, true, 2); // sounds 60
+        assert((tr_events.back() == Hit{LAB_ATTACK, 1, 60, 100}));
+        tp.parts[1].transpose = 7;
+        tr_events.clear();
+        tr.live(tp, 1, TrackTransport::Keyboard, 62, 100, true, true, 3); // sounds 69 (releases 60, attacks 69)
+        assert((tr_events == std::vector<Hit>{{LAB_RELEASE, 1, 60, 0}, {LAB_ATTACK, 1, 69, 100}}));
+        tr_events.clear();
+        tr.live(tp, 1, TrackTransport::Keyboard, 62, 0, true, true, 3); // releases 69, returns to held 60!
+        assert((tr_events == std::vector<Hit>{{LAB_RELEASE, 1, 69, 0}, {LAB_ATTACK, 1, 60, 100}}));
+        tr_events.clear();
+        tr.live(tp, 1, TrackTransport::Keyboard, 60, 0, true, true, 2); // releases 60 cleanly!
+        assert((tr_events == std::vector<Hit>{{LAB_RELEASE, 1, 60, 0}}));
+
+        // 4. TAKE capture with transpose != 0 stores untransposed pitch and replays identically to audition!
+        tp.parts[0].transpose = 7;
+        p0.notes.clear();
+        p0.prepare();
+        tr_events.clear();
+        assert(tr.arm(tp, 0, p0.id) && tr.start(tp, ts, 0));
+        tr.advance(tp, ts, LAB_STEP);
+        tr.live(tp, 0, TrackTransport::Keyboard, 60, 100, true, true, 0); // heard as 67
+        assert((tr_events.back() == Hit{LAB_ATTACK, 0, 67, 100}));
+        tr.advance(tp, ts, LAB_STEP * 3);
+        tr.live(tp, 0, TrackTransport::Keyboard, 60, 0, true, true, 0);
+        tr.advance(tp, ts, phrase_warp(16 * LAB_STEP, ts.swing));
+        tr.stop(tp);
+        assert(tr.commit_take(tp) && tr.take_published());
+        // Stored note MUST be untransposed raw pitch 60!
+        assert(p0.notes.size() == 1 && p0.notes.front().pitch == 60);
+        // Replay with transpose = +7 MUST sound pitch 67 (matching capture audition)!
+        tr_events.clear();
+        assert(tr.start(tp, ts, 0));
+        tr.advance(tp, ts, LAB_STEP * 2);
+        assert(std::find(tr_events.begin(), tr_events.end(), Hit{LAB_ATTACK, 0, 67, 100}) != tr_events.end());
+        tr.stop(tp);
+        // Changing transpose to +2 replays the same stored note at 62!
+        tp.parts[0].transpose = 2;
+        tr_events.clear();
+        assert(tr.start(tp, ts, 0));
+        tr.advance(tp, ts, LAB_STEP * 2);
+        assert(std::find(tr_events.begin(), tr_events.end(), Hit{LAB_ATTACK, 0, 62, 100}) != tr_events.end());
+        tr.stop(tp);
+
+        // 5. Start-pattern resolution across Pattern, Chain, Song (Pattern/Chain/Stop/Continue), Take, and Queued!
+        const auto pat1 = tp.parts[0].patterns[0].id;
+        const auto pat2 = tp.parts[0].patterns[1].id;
+        tp.song = false;
+        tp.parts[0].use_chain = false;
+        tp.parts[0].launch = pat2;
+        auto info = tr.resolve_start_pattern(tp, 0);
+        assert(info.start_pattern == pat2 && info.source == StartPatternInfo::Source::Pattern && !info.chained);
+
+        tp.parts[0].use_chain = true;
+        tp.parts[0].chain = {{pat1, 1}, {pat2, 2}};
+        info = tr.resolve_start_pattern(tp, 0);
+        assert(info.start_pattern == pat1 && info.source == StartPatternInfo::Source::Chain && info.chained);
+
+        tp.song = true;
+        tp.sections = {
+            {"Sec1", 16, 1, {{tp.parts[0].owner, SectionMode::Pattern, pat2},
+                             {tp.parts[1].owner, SectionMode::Continue, 0}}},
+            {"Sec2", 16, 1, {{tp.parts[0].owner, SectionMode::Chain, 0}}}
+        };
+        info = tr.resolve_start_pattern(tp, 0, 0);
+        assert(info.start_pattern == pat2 && info.source == StartPatternInfo::Source::SongPattern && !info.song_stopped);
+        info = tr.resolve_start_pattern(tp, 1, 0);
+        assert(info.start_pattern == 0 && info.song_stopped);
+        info = tr.resolve_start_pattern(tp, 0, 1);
+        assert(info.start_pattern == pat1 && info.source == StartPatternInfo::Source::SongChain && info.chained);
+
+        // Live active & queued resolution.
+        tp.song = false;
+        tp.parts[0].use_chain = false;
+        tp.parts[0].launch = pat1;
+        assert(tr.start(tp, ts, 0));
+        assert(tr.queue(tp, 0, pat2, LaunchQuantize::Bar));
+        info = tr.resolve_start_pattern(tp, 0);
+        assert(info.active_pattern == pat1 && info.queued_pattern == pat2);
+        tr.stop(tp);
+
+        // 6. ZEROACID TRACKS 12 save/reload round-trip + v11 backwards-compat defaulting transpose to 0!
+        tp.parts[0].transpose = -17;
+        tp.parts[1].transpose = 24;
+        const auto v12_path = std::filesystem::path(argv[1]) / "transpose-v12.0tr";
+        assert(!track_file_save(v12_path, ts, tp, false));
+        LabProject reloaded_s{};
+        TrackProject reloaded_p;
+        assert(!track_file_load(v12_path, reloaded_s, reloaded_p));
+        assert(reloaded_p.parts[0].transpose == -17 && reloaded_p.parts[1].transpose == 24 &&
+               reloaded_p.parts[LAB_DRUM].transpose == 0);
+        // Downgrade v12 -> v11 by stripping "transpose " rows and changing header to 11.
+        const auto v11_path = std::filesystem::path(argv[1]) / "compat-v11.ztrack";
+        {
+            std::ifstream in(v12_path);
+            std::ofstream out(v11_path);
+            std::string line;
+            assert(std::getline(in, line) && line == "ZEROACID TRACKS 12");
+            out << "ZEROACID TRACKS 11\n";
+            while (std::getline(in, line)) {
+                if (line.rfind("transpose ", 0) == 0) continue;
+                out << line << '\n';
+            }
+        }
+        assert(!track_file_load(v11_path, reloaded_s, reloaded_p));
+        assert(reloaded_p.parts[0].transpose == 0 && reloaded_p.parts[1].transpose == 0);
+    }
+
+    std::cout << "Track file, 1024 steps, step 900 automation, shared swing, chain queue, sections, mono, recording and WP 5.3 transpose/start-pattern passed\n";
 }

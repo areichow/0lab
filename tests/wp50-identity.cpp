@@ -212,7 +212,7 @@ void test_0tr_and_ztrack_compatibility(const fs::path& root) {
     const fs::path ztrack = dir / "LEGACY.ztrack";
     assert(!model::track_file_save(zero_tr, settings, project, true));
     const std::string saved = read_bytes(zero_tr);
-    assert(saved.rfind("ZEROACID TRACKS 11\n", 0) == 0);
+    assert(saved.rfind("ZEROACID TRACKS 12\n", 0) == 0);
     write_bytes(ztrack, saved);
 
     LabProject loaded_a{}, loaded_b{};

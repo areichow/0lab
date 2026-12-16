@@ -492,6 +492,104 @@ static void play_keys(bool dark) {
     assert(frame.at(4 + 8 * 39, 64) == background);
 }
 
+static void tracks_overview_and_start_cues(bool dark) {
+    using namespace viewmodel;
+    const auto border = dark ? 0x2e384bu : 0xcbd5e1u;
+    const auto green_focus = dark ? 0x279673u : 0x127842u;
+    const auto peach = dark ? 0xf4a27eu : 0xc2410cu;
+    const auto cyan = dark ? 0x22d3eeu : 0x0284c7u;
+    const auto mint = dark ? 0x35c99au : 0x18a058u;
+    const auto yellow = dark ? 0xfacc15u : 0xb45309u;
+    const auto red = dark ? 0xef4444u : 0xd03050u;
+
+    TrackView view;
+    view.screen = model::Screen::Tracks;
+    view.body_ready = true;
+    view.pager = "PG 1/6";
+    view.property = "TRN+12!";
+    view.page_forward = true;
+    auto& tv = view.tracks;
+    tv.visible = true;
+    tv.total_tracks = 32;
+    tv.filtered_tracks = 32;
+    tv.pages = 6;
+    tv.asset_summary = "14/32V 2.5M";
+    tv.filter = TrackFilter::All;
+    tv.filter_focus = false;
+    tv.row_count = 6;
+    tv.rows[0] = {1, "8W8 KIT", "DRM", "8W8", "A1", model::TrackType::Drums, false, true, false, false, false, true, false, false, true, 0, 0, 11, 15};
+    tv.rows[1] = {2, "BASS", "MNO", "JUNO-Z", "CH:A1", model::TrackType::Synth, true, true, false, false, false, false, false, false, false, 3, 0, 0, 64};
+    tv.rows[2] = {3, "CHORD", "SYN", "JUNO-Z", "A1", model::TrackType::Synth, false, true, false, false, true, true, false, false, false, 12, 2, 0, 128};
+    tv.rows[3] = {4, "DX7 HW", "MID", "CH 04", "S:A2", model::TrackType::Midi, false, false, true, false, false, false, false, true, false, -12, 0, 0, 256};
+    tv.rows[4] = {5, "SAMPLV1", "PLG", "LV2", "A1>B1", model::TrackType::Plugin, false, true, false, true, false, false, true, false, true, 0, 0, 96, 128};
+    tv.rows[5] = {6, "PAD", "SYN", "DX-7", "--", model::TrackType::Synth, false, true, false, false, false, false, false, false, false, 0, 0, 0, 32};
+
+    Framebuffer frame;
+    screen::draw_tracks(frame, view, dark);
+    // Focus outline on Track Rows pane (x=2, y=35), not Filter Strip (x=3, y=19).
+    assert(frame.at(2, 35) == green_focus && frame.at(3, 19) == border);
+    assert(frame.at(4, 37 + 2 * 19) == green_focus); // selected row 2
+    assert(frame.at(21, 37 + 3 * 19 + 6) == red);    // muted dot on row 3
+    assert(frame.at(21, 37 + 4 * 19 + 6) == cyan);   // solo dot on row 4
+    assert(frame.at(185, 37 + 2 * 19 + 3) == yellow); // skipped transpose badge +12!
+    assert(frame.at(214, 20) == yellow);              // [PROP: TRN+12!] yellow warning
+    for (auto text : {"ALL32", "DRM", "SYN", "PLG", "MID", "14/32V 2.5M", "PG 1/6",
+                      "CH:A1", "S:A2", "A1>B1", "+12!", "-12", "11/15", "4 +ADD", "8 ORD"})
+        assert(frame.says(text));
+
+    // Tab moves focus outline to Filter Strip; rows border turns subdued.
+    tv.filter_focus = true;
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(3, 19) == green_focus && frame.at(2, 35) == border);
+
+    // Reorder mode swaps softkeys and highlights selected row in yellow.
+    tv.filter_focus = false;
+    tv.reorder_mode = true;
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(4, 37 + 2 * 19) == yellow);
+    for (auto text : {"4 UP", "5 DN", "6 REN", "7 DEL", "8 DONE"}) assert(frame.says(text));
+
+    // Drum transpose notice & Add Track chooser.
+    tv.reorder_mode = false;
+    tv.notice = "Drums cannot transpose";
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.says("Drums cannot transpose"));
+    tv.notice.clear();
+    tv.add_chooser.title = "ADD TRACK";
+    tv.add_chooser.total = 4;
+    tv.add_chooser.focus = 1;
+    tv.add_chooser.names = {"Synth (AMY Juno / DX-7)", "Drums (6W6 / 8W8 / 9W9)", "LV2 Plugin Instrument", "External MIDI"};
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.says("ADD TRACK  2/4") && frame.says("Drums (6W6 / 8W8 / 9W9)"));
+
+    // PAT [P] start-pattern indicator when stopped (Pattern + Chain + Song).
+    TrackView pat;
+    pat.screen = model::Screen::Pat;
+    pat.body_ready = true;
+    pat.bank.cards[0] = {"A1", "MAIN", 16, false, false, true, false, true, false, false};
+    pat.bank.cards[1] = {"A2", "CHN", 16, false, false, false, false, true, true, true};
+    screen::draw_tracks(frame, pat, dark);
+    assert(frame.at(6 + 51, 37 + 18) == cyan); // Pattern start triangle on A1
+    assert(frame.says("CH"));                  // Chain start cue on A2
+
+    // SEQ [Q] skipped-note visual indication when track_transpose pushes note out of range.
+    TrackView seq;
+    seq.screen = model::Screen::Seq;
+    seq.body_ready = true;
+    seq.mode = model::SeqViewMode::Poly;
+    seq.seq.pitch = 120;
+    seq.seq.track_transpose = 12;
+    seq.seq.skipped_notes = 1;
+    seq.seq.notes = {{0, LAB_STEP * 2, 120, 100}};
+    seq.seq.inspector = "S01 C9 G:2.0 V:100";
+    seq.seq.timing = "+0% (FREE)";
+    screen::draw_tracks(frame, seq, dark);
+    assert(frame.says("S01 C9 G:2.0 V:100 [SKP:1]"));
+    assert(frame.at(24, 36 + 5 * 17 / 2 + 1) == yellow); // skipped note bar outlined in yellow
+    (void)mint;
+    (void)peach;
+}
+
 int main() {
     chrome(true);
     chrome(false);
@@ -509,5 +607,7 @@ int main() {
     routing_cards(false);
     play_keys(true);
     play_keys(false);
-    std::cout << "Both palettes, chrome, three sequencer grids, PAT, AUTO, ENG, FX, PLAY, HUDs and all four modals passed\n";
+    tracks_overview_and_start_cues(true);
+    tracks_overview_and_start_cues(false);
+    std::cout << "Both palettes, chrome, three sequencer grids, PAT, AUTO, ENG, FX, PLAY, TRACKS, HUDs and all four modals passed\n";
 }

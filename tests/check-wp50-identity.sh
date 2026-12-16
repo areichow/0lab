@@ -50,7 +50,7 @@ def fresh_check(trial, r):
     trial.keys("ctrl+s", *"fresh", "return")
     p = r / "data/0lab/tracks/FRESH.0tr"
     trial.wait(p.exists, "FRESH.0tr saved")
-    assert p.read_text().startswith("ZEROACID TRACKS 11\n")
+    assert p.read_text().startswith("ZEROACID TRACKS 12\n")
 run_session("fresh", fresh, fresh_check)
 assert (fresh / "home/.0lab.conf").is_file()
 

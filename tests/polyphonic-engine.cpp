@@ -981,8 +981,168 @@ static void lv2_releases_held_eng_notes(const std::filesystem::path& scratch) {
     check_handoff("sample publication", [&] { load_sample(second); }, finish_sample);
 }
 
+static void verify_track_transpose() {
+    using namespace model;
+    auto engine = std::make_unique<Probe>();
+    auto* probe = engine.get();
+    auto instance = std::make_unique<PolyphonicSession>(std::move(engine));
+    auto& session = *instance;
+    assert(session.prepare());
+
+    LabProject settings{};
+    auto tracks = track_project_example(settings);
+    tracks.song = false;
+    tracks.parts[0].use_chain = false;
+    tracks.parts[0].voice = VoiceMode::Poly;
+    auto& bass_pat = *tracks.parts[0].find(tracks.parts[0].launch);
+    bass_pat.notes.clear();
+    bass_pat.points.clear();
+    bass_pat.steps = 16;
+    bass_pat.notes.push_back({0, LAB_STEP * 2, 60, 100});
+    bass_pat.notes.push_back({LAB_STEP * 4, LAB_STEP, 124, 90}); // skips at +5
+    bass_pat.prepare();
+
+    assert(session.install_tracks(settings, std::move(tracks)));
+    // Add an External MIDI track for MIDI output transpose verification.
+    const int midi_slot = session.add_track(ENGINE_MIDI, "ExtLead");
+    assert(midi_slot >= 0);
+    const auto midi_id = session.seq.project.tracks[midi_slot].id;
+    assert(session.change_output(midi_slot, "TestOut:0", 5, true));
+    auto& midi_part = session.tracks->parts[midi_slot];
+    auto& midi_pat = *midi_part.find(midi_part.launch);
+    midi_pat.notes.clear();
+    midi_pat.steps = 16;
+    midi_pat.notes.push_back({0, LAB_STEP * 2, 60, 96});
+    midi_pat.notes.push_back({LAB_STEP * 2, LAB_STEP, 3, 96}); // skips at -7
+    midi_pat.prepare();
+    session.history.reset(session, true);
+
+    const auto bass_id = session.seq.project.tracks[0].id;
+    const auto drum_id = session.seq.project.tracks[LAB_DRUM].id;
+    // Drum exclusion.
+    assert(!session.set_track_transpose(drum_id, 5));
+    assert(session.tracks->parts[LAB_DRUM].transpose == 0);
+
+    // Set AMY transpose +5 and External MIDI transpose -7.
+    assert(session.set_track_transpose(bass_id, 5));
+    session.history.describe("Track transpose");
+    session.history.collect(session);
+    assert(session.set_track_transpose(midi_id, -7));
+    session.history.describe("Track transpose");
+    session.history.collect(session);
+
+    uint32_t rendered = 0;
+    auto render_blocks = [&](int count) {
+        int16_t pcm[PHRASE_BLOCK * 2];
+        for (int i = 0; i < count; ++i) {
+            session.render(pcm, PHRASE_BLOCK, 2);
+            rendered += PHRASE_BLOCK;
+            session.align_midi_output(rendered);
+        }
+    };
+
+    // 1. Live keyboard audition on AMY (+5) and External MIDI (-7), plus held-note release across transpose change!
+    probe->events.clear();
+    session.keys_for_track(bass_id, 60, 100, 0);
+    session.keys_for_track(midi_id, 60, 90, 1);
+    render_blocks(4);
+    assert(std::any_of(probe->events.begin(), probe->events.end(), [](const auto& e) {
+        return std::get<1>(e) == 0 && std::get<2>(e) == 65 && std::get<3>(e) == 100;
+    }));
+    std::vector<GrooveMidiPacket> midi_out;
+    GrooveMidiPacket pkt{};
+    while (session.pop_midi_output(rendered + 1024, pkt)) midi_out.push_back(pkt);
+    assert(std::any_of(midi_out.begin(), midi_out.end(), [](const auto& p) {
+        return p.size == 3 && p.bytes[0] == 0x94 && p.bytes[1] == 53 && p.bytes[2] == 90;
+    }));
+
+    // Change transpose while BOTH keys are held, then release -> must release original sounding pitches 65 and 53!
+    assert(session.set_track_transpose(bass_id, -12));
+    assert(session.set_track_transpose(midi_id, 12));
+    probe->events.clear();
+    midi_out.clear();
+    session.keys_for_track(bass_id, 60, 0, 0);
+    session.keys_for_track(midi_id, 60, 0, 1);
+    render_blocks(4);
+    assert(std::any_of(probe->events.begin(), probe->events.end(), [](const auto& e) {
+        return std::get<1>(e) == 0 && std::get<2>(e) == 65 && std::get<3>(e) == 0;
+    }));
+    while (session.pop_midi_output(rendered + 1024, pkt)) midi_out.push_back(pkt);
+    assert(std::any_of(midi_out.begin(), midi_out.end(), [](const auto& p) {
+        return p.size == 3 && p.bytes[0] == 0x84 && p.bytes[1] == 53 && p.bytes[2] == 0;
+    }));
+
+    // 2. Sequence playback on AMY (+5) and External MIDI (-7), skipping out-of-range without clamping.
+    assert(session.set_track_transpose(bass_id, 5));
+    assert(session.set_track_transpose(midi_id, -7));
+    probe->events.clear();
+    midi_out.clear();
+    session.toggle_transport();
+    assert(session.playing());
+    render_blocks(120);
+    while (session.pop_midi_output(rendered + 1024, pkt)) midi_out.push_back(pkt);
+    assert(std::any_of(probe->events.begin(), probe->events.end(), [](const auto& e) {
+        return std::get<1>(e) == 0 && std::get<2>(e) == 65 && std::get<3>(e) == 100;
+    }));
+    // Pitch 124 + 5 = 129 must be skipped (never clamped to 127).
+    assert(std::none_of(probe->events.begin(), probe->events.end(), [](const auto& e) {
+        return std::get<1>(e) == 0 && std::get<2>(e) == 127 && std::get<3>(e) > 0;
+    }));
+    // MIDI pitch 60 - 7 = 53 sent, pitch 3 - 7 = -4 skipped (never clamped to 0).
+    assert(std::any_of(midi_out.begin(), midi_out.end(), [](const auto& p) {
+        return p.size == 3 && p.bytes[0] == 0x94 && p.bytes[1] == 53 && p.bytes[2] == 96;
+    }));
+    assert(std::none_of(midi_out.begin(), midi_out.end(), [](const auto& p) {
+        return p.size == 3 && p.bytes[0] == 0x94 && p.bytes[1] == 0 && p.bytes[2] > 0;
+    }));
+
+    // 3. DUB live capture stores original untransposed pitch (55), auditions at 60 (+5), and replays at 60!
+    session.select_encoder_track(0);
+    session.set_dub(true);
+    session.set_dub_length(LAB_STEP);
+    probe->events.clear();
+    session.keys_for_track(bass_id, 55, 111, 2);
+    render_blocks(4);
+    session.keys_for_track(bass_id, 55, 0, 2);
+    render_blocks(4);
+    session.prepare_realtime();
+    // Audition sounded at 55 + 5 = 60.
+    assert(std::any_of(probe->events.begin(), probe->events.end(), [](const auto& e) {
+        return std::get<1>(e) == 0 && std::get<2>(e) == 60 && std::get<3>(e) == 111;
+    }));
+    // Stored DUB note MUST have untransposed pitch 55!
+    const auto& stored = session.tracks->parts[0].find(session.tracks->parts[0].launch)->notes;
+    assert(std::any_of(stored.begin(), stored.end(), [](const auto& n) {
+        return n.pitch == 55 && n.velocity == 111;
+    }));
+    session.set_dub(false);
+
+    // 4. Live Undo of transpose while playing preserves held-note release ownership!
+    session.history.describe("Track transpose");
+    assert(session.set_track_transpose(bass_id, 12));
+    session.history.collect(session);
+    probe->events.clear();
+    session.keys_for_track(bass_id, 48, 105, 3); // sounds 60 (+12)
+    render_blocks(4);
+    assert(std::any_of(probe->events.begin(), probe->events.end(), [](const auto& e) {
+        return std::get<1>(e) == 0 && std::get<2>(e) == 60 && std::get<3>(e) == 105;
+    }));
+    std::string undo_msg;
+    assert(session.history.restore(session, false, undo_msg));
+    assert(session.tracks->parts[0].transpose == 5);
+    probe->events.clear();
+    session.keys_for_track(bass_id, 48, 0, 3); // MUST still release 60!
+    render_blocks(4);
+    assert(std::any_of(probe->events.begin(), probe->events.end(), [](const auto& e) {
+        return std::get<1>(e) == 0 && std::get<2>(e) == 60 && std::get<3>(e) == 0;
+    }));
+    session.toggle_transport();
+    std::puts("WP 5.3 session transpose (AMY, MIDI, DUB, out-of-range skip, live undo & release ownership) passed");
+}
+
 int main(int argc, char** argv) {
     track_history_and_clipboard();
+    verify_track_transpose();
     patch_releases_held_eng_notes();
     if (std::getenv("ZEROACID_TEST_LV2_AUDITIONS")) lv2_releases_held_eng_notes(argv[1]);
     for (const auto* name : {"large-groove", "external-16", "mixed-32"}) {

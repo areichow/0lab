@@ -178,7 +178,7 @@ def exercise(trial, source, destination, port):
     with trial.launch("integrated"):
         open_project()
         initial = save()
-        assert initial.startswith(b"ZEROACID TRACKS 11\n")
+        assert initial.startswith(b"ZEROACID TRACKS 12\n")
         assert b'part 1 0 1 6 1 0 2 0 ""' in initial
         assert b'part 4 0 0 4 4 ' in initial
         assert b'asset "sample-0.wav" 44144' in block(initial, 5)

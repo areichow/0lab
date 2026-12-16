@@ -114,7 +114,7 @@ with keyboard:
         if options.midi_output:
             trial.wait(lambda: "Groovebox MIDI output opened" in trial.log.read_text(), "MIDI output port")
         snapshot = save()
-        assert snapshot.startswith(b"ZEROACID TRACKS 11\n")
+        assert snapshot.startswith(b"ZEROACID TRACKS 12\n")
         assert b'"Bass 64"' in snapshot and b'"Chords 128"' in snapshot and b'"Drums 15"' in snapshot
         created = re.search(rb'(?im)^pattern (\d+) .* "break"$', snapshot)
         assert created, "Expected the edited Break pattern"
