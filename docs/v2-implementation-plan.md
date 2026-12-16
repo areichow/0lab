@@ -241,40 +241,48 @@ Execute and commit each phase sequentially per [AGENTS.md](../AGENTS.md):
 | **2. Per-Track 4-Slot FX & LV2 Effects**                                    | `FxSlotConfig`, `InternalFx` DSP suite (`track_fx.{h,cpp}`), `Lv2Plugin` effect classification & `run_effect` (`lv2_host.{h,cpp}`), `amy_driver_set_bus_fx_hook` (`amy_driver.{h,c}`), `PolyphonicSession::render` integration + macro mappings + `.ztrack` v9 serialization (`track_project.*`, `track_file.*`, `session.*`).                                                                                                                                                                                                                | `src/instrument/track_fx.{h,cpp}`, `src/instrument/lv2_host.{h,cpp}`, `src/instrument/amy_driver.{h,c}`, `src/model/polyphonic/*`, `tests/`                   | Offline DSP render tests, bypass/tail-gate benchmark, LV2 effect probe/render tests (`calf`/`dragonfly`/`dpf`), `check-polyphonic-engine.sh`. |
 | **3. Shared 320×170 Chrome + Home Screens (`SEQ`, `PAT`, `AUTO`)**          | Universal 4-band renderer (Row-1 pips, Row-2 context/expanded ribbon, `57 px` softkeys, `[PROP]` pill, `ESC CANCEL / ↵ OK DO IT` modal) + `SEQ [Q]` (`POLY`, `MONO`, `DRUM` with `║` loop wall & `ED:/▶` indicator), `PAT [P]`, `AUTO [A]`.                                                                                                                                                                                                                                                                                                   | `src/view/screens/v2_chrome.*`, `src/view/screens/v2_seq.*`, `src/view/screens/v2_pat.*`, `src/view/screens/v2_auto.*`, `src/app/app.cpp`                     | Desktop simulator pixel/smoke tests at `320×170` (dark & light) + scripted input workflow tests.                                              |
 | **4. Sound, Signal Path & Performance Screens (`ENG`, `ROUTE/FX`, `PLAY`)** | `ENG [E]` Scope Strip + 2×4 cards + `samplv1` asset loader; `ROUTE/FX [R]` 3 pages (4-Slot FX chain + browser, 8-Macro/8Encoder map, MIDI & Drum-Map I/O); `PLAY [L]` live keys/16-pad grid; `TIME [W]`, `Shift [🎹 KEYB]`, `Alt [🎛 PERF]`, `G [GO:]` live overlays.                                                                                                                                                                                                                                                                         | `src/view/screens/v2_eng.*`, `src/view/screens/v2_fx.*`, `src/view/screens/v2_play.*`, `src/view/screens/v2_overlays.*`                                       | LV2 synth/FX interactive desktop & ARM64 cross tests, snapshot undo/snap-back tests.                                                          |
-| **5. Global Views, Packaging & Physical Zero Sign-Off**                     | `TRACKS [T]`, `MIXER [I]` (`F/X` Pan↔Level hop), `SONG [S]`, `FILES [O]`, `SETUP [U]`, config updates (`/etc/zeroacid.conf` defaults), `cp0-cross-package` `.deb` build, and physical Zero latency / CPU / evdev verification.                                                                                                                                                                                                                                                                                                                | `src/view/screens/v2_globals.*`, `cmake/`, `tests/check-*`                                                                                                    | `cmake --workflow --preset cp0-cross-package`, `validate_app_builder.cmake`, physical Zero `ssh rev@zero` DSP & input trace verification.     |
+| **5. `0lab` Identity, Global Views, Workflow Extensions & Physical Zero Sign-Off**     | `0lab` identity, logo, splash & user migration (`WP 5.0`), cold LV2 loading & off-lock sample staging (`WP 5.1`), battery chrome & `SETUP [U]` (`WP 5.2`), `TRACKS [T]` + nondestructive transpose + start-pattern indicators (`WP 5.3`), `MIXER [I]` (`WP 5.4`), `SONG [S]` (`WP 5.5`), `FILES [O]` (`WP 5.6`), `POLY SEQ` zoom / pattern transpose / `PLAY` scale picker (`WP 5.7`), optional input quantization (`WP 5.8`), MP3 recording (`WP 5.9`), hierarchical `ENG` browser (`WP 5.10`), local Patch Manager `Ctrl+P` + DX-7 `.syx` (`WP 5.11`), online `0lab-patches` repo sync (`WP 5.12`), Learn manager & multi-destination CC fan-out (`WP 5.13`), real-time MIDI monitor (`WP 5.14`), context-sensitive `Fn+H` Help (`WP 5.15`), and integrated packaging & physical Zero sign-off (`WP 5.16`). | `CMakeLists.txt`, `app-builder.json`, `cmake/`, `config/`, `assets/`, `src/app/`, `src/platform/`, `src/instrument/`, `src/model/polyphonic/`, `src/viewmodel/`, `src/view/screens/`, `tests/check-*` | `validate_app_builder.cmake`, `cmake --workflow --preset cp0-cross-package`, automated desktop/audio/MIDI/network-mock suites, physical Zero `ssh rev@zero` DSP, latency, battery & input trace verification. |
 
-### Phase 4 implementation and acceptance status
+### Current implementation and acceptance status
 
-**Current owner-tested baseline:** rev40 (`22a0d26`), 2026-12-15. **Phase 4 status:** COMPLETED — AR4-A, AR4-B and AR4-C passed; owner final Phase 4 sign-off recorded (physical Grove verification remains deferred, non-blocking).
+**Current owner-tested baseline:** rev40 (`22a0d26`), 2026-12-15. **Phase 4 status:** COMPLETED — AR4-A, AR4-B and AR4-C passed; owner final Phase 4 sign-off recorded (physical Grove verification remains deferred, non-blocking). **Phase 5 status:** PLANNED — ready to begin at WP 5.0 pending owner decisions `OD-5.1` (and later `OD-5.2`–`OD-5.7` at their gated packages).
 
 This table is the authoritative record of current implementation and acceptance status. The package procedures support regression checks. Current retest obligations are listed in the table. Do not reopen accepted owner checks without new evidence or an affected contract. Owner acceptance, independent review and automated physical profiling are separate gates.
 
 **Accepted comparison baseline:** Phase 3 source `dcb150149a40009392fab4c63064f23bbde13d7a` (owner hardware pass; installed binary hash not recorded). Use rev31 `12bf05e` for the Phase 4 rack/sample comparison in WP 4.8; preserve the earlier slow-rack baseline `dff68b4` for the operation-level rack regression.
 
-| WP    | Scope                                         | Implementation                                                  | Owner acceptance                                | Outstanding work                                                                                  |
-| ----- | --------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| 4.1   | Native ENG                                    | Complete                                                        | ACCEPTED — rev36                                | None                                                                                              |
-| 4.2   | LV2 ENG and assets                            | Complete                                                        | ACCEPTED — rev36                                | None blocking (AR4-A passed; compatibility and stopped-load items below)                          |
-| 4.3   | FX rack                                       | Complete                                                        | ACCEPTED — rev36                                | None blocking (AR4-B passed; known LSP state compatibility finding below)                         |
-| 4.4   | Macros and Grove                              | Complete                                                        | ACCEPTED; Grove deferred until further notice   | Physical Grove verification deferred, non-blocking                                                |
-| 4.5   | External MIDI routing                         | Complete                                                        | ACCEPTED                                        | None                                                                                              |
-| 4.6   | PLAY and live capture                         | Complete (count-in corrected in rev37)                          | ACCEPTED                                        | None                                                                                              |
-| 4.7   | TIME and performance overlays                 | Complete (count-in and monitor modes in rev37)                  | ACCEPTED                                        | None                                                                                              |
-| 4.8   | Integrated acceptance                         | Rev40 matched hardware verification recorded (`b3eb1d2`)        | ACCEPTED — Phase 4 final owner sign-off         | None blocking (AR4-C dispositioned timing and stopped-monitor findings below as non-blocking)     |
-| 4.9   | Musical workflow refinements                  | Complete                                                        | ACCEPTED — rev36                                | None                                                                                              |
-| 4.10  | Editing, performance and native engine panels | Complete — rev40 (`22a0d26`) verified, installed, fixtures staged | ACCEPTED — rev40                                | None blocking (non-blocking test-driver maintenance items below)                                  |
-| AR4-A | Instrument architecture                       | **PASS** (2026-12-15, rev40 `22a0d26`)                          | —                                               | None blocking; targeted rev36 LV2 host & WP 4.10 ENG review closed; prior verified findings kept  |
-| AR4-B | Signal path and routing architecture          | **PASS** (2026-12-15, rev40 `22a0d26`)                          | —                                               | Physical Grove verification deferred, non-blocking; targeted rev36 LV2 rack review closed         |
-| AR4-C | Integrated architecture                       | **PASS** (2026-12-15, rev40 `22a0d26`)                          | Phase 4 final owner sign-off recorded           | None blocking; cumulative integration and WP 4.8 performance review closed; Phase 5 eligible      |
+| WP              | Scope                                                                      | Implementation                                        | Owner acceptance                        | Outstanding work                                                                                  |
+| --------------- | -------------------------------------------------------------------------- | ----------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| 4.1–4.10, AR4-A–C | Phase 4 (Sound, Signal Path, Performance & Native ENG)                   | Complete — rev40 (`22a0d26`), AR4-A/B/C PASS          | ACCEPTED — Phase 4 final owner sign-off | Physical Grove Unit 8Encoder check deferred (non-blocking); non-blocking carryovers tracked below |
+| 5.0             | `0lab` application identity, logo, startup/loading screen & user migration | Planned                                               | Pending                                 | Gated by `OD-5.1`                                                                                 |
+| 5.1             | Cold LV2 project loading, off-lock sample staging & loading feedback       | Planned                                               | Pending                                 | Depends on WP 5.0; closes Phase 4 stopped-monitor sample-load carryover                           |
+| 5.2             | Shared top chrome battery status (15% warn), `SETUP [U]` & test-driver sync | Planned                                               | Pending                                 | Depends on WP 5.0 and `OD-5.7`; reconciles stale Phase 4 Python drivers                           |
+| 5.3             | `TRACKS [T]` overview, nondestructive track transpose & start-pattern cues | Planned                                               | Pending                                 | Depends on WP 5.0, WP 5.2 and `OD-5.6`                                                            |
+| 5.4             | `MIXER [I]` 8-channel console & live metering                              | Planned                                               | Pending                                 | Depends on WP 5.0 and WP 5.2                                                                      |
+| 5.5             | `SONG [S]` polyrhythmic arrangement matrix                                 | Planned                                               | Pending                                 | Depends on WP 5.0, WP 5.3 and `OD-5.5`                                                            |
+| 5.6             | `FILES [O]` full project, template & WAV audition workflow                 | Planned                                               | Pending                                 | Depends on WP 5.0, WP 5.1 and WP 5.2                                                              |
+| AR5-A           | Independent review — identity, runtime loading & canonical global views    | Pending                                               | —                                       | Depends on WP 5.0–5.6 and closed `OD-5.1`, `OD-5.5`, `OD-5.6`, `OD-5.7`                           |
+| 5.7             | `POLY SEQ` zoom, destructive pattern transpose & `PLAY` scale picker       | Planned                                               | Pending                                 | Depends on AR5-A and WP 5.3                                                                       |
+| 5.8             | Optional live input quantization                                           | Planned                                               | Pending                                 | Depends on AR5-A and WP 5.3                                                                       |
+| 5.9             | MP3 master recording                                                       | Planned                                               | Pending                                 | Depends on AR5-A, WP 5.2, WP 5.4, WP 5.6 and `OD-5.3`                                             |
+| 5.10            | Hierarchical `ENG` browser                                                 | Planned                                               | Pending                                 | Depends on AR5-A and WP 5.1                                                                       |
+| 5.11            | Local Patch Manager (`Ctrl+P`) & AMY DX-7 `.syx` import/export             | Planned                                               | Pending                                 | Depends on WP 5.1, WP 5.10 and `OD-5.7`                                                           |
+| 5.12            | Online patch repository sync (`github.com/areichow/0lab-patches`)          | Planned                                               | Pending                                 | Depends on WP 5.11 and `OD-5.2`                                                                   |
+| AR5-B           | Independent review — sequencing, recording, browsing & patch ecosystem     | Pending                                               | —                                       | Depends on WP 5.7–5.12 (or 5.7–5.11 if `OD-5.2` defers 5.12) and AR5-A PASS                       |
+| 5.13            | MIDI Learn assignment manager & multi-destination CC fan-out               | Planned                                               | Pending                                 | Depends on AR5-B, WP 5.2 and `OD-5.4`                                                             |
+| 5.14            | Real-time MIDI Monitor                                                     | Planned                                               | Pending                                 | Depends on AR5-B, WP 5.2 and WP 5.13                                                              |
+| 5.15            | Context-sensitive navigable online Help (`Fn+H`)                           | Planned                                               | Pending                                 | Depends on WP 5.0–5.14                                                                            |
+| 5.16            | Integrated Phase 5 acceptance, release packaging & physical Zero sign-off  | Planned                                               | Pending                                 | Depends on WP 5.0–5.15, AR5-A and AR5-B                                                           |
+| AR5-C           | Final independent review — Phase 5 architecture, packaging & Zero sign-off | Pending                                               | —                                       | Depends on AR5-A, AR5-B and WP 5.13–5.16                                                          |
 
 **Phase 4 completed (2026-12-15).** All mandatory Phase 4 packages (WP 4.1–4.10), matched physical Zero profiling on rev40 (`22a0d26`, `b3eb1d2`), and independent reviews (AR4-A, AR4-B, AR4-C) have passed with zero blocking defects. The owner gives his **Phase 4 final owner sign-off**, clearing progression to Phase 5. The physical Grove Unit 8Encoder check remains explicitly deferred as non-blocking and is not represented as physically verified.
 
 **Known limitations and non-blocking findings (dispositioned; not blocking Phase 4 closure):**
 - **WP 4.3 (plug-in compatibility, non-blocking):** Rev36 LSP A/B Tester x2 Mono failed outgoing LV2 State capture during same-slot replacement; retain the failure-atomicity guard and investigate save/recall compatibility for the affected LSP effects.
 - **WP 4.2 (plug-in compatibility and UI notice, non-blocking):** Calf Vinyl probe timeout and the owner-reported loud output and unresponsive controls in SO-404 Bass remain separate plug-in compatibility findings (owner acceptance of 4.2/4.3 does not imply every third-party plug-in works). The persistent sampler “Sample ready” notice potentially hiding focused-port Learn/override feedback remains open as non-blocking.
-- **WP 4.2 / Phase 5 LV2 loading (stopped-monitor sample load, non-blocking):** `TrackViewModel::prompt_key` invokes `PolyphonicSession::plugin_sample()` under `with_polyphonic` (and `prepare_realtime()` polls/publishes under the same lock), holding the session mutex during stopped-transport WAV file I/O and staged `samplv1` preparation. On the full 322-plugin Zero catalog this caused 512 and 2,816 missed stopped-monitor frames (`fx40`/`sample40`), whereas all three matched isolated rev40 runs (`fx-isolated-40`, `fx-isolated-40trace`, `sample-isolated-40`) had 0 misses and rev31 already exhibited 512 missed frames in `sample-isolated-31` (while failing full-catalog load before rev36). Transport is stopped (`!playing()`) and steady-state playback/recording is unaffected; stage WAV read and plugin preparation outside the render lock in Phase 5 LV2 loading work.
+- **WP 4.2 / Phase 5 LV2 loading (stopped-monitor sample load, non-blocking):** `TrackViewModel::prompt_key` invokes `PolyphonicSession::plugin_sample()` under `with_polyphonic` (and `prepare_realtime()` polls/publishes under the same lock), holding the session mutex during stopped-transport WAV file I/O and staged `samplv1` preparation. On the full 322-plugin Zero catalog this caused 512 and 2,816 missed stopped-monitor frames (`fx40`/`sample40`), whereas all three matched isolated rev40 runs (`fx-isolated-40`, `fx-isolated-40trace`, `sample-isolated-40`) had 0 misses and rev31 already exhibited 512 missed frames in `sample-isolated-31` (while failing full-catalog load before rev36). Transport is stopped (`!playing()`) and steady-state playback/recording is unaffected; stage WAV read and plugin preparation outside the render lock in Phase 5 LV2 loading work (`WP 5.1`).
 - **WP 4.8 (matched Zero timing observations, non-blocking):** Rev40's repeatable Drive B/M FX-edit maximum (`6.704 ms` regular / `5.957 ms` traced vs rev31 `5.198 ms` / `5.050 ms`) and isolated 1-in-5,168 single-block spikes above `5.805 ms` (traced busy `9.508 ms`, FX-steady `8.572 ms`, held `6.886 ms`) occur alongside p99 `1.45–1.70 ms`, zero missed engine frames, and zero WAV discontinuities; accepted baselines also exhibited single-block DVFS/OS spikes (`700–1000 MHz`, Phase 3 held `6.018 ms`, rev31 regular FX-steady `8.151 ms`). The busy-attempt increase (`69` vs `23` traced busy; `55` vs `45` traced Drive edits) traces to the 20 ms LVGL timer adding `TrackViewModel::refresh()` lock acquisitions (`src/app/app.cpp`), producing harmless ~1–2/s `try_lock` producer retries with 0 missed frames and +0.17% main-thread CPU. Control-list caching remains deferred unless profiling demonstrates a cost.
-- **WP 4.10 / rev39 (stale desktop test drivers, non-blocking):** Two older Python workflow drivers were not updated for accepted WP 4.10/rev39 changes: (1) `tests/check-time-workflow.py` (line 44) asserts pre-rev39 `p.text` TIME focus border pixels instead of rev39's accepted `focus_outline(p.cyan)` (`(25, 158, 178)` dark / `(1, 99, 149)` light); (2) `tests/check-lv2-workflow.py` (lines 147 and 215) sends pre-WP-4.10 AUTO keys (`4` cycling instead of opening `AUTO PARAMETER` chooser; editing AUTO from SEQ without `Tab` to enter curve focus). Both scripts pass all behavioral, audio, MIDI, asset, and persistence assertions when exercised with the accepted WP 4.10/rev39 contract.
+- **WP 4.10 / rev39 (stale desktop test drivers, non-blocking):** Two older Python workflow drivers were not updated for accepted WP 4.10/rev39 changes: (1) `tests/check-time-workflow.py` (line 44) asserts pre-rev39 `p.text` TIME focus border pixels instead of rev39's accepted `focus_outline(p.cyan)` (`(25, 158, 178)` dark / `(1, 99, 149)` light); (2) `tests/check-lv2-workflow.py` (lines 147 and 215) sends pre-WP-4.10 AUTO keys (`4` cycling instead of opening `AUTO PARAMETER` chooser; editing AUTO from SEQ without `Tab` to enter curve focus). Both scripts pass all behavioral, audio, MIDI, asset, and persistence assertions when exercised with the accepted WP 4.10/rev39 contract (`WP 5.2`).
 
 #### Standing owner decisions
 
@@ -598,7 +606,7 @@ Verify affected behavior in both palettes and the integrated workflow. Use REFIN
 
 ### Remaining roadmap and owner backlog
 
-WP 4.10 defines the remaining Phase 4 implementation. Later items remain at roadmap level and retain the Phase 5 boundary above.
+WP 4.10 is completed and accepted in rev40 (retained below as reusable specification and regression reference). Phase 5 work packages (`WP 5.0`–`WP 5.16`) and independent review checkpoints (`AR5-A`–`AR5-C`) follow.
 
 #### WP 4.10 — Editing, performance and native engine panels
 
@@ -679,50 +687,307 @@ Use the existing parameter/session edit APIs, scoped history, factory reset, Bas
 
 The combined Phase 4 handoff uses these cases with the existing 4.8 procedure and AR4-C review. Record physical results in the acceptance table above. The physical Grove deferral and Phase 5 boundary remain in force.
 
-**Phase 5 workflow backlog:**
+### Phase 5 — 0lab identity, global views, workflow extensions and release sign-off
 
-- **POLY SEQ zoom:** Treat current view as 1×. Add a small number of zoom levels: zoom out for multiple bars and pitch-range/outlier inspection; zoom in for microtiming edits. Define horizontal time scale versus vertical pitch range, cursor anchoring, grid labels, navigation and behavior across bar boundaries. Zoom must not mutate notes or change musical duration merely by changing display scale. Coordinate with pitch-page navigation above.
-- **Cold LV2 project loading:** Owner observes approximately 30 s for the first LV2 project, followed by nearly instant loads even with other plugins. Rev36 measured first full discovery at 24.2 s for 23 instruments and 299 effects; selected-bundle probes completed in under 1 s. Full discovery is a plausible cause, not yet a demonstrated explanation for the entire project-open delay. Measure cold versus warm project load and discovery/instance/restore phases, then improve the dominant cost without compromising catalog correctness, isolation, state recovery or audio continuity. If a lengthy operation remains, show clear, truthful loading/progress feedback and preserve the old project on failure. Do not introduce unbounded work in audio callbacks. Coordinate with the engine browser and splash/loading work in Phase 5. A bounded measurement/feedback improvement can be pulled forward if it is impeding exploration.
+#### Phase 5 execution gates and compatibility contracts
 
-### Phase 5 — Global views, instrument editing and release preparation (proposed grouping)
+- **Standing procedures.** Inherit all `AGENTS.md` contributor, packaging, fixture, and review rules. Start every package from a clean `git status --short --branch` (preserving untracked files), commit each coherent verified change as it finishes, increment `APP_DEBIAN_REVISION` by exactly one per completed WP (starting at `rev41` unless the owner changes versioning under `OD-5.1`), build with `cp0-cross-package`, pass `cmake -P .agents/skills/cardputerzero-package-release/scripts/validate_app_builder.cmake`, install on the physical Zero when available without disturbing owner data/sessions, stage acceptance fixtures under `.local/owner-tests/wp-5.<N>/` and `/home/rev/owner-tests/wp-5.<N>/`, update the single authoritative status table above in place, and stop at the assigned acceptance boundary.
+- **Preserved Phase 1–4 contracts.** Preserve `SEQ [Q]` boot home, decoupled `ED:` / `▶` pattern cursors, `InputRouter` 5-modifier grammar (`Shift` = music only, `Alt` = perf/snap, `Ctrl` = project/undo/panic, `Fn` = hardware, `Sym` = text only), long-press `Esc` quit (`>= 700 ms`), `Ctrl+Esc` immediate panic, `ESC CANCEL / ↵ OK DO IT` modal exclusivity, read-only display snapshots, zero blocking I/O / unbounded work / avoidable allocations in audio callbacks, dark and light 320×170 palettes, and backwards-compatible `.ztrack` reading (`TRACKS 6..11` plus Phase 5 schema extensions `TRACKS 12+`).
+- **Canonical HTML specification reconciliation.** Whenever a Phase 5 WP finalizes or clarifies a screen layout, softkey, or key-layer contract, Imp must update the canonical navigation map and screen-layout studio (`docs/zeroacid-navigation-map.html` and `docs/zeroacid-screen-layouts.html`, or their `0lab`-renamed equivalents per `WP 5.0` and `OD-5.1`) in the same WP so both specifications remain authoritative.
 
-The original Phase 5 roadmap row remains the minimum scope. The following grouped requirements incorporate additional owner requests. Apart from proposed WP 5.0, these are not numbered implementation-ready packages; assign IDs, dependencies and acceptance criteria during Phase 5 planning.
+#### Consequential decisions requiring owner approval (`OD-5.1` – `OD-5.7`)
 
-#### Proposed WP 5.0 — Application identity and startup
+Each decision below gates the listed package(s). Imp must not assume unapproved policy; if an assigned package reaches an unclosed `OD-*`, complete only independent preparation or escalate before changing contracts.
 
-Rename ZeroAcid to **0lab** following Phase 4 acceptance and before other Phase 5 feature implementation. Use the owner's logo at `~/dev/zeroacid/.local/0lab-logo.jpg` and the actual semantic mode/layer palette rather than approximate colors in the reference. Show a startup/loading screen with the logo; provide truthful status during significant initialization or loading. Reconcile branding, executable and Debian package identity, configuration/user data paths, launcher integration, documentation and build/test infrastructure. Preserve existing project compatibility and migrate installed/user data where necessary. Avoid unrelated architectural changes or wholesale internal symbol renaming. Coordinate loading status with the LV2 cold-load item above.
+| ID | Gated WP(s) | Decision & options | Planner recommendation |
+| --- | --- | --- | --- |
+| **`OD-5.1`** | `WP 5.0`, `WP 5.16` | **Technical identity, logo subtitle & package migration:** (1) Confirm `0lab` as executable (`/usr/bin/0lab`), Debian package (`0lab`), config (`/etc/0lab.conf`, `~/.0lab.conf`), user data (`$XDG_DATA_HOME/0lab`), icon (`0lab.png`), and `app-builder.json` (`app_name`/`package_name`/`bin_name`) vs a letter-first identifier (e.g. `zerolab`). (2) `.local/0lab-logo.jpg` reads `"POCKET MUSIC LABRATORY"` — confirm correcting to `"POCKET MUSIC LABORATORY"` when authoring 320×170 splash and icon assets in the semantic palette. (3) Confirm side-by-side package install during Phase 5 WPs (keeping `zeroacid` rev40 rollback) with one-way non-destructive user config/data migration into `0lab` paths when `0lab` paths are absent, keeping `.ztrack` and readable `ZEROACID TRACKS <N>` headers, and whether `0lab` declares `Replaces:`/`Conflicts: zeroacid` at final `WP 5.16`. (4) Confirm `PROJECT_VERSION` bump (`0.2.1` → `0.3.0`, or `1.0.0` at `WP 5.16`) while retaining monotonic `APP_DEBIAN_REVISION` (`rev41+`). | Use `0lab` across binary/package/config/data/`app-builder.json` (valid per Debian Policy §5.6.7); fix subtitle to `"POCKET MUSIC LABORATORY"`; side-by-side install during Phase 5 WPs with one-way non-destructive migration & `Replaces:`/`Conflicts:` only at `WP 5.16` if desired; bump `PROJECT_VERSION` to `0.3.0` with `rev41+`. |
+| **`OD-5.2`** | `WP 5.12` | **Online patch repository permissions, auth & schema (`github.com/areichow/0lab-patches`):** (1) Authorize setting `app-builder.json` `"network": true` and adding runtime HTTPS/TLS client dependency (e.g. `libcurl4` / `curl` in `APP_DEBIAN_DEPENDS`). (2) Confirm auth and upload flow: unauthenticated HTTPS read for browse/download; user-supplied GitHub PAT vs GitHub OAuth Device Flow for uploads; upload as Pull Request vs direct branch commit; `0600` credential storage path; and repository `index.json` + patch/pack layout. | Enable `"network": true` with `libcurl` + OpenSSL/mbedTLS; unauthenticated HTTPS for browse/download; GitHub PAT (or Device Flow) stored `0600` under `$XDG_CONFIG_HOME/0lab/` or `~/.0lab.auth`, uploading via GitHub PR/branch API with a deterministic `index.json` manifest. |
+| **`OD-5.3`** | `WP 5.9` | **MP3 encoding strategy, dependency & format selector:** Choose (A) streaming encode on `MasterRecording`'s background writer thread (e.g. fixed-point `shine` or `libmp3lame`), vs (B) capturing temporary lossless WAV during playback and transcoding to MP3 on stop in a background worker with progress UI. Confirm default bitrate (e.g. 192 or 320 kbps stereo, 44.1 kHz) and `SETUP [U]` format selector (`WAV` / `MP3`). | Option B (temp WAV + background worker transcode on stop) guarantees zero audio-thread/playback CPU contention on Cortex-A53 during busy mixed sets; allow Option A only if matched Zero profiling proves zero underruns. Default 192 kbps (or 320 kbps) CBR stereo; `SETUP [U]` switches `WAV` / `MP3`. |
+| **`OD-5.4`** | `WP 5.13` | **Multi-destination CC fan-out scaling & learn scope persistence:** Confirm exact scaling/clipping formula per destination and whether "Learn all channels vs track receive channel" is a global `SETUP [U]`/session preference or per-project. | Normalized mapping `target_norm = clamp(offset + depth * (cc / 127.0), 0.0, 1.0)` with `depth ∈ [-2.0, +2.0]` and `offset ∈ [-1.0, +1.0]` (migrating legacy bindings to `depth = 1.0, offset = 0.0`); store learn channel scope as a global session/`0lab.conf` preference (default: track receive channel only). |
+| **`OD-5.5`** | `WP 5.5` | **`SONG [S]` `<3/9>` paging axis reconciliation:** Resolve contradiction between `zeroacid-navigation-map.html` (`<3 TRK 1-8 9>`) and `zeroacid-screen-layouts.html` (`TRK 1/4` in header vs `softkeyHelp` `<3/9>` previous/next section). | `<3/9>` pages 8-track banks (`TRK 1-8`..`25-32`, matching `MIXER [I]` and `TRK 1/4`); `F/X` scrolls sections vertically and `Z/C` moves across the 8 visible tracks. Update both HTML specs in `WP 5.5`. |
+| **`OD-5.6`** | `WP 5.3` | **Nondestructive track-wide transpose capture & out-of-range policy:** (a) When track transpose `T != 0`, confirm live audition and DUB/TAKE capture pitch relationship; (b) confirm playback policy when `stored_pitch + T` falls outside `[0, 127]`. | Apply `T` to playback, live audition, and MIDI output; store `played_pitch - T` during DUB/TAKE so replay matches audition and subsequent `T` shifts apply uniformly. Silently skip out-of-range notes on playback without mutating stored notes (show a subtle indicator when clamped/skipped). |
+| **`OD-5.7`** | `WP 5.2`, `WP 5.11` | **Row-1 battery chrome allocation & `Ctrl+P` reservation:** Confirm Row-1 (`y=0..17`) layout adjustment (~22 px right-edge battery badge `98%` / `15%!` coexisting with Track badge, 6 pips, `●DUB`/`●TAK`, `PAT ▶124.0`, and `REC`), and confirm reserving `Ctrl+P` globally (outside modals/text entry) for the Patch Manager in the Yellow `Ctrl` layer. | Reserve right-aligned battery badge in Row 1 with compact transport/label spacing so `REC` and low-battery warnings never clip; reserve `Ctrl+P` globally in `InputRouter` Yellow `Ctrl` tier and document in the navigation map. |
 
-#### Global views and project/track management
+---
 
-- **FILES [O]:** Replace the basic placeholder with the canonical full project/file workflow. Preserve load/save behavior, error handling and user data.
-- **TRACKS [T]:** Replace the placeholder with the full canonical track view and track management. Add nondestructive, track-wide semitone transposition; define the effect on playback, live capture/audition, MIDI routing, out-of-range notes and persistence without rewriting authored notes. Each track should show what pattern will start when transport is started.
-- **MIXER [I], SONG [S], SETUP [U]:** Complete the original Phase 5 global-view requirements using the canonical navigation and layout specifications; reconcile with the implemented behavior rather than assuming any current stub is complete.
-- **HELP [Fn-H]:** Replace the basic placeholder with a full online help system. HELP should be context sensitive and navigatable, showing the user help applicable to the view and control they currently have focused, with the ability to navigate and browse all sections of online help.
+#### WP 5.0 — `0lab` Application Identity, Logo, Startup/Loading Screen & Migration
 
-#### Engine browsing and presets
+- **Dependencies & gates:** Accepted Phase 4 rev40 (`22a0d26`) baseline; `OD-5.1` approved. Must land before any other Phase 5 feature WP.
+- **Scope & technical specification:**
+  - Follow `.agents/skills/cardputerzero-template-customization/references/identity-map.md` and `docs/THEMING.md`.
+  - **Identity reconciliation:** Update product name, executable, Debian package, config, user data paths, desktop launcher, and upload metadata to `0lab`:
+    - `CMakeLists.txt`, `cmake/cm0-package.cmake`, `cmake/templates/app.desktop.in`, `cmake/templates/app.service.in`, `cmake/templates/conffiles.in`, `app-builder.json`, `deploy.sh`, `config/0lab.conf` (replacing `config/zeroacid.conf` or updating install/conffiles cleanly).
+    - Runtime paths & strings: `src/app/app.cpp` (`APP_CONFIG_FILE`, logger tag, boot log), `src/app/application_config.cpp` (`~/.0lab.conf`, `$XDG_CONFIG_HOME/0lab/0lab.conf`), `src/app/asset_manager.cpp` (`APP_NAME`), `src/app/desktop_simulator_frame.cpp` (window title `"0lab"`), `src/model/data_home.h` (`$XDG_DATA_HOME/0lab`), `src/platform/pattern_playback.cpp` (PulseAudio app/stream names `"0lab"`, stderr log), `src/platform/master_recording.cpp` (`0lab-<ts>.wav`), `src/platform/screenshot_service.cpp` (`0lab_<ts>.png`), `README.md`, and docs/test drivers referencing binary/package paths.
+    - Avoid wholesale renaming of internal C++ namespaces/targets (`zeroacid_amy`, `ZEROACID_LV2`, `ZEROACID_PERF_TRACE`, `.ztrack` file extension, `ZEROACID TRACKS <N>` file magic) where not part of the external/package contract.
+  - **Logo, icon & startup/loading screen:** Convert `.local/0lab-logo.jpg` into tracked icon assets (`assets/images/0lab.png` and APPLaunch icon assets) and a crisp 320×170 splash/loading screen artwork mapped onto the actual `THEMING.md` / `PALETTES` semantic mode/layer colors (mint, peach, cyan, yellow, purple) with subtitle spelling per `OD-5.1`.
+  - **Truthful startup/loading UI:** Display the `0lab` splash screen on startup while initializing config, display, audio driver, and initial project/LV2 load, updating a live status line truthfully at each milestone before transitioning cleanly into `SEQ [Q]`. Ensure no input events leak or queue into stuck notes during startup.
+  - **Non-destructive user migration:** On startup, if `~/.0lab.conf` does not exist and `~/.zeroacid.conf` (or `$XDG_CONFIG_HOME/zeroacid/zeroacid.conf`) exists, copy it safely via atomic write without modifying or deleting the legacy file. If `$XDG_DATA_HOME/0lab/` is empty/absent and `$XDG_DATA_HOME/zeroacid/` exists, migrate projects (`tracks/`) and `recordings/` non-destructively (preserving timestamps/permissions and never overwriting existing `0lab` files). Retain read compatibility for `.ztrack` v6–v11.
+- **Acceptance criteria & verification:**
+  - `cmake -P .agents/skills/cardputerzero-package-release/scripts/validate_app_builder.cmake` passes.
+  - Focused `rg` audit verifies zero stale `zeroacid` runtime config/data/package/launcher paths (classifying historical changelog/doc references vs active contracts).
+  - Unit/integration tests verify fresh-user startup, non-destructive migration from legacy `zeroacid` config + tracks/recordings, non-overwrite when `0lab` paths already exist, and dark/light 320×170 splash rendering + transition to `SEQ [Q]`.
+  - Cross-build (`cp0-cross-package`), install `.deb` on physical Zero, verify APPLaunch `0lab` icon/entry, boot splash, audio startup, and `SEQ [Q]` home; stage fixtures under `.local/owner-tests/wp-5.0/`.
 
-- **ENG browser:** Replace the basic engine browser with a fully featured hierarchical browser. Consider Miller columns for navigating levels, but allow the selected instrument's details panel most or all of the 320×170 workspace width when needed. Preserve engine-selection safety, explicit loss disclosure, failure atomicity, stable focus and transport controls.
-- **Patch Manager:** Provide preset selection and management for all internal and LV2 synth engines in a Patch Manager accessible with Ctrl-P. Include engine-provided presets where available and app-managed custom presets with create, delete, rename and duplicate. Define stable engine/preset identity, storage and migration, plugin state/assets, scope of recall, failure handling and undo before implementation. Keep project patterns/routing distinct from instrument presets unless explicitly included. Do not assume LV2-provided presets are writable. The Patch Manager should be able to browse available patches and patch packs, download individual patches, download patch collections, upload individual patches, and upload patch packs from/to a central repository accessible from a dedicated Github project that will be hosted at [0lab-patches](http://github.com/areichow/0lab-patches). 
-- **AMY DX-7 Patches**: Implement export and import of standard DX-7 SysEx .syx files for use by the AMY DX-7 FM engine. This functionality is to be available through the Patch Manager for DX-7 patches. Include the .syx files available in `~/dev/zeroacid/.local/dx7-patches` in the standard distribution.
+#### WP 5.1 — Cold LV2 Project Loading, Off-Lock Sample Staging & Loading Feedback
 
-#### MIDI management, diagnostics and system chrome
+- **Dependencies & gates:** `WP 5.0`.
+- **Scope & technical specification:**
+  - **Measurement first:** Instrument and record phase-by-phase cold vs warm timing on desktop and physical Zero (`322`-plugin catalog) separating: (a) `lilv_world_load_all()` / bundle scanning, (b) bundle-URI lookup & `--lv2-probe`, (c) instance instantiation & `64/96 MiB` `SequenceReservation` setup, and (d) LV2 state + WAV sample restore.
+  - **Cold discovery optimization (`src/instrument/lv2_host.*`):** Eliminate the ~24–30 s first-open penalty without sacrificing catalog completeness, subprocess probe isolation, or state recovery. Cache the bundle-to-plugin-URI index on disk under `$XDG_CACHE_HOME/0lab/lv2-catalog-v1.dat` (keyed by `LV2_PATH` + bundle directory mtimes/entry signatures) and/or load only the bundles needed for URIs referenced by the opening `.ztrack` project on cold project open, deferring full-catalog inspection to background/on-demand browser entry while keeping `lv2_plugin(uri)` deterministic and exact. Invalidate cache automatically when any bundle mtime/path changes.
+  - **Close Phase 4 stopped-monitor sample-load finding (`WP 4.2` carryover):** Refactor `TrackViewModel::prompt_key` and `PolyphonicSession::plugin_sample()` (`src/viewmodel/track_viewmodel.cpp`, `src/model/polyphonic/session.cpp`) so WAV file reading, decoding/validation, and staged `samplv1` `Lv2Instance` preparation execute completely **outside** `with_polyphonic` / `render()` mutexes, acquiring the session lock only for the brief atomic pointer/state swap after verification. Preserve the `8 MiB/instance` and `32 MiB/project` caps and existing temp-directory cleanup.
+  - **Loading feedback & failure atomicity:** Connect multi-phase progress callbacks (`"Scanning LV2..."`, `"Loading <plugin>..."`, `"Restoring state..."`) to the `WP 5.0` splash/loading overlay and in-app project-open modal. Ensure cancelling or failing a load leaves the previous project, sound, and audio continuity intact with zero callback allocations/locks.
+- **Acceptance criteria & verification:**
+  - Recorded cold vs warm LV2 project-open benchmarks on desktop and physical Zero demonstrating substantial reduction of the ~30 s cold delay and stale-cache invalidation on bundle add/remove.
+  - Full-catalog stopped-monitor `samplv1` WAV load check (`sample40`-equivalent) on physical Zero achieves **0 missed engine frames**.
+  - `check-lv2-effects.sh`, `check-polyphonic-engine.sh`, `check-fx-workflow.py --timing --require-continuity`, `check-phase4-workflow.py`, and missing/broken-plugin failure-atomicity tests pass.
+  - Package (`rev42`+) built, installed, and verified on Zero with fixtures in `.local/owner-tests/wp-5.1/`.
 
-- **Learn assignment manager:** Inspect mappings by receive channel, delete/unassign a mapping without clearing its macro, and reassign a used CC. On collision allow replacing the existing assignment or adding another destination. The owner previously approved multiple destinations per learned CC with independent depth (coefficient) and offset. Define scaling, clipping, undo, shared-target deletion, reserved CC behavior and migration before enabling fan-out. Provide a toggle to allow learning of CCs on all channels or only the channel associated with a track.
-- **MIDI Monitor:** Real-time monitor with filters for IN/OUT/All, MIDI interface/endpoint, internal/external/all source, selected channels/all, and event types (notes, CC/automation, other including clock, or all). Define whether internally generated automation appears separately from MIDI CC; use a bounded event stream and avoid logging/allocation in audio callbacks.
-- **Battery status:** Show Zero battery percentage in shared top chrome and warn at 15%. Verify the actual device battery readout, both palettes, header space and a sensible low-battery repeat/dismiss policy. Define behavior when the readout is unavailable or on desktop.
+#### WP 5.2 — Shared Top Chrome Battery Status, `SETUP [U]` & Stale Test-Driver Reconciliation
 
-#### Sequencing, recording and musical workflow extensions
+- **Dependencies & gates:** `WP 5.0`; `OD-5.7` approved for Row-1 battery placement.
+- **Scope & technical specification:**
+  - **Battery chrome (`src/platform/device_status.*`, `src/viewmodel/track_snapshot.cpp`, `src/view/screens/track_canvas.cpp`):**
+    - Poll `platform::read_device_status()` from the UI/controller on a low-frequency interval (e.g. 5–10 s, never in audio callbacks or every 20 ms frame) to expose `battery_present`, `battery_percent`, and `battery_charging`.
+    - Render compact battery status in Row 1 (`y=0..17`) across both palettes without clipping track label, 6 ribbon pips, `●DUB`/`●TAK`, `PAT/SNG ▶124.0`, or `REC` (per `OD-5.7`).
+    - Implement `<= 15%` low-battery warning: show clear non-blocking warning toast/alert when discharging and `battery_percent <= 15`, allow user dismissal (do not re-spam every poll), re-arm only after rising `>= 20%` or after an unplug/discharge cycle, and suppress warnings while charging. When battery readout is unavailable (e.g., headless/missing sysfs), omit or show `--` cleanly without false 0% warnings; provide a clean test/env override for desktop and automated threshold testing.
+  - **`SETUP [U]` full screen (`src/viewmodel/track_viewmodel.*`, `src/viewmodel/track_input.cpp`, `src/view/screens/track_canvas.cpp`):**
+    - Replace the 1-row `"4 Theme"` stub with the canonical Hardware & System Setup screen:
+      - Theme (`Dark` / `Light`), Audio output sink & USB audio toggle (`external.audio_sink`, `external.usb_audio`, live stream state), MIDI In/Out enables & endpoint selectors (`external.midi_in/out`, `source`, `destination`), Grove 8Encoder enable & I2C bus (`external.encoder`, `encoder_bus`), and live Device Diagnostics summary (battery %/charging, CPU temp/load if available, audio/MIDI status).
+      - `F/X` selects setting row, `Z/C` or `B/M`/`K/N` cycles/edits value, `4 THM` quick-toggles theme, `5 AUD` tests/reapplies audio sink, `6 MID` rescans MIDI endpoints, `7 SAV` / `Ctrl+S` persists to `~/.0lab.conf`, `8 RST` reverts unsaved edits, `Esc` returns cleanly. Safe audio/MIDI reconfiguration must preserve current project on error.
+  - **Stale test-driver maintenance (Phase 4 non-blocking carryover):** Reconcile `tests/check-time-workflow.py` (rev39 `focus_outline(p.cyan)` TIME focus border) and `tests/check-lv2-workflow.py` (WP 4.10 AUTO `4 PRM` chooser & `Tab` curve focus) so both run cleanly and pass unmodified against the accepted contract.
+- **Acceptance criteria & verification:**
+  - Automated tests verify Row-1 layout with simultaneous `●TAK`, `REC`, and `15%!` in both palettes at 320×170, low-battery threshold/hysteresis/charging suppression/unavailable-readout behavior, `SETUP [U]` persistence to `~/.0lab.conf` and rollback on invalid sink/port, plus unmodified `check-time-workflow.py` and `check-lv2-workflow.py` passes.
+  - Physical Zero check verifies live `/sys/class/power_supply` percentage/charging readout, `SETUP [U]` theme/audio/MIDI/Grove persistence, and audio/MIDI reconfiguration continuity.
 
-- Add optional **input quantization** for recording to the grid while preserving existing unquantized recording and destructive quantize. Define grid, held durations, swing and boundary behavior before implementing.
-- Add an undoable, destructive **current-pattern transpose** by user-selected semitones. Keep distinct from nondestructive track-wide transpose above.
-- Add **MP3 master recording** in addition to WAV; preserve WAV, recording continuity, monitor-click exclusion and truthful recording state. Determine encoding/storage strategy within real-time constraints.
-- Complete the POLY SEQ zoom and cold LV2 project loading work above. Preserve accepted 4.9 controls; carry forward only unresolved or newly approved refinements.
-- When the scale (e.g. `C# Chromatic`) control on PLAY is selected, add a dialog when Enter is pressed. Open a scale picker dialog where the user can use F/X to select the key note (A, B, C, D...) and the scale (Chromatic, Major, Minor), using Z/C to move between the two columns of choices.
-- **PAT**: Add an indicator of what pattern will play when the user starts transport.
+#### WP 5.3 — `TRACKS [T]` Overview, Nondestructive Track-Wide Transpose & Start-Pattern Indicators
 
-#### Packaging and final physical Zero sign-off
+- **Dependencies & gates:** `WP 5.0`, `WP 5.2`; `OD-5.6` approved.
+- **Scope & technical specification:**
+  - **`TRACKS [T]` canonical screen (`drawTracks` in `docs/zeroacid-screen-layouts.html`):**
+    - Row 2 displays type filter pills (`ALL <N> · DRM · SYN · PLG · MID`), voice/LV2 asset summary (`14/32V · <X>MB`), and pager `<3 PG 1/6 9>`.
+    - 6 track rows per page (`y=37 + 19i`, `<3/9>` across up to 32 tracks): track number, mute/solo dot, name, color-coded type badge (`DRM`/`MNO`/`SYN`/`PLG`/`MID`), engine/port label, **transport-start pattern indicator** (e.g. `▶A1` or `CH:A1` showing which pattern starts when transport runs), transpose badge (`+3` / `-12` when non-zero), live polyrhythmic step/length progress bar, and step count.
+    - `Tab` hops Filter Strip ↔ Track Rows (with high-contrast focus outline per WP 4.10); `F/X` moves row selection, `Z/C` switches filter (or adjusts transpose when transpose property/mode focused), `↵ OK` jumps directly into the selected track's `SEQ [Q]`; softkeys `4 +ADD` (add Synth/Drum/LV2/MIDI track), `5 DUP` (duplicate track), `6 MUT` (mute toggle), `7 SLO` (solo toggle), `8 ORD` (reorder track up/down or delete with `CANCEL / DO IT` loss disclosure).
+  - **Nondestructive track-wide semitone transpose (`model::TrackPart::transpose`):**
+    - Add `int8_t transpose = 0` (`[-48, +48]`) to `TrackPart` (`src/model/polyphonic/track_project.h`), serialized in `.ztrack` v12 (`ZEROACID TRACKS 12`, defaulting v6–v11 to `0`), undoable in one history step.
+    - Expose transpose editing in `TRACKS [T]` (`[PROP: TRN]` with `B/M` ±1 st, `K/N` ±12 st) and track settings; disable/explain (`—` / `"Drums cannot transpose"`) on drum tracks so drum pad MIDI notes are never shifted accidentally.
+    - Apply transpose nondestructively at playback, live audition (`PLAY`/`Shift`), and MIDI output per `OD-5.6` without rewriting authored `TrackPattern` notes; preserve exact Note Off pitch ownership if `transpose` changes while a note is sounding; apply `OD-5.6` out-of-range `[0, 127]` handling.
+  - **Start-pattern indicator in `PAT [P]` & `TRACKS [T]`:** Implement a single read-only helper in `model` / `TrackViewModel` resolving the exact pattern that will begin playing when transport starts (accounting for Pattern loop, Track Chain first/active entry, Song mode section assignment, and pending queued pattern) and display it cleanly on both `PAT [P]` cards and `TRACKS [T]` rows.
+- **Acceptance criteria & verification:**
+  - Unit & workflow tests cover `TRACKS [T]` filters, 32-track paging, `+ADD`/`DUP`/`MUT`/`SLO`/reorder/delete (cancel, confirm, undo), `PAT [P]` & `TRACKS [T]` start-pattern resolution across Pattern/Chain/Song/Queued states, nondestructive transpose across AMY/LV2/MIDI, held-note release safety across transpose changes, out-of-range behavior, drum exclusion, undo, and `.ztrack` v12 save/reload + v11 backwards compatibility.
+  - Dark/light 320×170 pixel checks and physical Zero verification (audible transpose on AMY/LV2/MIDI + live capture + reload).
 
-Complete the original Phase 5 configuration, package validation, launcher and physical latency/CPU/evdev verification after the approved remaining features. Use AGENTS.md for incremental package revision, deployment and fixture staging throughout; package generation is not deferred until final sign-off.
+#### WP 5.4 — `MIXER [I]` 8-Channel Console & Live Metering
+
+- **Dependencies & gates:** `WP 5.0`, `WP 5.2`.
+- **Scope & technical specification:**
+  - Replace `MIXER [I]` placeholder with canonical `drawMixer` (`docs/zeroacid-screen-layouts.html`):
+    - Row 2 displays bank indicator (`[01-08] 09-16 17-24 25-32`), live master peak dB, clip counter (`CL:N`), `[PROP: LVL|PAN]` pill, and active master recording indicator/elapsed timer (`●WAV mm:ss`).
+    - 8 vertical channel strips (`x=4+39c`, `37×113`) per bank (`<3/9>` across 4 banks): track `#` + short name, top Pan bar (`L/C/R`), vertical Level fader with live pre/post-fader peak meter tick, numeric level `0–100`, and bottom status button (`1 ON / 4 MT / 6 SL`).
+    - **RT-safe metering:** Add lock-free atomic peak accumulators (per-track peak + master L/R peak + clip counter) updated inside `PolyphonicSession::render()` using `std::atomic` relaxed/exchange operations only — zero mutexes, zero allocations, zero syscalls on the audio thread.
+    - Controls: `Z/C` selects strip `1..8`, `F/X` hops focus between the strip's top Pan bar and Level fader (auto-switching `[PROP: PAN]` ↔ `[PROP: LVL]`), `B/M` ±1 fine, `K/N` ±10 coarse, `Tab` toggles Strip Grid ↔ Master/Clip-reset strip, `Alt+1..8` toggles banked mutes, softkeys `4 MUT`, `5 SLO`, `6 PAN` (flip `[PROP]`), `7 ALL` (unmute/unsolo all), `8 WAV` (toggle master recording).
+- **Acceptance criteria & verification:**
+  - Tests verify 4-bank paging, `Z/C` strip focus, `F/X` Pan↔Level hop + `[PROP]` synchronization, undoable level/pan edits, `4–8` softkeys, `Alt+1..8` mutes, non-zero lock-free peak meter & clip counter updates during audio render, and dark/light 320×170 captures.
+  - Physical Zero test verifies audible pan/level changes, smooth metering without engine misses, and master WAV capture toggle from `MIXER [I]`.
+
+#### WP 5.5 — `SONG [S]` Polyrhythmic Arrangement Matrix
+
+- **Dependencies & gates:** `WP 5.0`, `WP 5.3`; `OD-5.5` approved.
+- **Scope & technical specification:**
+  - Replace `SONG [S]` placeholder with canonical `drawSong` (`docs/zeroacid-screen-layouts.html`):
+    - Row 2 displays `MODE: PAT|SNG`, `LOOP: ON|OFF`, `SEC cur/total`, `[PROP: LEN|REP|PTN]`, and `<3 TRK 1-8 9>` (4 banks across 32 tracks per `OD-5.5`).
+    - Matrix header shows `SECTION (LEN×REP)` and `T1..T8` (or active bank). Rows show section index, active playback indicator `▶`, section name, `LEN×REP`, and per-track launch cells: pattern tag (`A1` Restart Pattern), `CH` (Restart Chain), `»` (Continue phase), `»∅` (amber/yellow warning when Continue is selected after a silent/Stop prior cell), and `·` (Stop).
+    - Controls: `F/X` selects section rows (with vertical scroll when `> 5` sections), `Z/C` selects track column across the 8 visible tracks, `<3/9>` switches 8-track bank (`OD-5.5`), `Tab` toggles Section Header (`LEN`/`REP`/Rename/Delete) ↔ Matrix Cells, `↵ OK` cycles cell rule (`Stop → Pat → Chain → Continue`) or launches playback from the focused section, `K/B N M` edits section length/repeats or cycles assigned pattern.
+    - Softkeys: `4 +SCT` (insert new section after cursor), `5 ASN` (assign track's `ED:` pattern to focused cell), `6 MOD` (`PAT ↔ SNG`), `7 LOP` (`Loop ↔ Play Once` with 1 s tail), `8 WAV` (render/record song arrangement). Section deletion confirms with `ESC CANCEL / ↵ OK DO IT`; all edits undo cleanly.
+  - Reconcile `zeroacid-navigation-map.html` and `zeroacid-screen-layouts.html` per `OD-5.5`.
+- **Acceptance criteria & verification:**
+  - Tests verify multi-section polyrhythmic playback, `»` phase continuity vs `»∅` silent-Continue warning detection, `4–8` softkeys, `<3/9>` 32-track bank paging, `Tab` header editing, section add/delete/cancel/undo, `.ztrack` save/reload, and dark/light 320×170 renders.
+  - Physical Zero test plays a multi-section arrangement with polyrhythmic lengths, Continue/Chain rules, and `8 WAV` capture.
+
+#### WP 5.6 — `FILES [O]` Full Project, Template & Audio Audition Workflow
+
+- **Dependencies & gates:** `WP 5.0`, `WP 5.1`, `WP 5.2`.
+- **Scope & technical specification:**
+  - Replace `FILES [O]` placeholder with canonical `drawFiles` (`docs/zeroacid-screen-layouts.html`):
+    - Row 2 tabs: `[.ZTRACK]  TEMPLATES  WAV  SETUP[U]`. `Z/C` (when tab strip focused) or softkeys switch category; `Tab` hops Tabs ↔ File List; `F/X` scrolls items in left pane (`174 px`); right pane (`130 px`) inspects the selected file (`.ztrack`/template track count, voice count, LV2 asset size, BPM; WAV/recording sample rate, duration, byte size) alongside live System & I/O summary (audio sink, MIDI port, 8Enc status, CPU temp).
+    - Softkeys: `4 LOD` (open project; dirty check prompts `ESC CANCEL / ↵ OK DO IT`; invokes `WP 5.1` loading feedback), `5 SAV` (Save / Save As with overwrite confirmation), `6 TMP` (load/start from installed templates: Groove, 16-MIDI, 32-Mixed, Blank), `7 WAV` (switch to Recordings / toggle **non-destructive WAV audition**), `8 DEV` (jump to `SETUP [U]`).
+    - **Safe audio audition:** Auditioning a recorded master take in `FILES [O]` streams PCM through a bounded off-callback reader ring buffer mixed directly at monitor output without altering the active project, transport, or patterns, and stops immediately on `Esc`, leaving `FILES [O]`, starting sequencer playback, loading a project, or `Ctrl+Esc` panic.
+    - Support Rename (`Prompt`) and Delete (`ESC CANCEL / ↵ OK DO IT`) for user projects and recordings, preserving user data and active project on any read/write error.
+- **Acceptance criteria & verification:**
+  - Tests verify project load/save/save-as/rename/delete, dirty-project cancel vs confirm, template initialization, corrupt `.ztrack` load preserving active project, WAV audition start/stop/cleanup without mutating project state, and dark/light 320×170 rendering.
+  - Physical Zero verification tests real `.ztrack` browsing, template creation, and recorded WAV audition over device audio.
+
+#### AR5-A · Independent Review Checkpoint — Identity, Runtime Loading & Canonical Global Views
+
+- **Entry evidence:** Commits, package/executable hashes, and physical Zero verification results for `WP 5.0`–`WP 5.6`, plus closed `OD-5.1`, `OD-5.5`, `OD-5.6`, `OD-5.7`.
+- **Scope:** Independently inspect `0lab` branding/paths and non-destructive legacy migration, cold LV2 catalog cache/invalidation and off-lock `samplv1` sample preparation, battery sysfs polling and Row-1 chrome hygiene, `SETUP [U]` config atomicity, nondestructive track transpose and held-note release ownership, lock-free mixer metering, `SONG [S]` `»∅` and bank paging, and `FILES [O]` WAV audition isolation.
+- **Acceptance:** Zero blocking defects; zero new allocations, locks, or blocking I/O in audio callbacks; backwards-compatible `.ztrack` v6–v12 loading; `validate_app_builder.cmake` and all automated suites (including reconciled `check-time-workflow.py` and `check-lv2-workflow.py`) pass.
+- **Regression coverage:** Full router, canvas, parameter-cards, external-core, timeline, track-fx, polyphonic-engine, lv2-effects, host-keyboard-lifecycle, and Phase 5 global-view checks across both themes.
+- **Proceed:** **Pending** (gates progression to `WP 5.7`–`WP 5.12` unless explicit owner exception is recorded).
+
+---
+
+#### WP 5.7 — Sequencing & `PLAY` Workflow Extensions (`POLY SEQ` Zoom, Pattern Transpose & `PLAY` Scale Picker)
+
+- **Dependencies & gates:** `AR5-A`, `WP 5.3`.
+- **Scope & technical specification:**
+  - **`POLY SEQ` Zoom:** Treat the current 16-step (1-bar) × 12-row piano roll as `1×`. Add bounded zoom levels:
+    - Zoom Out: `0.5×` (2 bars / 32 steps, 24 compact pitch rows) and `0.25×` (4 bars / 64 steps, 36 compact pitch rows) for multi-bar structure and pitch-range/outlier inspection.
+    - Zoom In: `2×` (8 steps / 1/32 resolution) and `4×` (4 steps / 1/64 resolution) for microtiming inspection and editing.
+    - Expose zoom switching deterministically via `SEQ` `8:TLS` (and/or dedicated chord documented in navigation map without colliding with `3/9` bar paging or `Ctrl+3/9` octave pitch paging). Anchor the cursor step and cursor pitch inside the viewport across zoom transitions, update grid beat/sub-step markers and Row-2 range indicators dynamically, and step cleanly across bar boundaries. **Read-only invariant:** changing zoom level must never mutate note onsets, durations, or pitches.
+  - **Destructive current-pattern transpose:** Add an undoable destructive transpose of the active editing pattern (`ED:`) by user-selected semitones (`[-36, +36]`) under `SEQ` `8:TLS` (and `PAT` tools). Present a confirmation modal showing target track/pattern, semitone delta, affected note count, and any out-of-range `[0, 127]` clamp/drop summary with `ESC CANCEL / ↵ OK DO IT`. Execute as one undoable history action; reject/explain cleanly on drum tracks. Keep strictly separate from `WP 5.3`'s nondestructive track transpose.
+  - **`PLAY [L]` Two-Column Scale Picker:** When the scale/root control on `PLAY [L]` (`Tab` strip focus) is focused and `Enter` is pressed, open a two-column Scale Picker dialog: left column lists the 12 roots (`C`, `C#`, ... `B`); right column lists all 14 supported scales (`Chromatic`, 7 diatonic modes, major/minor pentatonic & blues, harmonic minor, ascending melodic minor). `Z/C` switches columns, `F/X` moves selection within the active column, `Enter` applies the selected root and scale, `Esc` cancels cleanly without mutating. Preserve `4 SCL` / `5 ROT` softkeys and held-note release ownership.
+  - Update canonical navigation map & screen-layout studio for zoom controls, pattern transpose dialog, and `PLAY` scale picker.
+- **Acceptance criteria & verification:**
+  - Automated tests verify all zoom levels (`0.25×`..`4×`), cursor anchoring, bar/pitch paging interaction, zero note mutation on zoom, destructive pattern transpose (cancel/confirm/undo/MIDI bounds/drum guard/independence from track transpose), and `PLAY` two-column scale picker (`F/X`, `Z/C`, `Enter`, `Esc`, held-note release ownership).
+  - Both palettes at 320×170 and physical Zero verification pass.
+
+#### WP 5.8 — Optional Live Input Quantization
+
+- **Dependencies & gates:** `AR5-A`, `WP 5.3`.
+- **Scope & technical specification:**
+  - Add optional live capture input quantization selectable per project/track (`OFF (FREE)`, `1/8`, `1/16`, `1/16T`, `1/32`) in `TIME [W]` / track capture settings, preserving existing unquantized `FREE` recording and destructive `5:QNT`.
+  - **Timing & boundary contract:**
+    - When enabled during `●DUB` or `●TAKE`, snap captured note-on tick to the nearest grid tick (incorporating effective track/song swing when swing `> 50%`).
+    - Preserve held durations in `TAKE` (clamping minimum gate to `>= LAB_STEP/8` so short taps never collapse to zero) and fixed step gate in `DUB`.
+    - Handle loop-boundary wrap deterministically: a late attack within half a grid of pattern end wraps cleanly to tick `0` of the pattern without double-triggering or dropping its release; pre-roll attacks before the `WP 4.10` count-in boundary remain uncaptured per existing contract.
+    - Compose cleanly with `WP 5.3` nondestructive track transpose (`played - T` pitch storage before/after grid snap).
+    - Persist selection in `.ztrack` v13 (defaulting v6–v12 to `OFF (FREE)`).
+- **Acceptance criteria & verification:**
+  - Deterministic tick-level unit tests cover every grid (`OFF`, `1/8`, `1/16`, `1/16T`, `1/32`), swing `> 50%`, `DUB` vs `TAKE`, loop-boundary early/late wrap, count-in boundary attacks, held-note release ownership, track transpose interaction, and byte-identical `OFF` parity with rev40.
+  - Desktop & physical Zero live recording verification with keyboard + external MIDI.
+
+#### WP 5.9 — MP3 Master Recording
+
+- **Dependencies & gates:** `AR5-A`, `WP 5.2`, `WP 5.4`, `WP 5.6`; `OD-5.3` approved.
+- **Scope & technical specification:**
+  - Extend `platform::MasterRecording` (`src/platform/master_recording.{h,cpp}`) to record stereo 44.1 kHz MP3 alongside WAV per `OD-5.3`, writing `$XDG_DATA_HOME/0lab/recordings/0lab-<timestamp>.mp3`.
+  - Add recording format selector (`WAV` / `MP3`) in `SETUP [U]` (persisted in `0lab.conf`) and expose format + truthful finalizing/encoding status in Row-1 `REC` badge, `MIXER [I]` timer, `FILES [O]` recordings list/audition, and completion toasts.
+  - Preserve existing WAV recording, pre-click monitor exclusion (including `MTR ALWAYS`), zero audio-callback locks/allocations, and clean finalization on stop, `Ctrl+R`, `Ctrl+Esc` panic, or quit.
+  - Integrate the `OD-5.3`-approved MP3 encoder library into `CMakeLists.txt`, `cmake/cm0-package.cmake` (and `APP_DEBIAN_DEPENDS` / installed third-party license file in `docdir`).
+- **Acceptance criteria & verification:**
+  - Automated tests verify valid playable 44.1 kHz stereo MP3 output (decoded PCM non-silence, expected duration, click exclusion under `MTR ALWAYS`), WAV parity, disk-full/write-error recovery, and `FILES [O]` audition/inspection.
+  - Matched physical Zero recording run under busy mixed playback verifies 0 missed engine frames and bounded CPU/memory overhead.
+
+#### WP 5.10 — Hierarchical `ENG` Browser
+
+- **Dependencies & gates:** `AR5-A`, `WP 5.1`.
+- **Scope & technical specification:**
+  - Replace the flat `ENG` engine/patch chooser (`Browser::NativeEngine`, `Browser::Assign`) with a hierarchical multi-level browser:
+    - Miller-column layout (`Source/Family` `[AMY / Drums / LV2 / Ext MIDI]` → `Category/Bank/Sub-family` → `Instrument/Patch`) within the 320×170 workspace (`y=34..153`), paired with an adaptive Details Panel that expands to use most or all of the workspace width when inspecting the focused instrument (showing voice/oscillator cost, LV2 URI/port summary/probe health, sample capability, category/author/description, and explicit replacement impact).
+    - `F/X` moves selection within the active column, `Z/C` steps parent ↔ child columns, `Tab` toggles column view ↔ full-width Details Panel, `Enter` selects (opening the existing `ESC CANCEL / ↵ OK DO IT` loss-disclosure modal before mutating track state), `Esc` steps back or closes cleanly preserving sound/focus, and `Space` keeps transport active.
+  - Preserve failure atomicity (`broken-instrument`), held-note/MIDI handoff, stable track/pattern identities, and `WP 5.1` fast LV2 catalog lookup.
+- **Acceptance criteria & verification:**
+  - Automated tests cover full hierarchy traversal across AMY Juno/DX-7, Schwung 6W6/8W8/9W9, LV2 instruments, and External MIDI, full-width details expansion/collapse, cancel safety, failed-probe rollback, `Space` transport inside browser, and dark/light 320×170 captures.
+  - Physical Zero test verifies responsive browsing over the full installed catalog.
+
+#### WP 5.11 — Local Patch Manager (`Ctrl+P`) & AMY DX-7 `.syx` Import/Export
+
+- **Dependencies & gates:** `WP 5.1`, `WP 5.10`; `OD-5.7` approved (`Ctrl+P` reservation).
+- **Scope & technical specification:**
+  - **Local Patch Manager (`Ctrl+P`):**
+    - Bind `Ctrl+P` globally (outside modals/text entry) in `InputRouter` to open the Patch Manager scoped to the active audio track's engine (`AMY Juno`, `AMY DX-7`, `Schwung 6W6/8W8/9W9`, or installed LV2 synth URI).
+    - Define a versioned JSON/text local preset schema under `$XDG_DATA_HOME/0lab/patches/<stable_engine_id>/` storing stable engine/URI identity, schema version, preset name/author/tags, Base parameter map, and LV2 opaque state + relative sample asset copy (respecting `8 MiB/instance` and `32 MiB/project` caps).
+    - Present read-only factory/engine presets (ROM patches, LV2 `pset:Preset` bundles marked `[ROM]`/`[RO]`, never editable/deletable in place) alongside user custom presets supporting **Load/Recall, Create (Save current), Rename, Duplicate, Delete** (`ESC CANCEL / ↵ OK DO IT` for delete/overwrite).
+    - Recall updates instrument sound/state only (leaving patterns, notes, track routing, and FX rack untouched) in a single undoable operation, with staged off-lock preparation for LV2 presets and failure atomicity preserving prior sound if recall fails.
+  - **AMY DX-7 `.syx` Import & Export:**
+    - Implement standard Yamaha DX-7 SysEx `.syx` codec supporting 32-voice bulk dumps (`4,104 bytes`, `F0 43 0n 09 20 00 ... cs F7`) and single-voice dumps (`163 bytes`, `F0 43 0n 00 01 1B ... cs F7`) with header/byte-count/7-bit checksum validation.
+    - Map DX-7 voice parameters (algorithm 1–32, feedback, 6 operators' tone/EG/scaling, pitch EG, LFO, voice name) deterministically to/from AMY's DX-7 Base parameter model, truthfully reporting any non-applicable Yamaha bytes (e.g. osc sync/unmapped global bytes).
+    - Expose `Import .syx` (pick `.syx` bank/voice and audition/load/save as user presets) and `Export .syx` (1-voice or 32-voice bank) inside the Patch Manager when editing an AMY DX-7 track.
+    - Copy `.local/dx7-patches/*.syx` (`rom1a..4b.syx`, `Finetales 1..3.syx`) and `.local/dx7-patches/LICENSE.txt` (Unlicense) into tracked `assets/patches/dx7/` and install via `cmake/cm0-package.cmake` to `${CMAKE_INSTALL_DATADIR}/0lab/patches/dx7/` (with license in `docdir`).
+- **Acceptance criteria & verification:**
+  - Unit & integration tests cover preset CRUD, read-only guard on factory/LV2 presets, `samplv1` preset save/recall with embedded WAV asset portability, single-step undo, DX-7 `.syx` 32-voice & 1-voice round-trip parsing/export/checksum/malformed-input rejection across all 11 bundled `.syx` banks (352 voices), and audible AMY DX-7 rendering.
+  - Cross-build `.deb` contains all bundled `.syx` banks and license; physical Zero verification loads/auditions/saves presets & `.syx` voices.
+
+#### WP 5.12 — Online Patch Repository Sync (`github.com/areichow/0lab-patches`)
+
+- **Dependencies & gates:** `WP 5.11`; `OD-5.2` approved.
+- **Scope & technical specification:**
+  - Add an Online Repository tab/mode inside the `Ctrl+P` Patch Manager connected to `https://github.com/areichow/0lab-patches` per `OD-5.2`:
+    - **Browse:** Fetch and cache remote manifest (`index.json`), filter by engine family/URI and type (`Patches` / `Packs`), inspect patch/pack metadata.
+    - **Download:** Download individual patches or full patch packs into `$XDG_DATA_HOME/0lab/patches/` with SHA-256/schema validation, atomic writes, and overwrite/rename prompts on collision.
+    - **Upload:** Package and upload individual patches or curated local patch packs using the `OD-5.2`-approved GitHub auth & submission flow (with `0600` credential storage and clear preview of what is uploaded).
+  - Execute all HTTP/TLS work on a dedicated cancellable background worker thread with connect/transfer timeouts, truthful progress & error banners, and strict offline resilience (never stalling UI input or audio rendering).
+  - Update `app-builder.json` (`"network": true`) and `cmake/cm0-package.cmake` (`APP_DEBIAN_DEPENDS`) per `OD-5.2`.
+- **Acceptance criteria & verification:**
+  - `validate_app_builder.cmake` passes.
+  - Automated tests against a local mock HTTP/GitHub server verify browse, filtering, single-patch & pack download, upload payload/auth formatting, network-offline/timeout/HTTP error handling, cancellation, and zero audio/UI blocking.
+  - Physical Zero Wi-Fi test verifies live browse & download from `github.com/areichow/0lab-patches` (and upload if owner credentials are staged).
+
+#### AR5-B · Independent Review Checkpoint — Sequencing, Recording, Browsing & Patch Ecosystem
+
+- **Entry evidence:** Commits, package/executable hashes, and desktop/physical Zero evidence for `WP 5.7`–`WP 5.12` (or `5.7`–`5.11` if `OD-5.2` explicitly defers `5.12`), plus `AR5-A` PASS.
+- **Scope:** Audit `POLY SEQ` zoom read-only invariant, destructive pattern transpose vs nondestructive track transpose orthogonality, input quantization tick math & boundary wrap, MP3 encoding CPU/RT isolation, hierarchical `ENG` browser atomicity, Patch Manager preset identity/undo/asset bounds, DX-7 `.syx` parser fuzz/bounds safety, and online repo worker/network isolation.
+- **Acceptance:** Zero blocking defects; RT audio constraints preserved across capture, encoding, browser swaps, and preset recall; bundled DX-7 `.syx` banks and licenses verified in `.deb`.
+- **Regression coverage:** Full prior automated suites plus zoom, transpose, input-quantize, MP3, hierarchical-browser, Patch Manager, DX-7 `.syx`, and mock-HTTP sync tests.
+- **Proceed:** **Pending** (gates `WP 5.13`–`WP 5.16` unless explicit owner exception is recorded).
+
+---
+
+#### WP 5.13 — MIDI Learn Assignment Manager & Multi-Destination CC Fan-Out
+
+- **Dependencies & gates:** `AR5-B`, `WP 5.2`; `OD-5.4` approved.
+- **Scope & technical specification:**
+  - **Multi-destination CC fan-out model (`src/model/polyphonic/`):**
+    - Generalize per-control single-CC storage into a structured CC routing list supporting **multiple destinations per `(channel/all, cc)`** across Engine, LV2, and FX slot parameters, each storing `(target_address/identity, cc, channel_scope, depth, offset)` per `OD-5.4`.
+    - Persist in `.ztrack` v14 (migrating v6–v13 single-CC bindings losslessly to `depth = 1.0, offset = 0.0`).
+    - Enforce reserved CC64 and CC120–127 rules; preserve automatic slot-move remapping and deterministic target cleanup when an FX slot or engine is removed/replaced without disturbing surviving fan-out destinations.
+  - **Learn Assignment Manager UI:**
+    - Expose a dedicated Learn Manager view (reachable from `ROUTE/FX [R]`, `ENG [E]`, and `SETUP [U]`, documented in the canonical navigation map & layouts):
+      - Inspect all active CC mappings grouped/filtered by MIDI receive channel (`CH 1–16` / `ALL`), showing source CC, target track & parameter, and `depth` / `offset`.
+      - Edit `depth` and `offset` (`K/B N M`), **delete/unassign a CC mapping without clearing its macro**, and **reassign a used CC**.
+      - On CC Learn collision (when learning a CC already assigned), prompt explicitly to **Replace existing assignment** or **Add another destination** (`Esc` cancels cleanly).
+      - Provide an explicit toggle for **Learn channel scope: Track receive channel only vs All channels**.
+    - All assignment edits are single-step undoable and introduce zero allocations/locks in MIDI/audio render paths.
+- **Acceptance criteria & verification:**
+  - Unit & MIDI-loop tests verify multi-destination fan-out (including negative/inverted depth, fractional depth, offset clipping, collision Replace vs Add, unassign keeping macro intact, FX slot move & remove cleanup, All-channel vs Track-channel learn toggle, reserved CC rejection, undo/redo, and `.ztrack` v14 round-trip + v11 migration).
+  - Dark/light 320×170 and physical Zero USB MIDI controller verification pass.
+
+#### WP 5.14 — Real-Time MIDI Monitor
+
+- **Dependencies & gates:** `AR5-B`, `WP 5.2`, `WP 5.13`.
+- **Scope & technical specification:**
+  - **Lock-free bounded event stream (`src/platform/` / `src/model/polyphonic/`):** Implement a fixed-capacity ring buffer (`MidiMonitorLog`, e.g. 256–512 fixed-size POD entries with atomic write/read indices and an atomic drop counter) recording timestamped events from MIDI input/output readers and internal sequencer/automation emitters — zero heap allocations, zero mutexes, zero formatting in audio or MIDI RT callbacks.
+  - **Real-Time MIDI Monitor screen/overlay:** Accessible from `SETUP [U]`, `ROUTE/FX [R]` page 3, or quick shortcut documented in the navigation map:
+    - Live scrolling event rows (`Timestamp`, `IN/OUT`, `Port`, `Src: EXT/INT`, `CH`, `Type`, `Data/Detail`) plus dropped-event counter if burst overflow occurs.
+    - Interactive 5-axis filters: **Direction** (`IN / OUT / ALL`), **Interface/Endpoint** (`ALL` or specific port), **Source** (`Internal / External / ALL` — explicitly distinguishing internal automation events from external/internal MIDI CC events), **Channel** (`ALL` or `CH 1–16`), and **Event Type** (`ALL / Notes / CC & Auto / Other incl. Clock`).
+    - Pause/Freeze scroll, Clear log, and `Esc` return preserving audio & active playback.
+- **Acceptance criteria & verification:**
+  - Stress tests verify bounded memory, zero allocations/locks in audio/MIDI threads, accurate overflow counter under burst MIDI/automation traffic, exact filtering across all 5 axes (including internal automation vs MIDI CC isolation), and pause/clear behavior.
+  - Dark/light 320×170 legibility and physical Zero live USB MIDI monitoring with zero playback misses pass.
+
+#### WP 5.15 — Context-Sensitive Navigable Online Help (`Fn+H`)
+
+- **Dependencies & gates:** `WP 5.0`–`WP 5.14`.
+- **Scope & technical specification:**
+  - Replace the static 7-line `help_` overlay (`src/viewmodel/track_viewmodel.cpp`) with a structured, data-driven Context-Sensitive Help system triggered by `Fn+H`:
+    - **Context detection:** On `Fn+H`, inspect active screen (`SEQ` Poly/Mono/Drum, `PAT`, `AUTO`, `ENG` Juno/DX-7/Drum/LV2/MIDI, `FX` slots/macros/routing, `PLAY`, `TRACKS`, `MIXER`, `SONG`, `TIME`, `FILES`, `SETUP`, Patch Manager, Learn Manager, MIDI Monitor, or open overlay) plus focused pane/control and jump directly to that exact topic.
+    - **Full navigation:** `Tab` alternates **Section Index (TOC)** (covering Six Rules, Modifiers, Ribbon screens, Global screens, and Phase 5 features) ↔ **Topic Body**; `F/X` scrolls lines or TOC entries, `<3/9>` pages topic screens, `Z/C` jumps previous/next section, `Enter` opens selected TOC topic, `Esc` or `Fn+H` closes Help and restores exact prior screen, underlay, and pane/control focus.
+    - **Modal isolation:** While Help owns input, underlying sequencer/note/edit commands are strictly blocked while preserving Tier-0 `Fn` system controls and Tier-1 `Ctrl+Esc` panic.
+- **Acceptance criteria & verification:**
+  - Automated tests open `Fn+H` across all 16+ screens and multiple focused panes/sub-modes verifying exact initial topic resolution, TOC navigation/paging, zero underlying state mutation while open, `Ctrl+Esc` panic safety, exact focus restoration on `Esc`/`Fn+H`, and dark/light 320×170 readability.
+  - Physical Zero walkthrough verifies `Fn+H` across representative workflows.
+
+#### WP 5.16 — Integrated Phase 5 Acceptance, Release Packaging & Physical Zero Sign-Off
+
+- **Dependencies & gates:** `WP 5.0`–`WP 5.15`, `AR5-A`, `AR5-B`.
+- **Scope & technical specification:**
+  - **Release packaging & metadata:** Verify `/etc/0lab.conf` defaults, refresh store screenshots in `screenshot/` using current 320×170 `0lab` captures, update `app-builder.json`, finalize `zeroacid` → `0lab` package upgrade rules (`OD-5.1`), build final `cp0-cross-package` `.deb`, pass `validate_app_builder.cmake`, and verify installed APPLaunch desktop entry, icons, bundled DX-7 `.syx` banks, and all third-party licenses in `docdir`.
+  - **Integrated desktop & physical Zero verification:** Execute matched physical Zero comparison against accepted rev40 (`22a0d26`) at 44.1 kHz / 256 frames (5.805 ms quantum):
+    - Core rev40 matched workloads (idle, busy mixed playback, held chords, FX edits, 12-op rack sequence, MIDI releases).
+    - Phase 5 features under real device operation: cold & warm LV2 project open timing, full-catalog stopped-monitor `samplv1` WAV load (0 misses), WAV & MP3 master recording continuity, live battery readout & 15% warning, `SETUP [U]`, `TRACKS [T]` transpose + start-pattern cues, `MIXER [I]` metering, `SONG [S]` `»`/`»∅` arrangement, `FILES [O]` WAV audition, `POLY SEQ` zoom + pattern transpose + `PLAY` scale picker, input quantization, hierarchical `ENG` browser, `Ctrl+P` Patch Manager + DX-7 `.syx`, online `0lab-patches` sync (if enabled), multi-destination CC fan-out + MIDI monitor under load, `Fn+H` Help, and physical evdev key layers.
+  - Stage comprehensive owner acceptance fixtures under `.local/owner-tests/wp-5.16/` and `/home/rev/owner-tests/wp-5.16/`.
+- **Acceptance criteria & verification:**
+  - All automated desktop & cross-build checks pass; `validate_app_builder.cmake` passes.
+  - Matched physical Zero profiling records zero reproducible new steady-state underruns, zero WAV/MP3 recording discontinuities, verified cold-LV2 and stopped-monitor fixes, and clean APPLaunch execution.
+
+#### AR5-C · Final Independent Review — Phase 5 Architecture, Release Packaging & Hardware Sign-Off
+
+- **Entry evidence:** `AR5-A` and `AR5-B` PASS, `WP 5.13`–`WP 5.16` commits, final `.deb` and executable SHA-256 hashes, `validate_app_builder.cmake` results, and matched physical Zero profiling/hardware evidence.
+- **Scope:** Cumulative cross-subsystem review of Phase 5 (CC fan-out & slot/engine cleanup, MIDI Monitor lock-free ring hygiene, `Fn+H` Help modal isolation, final `0lab` metadata/licensing/packaging, and matched physical Zero performance/continuity against rev40). Explicitly verify preservation of accepted Phase 1–4 behavior, any explicitly recorded deferrals (e.g. physical Grove Unit 8Encoder if still deferred), and untouched Post-Phase-5 proposals.
+- **Acceptance:** Zero blocking defects; release candidate ready for final Phase 5 owner sign-off.
+- **Regression coverage:** Full automated suite, package/app-builder validator, and independent review of matched physical Zero evidence.
+- **Proceed:** **Pending**.
 
 ### Post-Phase-5 proposals
 
