@@ -17,12 +17,12 @@ struct SplashPalette {
 
 constexpr SplashPalette dark_palette{
     0x0f131a, 0x171d27, 0x1b2230, 0x2e384b, 0xeef2f7, 0x8894a8,
-    0x35c99a, 0xf4a27e, 0x22d3ee, 0xfacc15, 0xc084fc, 0x0f131a
+    0x35c99a, 0xf4a27e, 0x22d3ee, 0xfacc15, 0xc084fc, 0x000000
 };
 
 constexpr SplashPalette light_palette{
     0xffffff, 0xf1f5f9, 0xf8fafc, 0xcbd5e1, 0x1f2225, 0x64748b,
-    0x18a058, 0xc2410c, 0x0284c7, 0xb45309, 0x9333ea, 0x0f131a
+    0x18a058, 0xc2410c, 0x0284c7, 0xb45309, 0x9333ea, 0x000000
 };
 
 constexpr std::array<std::array<const char*, 7>, 4> kWordmarkGlyphs{{
@@ -31,6 +31,17 @@ constexpr std::array<std::array<const char*, 7>, 4> kWordmarkGlyphs{{
     {{"00000", "00000", "01110", "00001", "01111", "10001", "01111"}}, // 'a'
     {{"10000", "10000", "11110", "10001", "10001", "10001", "11110"}}, // 'b'
 }};
+
+constexpr float kStripeA = 0.84f;
+constexpr float kStripeB = 0.44f;
+constexpr float kStripeNorm2 = kStripeA * kStripeA + kStripeB * kStripeB;
+
+constexpr float kBandGreenMax = 0.50f;
+constexpr float kBandOrangeMax = 0.69f;
+constexpr float kBandBlueMax = 0.87f;
+constexpr float kBandYellowMax = 1.06f;
+
+constexpr float kTwoPi = 6.28318530717958647692f;
 
 float flask_signed_distance(float u, float v) {
     const float rim_y = 0.065f;
@@ -54,9 +65,83 @@ float flask_signed_distance(float u, float v) {
     return std::min(d_rim, d_body);
 }
 
-void draw_flask(IGfx& gfx, int x0, int y0, int w, int h, const SplashPalette& p, bool dark) {
+std::pair<int, int> sd_to_pixel(float s, float d, int w, int h) {
+    const float u = (kStripeA * d + kStripeB * s) / kStripeNorm2;
+    const float v = (kStripeB * d - kStripeA * s) / kStripeNorm2;
+    return {int(std::lround(u * float(w) - 0.5f)), int(std::lround(v * float(h) - 0.5f))};
+}
+
+void draw_clipped_line(IGfx& gfx, int x0, int y0, int w, int h,
+                       int ax, int ay, int bx, int by,
+                       float d_min, float d_max, IGfxColor color) {
+    const int dx = std::abs(bx - ax);
+    const int dy = -std::abs(by - ay);
+    const int sx = ax < bx ? 1 : -1;
+    const int sy = ay < by ? 1 : -1;
+    int err = dx + dy;
+    int x = ax;
+    int y = ay;
+    while (true) {
+        if (x >= 0 && x < w && y >= 0 && y < h) {
+            const float u = (float(x) + 0.5f) / float(w);
+            const float v = (float(y) + 0.5f) / float(h);
+            const float sd = flask_signed_distance(u, v);
+            const float d = kStripeA * u + kStripeB * v;
+            if (sd < -0.014f && d >= d_min + 0.012f && d <= d_max - 0.012f) {
+                gfx.drawPixel(x0 + x, y0 + y, color);
+            }
+        }
+        if (x == bx && y == by) break;
+        const int e2 = 2 * err;
+        if (e2 >= dy) {
+            err += dy;
+            x += sx;
+        }
+        if (e2 <= dx) {
+            err += dx;
+            y += sy;
+        }
+    }
+}
+
+void draw_simple_zero(IGfx& gfx, int x0, int y0, int w, int h, IGfxColor color) {
+    const int zw = std::max(5, int(std::lround(float(w) * 0.058f)));
+    const int zh = std::max(7, int(std::lround(float(h) * 0.072f)));
+    const int lx0 = int(std::lround(float(w) * 0.408f)) - zw / 2;
+    const int lx1 = lx0 + zw - 1;
+    const int ly1 = int(std::lround(float(h) * 0.120f)) - 1;
+    const int ly0 = ly1 - zh + 1;
+    const int r = zw <= 7 ? 1 : 2;
+
+    auto put = [&](int x, int y) {
+        if (x >= 0 && x < w && y >= 0 && y < h) {
+            const float u = (float(x) + 0.5f) / float(w);
+            const float v = (float(y) + 0.5f) / float(h);
+            const float d = kStripeA * u + kStripeB * v;
+            if (flask_signed_distance(u, v) < -0.012f && d < kBandGreenMax - 0.010f) {
+                gfx.drawPixel(x0 + x, y0 + y, color);
+            }
+        }
+    };
+
+    for (int x = lx0 + r; x <= lx1 - r; ++x) {
+        put(x, ly0);
+        put(x, ly1);
+    }
+    for (int y = ly0 + r; y <= ly1 - r; ++y) {
+        put(lx0, y);
+        put(lx1, y);
+    }
+    if (r == 2) {
+        put(lx0 + 1, ly0 + 1);
+        put(lx1 - 1, ly0 + 1);
+        put(lx0 + 1, ly1 - 1);
+        put(lx1 - 1, ly1 - 1);
+    }
+}
+
+void draw_flask(IGfx& gfx, int x0, int y0, int w, int h, const SplashPalette& p) {
     constexpr float kBorder = 0.045f;
-    const IGfxColor yellow_ink = dark ? p.waveInk : p.bg;
 
     for (int py = 0; py < h; ++py) {
         const float v = (float(py) + 0.5f) / float(h);
@@ -69,57 +154,63 @@ void draw_flask(IGfx& gfx, int x0, int y0, int w, int h, const SplashPalette& p,
                 continue;
             }
 
-            const float d = 0.84f * u + 0.44f * v;
+            const float d = kStripeA * u + kStripeB * v;
             IGfxColor color = p.purple;
-            if (d < 0.52f) color = p.mint;
-            else if (d < 0.71f) color = p.peach;
-            else if (d < 0.89f) color = p.cyan;
-            else if (d < 1.07f) color = p.yellow;
-
-            if (sd < -0.015f) {
-                const float s = 0.44f * u - 0.84f * v;
-                if (d < 0.52f) {
-                    const float phase = s * 7.5f - std::floor(s * 7.5f);
-                    const float target = 0.465f + (phase - 0.5f) * 0.068f;
-                    const bool on_edge = std::abs(phase) < 0.08f && std::abs(d - 0.465f) <= 0.035f;
-                    if (std::abs(d - target) < 0.014f || on_edge) color = p.waveInk;
-                } else if (d < 0.71f) {
-                    const float target = 0.615f + std::sin(s * 24.0f) * 0.042f;
-                    if (std::abs(d - target) < 0.014f) color = p.waveInk;
-                } else if (d < 0.89f) {
-                    const float frac = s * 6.5f - std::floor(s * 6.5f);
-                    const float sq = frac < 0.5f ? 1.0f : -1.0f;
-                    const float target = 0.800f + sq * 0.038f;
-                    const bool on_edge = (std::abs(frac) < 0.08f || std::abs(frac - 0.5f) < 0.08f) &&
-                                         std::abs(d - 0.800f) <= 0.042f;
-                    if (std::abs(d - target) < 0.014f || on_edge) color = p.waveInk;
-                }
-            }
+            if (d < kBandGreenMax) color = p.mint;
+            else if (d < kBandOrangeMax) color = p.peach;
+            else if (d < kBandBlueMax) color = p.cyan;
+            else if (d < kBandYellowMax) color = p.yellow;
             gfx.drawPixel(x0 + px, y0 + py, color);
         }
     }
 
-    // Crisp micro "0lab" dots inside the yellow stripe.
-    const float cos_a = std::cos(-1.08f);
-    const float sin_a = std::sin(-1.08f);
-    const int cx0 = x0 + int(w * 0.63f);
-    const int cy0 = y0 + int(h * 0.88f);
-    for (size_t g = 0; g < kWordmarkGlyphs.size(); ++g) {
-        for (int gy = 0; gy < 7; ++gy) {
-            for (int gx = 0; gx < 5; ++gx) {
-                if (kWordmarkGlyphs[g][gy][gx] != '1') continue;
-                const float lx = float(g * 6 + gx) * 0.85f;
-                const float ly = float(gy - 3) * 0.85f;
-                const int px = cx0 + int(std::lround(lx * cos_a - ly * sin_a));
-                const int py = cy0 + int(std::lround(lx * sin_a + ly * cos_a));
-                const float u = (float(px - x0) + 0.5f) / float(w);
-                const float v = (float(py - y0) + 0.5f) / float(h);
-                const float d = 0.84f * u + 0.44f * v;
-                if (flask_signed_distance(u, v) < -0.02f && d >= 0.90f && d < 1.06f) {
-                    gfx.drawPixel(px, py, yellow_ink);
-                }
-            }
-        }
+    // Green stripe: simple black '0' aligned to lower edge of rim/mouth, no waveform.
+    draw_simple_zero(gfx, x0, y0, w, h, p.waveInk);
+
+    // Orange stripe: 1px saw wave.
+    constexpr float kSawCenter = 0.585f;
+    constexpr float kSawAmp = 0.036f;
+    constexpr float kSawPeriod = 0.140f;
+    for (float s = -0.87f; s < 0.28f; s += kSawPeriod) {
+        const auto [ax, ay] = sd_to_pixel(s, kSawCenter - kSawAmp, w, h);
+        const auto [bx, by] = sd_to_pixel(s + kSawPeriod, kSawCenter + kSawAmp, w, h);
+        const auto [cx, cy] = sd_to_pixel(s + kSawPeriod, kSawCenter - kSawAmp, w, h);
+        draw_clipped_line(gfx, x0, y0, w, h, ax, ay, bx, by, kBandGreenMax, kBandOrangeMax, p.waveInk);
+        draw_clipped_line(gfx, x0, y0, w, h, bx, by, cx, cy, kBandGreenMax, kBandOrangeMax, p.waveInk);
+    }
+
+    // Blue stripe: 1px sine wave.
+    constexpr float kSinCenter = 0.780f;
+    constexpr float kSinAmp = 0.042f;
+    constexpr float kSinPeriod = 0.190f;
+    constexpr float kSinStep = 0.005f;
+    float s_sin = -0.85f;
+    auto [prev_x, prev_y] = sd_to_pixel(s_sin, kSinCenter + kSinAmp * std::sin(kTwoPi * s_sin / kSinPeriod), w, h);
+    while (s_sin < 0.25f) {
+        const float s_next = s_sin + kSinStep;
+        const auto [nx, ny] = sd_to_pixel(s_next, kSinCenter + kSinAmp * std::sin(kTwoPi * s_next / kSinPeriod), w, h);
+        draw_clipped_line(gfx, x0, y0, w, h, prev_x, prev_y, nx, ny, kBandOrangeMax, kBandBlueMax, p.waveInk);
+        prev_x = nx;
+        prev_y = ny;
+        s_sin = s_next;
+    }
+
+    // Yellow stripe: 1px pulse/square wave.
+    constexpr float kSqCenter = 0.965f;
+    constexpr float kSqAmp = 0.040f;
+    constexpr float kSqPeriod = 0.135f;
+    for (float s = -0.81f; s < 0.10f; s += kSqPeriod) {
+        const float s_mid = s + 0.5f * kSqPeriod;
+        const float s_end = s + kSqPeriod;
+        const auto [p0x, p0y] = sd_to_pixel(s, kSqCenter - kSqAmp, w, h);
+        const auto [p1x, p1y] = sd_to_pixel(s_mid, kSqCenter - kSqAmp, w, h);
+        const auto [p2x, p2y] = sd_to_pixel(s_mid, kSqCenter + kSqAmp, w, h);
+        const auto [p3x, p3y] = sd_to_pixel(s_end, kSqCenter + kSqAmp, w, h);
+        const auto [p4x, p4y] = sd_to_pixel(s_end, kSqCenter - kSqAmp, w, h);
+        draw_clipped_line(gfx, x0, y0, w, h, p0x, p0y, p1x, p1y, kBandBlueMax, kBandYellowMax, p.waveInk);
+        draw_clipped_line(gfx, x0, y0, w, h, p1x, p1y, p2x, p2y, kBandBlueMax, kBandYellowMax, p.waveInk);
+        draw_clipped_line(gfx, x0, y0, w, h, p2x, p2y, p3x, p3y, kBandBlueMax, kBandYellowMax, p.waveInk);
+        draw_clipped_line(gfx, x0, y0, w, h, p3x, p3y, p4x, p4y, kBandBlueMax, kBandYellowMax, p.waveInk);
     }
 }
 
@@ -145,7 +236,7 @@ void draw_splash(IGfx& gfx, const SplashState& state, bool dark) {
     const int height = gfx.height();
 
     gfx.clear(p.bg);
-    draw_flask(gfx, 20, 18, 88, 102, p, dark);
+    draw_flask(gfx, 20, 18, 88, 102, p);
 
     // Pixel-art "0lab" wordmark on the right.
     constexpr int kCell = 6;

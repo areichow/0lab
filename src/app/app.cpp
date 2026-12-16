@@ -25,6 +25,7 @@
 
 #include <array>
 #include <cctype>
+#include <cstdlib>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -338,11 +339,19 @@ int Application::run(bool reference_size) {
     editor.set_overlay([&](IGfx& gfx) {
         screen::draw_splash(gfx, splash_state, view_model.is_dark_mode());
     });
+    const bool capture_splash = std::getenv("OLAB_CAPTURE_SPLASH") != nullptr;
+    bool captured_splash = false;
     auto update_splash = [&](const std::string& status, float progress) {
         splash_state.status = status;
         splash_state.progress = progress;
         editor.render_now();
         lv_refr_now(display);
+        if (capture_splash && !captured_splash && progress >= 0.55f) {
+            captured_splash = true;
+            const auto result = platform::screenshot::capture_active_screen();
+            if (result.success) LOG_INFO("Splash screenshot saved: {}", result.path);
+            else LOG_WARN("Splash screenshot failed: {}", result.error);
+        }
     };
 
     update_splash("Checking user data...", 0.15f);
