@@ -205,6 +205,7 @@ struct StartPatternInfo {
 size_t pattern_skipped_transpose_count(const TrackPart&, const TrackPattern&);
 size_t track_skipped_transpose_count(const TrackPart&);
 StartPatternInfo resolve_start_pattern(const TrackProject&, int slot, int start_section = 0);
+bool section_continue_silent(const TrackProject&, size_t section_index, TrackId);
 
 TrackType track_type(const LabTrack&);
 bool track_name_valid(const std::string&);

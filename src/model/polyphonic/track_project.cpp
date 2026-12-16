@@ -552,6 +552,33 @@ StartPatternInfo resolve_start_pattern(const TrackProject& project, int slot, in
     }
     return info;
 }
+
+bool section_continue_silent(const TrackProject& project, size_t section_index, TrackId track) {
+    if (section_index >= project.sections.size() || !track) return false;
+    const auto* part = project.find(track);
+    if (!part) return false;
+    const auto mode_at = [&](size_t idx, PatternId& pat) {
+        pat = 0;
+        for (const auto& a : project.sections[idx].assignments) {
+            if (a.track == track) {
+                pat = a.pattern;
+                return a.mode;
+            }
+        }
+        return SectionMode::Stop;
+    };
+    PatternId cur_pat = 0;
+    if (mode_at(section_index, cur_pat) != SectionMode::Continue) return false;
+    for (size_t i = section_index; i > 0; --i) {
+        PatternId pat = 0;
+        const auto mode = mode_at(i - 1, pat);
+        if (mode == SectionMode::Pattern) return !part->find(pat);
+        if (mode == SectionMode::Chain) return part->chain.empty();
+        if (mode == SectionMode::Stop) return true;
+    }
+    return true;
+}
+
 TrackProject track_project_blank(const LabProject& settings) {
     TrackProject p;
     for (int t = 0; t < LAB_TRACKS; ++t) p.add(t, settings.tracks[t]);

@@ -737,5 +737,120 @@ int main(int argc, char** argv) {
         assert(reloaded_p.parts[0].transpose == 0 && reloaded_p.parts[1].transpose == 0);
     }
 
-    std::cout << "Track file, 1024 steps, step 900 automation, shared swing, chain queue, sections, mono, recording and WP 5.3 transpose/start-pattern passed\n";
+    // WP 5.5: silent-Continue warning detection, polyrhythmic multi-section phase continuity & .0tr round-trip.
+    {
+        LabProject ss{};
+        lab_project_init(&ss);
+        ss.swing = 50;
+        auto sp = track_project_blank(ss);
+        const TrackId t1 = sp.parts[0].owner;
+        const TrackId t2 = sp.parts[1].owner;
+        const TrackId t3 = sp.parts[LAB_DRUM].owner;
+        const PatternId p1a = sp.parts[0].patterns[0].id;
+        const PatternId p1b = sp.create(t1, "B2", 8);
+        const PatternId p2a = sp.parts[1].patterns[0].id;
+        const PatternId p3a = sp.parts[LAB_DRUM].patterns[0].id;
+        // Polyrhythmic pattern lengths: T1 = 7 steps, T2 = 16 steps, T3 = 15 steps.
+        sp.parts[0].patterns[0].steps = 7;
+        sp.parts[0].patterns[0].notes.push_back({0, LAB_STEP, 48, 100});
+        sp.parts[0].patterns[1].notes.push_back({0, LAB_STEP, 55, 100});
+        sp.parts[0].chain = {{p1a, 1}, {p1b, 1}};
+        sp.parts[1].patterns[0].steps = 16;
+        sp.parts[1].patterns[0].notes.push_back({0, LAB_STEP, 60, 90});
+        sp.parts[LAB_DRUM].patterns[0].steps = 15;
+        sp.parts[LAB_DRUM].patterns[0].notes.push_back({0, 1, 36, 110});
+        sp.parts[LAB_DRUM].patterns[0].notes.push_back({4 * LAB_STEP, 1, 38, 100});
+        sp.prepare();
+
+        sp.song = true;
+        sp.loop = false;
+        sp.sections = {
+            {"Intro", 16, 1, {{t1, SectionMode::Pattern, p1a},
+                              {t2, SectionMode::Continue, 0},
+                              {t3, SectionMode::Pattern, p3a}}},
+            {"Main",  16, 2, {{t1, SectionMode::Continue, 0},
+                              {t2, SectionMode::Stop, 0},
+                              {t3, SectionMode::Continue, 0}}},
+            {"Break", 16, 1, {{t1, SectionMode::Chain, 0},
+                              {t2, SectionMode::Continue, 0},
+                              {t3, SectionMode::Continue, 0}}},
+            {"Outro", 16, 1, {{t1, SectionMode::Continue, 0},
+                              {t2, SectionMode::Pattern, p2a},
+                              {t3, SectionMode::Stop, 0}}},
+            {"Tail",   8, 1, {{t1, SectionMode::Stop, 0},
+                              {t2, SectionMode::Continue, 0},
+                              {t3, SectionMode::Continue, 0}}},
+        };
+        assert(sp.valid(ss));
+
+        // Silent-Continue detection checks:
+        assert(!section_continue_silent(sp, 0, t1)); // Pattern, not Continue
+        assert(section_continue_silent(sp, 0, t2));  // Sec 0 Continue -> silent!
+        assert(!section_continue_silent(sp, 1, t1)); // Sec 0 Pat -> Sec 1 Continue -> active
+        assert(!section_continue_silent(sp, 1, t3)); // Sec 0 Pat -> Sec 1 Continue -> active
+        assert(section_continue_silent(sp, 2, t2));  // Sec 1 Stop -> Sec 2 Continue -> silent!
+        assert(!section_continue_silent(sp, 2, t3)); // Sec 0 Pat -> Sec 1 Cont -> Sec 2 Cont -> active!
+        assert(!section_continue_silent(sp, 3, t1)); // Sec 2 Chain -> Sec 3 Continue -> active!
+        assert(!section_continue_silent(sp, 4, t2)); // Sec 3 Pat -> Sec 4 Continue -> active!
+        assert(section_continue_silent(sp, 4, t3));  // Sec 3 Stop -> Sec 4 Continue -> silent!
+
+        // Polyrhythmic playback phase continuity across sections:
+        std::vector<std::tuple<LabSound, int, int, int>> song_log;
+        TrackTransport st(&song_log, [](void* ctx, LabSound kind, int track, int item, int vel) {
+            if (kind == LAB_ATTACK || kind == LAB_RELEASE)
+                static_cast<std::vector<std::tuple<LabSound, int, int, int>>*>(ctx)->emplace_back(kind, track, item, vel);
+        });
+        assert(st.start(sp, ss, 0));
+        // Advance through Sec 0 (16 steps) into Sec 1 (step 16..31):
+        // T3 has 15-step pattern: fires kick (36) at step 0, 15, 30, 45...
+        // Because Sec 1 is Continue, T3 must NOT reset at step 16! Its snare (step 4) fires at step 15+4=19!
+        bool ended = false;
+        for (int step = 0; step < 88 && !ended; ++step) {
+            ended = st.advance(sp, ss, double((step + 1) * LAB_STEP));
+            if (step == 16) {
+                assert(st.section() == 1);
+                assert(st.cursor(LAB_DRUM).origin == 15 * LAB_STEP); // phase preserved across Sec 0->1!
+                assert(st.cursor(0).origin == 14 * LAB_STEP);        // 7-step bass phase preserved (0,7,14)!
+                assert(st.cursor(1).active == 0);                    // T2 silent in Sec 0 & Sec 1!
+            }
+            if (step == 48) {
+                assert(st.section() == 2);
+                assert(st.cursor(0).chain == 0);                     // T1 restarted Chain at Sec 2!
+                assert(st.cursor(0).origin == 48 * LAB_STEP);
+                assert(st.cursor(1).active == 0);                    // T2 silent-Continue in Sec 2!
+                assert(st.cursor(LAB_DRUM).origin == 45 * LAB_STEP); // T3 still continuous (0,15,30,45)!
+            }
+            if (step == 64) {
+                assert(st.section() == 3);
+                assert(st.cursor(1).active == p2a);                  // T2 launched Pattern in Sec 3!
+                assert(st.cursor(LAB_DRUM).active == 0);             // T3 Stopped in Sec 3!
+            }
+            if (step == 80) {
+                assert(st.section() == 4);
+                assert(st.cursor(0).active == 0);                    // T1 Stopped in Sec 4
+                assert(st.cursor(1).active == p2a);                  // T2 Continued into Sec 4!
+                assert(st.cursor(LAB_DRUM).active == 0);             // T3 silent-Continue after Stop!
+            }
+        }
+        assert(ended); // Play Once ends cleanly at step 88 (16 + 16*2 + 16 + 16 + 8)
+
+        // Loop mode wraps cleanly back to Sec 0 instead of ending:
+        sp.loop = true;
+        assert(st.start(sp, ss, 0));
+        ended = st.advance(sp, ss, double(88 * LAB_STEP + 1));
+        assert(!ended && st.playing() && st.section() == 0);
+        st.stop(sp);
+
+        // .0tr save/reload round-trip for multi-section song arrangement:
+        const auto song_path = std::filesystem::path(argv[1]) / "wp55-song.0tr";
+        assert(!track_file_save(song_path, ss, sp, false));
+        LabProject rs{};
+        TrackProject rp;
+        assert(!track_file_load(song_path, rs, rp));
+        assert(rp.song && rp.loop && rp.sections.size() == 5);
+        assert(rp.sections[1].name == "Main" && rp.sections[1].steps == 16 && rp.sections[1].repeats == 2);
+        assert(section_continue_silent(rp, 2, t2) && !section_continue_silent(rp, 2, t3));
+    }
+
+    std::cout << "Track file, 1024 steps, step 900 automation, shared swing, chain queue, sections, mono, recording, WP 5.3 transpose and WP 5.5 song passed\n";
 }
