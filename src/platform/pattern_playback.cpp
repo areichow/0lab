@@ -200,7 +200,7 @@ public:
         const auto name = alsa ? sink.substr(5) : sink;
         if ((!sink.empty() && name.empty()) || name.size() >= sizeof(ma_device_id{}.alsa)) return false;
         auto context = ma_context_config_init();
-        context.pulse.pApplicationName = "ZeroAcid";
+        context.pulse.pApplicationName = "0lab";
         log_initialized_ = ma_log_init(nullptr, &log_) == MA_SUCCESS;
         if (log_initialized_) {
             ma_log_register_callback(&log_, ma_log_callback_init(log_audio, nullptr));
@@ -217,7 +217,7 @@ public:
         }
         config.periodSizeInFrames = kPeriodFrames;
         config.periods = 3;
-        config.pulse.pStreamNamePlayback = "ZeroAcid";
+        config.pulse.pStreamNamePlayback = "0lab";
         config.dataCallback = render;
         config.pUserData = &queue;
         ma_result result = ma_device_init_ex(&backend, 1, &context, &config, &device_);
@@ -237,7 +237,7 @@ public:
             result = ma_device_start(&device_);
             if (result == MA_SUCCESS) {
                 const auto& format = device_.playback;
-                std::fprintf(stderr, "ZeroAcid engine: %d Hz, S16, %u channels. %s stream: %u Hz, %s, %u channels.\n",
+                std::fprintf(stderr, "0lab engine: %d Hz, S16, %u channels. %s stream: %u Hz, %s, %u channels.\n",
                              SAMPLE_RATE, queue.channels, alsa ? "ALSA" : "PulseAudio", format.internalSampleRate, ma_get_format_name(format.internalFormat),
                              format.internalChannels);
                 return true;

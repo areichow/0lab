@@ -1,7 +1,7 @@
 {
-  "app_name": "ZeroAcid",
-  "package_name": "zeroacid",
-  "version": "0.2.1",
+  "app_name": "0lab",
+  "package_name": "0lab",
+  "version": "0.3.0",
   "description": "Groovebox and polyphonic song sequencer for CardputerZero",
   "store": {
     "summary": "Write grooves and arrange songs on CardputerZero.",
@@ -14,7 +14,7 @@
       "screenshot/zeroacid-synth-automation.png",
       "screenshot/zeroacid-encoder-bank.png"
     ],
-    "icon": "assets/images/zeroacid.png",
+    "icon": "assets/images/0lab.png",
     "license": "GPL-3.0-only",
     "source_repo": "",
     "author": {
@@ -31,5 +31,5 @@
       "external_display": false
     }
   },
-  "bin_name": "zeroacid"
+  "bin_name": "0lab"
 }

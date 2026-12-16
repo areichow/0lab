@@ -16,12 +16,16 @@
 #include "linux_input.h"
 #include "screenshot_service.h"
 #include "editor_screen.h"
+#include "splash_canvas.h"
+#include "user_migration.h"
 #include "base_viewmodel.h"
 #include "theme.h"
 #include "toast.h"
 
 #include <array>
 #include <cctype>
+#include <filesystem>
+#include <functional>
 #include <optional>
 #include <string_view>
 #include <string>
@@ -57,7 +61,7 @@
 #endif
 
 #ifndef APP_CONFIG_FILE
-#define APP_CONFIG_FILE "zeroacid.conf"
+#define APP_CONFIG_FILE "0lab.conf"
 #endif
 
 namespace app {
@@ -113,8 +117,12 @@ public:
         }
     }
 
-    bool start() {
-        if (!model_.activate_polyphonic(true) || !tracks_.open(true)) return false;
+    bool start(const std::function<void(const std::string&, float)>& progress = {}) {
+        if (progress) progress("Starting audio engine...", 0.60f);
+        if (!model_.activate_polyphonic(true)) return false;
+        if (progress) progress("Opening workspace...", 0.82f);
+        if (!tracks_.open(true)) return false;
+        if (progress) progress("Ready", 1.0f);
         editor_.set_overlay([this](IGfx& gfx) {
             auto view = tracks_.snapshot();
             view.go = router_.go_active();
@@ -137,7 +145,7 @@ public:
             if (!result.empty()) self.toast_.show(result, view::widgets::ToastTone::Success, 1200);
         }, 20, this);
         platform::set_keyboard_listener(keyboard_listener, this);
-        LOG_INFO("ZeroAcid v2 boot: SEQ [Q]");
+        LOG_INFO("0lab boot: SEQ [Q]");
         return true;
     }
 
@@ -233,7 +241,6 @@ lv_display_t* init_device_display() {
         return nullptr;
     }
 
-    platform::init_key_input(display);
     return display;
 #else
     auto* display = lv_linux_fbdev_create();
@@ -246,7 +253,6 @@ lv_display_t* init_device_display() {
         return nullptr;
     }
 
-    platform::init_key_input(display);
     return display;
 #endif
 }
@@ -256,7 +262,7 @@ lv_display_t* init_device_display() {
 
 int Application::run(bool reference_size) {
     logger::Logger::init();
-    logger::Logger::set_tag("zeroacid");
+    logger::Logger::set_tag("0lab");
 
     lv_init();
 #if !USE_DESKTOP
@@ -272,11 +278,23 @@ int Application::run(bool reference_size) {
     ApplicationConfig config;
     std::string config_error;
     load_application_config(APP_CONFIG_FILE, config, config_error);
-    const auto config_path = user_config_path(APP_CONFIG_FILE, config_error);
-    if (!config_path.empty()) load_application_config(config_path, config, config_error);
-    if (!config_error.empty()) LOG_WARN("Config settings: {}", config_error);
+    const auto mig_paths = resolve_migration_paths();
+    {
+        // Peek existing user preference before migration so the splash uses the user's palette.
+        std::error_code ec;
+        std::filesystem::path peek_conf = mig_paths.home / ".0lab.conf";
+        if (!std::filesystem::exists(peek_conf, ec)) {
+            peek_conf = mig_paths.home / ".zeroacid.conf";
+        }
+        if (!std::filesystem::exists(peek_conf, ec) && !mig_paths.xdg_config_home.empty()) {
+            peek_conf = mig_paths.xdg_config_home / "zeroacid" / "zeroacid.conf";
+        }
+        if (std::filesystem::exists(peek_conf, ec)) {
+            std::string peek_error;
+            load_application_config(peek_conf.string(), config, peek_error);
+        }
+    }
     view_model.set_dark_mode(config.dark_mode);
-    view_model.configure_external(config.external);
 
 #if USE_DESKTOP
     DesktopSimulatorFrame simulator_frame(assets);
@@ -300,12 +318,58 @@ int Application::run(bool reference_size) {
 
     screen::EditorScreen editor(view_model, assets, reference_size);
     lv_screen_load(editor.root());
+
+    screen::SplashState splash_state{};
+    editor.set_overlay([&](IGfx& gfx) {
+        screen::draw_splash(gfx, splash_state, view_model.is_dark_mode());
+    });
+    auto update_splash = [&](const std::string& status, float progress) {
+        splash_state.status = status;
+        splash_state.progress = progress;
+        editor.render_now();
+        lv_refr_now(display);
+    };
+
+    update_splash("Checking user data...", 0.15f);
+    if (has_legacy_zeroacid_data(mig_paths)) {
+        const auto report = migrate_legacy_zeroacid_data(mig_paths, [&](const std::string& status) {
+            update_splash(status, 0.28f);
+        });
+        LOG_INFO("ZeroAcid->0lab migration: config={}, files={}, projects={}, collisions={}, preserved={}, errors={}",
+                 report.migrated_config ? 1 : 0, report.migrated_files, report.renamed_projects,
+                 report.collisions, report.preserved_existing, report.errors.size());
+        for (const auto& err : report.errors) {
+            LOG_WARN("Migration: {}", err);
+        }
+    }
+
+    update_splash("Loading configuration...", 0.42f);
+    const auto config_path = user_config_path(APP_CONFIG_FILE, config_error);
+    if (!config_path.empty()) load_application_config(config_path, config, config_error);
+    if (!config_error.empty()) LOG_WARN("Config settings: {}", config_error);
+    if (view_model.is_dark_mode() != config.dark_mode) {
+        view_model.set_dark_mode(config.dark_mode);
+        view::apply_lvgl_theme(display,
+                               view_model.is_dark_mode(),
+                               standard_font ? standard_font : LV_FONT_DEFAULT);
+    }
+    view_model.configure_external(config.external);
+
     TrackController controller(view_model, editor, config);
-    if (!controller.start()) {
+    if (!controller.start(update_splash)) {
         LOG_ERROR("failed to initialize the v2 track workspace");
         view_model.shutdown_audio();
         return 1;
     }
+
+#if USE_DESKTOP
+    SDL_PumpEvents();
+    SDL_FlushEvents(SDL_KEYDOWN, SDL_TEXTINPUT);
+#else
+    platform::init_key_input(display);
+#endif
+    editor.render_now();
+    lv_refr_now(display);
 
     auto previous_playback = platform::PlaybackState::Stopped;
     bool running = true;

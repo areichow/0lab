@@ -8,7 +8,7 @@
 namespace model {
 
 const char* BaseModel::app_title() const {
-    return "ZeroAcid";
+    return "0lab";
 }
 
 bool BaseModel::dark_mode() const {

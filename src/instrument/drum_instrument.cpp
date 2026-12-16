@@ -11,7 +11,7 @@ extern "C" {
 #include <cstdlib>
 
 #ifndef ZEROACID_W9_ASSETS
-#define ZEROACID_W9_ASSETS "/usr/share/zeroacid/9w9"
+#define ZEROACID_W9_ASSETS "/usr/share/0lab/9w9"
 #endif
 
 namespace instrument {

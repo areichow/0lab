@@ -1,10 +1,10 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
-Upstream-Name: ZeroAcid
+Upstream-Name: 0lab
 Source: See README.md and the component provenance files.
 
 Files: *
 License: MIT and component licenses
- The original ZeroAcid source retains the MIT license in zeroacid-license.txt.
+ The original 0lab (formerly ZeroAcid) source retains the MIT license in 0lab-license.txt.
  MiniAcid and other third-party components retain their own licenses, installed
  alongside this file. The combined executable contains GPL-3.0-only code and
  is distributed under GPL-3.0-only, subject to the additional terms below.
@@ -39,6 +39,6 @@ Copyright: Aaron Reichow
 License: CC0-1.0
  The AJR 909 samples were created by Aaron Reichow and dedicated under
  CC0 1.0 Universal. The installed WAVs are resampled from the supplied 192 kHz
- recordings; see /usr/share/zeroacid/9w9/samples/README.md and
- /usr/share/zeroacid/9w9/samples/AJR-909-LICENSE.md.
+ recordings; see /usr/share/0lab/9w9/samples/README.md and
+ /usr/share/0lab/9w9/samples/AJR-909-LICENSE.md.
  Full legal code: https://creativecommons.org/publicdomain/zero/1.0/legalcode.en

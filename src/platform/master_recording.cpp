@@ -90,7 +90,7 @@ void MasterRecording::write_file(unsigned channels) {
     if (!root.empty() && !error) {
         const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(
             std::chrono::system_clock::now().time_since_epoch()).count();
-        const auto stem = "zeroacid-" + std::to_string(seconds);
+        const auto stem = "0lab-" + std::to_string(seconds);
         for (unsigned suffix = 0; suffix < 1000; ++suffix) {
             path = folder / (stem + (suffix ? "-" + std::to_string(suffix) : "") + ".wav");
             file = std::fopen(path.string().c_str(), "wbx");

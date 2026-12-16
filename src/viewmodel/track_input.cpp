@@ -606,7 +606,7 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
             status_ = "PANIC - ALL SOUND OFF";
             break;
         case InputAction::QuitRequested:
-            discard_or("Quit ZeroAcid", [this] { app_.request_quit(); });
+            discard_or("Quit 0lab", [this] { app_.request_quit(); });
             break;
         case InputAction::Unwind:
             if (browsing()) browser_ = Browser::None;

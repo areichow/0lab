@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = "configure" ] && [ -f /etc/0lab.conf ]; then
+    rm -f /usr/share/APPLaunch/applications/zeroacid.desktop
+    rm -f /usr/share/APPLaunch/share/images/zeroacid.png
+    rm -f /etc/zeroacid.conf
+fi
+
+exit 0

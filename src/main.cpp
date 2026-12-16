@@ -21,7 +21,7 @@ int main(int argc, char** argv) {
     instrument::enable_lv2_probe();
     const bool reference_size = argc == 2 && std::strcmp(argv[1], "--editor-240") == 0;
     if (argc != 1 && !reference_size) {
-        std::fprintf(stderr, "Usage: zeroacid [--editor-240 | --export-wav FILE]\n");
+        std::fprintf(stderr, "Usage: 0lab [--editor-240 | --export-wav FILE]\n");
         return 2;
     }
 

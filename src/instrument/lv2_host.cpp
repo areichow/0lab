@@ -533,7 +533,7 @@ public:
     std::filesystem::path directory;
 
     bool open(const std::string& uri) {
-        auto temp = (std::filesystem::temp_directory_path() / "zeroacid-dsp-XXXXXX").string();
+        auto temp = (std::filesystem::temp_directory_path() / "0lab-dsp-XXXXXX").string();
         if (!::mkdtemp(temp.data())) return false;
         directory = temp;
         int ends[2];
@@ -900,7 +900,7 @@ struct Lv2Instance::Impl {
         if (!state || !state->restore) { error = "Plugin no longer supports saved state"; return false; }
         StateContext ctx{*this, saved};
         if (!saved.assets.empty()) {
-            auto pattern = (std::filesystem::temp_directory_path() / "zeroacid-lv2-XXXXXX").string();
+            auto pattern = (std::filesystem::temp_directory_path() / "0lab-lv2-XXXXXX").string();
             if (asset_dir.empty()) {
                 if (!::mkdtemp(pattern.data())) { error = "Cannot prepare LV2 asset directory"; return false; }
                 asset_dir = pattern;

@@ -6,11 +6,11 @@
 
 include(GNUInstallDirs)
 
-set(APP_DISPLAY_NAME "ZeroAcid" CACHE STRING "Human-readable application name used by launchers")
-set(APP_DEBIAN_REVISION "rev40" CACHE STRING "Debian package revision/vendor suffix")
+set(APP_DISPLAY_NAME "0lab" CACHE STRING "Human-readable application name used by launchers")
+set(APP_DEBIAN_REVISION "rev41" CACHE STRING "Debian package revision/vendor suffix")
 set(APP_DEBIAN_ARCHITECTURE "arm64" CACHE STRING "Debian package architecture")
 set(APP_MAINTAINER "Aaron Reichow <areichow@gmail.com>" CACHE STRING "Debian package maintainer")
-set(APP_PACKAGE_DESCRIPTION "Groovebox and polyphonic sequencer for CardputerZero" CACHE STRING "Debian package summary")
+set(APP_PACKAGE_DESCRIPTION "Pocket music laboratory and polyphonic sequencer for CardputerZero" CACHE STRING "Debian package summary")
 set(APP_INSTALL_SYSTEMD_SERVICE OFF CACHE BOOL "Install a systemd service file for embedded deployments")
 
 set(APP_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/package")
@@ -32,7 +32,7 @@ install(TARGETS ${PROJECT_NAME}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
 
-install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/config/zeroacid.conf"
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/config/0lab.conf"
     DESTINATION "/etc"
 )
 
@@ -52,7 +52,7 @@ install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/assets/images/"
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/assets/images/"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/APPLaunch/share/images"
     FILES_MATCHING
-    PATTERN "zeroacid.png"
+    PATTERN "0lab.png"
 )
 
 install(FILES "${APP_GENERATED_DIR}/${PROJECT_NAME}.desktop"
@@ -75,7 +75,7 @@ install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/LICENSE.txt"
 
 install(FILES packaging/copyright DESTINATION "${CMAKE_INSTALL_DOCDIR}")
 install(FILES HOTKEYS.md docs/zeroacid-navigation-map.html docs/zeroacid-screen-layouts.html docs/track-workspace.md docs/zero-lv2-inventory.md docs/drum-models.md docs/external-io.md docs/rev12-build.md tests/probe-zero-io.sh DESTINATION "${CMAKE_INSTALL_DOCDIR}")
-install(FILES LICENSE DESTINATION "${CMAKE_INSTALL_DOCDIR}" RENAME "zeroacid-license.txt")
+install(FILES LICENSE DESTINATION "${CMAKE_INSTALL_DOCDIR}" RENAME "0lab-license.txt")
 install(FILES "${lvgl_SOURCE_DIR}/LICENCE.txt" DESTINATION "${CMAKE_INSTALL_DOCDIR}" RENAME "lvgl-license.txt")
 if(fmt_SOURCE_DIR)
     install(FILES "${fmt_SOURCE_DIR}/LICENSE.rst" DESTINATION "${CMAKE_INSTALL_DOCDIR}" RENAME "fmt-license.txt")
@@ -129,6 +129,8 @@ if(FMT_INCLUDE_DIR AND FMT_LIBRARY)
     string(APPEND APP_DEBIAN_DEPENDS ", libfmt10")
 endif()
 set(CPACK_DEBIAN_PACKAGE_DEPENDS "${APP_DEBIAN_DEPENDS}")
+set(CPACK_DEBIAN_PACKAGE_REPLACES "zeroacid")
+set(CPACK_DEBIAN_PACKAGE_CONFLICTS "zeroacid")
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS OFF)
 set(CPACK_DEBIAN_PACKAGE_CONTROL_STRICT_PERMISSION TRUE)
 
@@ -137,6 +139,17 @@ configure_file(
     "${APP_GENERATED_DIR}/conffiles"
     @ONLY
 )
-set(CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA "${APP_GENERATED_DIR}/conffiles")
+configure_file(
+    "${CMAKE_CURRENT_LIST_DIR}/templates/postinst.in"
+    "${APP_GENERATED_DIR}/postinst"
+    @ONLY
+)
+file(CHMOD "${APP_GENERATED_DIR}/postinst"
+    PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE
+)
+set(CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA
+    "${APP_GENERATED_DIR}/conffiles"
+    "${APP_GENERATED_DIR}/postinst"
+)
 
 include(CPack)
