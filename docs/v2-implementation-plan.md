@@ -245,7 +245,7 @@ Execute and commit each phase sequentially per [AGENTS.md](../AGENTS.md):
 
 ### Current implementation and acceptance status
 
-**Current owner-tested baseline:** rev42 (`39a160b`, `0lab` `0.3.0-rev42`, WP 5.1 owner hardware acceptance PASS), 2026-12-15. **Phase 4 status:** COMPLETED — AR4-A, AR4-B and AR4-C passed; owner final Phase 4 sign-off recorded (physical Grove verification remains deferred, non-blocking). **Phase 5 status:** IN PROGRESS — `OD-5.1`, `OD-5.4`, `OD-5.5`, `OD-5.6` and `OD-5.7` approved; `OD-5.3` retired `WP 5.9` (deferred to post-Phase-5); `OD-5.2` remains pending at `WP 5.12`; `WP 5.0` ACCEPTED (`rev41`); `WP 5.1` ACCEPTED (`rev42`); authorized by owner for `WP 5.2`.
+**Current owner-tested baseline:** rev43 (`601e0a7`, `0lab` `0.3.0-rev43`, WP 5.2 owner hardware acceptance PASS), 2026-12-16. **Phase 4 status:** COMPLETED — AR4-A, AR4-B and AR4-C passed; owner final Phase 4 sign-off recorded (physical Grove verification remains deferred, non-blocking). **Phase 5 status:** IN PROGRESS — `OD-5.1`, `OD-5.4`, `OD-5.5`, `OD-5.6` and `OD-5.7` approved; `OD-5.3` retired `WP 5.9` (deferred to post-Phase-5); `OD-5.2` remains pending at `WP 5.12`; `WP 5.0` ACCEPTED (`rev41`); `WP 5.1` ACCEPTED (`rev42`); `WP 5.2` ACCEPTED (`rev43`); authorized by owner for `WP 5.3`.
 
 This table is the authoritative record of current implementation and acceptance status. The package procedures support regression checks. Current retest obligations are listed in the table. Do not reopen accepted owner checks without new evidence or an affected contract. Owner acceptance, independent review and automated physical profiling are separate gates.
 
@@ -256,8 +256,8 @@ This table is the authoritative record of current implementation and acceptance 
 | 4.1–4.10, AR4-A–C | Phase 4 (Sound, Signal Path, Performance & Native ENG)                      | Complete — rev40 (`22a0d26`), AR4-A/B/C PASS | ACCEPTED — Phase 4 final owner sign-off | Physical Grove Unit 8Encoder check deferred (non-blocking); non-blocking carryovers tracked below |
 | 5.0               | `0lab` application identity, logo, startup/loading screen & user migration  | Complete — rev41 (`8be8bae`)                 | ACCEPTED — rev41 (`8be8bae`), 2026-12-15 | None — owner hardware acceptance passed all WP 5.0 tests                                          |
 | 5.1               | Cold LV2 project loading, off-lock sample staging & loading feedback        | Complete — rev42 (`39a160b`)                 | ACCEPTED — rev42 (`39a160b`), 2026-12-15 | None — owner hardware acceptance passed all WP 5.1 tests; Phase 4 stopped-monitor sample-load carryover closed |
-| 5.2               | Shared top chrome battery status (15% warn), `SETUP [U]` & test-driver sync | Complete — rev43 (`0267259` + rev43 pkg)     | Pending (deployed on Zero)              | Owner hardware acceptance on Zero (`/home/rev/owner-tests/wp-5.2/`); Phase 4 stale Python test-driver carryover closed |
-| 5.3               | `TRACKS [T]` overview, nondestructive track transpose & start-pattern cues  | Planned                                      | Pending                                 | Depends on WP 5.0 and WP 5.2; `OD-5.6` approved with clarification                                |
+| 5.2               | Shared top chrome battery status (15% warn), `SETUP [U]` & test-driver sync | Complete — rev43 (`601e0a7`)                 | ACCEPTED — rev43 (`601e0a7`), 2026-12-16 | None — owner hardware acceptance passed all WP 5.2 tests; Phase 4 stale Python test-driver carryover closed |
+| 5.3               | `TRACKS [T]` overview, nondestructive track transpose & start-pattern cues  | Ready for execution                          | Pending                                 | Authorized by owner; `OD-5.6` approved with clarification                                         |
 | 5.4               | `MIXER [I]` 8-channel console & live metering                               | Planned                                      | Pending                                 | Depends on WP 5.0 and WP 5.2                                                                      |
 | 5.5               | `SONG [S]` polyrhythmic arrangement matrix                                  | Planned                                      | Pending                                 | Depends on WP 5.0 and WP 5.3; `OD-5.5` approved                                                   |
 | 5.6               | `FILES [O]` full project, template & WAV audition workflow                  | Planned                                      | Pending                                 | Depends on WP 5.0, WP 5.1 and WP 5.2                                                              |
@@ -293,11 +293,11 @@ This table is the authoritative record of current implementation and acceptance 
 
 #### Current build and comparison evidence
 
-Rev43 (WP 5.2 candidate, commits `8c9fcb3`, `0267259` + rev43 packaging), Debian `0lab` `0.3.0-rev43`, arm64, was built with `cp0-cross-package`, passed `validate_app_builder.cmake`, upgraded `0lab` (`0.3.0-rev42` -> `0.3.0-rev43`) on the physical Zero without disturbing owner data or sessions, and matched `/usr/bin/0lab` SHA-256 identically (`/etc/0lab.conf` preserved at `c5315eb1d288d4d004951c5716db4171bb1493ca98a1bfe60c9be6fb08f9617c`).
+Rev43 (`601e0a7`, commits `8c9fcb3`, `0267259`, `601e0a7`), Debian `0lab` `0.3.0-rev43`, arm64, was built with `cp0-cross-package`, passed `validate_app_builder.cmake`, upgraded `0lab` (`0.3.0-rev42` -> `0.3.0-rev43`) on the physical Zero without disturbing owner data or sessions, and matched `/usr/bin/0lab` SHA-256 identically (`/etc/0lab.conf` preserved at `c5315eb1d288d4d004951c5716db4171bb1493ca98a1bfe60c9be6fb08f9617c`).
 
 | Verified artifact                                               | SHA-256                                                            |
 | --------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `dist/0lab_0.3.0_rev43_arm64.deb` (WP 5.2 test candidate)       | `b57a9ec28cbb0df715fad133bf6368b1decbb53682c076ef06f612a4edfd250c` |
+| `dist/0lab_0.3.0_rev43_arm64.deb` (accepted WP 5.2 baseline)    | `b57a9ec28cbb0df715fad133bf6368b1decbb53682c076ef06f612a4edfd250c` |
 | `build/cp0-cross/Release/0lab` and Zero `/usr/bin/0lab` (rev43) | `d26340ddcedf0eff5945f0e64c317b33c3d30716eb5cfeb268e611a9068fcea0` |
 | `build/linux-x86-64/Debug/0lab` (rev43)                         | `45fe795e7a39c57b60fee4e16ffaa24fa82c58996ca21f77ac70ba09e926fb76` |
 | `dist/0lab_0.3.0_rev42_arm64.deb` (accepted WP 5.1 baseline)    | `4f4c16f8518793579619a74730ad3befcb06ec1677874935a5e0fcfd9002a294` |
@@ -791,7 +791,7 @@ Each decision below gates the listed package(s). Imp must not assume unapproved 
 
 #### WP 5.2 — Shared Top Chrome Battery Status, `SETUP [U]` & Stale Test-Driver Reconciliation
 
-- **Status:** **Implementation complete — rev43 deployed on physical Zero; pending owner hardware acceptance** (commits `8c9fcb3`, `0267259`, and rev43 package/plan commit).
+- **Status:** **COMPLETE & ACCEPTED — rev43 (`601e0a7`) passed all owner hardware tests on Zero (2026-12-16)** (commits `8c9fcb3`, `0267259`, `601e0a7`).
 - **Staged WP 5.2 owner fixtures:** Generated via `python3 tests/generate-wp52-fixtures.py` at `.local/owner-tests/wp-5.2/` (workstation) and `/home/rev/owner-tests/wp-5.2/` (physical Zero, verified by `sha256sum -c SHA256SUMS`): `home/.0lab.conf`, `rollback-home/.0lab.conf`, `data/0lab/tracks/WP52.0tr`, `data/0lab/tracks/WP52_COPY.0tr`, `launch.sh` (`--low-battery`, `--charging`, `--unavailable`, `--rollback`), `README.txt`, and `SHA256SUMS`. Zero sysfs probe verified `/sys/class/power_supply/bq27220-0` (`Battery`, `99%`, `Not charging`) and `/sys/class/thermal/thermal_zone0/temp` (`42 °C`).
 
 - **Dependencies & gates:** `WP 5.0`; `OD-5.7` approved with clarification (non-modal low-battery warning and visually prominent indicator without interfering with musical input).
@@ -811,7 +811,8 @@ Each decision below gates the listed package(s). Imp must not assume unapproved 
 
 #### WP 5.3 — `TRACKS [T]` Overview, Nondestructive Track-Wide Transpose & Start-Pattern Indicators
 
-- **Dependencies & gates:** `WP 5.0`, `WP 5.2`; `OD-5.6` approved with clarification.
+- **Status:** **Ready for execution** (authorized by owner after WP 5.2 acceptance).
+- **Dependencies & gates:** `WP 5.0`, `WP 5.2` (PASSED); `OD-5.6` approved with clarification.
 - **Scope & technical specification:**
   - **`TRACKS [T]` canonical screen (`drawTracks` in `docs/zeroacid-screen-layouts.html`):**
     - Row 2 displays type filter pills (`ALL <N> · DRM · SYN · PLG · MID`), voice/LV2 asset summary (`14/32V · <X>MB`), and pager `<3 PG 1/6 9>`.
