@@ -245,7 +245,7 @@ Execute and commit each phase sequentially per [AGENTS.md](../AGENTS.md):
 
 ### Current implementation and acceptance status
 
-**Current owner-tested baseline:** rev43 (`601e0a7`, `0lab` `0.3.0-rev43`, WP 5.2 owner hardware acceptance PASS), 2026-12-16. **Phase 4 status:** COMPLETED — AR4-A, AR4-B and AR4-C passed; owner final Phase 4 sign-off recorded (physical Grove verification remains deferred, non-blocking). **Phase 5 status:** IN PROGRESS — `OD-5.1`, `OD-5.4`, `OD-5.5`, `OD-5.6` and `OD-5.7` approved; `OD-5.3` retired `WP 5.9` (deferred to post-Phase-5); `OD-5.2` remains pending at `WP 5.12`; `WP 5.0` ACCEPTED (`rev41`); `WP 5.1` ACCEPTED (`rev42`); `WP 5.2` ACCEPTED (`rev43`); authorized by owner for `WP 5.3`.
+**Current owner-tested baseline:** rev43 (`601e0a7`, `0lab` `0.3.0-rev43`, WP 5.2 owner hardware acceptance PASS), 2026-12-16. **Phase 4 status:** COMPLETED — AR4-A, AR4-B and AR4-C passed; owner final Phase 4 sign-off recorded (physical Grove verification remains deferred, non-blocking). **Phase 5 status:** IN PROGRESS — `OD-5.1`, `OD-5.4`, `OD-5.5`, `OD-5.6` and `OD-5.7` approved; `OD-5.3` retired `WP 5.9` (deferred to post-Phase-5); `OD-5.2` remains pending at `WP 5.12`; `WP 5.0` ACCEPTED (`rev41`); `WP 5.1` ACCEPTED (`rev42`); `WP 5.2` ACCEPTED (`rev43`); authorized by owner for `WP 5.3` and `WP 5.4`.
 
 This table is the authoritative record of current implementation and acceptance status. The package procedures support regression checks. Current retest obligations are listed in the table. Do not reopen accepted owner checks without new evidence or an affected contract. Owner acceptance, independent review and automated physical profiling are separate gates.
 
@@ -258,7 +258,7 @@ This table is the authoritative record of current implementation and acceptance 
 | 5.1               | Cold LV2 project loading, off-lock sample staging & loading feedback        | Complete — rev42 (`39a160b`)                 | ACCEPTED — rev42 (`39a160b`), 2026-12-15 | None — owner hardware acceptance passed all WP 5.1 tests; Phase 4 stopped-monitor sample-load carryover closed |
 | 5.2               | Shared top chrome battery status (15% warn), `SETUP [U]` & test-driver sync | Complete — rev43 (`601e0a7`)                 | ACCEPTED — rev43 (`601e0a7`), 2026-12-16 | None — owner hardware acceptance passed all WP 5.2 tests; Phase 4 stale Python test-driver carryover closed |
 | 5.3               | `TRACKS [T]` overview, nondestructive track transpose & start-pattern cues  | Ready for execution                          | Pending                                 | Authorized by owner; `OD-5.6` approved with clarification                                         |
-| 5.4               | `MIXER [I]` 8-channel console & live metering                               | Planned                                      | Pending                                 | Depends on WP 5.0 and WP 5.2                                                                      |
+| 5.4               | `MIXER [I]` 8-channel console & live metering                               | Ready for execution                          | Pending                                 | Authorized by owner (`WP 5.0` and `WP 5.2` gates passed)                                          |
 | 5.5               | `SONG [S]` polyrhythmic arrangement matrix                                  | Planned                                      | Pending                                 | Depends on WP 5.0 and WP 5.3; `OD-5.5` approved                                                   |
 | 5.6               | `FILES [O]` full project, template & WAV audition workflow                  | Planned                                      | Pending                                 | Depends on WP 5.0, WP 5.1 and WP 5.2                                                              |
 | AR5-A             | Independent review — identity, runtime loading & canonical global views     | Pending                                      | —                                       | Depends on WP 5.0–5.6 (`OD-5.1`, `OD-5.5`, `OD-5.6`, `OD-5.7` closed)                             |
@@ -831,7 +831,8 @@ Each decision below gates the listed package(s). Imp must not assume unapproved 
 
 #### WP 5.4 — `MIXER [I]` 8-Channel Console & Live Metering
 
-- **Dependencies & gates:** `WP 5.0`, `WP 5.2`.
+- **Status:** **Ready for execution** (authorized by owner; `WP 5.0` and `WP 5.2` gates passed).
+- **Dependencies & gates:** `WP 5.0`, `WP 5.2` (PASSED).
 - **Scope & technical specification:**
   - Replace `MIXER [I]` placeholder with canonical `drawMixer` (`docs/zeroacid-screen-layouts.html`):
     - Row 2 displays bank indicator (`[01-08] 09-16 17-24 25-32`), live master peak dB, clip counter (`CL:N`), `[PROP: LVL|PAN]` pill, and active master WAV recording indicator/elapsed timer (`●WAV mm:ss`).
