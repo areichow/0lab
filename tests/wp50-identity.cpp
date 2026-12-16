@@ -206,9 +206,7 @@ void test_0tr_and_ztrack_compatibility(const fs::path& root) {
     const fs::path dir = root / "formats";
     fs::create_directories(dir);
     LabProject settings{};
-    lab_project_init(&settings);
-    model::TrackProject project;
-    project.reset(settings);
+    model::TrackProject project = model::track_project_example(settings, false);
 
     const fs::path zero_tr = dir / "COMPAT.0tr";
     const fs::path ztrack = dir / "LEGACY.ztrack";
@@ -221,7 +219,7 @@ void test_0tr_and_ztrack_compatibility(const fs::path& root) {
     model::TrackProject proj_a, proj_b;
     assert(!model::track_file_load(zero_tr, loaded_a, proj_a));
     assert(!model::track_file_load(ztrack, loaded_b, proj_b));
-    assert(loaded_a.bpm_tenths == loaded_b.bpm_tenths);
+    assert(loaded_a.bpm == loaded_b.bpm);
     assert(proj_a.parts.size() == proj_b.parts.size());
 }
 
