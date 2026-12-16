@@ -257,7 +257,7 @@ This table is the authoritative record of current implementation and acceptance 
 | 5.0               | `0lab` application identity, logo, startup/loading screen & user migration  | Complete — rev41 (`8be8bae`)                 | ACCEPTED — rev41 (`8be8bae`), 2026-12-15 | None — owner hardware acceptance passed all WP 5.0 tests                                          |
 | 5.1               | Cold LV2 project loading, off-lock sample staging & loading feedback        | Complete — rev42 (`39a160b`)                 | ACCEPTED — rev42 (`39a160b`), 2026-12-15 | None — owner hardware acceptance passed all WP 5.1 tests; Phase 4 stopped-monitor sample-load carryover closed |
 | 5.2               | Shared top chrome battery status (15% warn), `SETUP [U]` & test-driver sync | Complete — rev43 (`601e0a7`)                 | ACCEPTED — rev43 (`601e0a7`), 2026-12-16 | None — owner hardware acceptance passed all WP 5.2 tests; Phase 4 stale Python test-driver carryover closed |
-| 5.3               | `TRACKS [T]` overview, nondestructive track transpose & start-pattern cues  | Ready for execution                          | Pending                                 | Authorized by owner; `OD-5.6` approved with clarification                                         |
+| 5.3               | `TRACKS [T]` overview, nondestructive track transpose & start-pattern cues  | Complete — rev44 (`48418a5`)                 | Pending (test candidate deployed)       | Owner physical Zero acceptance on rev44 (`/home/rev/owner-tests/wp-5.3/launch.sh`)                |
 | 5.4               | `MIXER [I]` 8-channel console & live metering                               | Ready for execution                          | Pending                                 | Authorized by owner (`WP 5.0` and `WP 5.2` gates passed)                                          |
 | 5.5               | `SONG [S]` polyrhythmic arrangement matrix                                  | Planned                                      | Pending                                 | Depends on WP 5.0 and WP 5.3; `OD-5.5` approved                                                   |
 | 5.6               | `FILES [O]` full project, template & WAV audition workflow                  | Planned                                      | Pending                                 | Depends on WP 5.0, WP 5.1 and WP 5.2                                                              |
@@ -293,10 +293,13 @@ This table is the authoritative record of current implementation and acceptance 
 
 #### Current build and comparison evidence
 
-Rev43 (`601e0a7`, commits `8c9fcb3`, `0267259`, `601e0a7`), Debian `0lab` `0.3.0-rev43`, arm64, was built with `cp0-cross-package`, passed `validate_app_builder.cmake`, upgraded `0lab` (`0.3.0-rev42` -> `0.3.0-rev43`) on the physical Zero without disturbing owner data or sessions, and matched `/usr/bin/0lab` SHA-256 identically (`/etc/0lab.conf` preserved at `c5315eb1d288d4d004951c5716db4171bb1493ca98a1bfe60c9be6fb08f9617c`).
+Rev44 (`48418a5`, commits `ec17b22`, `046553f`, `48418a5`), Debian `0lab` `0.3.0-rev44`, arm64, was built with `cp0-cross-package`, passed `validate_app_builder.cmake`, upgraded `0lab` (`0.3.0-rev43` -> `0.3.0-rev44`) on the physical Zero without disturbing owner data or sessions, and matched `/usr/bin/0lab` SHA-256 identically (`/etc/0lab.conf` preserved at `c5315eb1d288d4d004951c5716db4171bb1493ca98a1bfe60c9be6fb08f9617c`). Rev43 (`601e0a7`) remains the accepted WP 5.2 owner-tested baseline until WP 5.3 owner hardware acceptance completes.
 
 | Verified artifact                                               | SHA-256                                                            |
 | --------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `dist/0lab_0.3.0_rev44_arm64.deb` (WP 5.3 test candidate)       | `123234b0aa7754db6c02ad4000d4adcf10cb9d3eac604be37d7b6718e1b09edf` |
+| `build/cp0-cross/Release/0lab` and Zero `/usr/bin/0lab` (rev44) | `e7a7074eaea6435abe213456e1f7145950891bdbc2a8321bb7d7be0ed9ac7519` |
+| `build/linux-x86-64/Debug/0lab` (rev44)                         | `453ab6c369e1876a85fcbf6d82674edcb4d009c28251e7981e445a511334b8b7` |
 | `dist/0lab_0.3.0_rev43_arm64.deb` (accepted WP 5.2 baseline)    | `b57a9ec28cbb0df715fad133bf6368b1decbb53682c076ef06f612a4edfd250c` |
 | `build/cp0-cross/Release/0lab` and Zero `/usr/bin/0lab` (rev43) | `d26340ddcedf0eff5945f0e64c317b33c3d30716eb5cfeb268e611a9068fcea0` |
 | `build/linux-x86-64/Debug/0lab` (rev43)                         | `45fe795e7a39c57b60fee4e16ffaa24fa82c58996ca21f77ac70ba09e926fb76` |
@@ -811,7 +814,9 @@ Each decision below gates the listed package(s). Imp must not assume unapproved 
 
 #### WP 5.3 — `TRACKS [T]` Overview, Nondestructive Track-Wide Transpose & Start-Pattern Indicators
 
-- **Status:** **Ready for execution** (authorized by owner after WP 5.2 acceptance).
+- **Status:** **Implemented, verified on desktop, packaged & deployed as `0lab` `0.3.0-rev44` — awaiting owner physical Zero acceptance** (commits `ec17b22`, `046553f`, `48418a5`).
+- **Staged WP 5.3 owner fixtures:** Generated via `python3 tests/generate-wp53-fixtures.py` at `.local/owner-tests/wp-5.3/` (workstation) and `/home/rev/owner-tests/wp-5.3/` (physical Zero, verified by `sha256sum -c SHA256SUMS`): `data/0lab/tracks/WP53.0tr` (8-track v12 project across 2 pages covering Mono/Poly AMY Juno, AMY DX-7, 6W6 odd-15 Drums, `synthv1` LV2, and External MIDI with Pattern/Chain/Song start cues, preset transposes, and a pitch-120 out-of-range test note in Bass A2), `WP53_COPY.0tr` (disposable copy for destructive reorder/delete/save checks), `LEGACY11.ztrack` (v11 backwards-compatibility test), `home/.0lab.conf`, `launch.sh`, `README.txt`, and `SHA256SUMS`.
+- **Automated verification (rev44):** Passed `check-track-timeline.sh`, `check-track-canvas.sh`, `check-track-fx.sh`, `check-polyphonic-engine.sh`, `check-input-router.sh`, `check-wp50-identity.sh`, `check-battery-monitor.sh`, `check-wp51-loading.sh`, `check-wp53-workflow.py` (both palettes), `check-wp52-workflow.py`, `check-track-workflow.py`, `check-external-midi.py`, `check-play-workflow.py --lv2-index 17`, `check-time-workflow.py`, `check-native-eng.py`, `check-wp410-panels.py`, and `validate_app_builder.cmake` on `dist/0lab_0.3.0_rev44_arm64.deb`.
 - **Dependencies & gates:** `WP 5.0`, `WP 5.2` (PASSED); `OD-5.6` approved with clarification.
 - **Scope & technical specification:**
   - **`TRACKS [T]` canonical screen (`drawTracks` in `docs/zeroacid-screen-layouts.html`):**
