@@ -62,6 +62,19 @@ struct GrooveMidiPacket {
 class PolyphonicSession {
 public:
     explicit PolyphonicSession(std::unique_ptr<instrument::Instrument>);
+    ~PolyphonicSession();
+    class RetiredResources {
+    public:
+        RetiredResources();
+        ~RetiredResources();
+        RetiredResources(RetiredResources&&) noexcept;
+        RetiredResources& operator=(RetiredResources&&) noexcept;
+    private:
+        friend class PolyphonicSession;
+        struct Impl;
+        std::unique_ptr<Impl> impl_;
+    };
+    void take_retired(RetiredResources& out);
     bool prepare();
     const instrument::Descriptor& descriptor(int track) const {
         return *instrument_descriptor(seq.project.tracks[track].engine);
@@ -80,6 +93,24 @@ public:
     std::string sample_status(int t) const { return t == sample_status_slot_ ? sample_status_ : std::string{}; }
     bool sample_pending() const { return sample_slot_ >= 0; }
     void cache_plugin_states(const TrackProject&);
+    struct SampleStage {
+        SampleStage();
+        ~SampleStage();
+        SampleStage(SampleStage&&) noexcept;
+        SampleStage& operator=(SampleStage&&) noexcept;
+        bool prepare(std::string& error);
+        enum class Poll { Pending, Ready, Failed };
+        Poll poll();
+    private:
+        friend class PolyphonicSession;
+        struct Impl;
+        std::unique_ptr<Impl> impl_;
+    };
+    static bool read_sample_wav(const std::filesystem::path&, std::vector<uint8_t>& bytes, std::string& error);
+    bool can_load_sample(int, std::string& error) const;
+    bool begin_sample_stage(int, const std::filesystem::path&, std::vector<uint8_t> bytes, SampleStage&, std::string& error);
+    void abort_sample_stage(int, const std::string& status);
+    bool commit_sample_stage(SampleStage&, RetiredResources& retired);
     bool plugin_sample(int, const std::filesystem::path&, std::string&);
     const instrument::Lv2Parameter* plugin_parameter(int, int) const;
     std::string plugin_error(int track) const;
@@ -218,7 +249,7 @@ public:
     void clear_cc(int track, int parameter);
     void cancel_learn(int track);
     void set_write(bool enabled);
-    void prepare_realtime();
+    void prepare_realtime(bool defer_retire = false);
     void resume_automation();
     bool writing() const { return write_automation_; }
     bool overridden(int track, int index) const;
@@ -328,12 +359,11 @@ private:
     bool write_automation_ = false;
     uint64_t live_cycle_ = 0;
     int sample_slot_ = -1;
-    PluginSlot sample_candidate_;
-    std::vector<uint8_t> sample_bytes_;
+    bool sample_external_ = false;
+    std::unique_ptr<SampleStage> sample_stage_;
+    std::unique_ptr<RetiredResources::Impl> retired_;
     std::string sample_status_;
     int sample_status_slot_ = -1;
-    std::chrono::steady_clock::time_point sample_deadline_;
-    std::chrono::steady_clock::time_point sample_poll_;
     int live_pattern_ = -1, learn_address_ = -1;
     bool learn_from_eng_ = false;
     uint32_t encoder_track_ = 1, learn_track_ = 0;

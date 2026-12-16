@@ -215,6 +215,7 @@ private:
     int plugin_index_ = 0, detail_offset_ = 0;
     Prompt prompt_ = Prompt::None;
     std::string name_, typed_, status_;
+    std::optional<model::PolyphonicSession::SampleStage> sample_stage_;
     std::vector<model::TrackNote> clipboard_;
     struct Held {
         int token = 0, pitch = 0, key_index = 0;

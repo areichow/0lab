@@ -238,6 +238,7 @@ void TrackViewModel::select(const LabProject& p, int slot) {
 }
 void TrackViewModel::install(LabProject& settings, TrackProject p, std::string name, bool clean) {
     release_all();
+    sample_stage_.reset();
     if (!app_.install_track_project(settings, std::move(p))) { status_ = "Cannot prepare track project"; return; }
     select(settings, settings.order[0]);
     page_ = Screen::Seq;
@@ -478,13 +479,46 @@ void TrackViewModel::name_key(int key) {
     }
     text_cursor_ = std::string::npos;
     if (prompt_ == Prompt::Sample) {
+        std::string error;
+        int target_slot = -1;
+        const TrackId target_owner = selected_;
         app_.with_polyphonic([&](auto& s) {
-            const int slot = lab_track_find(&s.seq.project, selected_);
+            const int slot = lab_track_find(&s.seq.project, target_owner);
             if (slot < 0) return;
-            std::string error;
-            if (!s.plugin_sample(slot, typed_, error)) status_ = std::move(error);
-            else { prompt_ = Prompt::None; status_ = "Sample load queued"; }
+            if (!s.can_load_sample(slot, error)) return;
+            target_slot = slot;
         });
+        if (target_slot < 0) {
+            if (!error.empty()) status_ = std::move(error);
+            return;
+        }
+        // Read and validate the WAV completely outside the audio render mutex.
+        std::vector<uint8_t> bytes;
+        if (!PolyphonicSession::read_sample_wav(typed_, bytes, error)) {
+            status_ = std::move(error);
+            return;
+        }
+        PolyphonicSession::SampleStage stage;
+        bool begun = false;
+        app_.with_polyphonic([&](auto& s) {
+            const int slot = lab_track_find(&s.seq.project, target_owner);
+            if (slot < 0) { error = "LV2 instrument unavailable"; return; }
+            target_slot = slot;
+            begun = s.begin_sample_stage(slot, typed_, std::move(bytes), stage, error);
+        });
+        if (!begun) {
+            status_ = std::move(error);
+            return;
+        }
+        // Prepare the staged LV2 sampler instance completely outside Pattern::mutex_.
+        if (!stage.prepare(error)) {
+            app_.with_polyphonic([&](auto& s) { s.abort_sample_stage(target_slot, {}); });
+            status_ = std::move(error);
+            return;
+        }
+        sample_stage_ = std::move(stage);
+        prompt_ = Prompt::None;
+        status_ = "Sample load queued";
         return;
     }
     if (prompt_ == Prompt::Open || prompt_ == Prompt::Save) {
@@ -1138,6 +1172,20 @@ void TrackViewModel::release_all() {
 }
 
 void TrackViewModel::refresh() {
+    if (sample_stage_) {
+        // Poll worker completion and save/verify WAV bytes completely outside Pattern::mutex_.
+        const auto state = sample_stage_->poll();
+        if (state != PolyphonicSession::SampleStage::Poll::Pending) {
+            auto finished = std::move(*sample_stage_);
+            sample_stage_.reset();
+            PolyphonicSession::RetiredResources retired;
+            app_.with_polyphonic([&](auto& s) {
+                s.commit_sample_stage(finished, retired);
+            });
+            // `retired` (outgoing Lv2Instance teardown + asset_dir cleanup) and `finished`
+            // destruct here outside Pattern::mutex_.
+        }
+    }
     app_.with_polyphonic([&](auto& s) {
         if (!s.tracks) return;
         if (take_serial_ != s.take_serial) {

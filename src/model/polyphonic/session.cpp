@@ -2,9 +2,11 @@
 #include "session.h"
 #include "../../instrument/amy_driver.h"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <cstdio>
+#include <thread>
 #include <utility>
 #include <sstream>
 #include <iomanip>
@@ -12,8 +14,84 @@
 
 namespace model {
 
+struct PolyphonicSession::SampleStage::Impl {
+    int slot = -1;
+    TrackId owner = 0;
+    std::string uri;
+    TrackPart candidate;
+    std::filesystem::path path;
+    std::vector<uint8_t> bytes;
+    PluginSlot staged;
+    instrument::Lv2State state;
+    std::chrono::steady_clock::time_point poll_at;
+    std::chrono::steady_clock::time_point deadline;
+    bool ready = false;
+};
+
+PolyphonicSession::SampleStage::SampleStage() = default;
+PolyphonicSession::SampleStage::~SampleStage() = default;
+PolyphonicSession::SampleStage::SampleStage(SampleStage&&) noexcept = default;
+PolyphonicSession::SampleStage& PolyphonicSession::SampleStage::operator=(SampleStage&&) noexcept = default;
+
+bool PolyphonicSession::SampleStage::prepare(std::string& error) {
+    error.clear();
+    if (!impl_) { error = "Sample stage unavailable"; return false; }
+    // Runs on the main thread completely outside Pattern::mutex_.
+    auto staged = PolyphonicSession::prepare_plugin(impl_->candidate);
+    if (!staged.instance) { error = std::move(staged.error); return false; }
+    if (!staged.instance->sample(impl_->path, error)) return false;
+    impl_->staged = std::move(staged);
+    impl_->poll_at = std::chrono::steady_clock::now();
+    impl_->deadline = impl_->poll_at + std::chrono::seconds(5);
+    return true;
+}
+
+PolyphonicSession::SampleStage::Poll PolyphonicSession::SampleStage::poll() {
+    if (!impl_ || !impl_->staged.instance) return Poll::Failed;
+    const auto now = std::chrono::steady_clock::now();
+    if (now < impl_->poll_at) return Poll::Pending;
+    impl_->poll_at = now + std::chrono::milliseconds(50);
+    auto& instance = *impl_->staged.instance;
+    float left[PHRASE_BLOCK], right[PHRASE_BLOCK];
+    instance.run(left, right, {});
+    instrument::Lv2State state;
+    std::string error;
+    const bool saved = instance.save(state, error);
+    if (saved && std::any_of(state.assets.begin(), state.assets.end(), [&](const auto& asset) {
+        return asset.bytes == impl_->bytes;
+    })) {
+        impl_->state = std::move(state);
+        impl_->ready = true;
+        return Poll::Ready;
+    }
+    if (!instance.failed() && now < impl_->deadline &&
+        (saved || error.find("pending") != std::string::npos)) {
+        return Poll::Pending;
+    }
+    return Poll::Failed;
+}
+
+struct PolyphonicSession::RetiredResources::Impl {
+    std::vector<PluginSlot> plugins;
+};
+
+PolyphonicSession::RetiredResources::RetiredResources() = default;
+PolyphonicSession::RetiredResources::~RetiredResources() = default;
+PolyphonicSession::RetiredResources::RetiredResources(RetiredResources&&) noexcept = default;
+PolyphonicSession::RetiredResources& PolyphonicSession::RetiredResources::operator=(RetiredResources&&) noexcept = default;
+
+void PolyphonicSession::take_retired(RetiredResources& out) {
+    if (!retired_) return;
+    out.impl_ = std::move(retired_);
+}
+
 PolyphonicSession::PolyphonicSession(std::unique_ptr<instrument::Instrument> instrument)
     : engine_(std::move(instrument)) {}
+
+PolyphonicSession::~PolyphonicSession() {
+    sample_stage_.reset();
+    retired_.reset();
+}
 
 bool PolyphonicSession::prepare() {
     if (!engine_->prepare(44100)) return false;
@@ -544,7 +622,7 @@ void PolyphonicSession::resume_automation() {
     parameter_status_ = "Stored automation resumed";
 }
 
-void PolyphonicSession::prepare_realtime() {
+void PolyphonicSession::prepare_realtime(bool defer_retire) {
     // Called under the host lock on UI/IO workers, never from render(). New
     // tracks/patterns must be ready before that lock publishes the edit.
     if (tracks) {
@@ -555,39 +633,17 @@ void PolyphonicSession::prepare_realtime() {
             ++take_serial;
             ++seq.revision;
         }
-        if (sample_pending() && !playing() && std::chrono::steady_clock::now() >= sample_poll_) {
-            sample_poll_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
-            const int slot = sample_slot_;
-            auto& instance = *sample_candidate_.instance;
-            float left[PHRASE_BLOCK], right[PHRASE_BLOCK];
-            instance.run(left, right, {});
-            instrument::Lv2State state;
-            std::string error;
-            const bool saved = instance.save(state, error);
-            if (saved && std::any_of(state.assets.begin(), state.assets.end(), [&](const auto& asset) {
-                return asset.bytes == sample_bytes_;
-            })) {
-                auto& stored = tracks->parts[slot].plugin_state;
-                std::swap(stored, state);
-                if (tracks->valid(seq.project)) {
-                    release_engine_auditions(slot);
-                    plugins_[slot] = std::move(sample_candidate_);
-                    parameters_[slot] = {};
-                    sample_status_ = "Sample ready";
-                    history.describe("Load LV2 sample");
-                    ++seq.revision;
-                } else {
-                    std::swap(stored, state);
-                    sample_status_ = "Project asset limit";
+        if (sample_pending() && !sample_external_ && !playing() && sample_stage_) {
+            const auto state = sample_stage_->poll();
+            if (state != SampleStage::Poll::Pending) {
+                auto stage = std::move(sample_stage_);
+                RetiredResources local_retired;
+                commit_sample_stage(*stage, local_retired);
+                if (defer_retire && local_retired.impl_) {
+                    if (!retired_) retired_ = std::make_unique<RetiredResources::Impl>();
+                    for (auto& p : local_retired.impl_->plugins) retired_->plugins.push_back(std::move(p));
                 }
-            } else if (!instance.failed() && std::chrono::steady_clock::now() < sample_deadline_ &&
-                       (saved || error.find("pending") != std::string::npos)) {
-                history.collect(*this);
-                return;
-            } else sample_status_ = "Sample load failed";
-            sample_candidate_ = {};
-            sample_bytes_.clear();
-            sample_slot_ = -1;
+            }
         }
         history.collect(*this);
         return;
@@ -920,7 +976,29 @@ bool PolyphonicSession::reset_plugin_state(int t, std::string& error) {
     return true;
 }
 
-bool PolyphonicSession::plugin_sample(int t, const std::filesystem::path& path, std::string& error) {
+bool PolyphonicSession::read_sample_wav(const std::filesystem::path& path, std::vector<uint8_t>& bytes, std::string& error) {
+    error.clear();
+    bytes.clear();
+    std::error_code ec;
+    const auto regular = std::filesystem::is_regular_file(path, ec);
+    const auto size = ec || !regular ? 0 : std::filesystem::file_size(path, ec);
+    if (ec || size < 44 || size > instrument::lv2_asset_max) {
+        error = "Use a readable WAV up to 8 MiB";
+        return false;
+    }
+    bytes.resize(size);
+    std::ifstream file(path, std::ios::binary);
+    if (!file.read(reinterpret_cast<char*>(bytes.data()), bytes.size()) ||
+        std::memcmp(bytes.data(), "RIFF", 4) || std::memcmp(bytes.data() + 8, "WAVE", 4)) {
+        bytes.clear();
+        error = "Invalid WAV file";
+        return false;
+    }
+    return true;
+}
+
+bool PolyphonicSession::can_load_sample(int t, std::string& error) const {
+    error.clear();
     if (t < 0 || t >= LAB_TRACKS || !is_plugin(t) || !plugins_[t].instance || plugins_[t].instance->failed()) {
         error = "LV2 instrument unavailable";
         return false;
@@ -929,32 +1007,90 @@ bool PolyphonicSession::plugin_sample(int t, const std::filesystem::path& path, 
         error = "Stop and finish pending work before loading a sample";
         return false;
     }
-    std::error_code ec;
-    const auto size = std::filesystem::file_size(path, ec);
-    if (ec || size < 44 || size > instrument::lv2_asset_max) {
+    return true;
+}
+
+bool PolyphonicSession::begin_sample_stage(int t, const std::filesystem::path& path,
+                                           std::vector<uint8_t> bytes, SampleStage& stage, std::string& error) {
+    if (!can_load_sample(t, error)) return false;
+    if (bytes.size() < 44 || bytes.size() > instrument::lv2_asset_max) {
         error = "Use a readable WAV up to 8 MiB";
         return false;
     }
-    std::vector<uint8_t> bytes(size);
-    std::ifstream file(path, std::ios::binary);
-    if (!file.read(reinterpret_cast<char*>(bytes.data()), bytes.size()) ||
-        std::memcmp(bytes.data(), "RIFF", 4) || std::memcmp(bytes.data() + 8, "WAVE", 4)) {
-        error = "Invalid WAV file";
+    auto impl = std::make_unique<SampleStage::Impl>();
+    impl->slot = t;
+    impl->owner = tracks->parts[t].owner;
+    impl->uri = tracks->parts[t].engine.plugin_uri;
+    impl->candidate = tracks->parts[t];
+    impl->path = path;
+    impl->bytes = std::move(bytes);
+    stage.impl_ = std::move(impl);
+    history.save_state(*this);
+    sample_slot_ = sample_status_slot_ = t;
+    sample_external_ = true;
+    sample_status_.clear();
+    return true;
+}
+
+void PolyphonicSession::abort_sample_stage(int t, const std::string& status) {
+    if (sample_slot_ != t) return;
+    sample_slot_ = -1;
+    sample_external_ = false;
+    sample_stage_.reset();
+    sample_status_slot_ = t;
+    sample_status_ = status;
+}
+
+bool PolyphonicSession::commit_sample_stage(SampleStage& stage, RetiredResources& retired) {
+    if (!stage.impl_) {
+        sample_slot_ = -1;
+        sample_external_ = false;
         return false;
     }
-    auto candidate = tracks->parts[t];
-    if (!capture_plugin_state(t, candidate.plugin_state, error)) return false;
-    // The candidate owns all worker and path state until a portable asset is captured.
-    auto staged = prepare_plugin(candidate);
-    if (!staged.instance) { error = std::move(staged.error); return false; }
-    if (!staged.instance->sample(path, error)) return false;
-    history.save_state(*this);
-    sample_candidate_ = std::move(staged);
-    sample_bytes_ = std::move(bytes);
-    sample_slot_ = sample_status_slot_ = t;
-    sample_status_.clear();
-    sample_poll_ = std::chrono::steady_clock::now();
-    sample_deadline_ = sample_poll_ + std::chrono::seconds(5);
+    const auto& s = *stage.impl_;
+    const int slot = s.slot;
+    const bool same_target = tracks && sample_slot_ == slot && slot >= 0 && slot < LAB_TRACKS && !playing() &&
+        tracks->parts[slot].owner == s.owner && tracks->parts[slot].engine.plugin_uri == s.uri;
+    bool ok = false;
+    if (s.ready && same_target) {
+        auto& stored = tracks->parts[slot].plugin_state;
+        std::swap(stored, stage.impl_->state);
+        if (tracks->valid(seq.project)) {
+            release_engine_auditions(slot);
+            if (!retired.impl_) retired.impl_ = std::make_unique<RetiredResources::Impl>();
+            if (plugins_[slot].instance) retired.impl_->plugins.push_back(std::move(plugins_[slot]));
+            plugins_[slot] = std::move(stage.impl_->staged);
+            parameters_[slot] = {};
+            sample_status_ = "Sample ready";
+            history.describe("Load LV2 sample");
+            ++seq.revision;
+            ok = true;
+        } else {
+            std::swap(stored, stage.impl_->state);
+            sample_status_ = "Project asset limit";
+        }
+    } else if (sample_slot_ == slot) {
+        sample_status_ = "Sample load failed";
+    }
+    if (sample_slot_ == slot) {
+        sample_slot_ = -1;
+        sample_external_ = false;
+    }
+    return ok;
+}
+
+bool PolyphonicSession::plugin_sample(int t, const std::filesystem::path& path, std::string& error) {
+    if (!can_load_sample(t, error)) return false;
+    std::vector<uint8_t> bytes;
+    if (!read_sample_wav(path, bytes, error)) return false;
+    auto stage = std::make_unique<SampleStage>();
+    if (!begin_sample_stage(t, path, std::move(bytes), *stage, error)) return false;
+    if (!stage->prepare(error)) {
+        abort_sample_stage(t, {});
+        return false;
+    }
+    sample_external_ = false;
+    sample_stage_ = std::move(stage);
     return true;
 }
 
@@ -1345,11 +1481,12 @@ bool PolyphonicSession::set_control(int t, int index, float value, bool engine_g
 
 bool PolyphonicSession::install(const LabProject& settings) {
     if (!install_settings(settings)) return false;
+    sample_stage_.reset();
+    sample_slot_ = -1;
+    sample_external_ = false;
+    retired_.reset();
     for (auto& plugin : plugins_) plugin = {};
     for (auto& rack : fx_racks_) rack = {};
-    sample_slot_ = -1;
-    sample_candidate_ = {};
-    sample_bytes_.clear();
     sample_status_.clear();
     history.reset(*this, true);
     return true;
@@ -1409,11 +1546,12 @@ std::unique_ptr<PolyphonicSession::PreparedTracks> PolyphonicSession::prepare_tr
 
 bool PolyphonicSession::install_tracks(const LabProject& settings, PreparedTracks& prepared) {
     if (!prepared.project || !install_settings(settings)) return false;
+    sample_stage_.reset();
+    sample_slot_ = -1;
+    sample_external_ = false;
+    retired_.reset();
     tracks = std::move(prepared.project);
     learn_track_ = 0;
-    sample_slot_ = -1;
-    sample_candidate_ = {};
-    sample_bytes_.clear();
     sample_status_.clear();
     for (int t = 0; t < LAB_TRACKS; ++t) {
         if (!prepared.retained_plugins[t]) std::swap(plugins_[t], prepared.plugins[t]);

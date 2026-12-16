@@ -44,8 +44,16 @@ public:
     bool is_playing();
     template <typename Action>
     void with_polyphonic(Action action) {
-        std::lock_guard lock(mutex_);
-        if (poly_) { poly_->prepare_realtime(); action(*poly_); poly_->prepare_realtime(); }
+        PolyphonicSession::RetiredResources retired;
+        {
+            std::lock_guard lock(mutex_);
+            if (poly_) {
+                poly_->prepare_realtime(true);
+                action(*poly_);
+                poly_->prepare_realtime(true);
+                poly_->take_retired(retired);
+            }
+        }
     }
     template <typename Action>
     void inspect_polyphonic(Action action) {
