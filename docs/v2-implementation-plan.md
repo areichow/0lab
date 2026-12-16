@@ -245,7 +245,7 @@ Execute and commit each phase sequentially per [AGENTS.md](../AGENTS.md):
 
 ### Current implementation and acceptance status
 
-**Current owner-tested baseline:** rev40 (`22a0d26`), 2026-12-15. **Current candidate build:** rev41 (`8be8bae`, WP 5.0 `0lab` `0.3.0-rev41`, deployed to Zero pending owner hardware acceptance). **Phase 4 status:** COMPLETED — AR4-A, AR4-B and AR4-C passed; owner final Phase 4 sign-off recorded (physical Grove verification remains deferred, non-blocking). **Phase 5 status:** IN PROGRESS — `OD-5.1`, `OD-5.4`, `OD-5.5`, `OD-5.6` and `OD-5.7` approved; `OD-5.3` retired `WP 5.9` (deferred to post-Phase-5); `OD-5.2` remains pending at `WP 5.12`; `WP 5.0` implementation/packaging/deployment complete (`rev41`), awaiting owner hardware acceptance.
+**Current owner-tested baseline:** rev41 (`8be8bae`, `0lab` `0.3.0-rev41`, WP 5.0 owner hardware acceptance PASS), 2026-12-15. **Phase 4 status:** COMPLETED — AR4-A, AR4-B and AR4-C passed; owner final Phase 4 sign-off recorded (physical Grove verification remains deferred, non-blocking). **Phase 5 status:** IN PROGRESS — `OD-5.1`, `OD-5.4`, `OD-5.5`, `OD-5.6` and `OD-5.7` approved; `OD-5.3` retired `WP 5.9` (deferred to post-Phase-5); `OD-5.2` remains pending at `WP 5.12`; `WP 5.0` ACCEPTED (`rev41`); ready for `WP 5.1`.
 
 This table is the authoritative record of current implementation and acceptance status. The package procedures support regression checks. Current retest obligations are listed in the table. Do not reopen accepted owner checks without new evidence or an affected contract. Owner acceptance, independent review and automated physical profiling are separate gates.
 
@@ -254,8 +254,8 @@ This table is the authoritative record of current implementation and acceptance 
 | WP                | Scope                                                                       | Implementation                               | Owner acceptance                        | Outstanding work                                                                                  |
 | ----------------- | --------------------------------------------------------------------------- | -------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | 4.1–4.10, AR4-A–C | Phase 4 (Sound, Signal Path, Performance & Native ENG)                      | Complete — rev40 (`22a0d26`), AR4-A/B/C PASS | ACCEPTED — Phase 4 final owner sign-off | Physical Grove Unit 8Encoder check deferred (non-blocking); non-blocking carryovers tracked below |
-| 5.0               | `0lab` application identity, logo, startup/loading screen & user migration  | Complete — rev41 (`8be8bae`)                 | Pending owner hardware acceptance       | Owner physical Zero acceptance using `/home/rev/owner-tests/wp-5.0/` (APPLaunch `0lab` icon/entry, boot splash, audio startup, `SEQ [Q]`, one-way migration & `.0tr`/`.ztrack` fixtures) |
-| 5.1               | Cold LV2 project loading, off-lock sample staging & loading feedback        | Planned                                      | Pending                                 | Depends on WP 5.0; closes Phase 4 stopped-monitor sample-load carryover                           |
+| 5.0               | `0lab` application identity, logo, startup/loading screen & user migration  | Complete — rev41 (`8be8bae`)                 | ACCEPTED — rev41 (`8be8bae`), 2026-12-15 | None — owner hardware acceptance passed all WP 5.0 tests                                          |
+| 5.1               | Cold LV2 project loading, off-lock sample staging & loading feedback        | Ready for execution                          | Pending                                 | Gate cleared by WP 5.0 acceptance; closes Phase 4 stopped-monitor sample-load carryover           |
 | 5.2               | Shared top chrome battery status (15% warn), `SETUP [U]` & test-driver sync | Planned                                      | Pending                                 | Depends on WP 5.0; `OD-5.7` approved (non-modal low-battery warning); reconciles stale Phase 4 Python drivers |
 | 5.3               | `TRACKS [T]` overview, nondestructive track transpose & start-pattern cues  | Planned                                      | Pending                                 | Depends on WP 5.0 and WP 5.2; `OD-5.6` approved with clarification                                |
 | 5.4               | `MIXER [I]` 8-channel console & live metering                               | Planned                                      | Pending                                 | Depends on WP 5.0 and WP 5.2                                                                      |
@@ -717,7 +717,7 @@ Each decision below gates the listed package(s). Imp must not assume unapproved 
 
 #### WP 5.0 — `0lab` Application Identity, Logo, Startup/Loading Screen & Migration
 
-- **Status:** **Implemented, packaged (`rev41`, `8be8bae`) and deployed to physical Zero; pending owner hardware acceptance** (`OD-5.1` approved with modifications).
+- **Status:** **COMPLETE & ACCEPTED — rev41 (`8be8bae`) passed all owner hardware tests on Zero (2026-12-15)** (`OD-5.1` closed).
 - **Dependencies & gates:** Accepted Phase 4 rev40 (`22a0d26`) baseline; `OD-5.1` approved. Must land before any other Phase 5 feature WP.
 - **Scope & technical specification:**
   - Follow `.agents/skills/cardputerzero-template-customization/references/identity-map.md` and `docs/THEMING.md`.
@@ -746,7 +746,8 @@ Each decision below gates the listed package(s). Imp must not assume unapproved 
 
 #### WP 5.1 — Cold LV2 Project Loading, Off-Lock Sample Staging & Loading Feedback
 
-- **Dependencies & gates:** `WP 5.0`.
+- **Status:** **Ready for execution** (WP 5.0 accepted).
+- **Dependencies & gates:** `WP 5.0` (PASSED).
 - **Scope & technical specification:**
   - **Measurement first:** Instrument and record phase-by-phase cold vs warm timing on desktop and physical Zero (`322`-plugin catalog) separating: (a) `lilv_world_load_all()` / bundle scanning, (b) bundle-URI lookup & `--lv2-probe`, (c) instance instantiation & `64/96 MiB` `SequenceReservation` setup, and (d) LV2 state + WAV sample restore.
   - **Cold discovery optimization (`src/instrument/lv2_host.*`):** Eliminate the ~24–30 s first-open penalty without sacrificing catalog completeness, subprocess probe isolation, or state recovery. Cache the bundle-to-plugin-URI index on disk under `$XDG_CACHE_HOME/0lab/lv2-catalog-v1.dat` (keyed by `LV2_PATH` + bundle directory mtimes/entry signatures) and/or load only the bundles needed for URIs referenced by the opening `.0tr` (or legacy `.ztrack`) project on cold project open, deferring full-catalog inspection to background/on-demand browser entry while keeping `lv2_plugin(uri)` deterministic and exact. Invalidate cache automatically when any bundle mtime/path changes.
