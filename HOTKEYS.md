@@ -34,6 +34,8 @@ All legacy MiniAcid, v5 Groovebox, and pre-v2 Track workspace shortcut tables ha
    - In ENG, Tab switches between cards and the category strip. Enter on the strip opens its chooser. A opens the focused control in AUTO. AUTO 4 PRM or Enter on the selector opens the parameter chooser.
    - Tap `V` (`Beat`) → `VV` (`Bar`) → `VVV` (`Pattern`), then use plain `F/Z/X/C` to adjust the selection box (`Esc` clears scope).
    - `Ctrl+S` Save, `Ctrl+O` Files, `Ctrl+N` New Project, `Ctrl+Q` Quit, `Ctrl+R` Master WAV Record, `Ctrl+C / Ctrl+X / Ctrl+V` Clipboard, `Ctrl+Z / Ctrl+Y` Undo/Redo (including live macro moves, snapshots, and mutes).
+   - In FILES, Tab switches between tabs and the list. Z/C switches tabs. F/X selects a file. Enter opens the file or toggles WAV audition. D renames projects or recordings, and Backspace asks before deleting.
+   - FILES softkeys are 4 LOD, 5 SAV, 6 TMP, 7 WAV, and 8 DEV. LOD opens the selected project from the list or accepts a project name from the tabs. SAV opens Save As with the current name. Esc stops audition immediately. Space, project loading, leaving FILES, and Ctrl+Esc also stop it.
 6. **Purple `Shift` = Music only (`[🎹 KEYB]`); Mint `Alt` = Live Console + Snapshots (`[🎛 PERF]`).**
    - **`Shift [🎹 KEYB]`** (hardware-latched by `tca8418c` driver on `code=42`; `Esc` clears until next `42 UP`): `A..K` lower oct / Drum Pads `1–8`, `Q..I` upper oct / Drum Pads `9–16`, `Z/C` step cursor, `X` toggle Accent, `V/B` Octave `-/+`, `N` Chord-Stack, `M` Tie `+1`, `↵ OK` Audition Step.
    - **`Alt [🎛 PERF]`** (software-latched on `code=56`: hold `≥350 ms` momentary, tap `<300 ms` one-shot, double-tap `<350 ms` lock; tap `Alt` or `Esc` to unlock):
