@@ -2,6 +2,7 @@
 #pragma once
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -94,8 +95,22 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
+using Lv2ProgressCallback = std::function<void(const std::string& status, float progress)>;
+
+class ScopedLv2Progress {
+public:
+    explicit ScopedLv2Progress(Lv2ProgressCallback callback);
+    ~ScopedLv2Progress();
+    ScopedLv2Progress(const ScopedLv2Progress&) = delete;
+    ScopedLv2Progress& operator=(const ScopedLv2Progress&) = delete;
+private:
+    Lv2ProgressCallback previous_;
+};
+
 void enable_lv2_probe();
 int run_lv2_helper(int argc, char** argv);
+bool lv2_catalog_ready();
+std::filesystem::path lv2_cache_path();
 const std::vector<Lv2Plugin>& lv2_catalog();
 const std::vector<Lv2Plugin>& lv2_instruments();
 const std::vector<Lv2Plugin>& lv2_effects();
