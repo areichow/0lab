@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "wav_audition.h"
+
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -25,6 +27,7 @@ public:
     void set_playing(bool playing);
     PlaybackState state() const;
     void suspend();
+    WavAudition& audition() { return audition_; }
     void set_external_sink(std::string sink);
     bool reconfigure_external_sink(std::string sink, std::string& error);
     bool external_connected() const;
@@ -44,6 +47,7 @@ private:
     unsigned route_applied_version_ = 0;
     bool requested_ = false;
     bool quitting_ = false;
+    WavAudition audition_;
     std::thread worker_;
 };
 

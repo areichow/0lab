@@ -27,6 +27,7 @@ public:
     void paste_text(std::string_view = {});
     bool naming() const { return prompt_ != Prompt::None; }
     void name_key(int);
+    void set_file_templates(std::filesystem::path folder) { template_folder_ = std::move(folder); }
     void action(std::string_view, bool shift = false);
     app::InputContext input_context();
     void input(app::InputCommand);
@@ -43,8 +44,8 @@ public:
     void refresh();
 private:
     enum class Browser { None, Add, Assign, NativeEngine, NativeVoice, Fx, Macro };
-    enum class Prompt { None, Open, Save, Pattern, Duplicate, RenamePattern, RenameTrack, RenameSection, Synth, Drum, Midi, Sample };
-    void install(LabProject&, model::TrackProject, std::string name, bool clean,
+    enum class Prompt { None, Open, Save, RenameFile, Pattern, Duplicate, RenamePattern, RenameTrack, RenameSection, Synth, Drum, Midi, Sample };
+    bool install(LabProject&, model::TrackProject, std::string name, bool clean,
                  ProgressPresenter startup_progress = {});
     void example(bool dense, bool blank = false, bool mc101 = false, bool sparse_long = false,
                  ProgressPresenter startup_progress = {});
@@ -57,8 +58,46 @@ private:
     void confirm_pattern(model::TrackId, const model::TrackPattern&, model::PatternAction, int value = 0);
     void delete_seq(bool options = false);
     void dialog_view(TrackView&) const;
-    void save(const std::string&, bool);
+    struct FileStamp {
+        uintmax_t device, inode, bytes;
+        std::filesystem::file_time_type modified;
+        bool operator==(const FileStamp& other) const {
+            return device == other.device && inode == other.inode &&
+                   bytes == other.bytes && modified == other.modified;
+        }
+    };
+    static std::optional<FileStamp> file_stamp(const std::filesystem::path&);
+    struct FileEntry {
+        std::filesystem::path path;
+        std::optional<FileStamp> stamp;
+    };
+    enum class FileTab { Projects, Templates, Wav, Setup };
+    void save(const std::string&, std::optional<FileStamp>);
+    void request_save(const std::string&, bool confirm_existing);
+    void save_prompt();
     void open_file(const std::string&);
+    void open_entry(FileEntry, bool from_template);
+    void refresh_files();
+    void inspect_file();
+    void select_file_tab(FileTab);
+    void files_softkey(int);
+    bool files_input(app::InputCommand);
+    void files_view(TrackView&);
+    void audition_file();
+    void rename_file();
+    void delete_file();
+    bool file_unchanged(const FileEntry&);
+    const FileEntry* selected_file() const;
+    std::filesystem::path template_folder_, active_file_;
+    std::optional<FileStamp> active_file_stamp_;
+    std::vector<FileEntry> files_;
+    FileEntry rename_target_;
+    FileTab file_tab_ = FileTab::Projects;
+    int file_row_ = 0, file_scroll_ = 0;
+    bool file_tabs_focus_ = true, audition_failed_ = false, files_recording_busy_ = false;
+    std::array<std::string, 3> file_detail_;
+    std::string file_notice_;
+
     void select(const LabProject&, int slot);
     BaseViewModel& app_;
     std::filesystem::path folder_;

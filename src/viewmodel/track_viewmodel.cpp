@@ -286,7 +286,7 @@ void TrackViewModel::ensure_lv2_catalog() {
     });
 }
 
-void TrackViewModel::install(LabProject& settings, TrackProject p, std::string name, bool clean,
+bool TrackViewModel::install(LabProject& settings, TrackProject p, std::string name, bool clean,
                              ProgressPresenter startup_progress) {
     bool installed = false;
     auto before_commit = [this] {
@@ -304,7 +304,7 @@ void TrackViewModel::install(LabProject& settings, TrackProject p, std::string n
             installed = app_.install_track_project(settings, std::move(p), present, nullptr, before_commit);
         });
     }
-    if (!installed) { status_ = "Cannot prepare track project"; return; }
+    if (!installed) { status_ = "Cannot prepare track project"; return false; }
     select(settings, settings.order[0]);
     page_ = Screen::Seq;
     previous_screen_ = Screen::Tracks;
@@ -330,6 +330,8 @@ void TrackViewModel::install(LabProject& settings, TrackProject p, std::string n
     routing_pads_ = false;
     fx_parameter_focus_ = false;
     fx_notice_.clear();
+    active_file_.clear();
+    active_file_stamp_.reset();
     name_ = std::move(name);
     app_.with_polyphonic([&](auto& s) {
         s.history.reset(s, clean);
@@ -337,6 +339,7 @@ void TrackViewModel::install(LabProject& settings, TrackProject p, std::string n
     });
     status_ = name_.empty() ? "Track project ready" : "Opened " + name_;
     std::fprintf(stderr, "Tracks %s\n", status_.c_str());
+    return true;
 }
 void TrackViewModel::example(bool dense, bool blank, bool mc101, bool sparse_long,
                              ProgressPresenter startup_progress) {
@@ -474,7 +477,7 @@ void TrackViewModel::browser_action(std::string_view key, bool discard) {
     });
 }
 
-void TrackViewModel::save(const std::string& name, bool replace) {
+void TrackViewModel::save(const std::string& name, std::optional<FileStamp> replace) {
     LabProject settings{};
     TrackProject project;
     uint64_t revision = 0;
@@ -500,35 +503,27 @@ void TrackViewModel::save(const std::string& name, bool replace) {
             return;
         }
     }
-    if (!project.valid(settings)) { status_ = "Plugin state exceeds project limits"; return; }
+    if (!project.valid(settings)) { status_ = file_notice_ = "Plugin state exceeds project limits"; return; }
     std::error_code error;
     std::filesystem::create_directories(folder_, error);
-    if (error || !lab_file_name(name.c_str())) { status_ = "Invalid save name or folder"; return; }
-    if (auto problem = track_file_save(folder_ / (name + model::kProjectExtension), settings, project, replace)) {
-        status_ = problem;
+    if (error || !lab_file_name(name.c_str())) { status_ = file_notice_ = "Invalid save name or folder"; return; }
+    const auto path = folder_ / (name + model::kProjectExtension);
+    if (replace && !file_unchanged({path, replace})) return;
+    if (auto problem = track_file_save(path, settings, project, bool(replace))) {
+        status_ = file_notice_ = problem;
         return;
     }
+    active_file_ = path;
+    active_file_stamp_ = file_stamp(path);
     name_ = name;
     app_.with_polyphonic([&](auto& s) {
         if (s.history.token() == revision) s.cache_plugin_states(project);
         s.history.mark_saved(revision);
     });
     prompt_ = Prompt::None;
-    status_ = "Saved " + name;
+    status_ = file_notice_ = "Saved " + name;
+    if (page_ == Screen::Files && file_tab_ == FileTab::Projects) refresh_files();
     std::fprintf(stderr, "Tracks %s\n", status_.c_str());
-}
-void TrackViewModel::open_file(const std::string& name) {
-    if (!lab_file_name(name.c_str())) { status_ = "Invalid project name"; return; }
-    LabProject settings{};
-    TrackProject project;
-    auto path = folder_ / (name + model::kProjectExtension);
-    std::error_code ec;
-    if (!std::filesystem::exists(path, ec)) {
-        const auto legacy = folder_ / (name + model::kLegacyProjectExtension);
-        if (std::filesystem::exists(legacy, ec)) path = legacy;
-    }
-    if (const char* error = track_file_load(path, settings, project)) status_ = error;
-    else { prompt_ = Prompt::None; install(settings, std::move(project), name, true); }
 }
 void TrackViewModel::name_key(int key) {
     if (key == '\t' && (prompt_ == Prompt::Synth || prompt_ == Prompt::Drum || prompt_ == Prompt::Midi)) {
@@ -547,7 +542,8 @@ void TrackViewModel::name_key(int key) {
             if (key >= 32 && key < 127 && typed_.size() < 4095) typed_.insert(text_cursor_++, 1, char(key));
             return;
         }
-        if (key > 0 && key < 128 && typed_.size() < 12 &&
+        const bool file_prompt = prompt_ == Prompt::Open || prompt_ == Prompt::Save || prompt_ == Prompt::RenameFile;
+        if (key > 0 && key < 128 && typed_.size() < (file_prompt ? 20u : 12u) &&
             (std::isalnum(key) || key == ' ' || key == '_' || key == '-'))
             typed_.insert(text_cursor_++, 1, static_cast<char>(key));
         return;
@@ -596,9 +592,9 @@ void TrackViewModel::name_key(int key) {
         status_ = "Sample load queued";
         return;
     }
+    if (prompt_ == Prompt::RenameFile) { rename_file(); return; }
     if (prompt_ == Prompt::Open || prompt_ == Prompt::Save) {
-        for (auto& c : typed_) c = std::toupper(static_cast<unsigned char>(c));
-        if (prompt_ == Prompt::Save) save(typed_, typed_ == name_);
+        if (prompt_ == Prompt::Save) request_save(typed_, page_ == Screen::Files);
         else open_file(typed_);
         return;
     }
@@ -667,21 +663,21 @@ void TrackViewModel::action(std::string_view key, bool shift) {
     if (browsing()) { browser_action(key, false); return; }
     if (key == "help") { help_ = !help_; return; }
     if (help_) return;
-    if (key == "files") { page_ = Screen::Files; return; }
-    if (key == "automation") { page_ = Screen::Auto; return; }
-    if (key == "sequencer") { page_ = Screen::Seq; return; }
+    if (key == "files") { show(Screen::Files); return; }
+    if (key == "automation") { show(Screen::Auto); return; }
+    if (key == "sequencer") { show(Screen::Seq); return; }
     if (key == "controls") { show(Screen::RouteFx); return; }
-    if (key == "mixer") { page_ = Screen::Mixer; field_ = 0; return; }
-    if (key == "patterns") { page_ = Screen::Pat; return; }
-    if (key == "song") { page_ = Screen::Song; return; }
+    if (key == "mixer") { show(Screen::Mixer); return; }
+    if (key == "patterns") { show(Screen::Pat); return; }
+    if (key == "song") { show(Screen::Song); return; }
     if (key == "save") {
-        if (name_.empty()) { prompt_ = Prompt::Save; typed_.clear(); } else save(name_, true);
+        if (name_.empty()) save_prompt(); else request_save(name_, false);
         return;
     }
     if (key == "play") { app_.toggle_playback(); return; }
     if (page_ == Screen::Files) {
-        if (key == "3") { discard_or("Open project", [this] { typed_.clear(); prompt_ = Prompt::Open; }); return; }
-        if (key == "2") { typed_.clear(); prompt_ = Prompt::Save; return; }
+        if (key == "3") { files_softkey(4); return; }
+        if (key == "2") { save_prompt(); return; }
         if (key == "v") { discard_or("Open mixed example", [this] { mixed_example(); }); return; }
         if (key == "g" || key == "t" || key == "d" || key == "n" || key == "i" || key == "l") {
             discard_or("Replace project", [this, key = key.front()] { example(key == 'd', key == 'n', key == 'i', key == 'l'); });
@@ -1266,6 +1262,13 @@ void TrackViewModel::release_all() {
 }
 
 void TrackViewModel::refresh() {
+    if (page_ == Screen::Files) {
+        if (file_tab_ == FileTab::Wav && files_recording_busy_ != app_.recording_busy()) refresh_files();
+        if (!audition_failed_ && app_.wav_audition().failed()) {
+            audition_failed_ = true;
+            file_notice_ = "Could not audition WAV";
+        }
+    }
     if (sample_stage_) {
         // Poll worker completion and save/verify WAV bytes completely outside Pattern::mutex_.
         const auto state = sample_stage_->poll();
@@ -1408,6 +1411,8 @@ TrackView TrackViewModel::snapshot() {
         return v;
     }
     v.recording_master = app_.recording_master();
+    if (!help_ && (page_ == Screen::Files || (page_ == Screen::TimeDrawer && time_underlay_ == Screen::Files)))
+        files_view(v);
     v.input_overlay = browsing() || help_ || fx_destination_ >= 0 || plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_;
     v.time_drawer = page_ == Screen::TimeDrawer;
     v.screen = v.time_drawer ? time_underlay_ : page_;
@@ -1527,12 +1532,17 @@ TrackView TrackViewModel::snapshot() {
         if (naming()) {
             v.modal.kind = ModalKind::Text;
             v.modal.title = prompt_ == Prompt::Sample ? "Sample file path" :
-                prompt_ == Prompt::RenameSection ? "Rename section" : "Enter name";
+                prompt_ == Prompt::RenameSection ? "Rename section" :
+                prompt_ == Prompt::RenameFile ? "Rename " + rename_target_.path.filename().string() :
+                prompt_ == Prompt::Open ? "Open project by name" :
+                prompt_ == Prompt::Save ? "Save project as .0tr" : "Enter name";
             const auto caret = std::min(text_cursor_, typed_.size());
             v.modal.target = typed_;
             v.modal.target.insert(caret, 1, '_');
             v.modal.target = v.modal.target.substr(caret > 38 ? caret - 38 : 0, 40);
             if (prompt_ == Prompt::Sample) v.modal.hint = status_;
+            if (prompt_ == Prompt::Open || prompt_ == Prompt::Save || prompt_ == Prompt::RenameFile)
+                v.modal.hint = file_notice_;
             if (prompt_ == Prompt::Synth || prompt_ == Prompt::Drum || prompt_ == Prompt::Midi)
                 v.modal.hint = new_quantized_ ? "TAB: Q16" : "TAB: FREE";
         }
@@ -1600,8 +1610,6 @@ TrackView TrackViewModel::snapshot() {
                 setup_view(v);
                 break;
             case Screen::Files:
-                v.rows[2] = name_.empty() ? "Untitled track project" : name_;
-                v.rows[3] = "4 Load   5 Save   6 New   7 WAV";
                 break;
             case Screen::RouteFx: {
                 if (fx_page_ == 0) { fx_view(v, s, slot); break; }

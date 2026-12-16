@@ -262,6 +262,15 @@ struct SongView {
     std::string notice;
 };
 
+struct FilesView {
+    static constexpr int kVisibleRows = 5;
+    std::array<std::string, kVisibleRows> entries;
+    std::array<std::string, 3> details;
+    std::string audio, midi, encoder, notice;
+    int tab = 0, focus = 0, first = 0, total = 0;
+    bool visible = false, tabs_focused = true, audition = false;
+};
+
 struct TrackView {
     SequencerView seq;
     PatternBankView bank;
@@ -272,6 +281,7 @@ struct TrackView {
     FxRackView fx;
     RoutingView routing;
     SetupView setup;
+    FilesView files;
     TracksView tracks;
     MixerView mixer;
     SongView song_matrix;

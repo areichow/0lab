@@ -106,9 +106,10 @@ std::optional<platform::KeyboardEvent> system_alias(std::string text) {
 class TrackController {
 public:
     TrackController(viewmodel::BaseViewModel& model, screen::EditorScreen& editor,
-                    lv_display_t* display, const ApplicationConfig& config)
+                    lv_display_t* display, const ApplicationConfig& config, const AssetManager& assets)
         : model_(model), editor_(editor), display_(display), tracks_(model), toast_(lv_layer_top()),
           router_([this](InputCommand command) { dispatch(command); }) {
+        tracks_.set_file_templates(assets.resolve("projects/templates"));
         toast_.build();
         constexpr const char* names[] = {"global.system_mute", "global.system_volume_down",
             "global.system_volume_up", "global.system_brightness_down", "global.system_brightness_up"};
@@ -377,7 +378,7 @@ int Application::run(bool reference_size) {
             return save_application_config(config_path, next, err);
         });
 
-    TrackController controller(view_model, editor, display, config);
+    TrackController controller(view_model, editor, display, config, assets);
     if (!controller.start(update_splash)) {
         LOG_ERROR("failed to initialize the v2 track workspace");
         view_model.shutdown_audio();

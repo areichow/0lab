@@ -15,10 +15,12 @@ app::InputContext TrackViewModel::input_context() {
             page_ == Screen::Play,
             seq_view_mode() == SeqViewMode::Drum, page_ == Screen::TimeDrawer,
             page_ == Screen::Seq && ribbon_selection_ < 0, dialog_.action == PatternAction::Clear,
-            bool(plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_)};
+            bool(plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_),
+            page_ == Screen::Files, app_.wav_audition().active()};
 }
 
 void TrackViewModel::show(Screen screen) {
+    if (page_ == Screen::Files && screen != Screen::Files) app_.wav_audition().stop();
     if (page_ == Screen::TimeDrawer) {
         page_ = time_underlay_;
         if (screen == Screen::TimeDrawer || screen == page_) return;
@@ -34,7 +36,10 @@ void TrackViewModel::show(Screen screen) {
         fx_notice_.clear();
         second_pane_ = false;
     }
-    if (screen == page_) return;
+    if (screen == page_) {
+        if (screen == Screen::Files) refresh_files();
+        return;
+    }
     routing_card_ = 0;
     routing_channel_ = ChannelField::Send;
     routing_cc_ = routing_pads_ = routing_out_ = false;
@@ -43,6 +48,10 @@ void TrackViewModel::show(Screen screen) {
     previous_screen_ = page_;
     page_ = screen;
     ribbon_selection_ = -1;
+    if (page_ == Screen::Files) {
+        file_notice_.clear();
+        refresh_files();
+    }
     if (page_ == Screen::Pat) pattern_bank_ = -1;
     if (page_ == Screen::Mixer) mixer_prop_ = PropTarget::Level;
     if (page_ == Screen::Setup) {
@@ -431,11 +440,7 @@ void TrackViewModel::softkey(int key) {
             ++s.seq.revision;
         });
     } else if (page_ == Screen::Files) {
-        if (key == 4) action("3");
-        if (key == 5) action("save");
-        if (key == 6) action("n");
-        if (key == 7) input({InputAction::Project, 'r'});
-        if (key == 8) show(Screen::Setup);
+        files_softkey(key);
     } else if (page_ == Screen::Tracks || page_ == Screen::Mixer) {
         if (page_ == Screen::Tracks) {
             if (key == 4) action("n");
@@ -1470,15 +1475,21 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
         if (!performance_history(command.value == 'y')) action(command.value == 'y' ? "redo" : "undo");
         return;
     }
+    if (command.action == InputAction::Unwind && app_.wav_audition().active()) {
+        app_.wav_audition().stop();
+        file_notice_ = "Audition stopped";
+        return;
+    }
     if (fx_input(command)) return;
     if (browsing() && command.action == InputAction::Project) return;
-    if (setup_input(command) || tracks_input(command) || mixer_input(command) || song_input(command) || routing_input(command) || native_eng_input(command)) return;
+    if (files_input(command) || setup_input(command) || tracks_input(command) || mixer_input(command) || song_input(command) || routing_input(command) || native_eng_input(command)) return;
     const int key = command.value;
     const char ch = static_cast<char>(key);
     const auto literal = std::string_view(&ch, 1);
     switch (command.action) {
         case InputAction::Reset: release_all(); break;
         case InputAction::Panic:
+            app_.wav_audition().stop();
             if (page_ == Screen::TimeDrawer) show(time_underlay_);
             held_ = {};
             play_latch_ = false;
@@ -1490,9 +1501,10 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
             help_ = overdub_ = false;
             app_.with_polyphonic([](auto& s) { s.panic(); });
             app_.set_playing(false);
-            status_ = "PANIC - ALL SOUND OFF";
+            status_ = file_notice_ = "PANIC - ALL SOUND OFF";
             break;
         case InputAction::QuitRequested:
+            app_.wav_audition().stop();
             discard_or("Quit 0lab", [this] { app_.request_quit(); });
             break;
         case InputAction::Unwind:
@@ -1603,7 +1615,11 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
             break;
         case InputAction::Project:
             if (key == 's') action("save");
-            if (key == 'o') show(Screen::Files);
+            if (key == 'o') {
+                show(Screen::Files);
+                select_file_tab(FileTab::Projects);
+                file_tabs_focus_ = true;
+            }
             if (key == 'n') discard_or("New project", [this] { example(false, true); });
             if (key == 'c' || key == 'x') {
                 if (page_ == Screen::Seq || scope_ != Scope::None) scope_edit('y');

@@ -1,0 +1,1108 @@
+ZEROACID TRACKS 12
+settings 132 61 1
+tracks 32 33
+slot 0 1 1 0 0 0
+track a melody amy 31 78 0 1 0 0 Bass
+part a amy
+endkit
+controls a amy 0
+endcontrols
+slot 1 2 4 0 0 16
+track b melody amy 18 56 0 2 0 0 Chords
+part b amy
+endkit
+controls b amy 0
+endcontrols
+slot 2 3 0 0 0 0
+track c drum 6w6 0 80 0 4 0 0 Drums
+part c 6w6
+endkit
+controls c 6w6 0
+endcontrols
+part c 8w8
+endkit
+controls c 8w8 0
+endcontrols
+part c 9w9
+endkit
+controls c 9w9 0
+endcontrols
+slot 3 4 1 0 0 0
+track d melody amy 31 100 0 3 0 0 Synth 04
+part d amy
+endkit
+controls d amy 0
+endcontrols
+slot 4 5 1 0 0 0
+track e melody amy 31 100 0 5 0 0 Synth 05
+part e amy
+endkit
+controls e amy 0
+endcontrols
+slot 5 6 1 0 0 0
+track f melody amy 31 100 0 6 0 0 Synth 06
+part f amy
+endkit
+controls f amy 0
+endcontrols
+slot 6 7 1 0 0 0
+track g melody amy 31 100 0 7 0 0 Synth 07
+part g amy
+endkit
+controls g amy 0
+endcontrols
+slot 7 8 1 0 0 0
+track h melody amy 31 100 0 8 0 0 Synth 08
+part h amy
+endkit
+controls h amy 0
+endcontrols
+slot 8 9 1 0 0 0
+track i melody amy 31 100 0 9 0 0 Synth 09
+part i amy
+endkit
+controls i amy 0
+endcontrols
+slot 9 10 1 0 0 0
+track j melody amy 31 100 0 10 0 0 Synth 10
+part j amy
+endkit
+controls j amy 0
+endcontrols
+slot 10 11 1 0 0 0
+track k melody amy 31 100 0 11 0 0 Synth 11
+part k amy
+endkit
+controls k amy 0
+endcontrols
+slot 11 12 1 0 0 0
+track l melody amy 31 100 0 12 0 0 Synth 12
+part l amy
+endkit
+controls l amy 0
+endcontrols
+slot 12 13 1 0 0 0
+track m melody amy 31 100 0 13 0 0 Synth 13
+part m amy
+endkit
+controls m amy 0
+endcontrols
+slot 13 14 1 0 0 0
+track n melody amy 31 100 0 14 0 0 Synth 14
+part n amy
+endkit
+controls n amy 0
+endcontrols
+slot 14 15 1 0 0 0
+track o melody amy 31 100 0 15 0 0 Synth 15
+part o amy
+endkit
+controls o amy 0
+endcontrols
+slot 15 16 1 0 0 0
+track p melody amy 31 100 0 16 0 0 Synth 16
+part p amy
+endkit
+controls p amy 0
+endcontrols
+slot 16 17 0 0 0 0
+track q melody midi 0 100 0 1 0 0 MIDI 01
+output - 1 0 0 1 7 10 74
+part q midi
+endkit
+controls q midi 0
+endcontrols
+slot 17 18 0 0 0 0
+track r melody midi 0 100 0 2 0 0 MIDI 02
+output - 2 0 0 1 7 10 74
+part r midi
+endkit
+controls r midi 0
+endcontrols
+slot 18 19 0 0 0 0
+track s melody midi 0 100 0 3 0 0 MIDI 03
+output - 3 0 0 1 7 10 74
+part s midi
+endkit
+controls s midi 0
+endcontrols
+slot 19 20 0 0 0 0
+track t melody midi 0 100 0 4 0 0 MIDI 04
+output - 4 0 0 1 7 10 74
+part t midi
+endkit
+controls t midi 0
+endcontrols
+slot 20 21 0 0 0 0
+track u melody midi 0 100 0 5 0 0 MIDI 05
+output - 5 0 0 1 7 10 74
+part u midi
+endkit
+controls u midi 0
+endcontrols
+slot 21 22 0 0 0 0
+track v melody midi 0 100 0 6 0 0 MIDI 06
+output - 6 0 0 1 7 10 74
+part v midi
+endkit
+controls v midi 0
+endcontrols
+slot 22 23 0 0 0 0
+track w melody midi 0 100 0 7 0 0 MIDI 07
+output - 7 0 0 1 7 10 74
+part w midi
+endkit
+controls w midi 0
+endcontrols
+slot 23 24 0 0 0 0
+track x melody midi 0 100 0 8 0 0 MIDI 08
+output - 8 0 0 1 7 10 74
+part x midi
+endkit
+controls x midi 0
+endcontrols
+slot 24 25 0 0 0 0
+track y melody midi 0 100 0 9 0 0 MIDI 09
+output - 9 0 0 1 7 10 74
+part y midi
+endkit
+controls y midi 0
+endcontrols
+slot 25 26 0 0 0 0
+track z melody midi 0 100 0 10 0 0 MIDI 10
+output - 10 0 0 1 7 10 74
+part z midi
+endkit
+controls z midi 0
+endcontrols
+slot 26 27 0 0 0 0
+track A melody midi 0 100 0 11 0 0 MIDI 11
+output - 11 0 0 1 7 10 74
+part A midi
+endkit
+controls A midi 0
+endcontrols
+slot 27 28 0 0 0 0
+track B melody midi 0 100 0 12 0 0 MIDI 12
+output - 12 0 0 1 7 10 74
+part B midi
+endkit
+controls B midi 0
+endcontrols
+slot 28 29 0 0 0 0
+track C melody midi 0 100 0 13 0 0 MIDI 13
+output - 13 0 0 1 7 10 74
+part C midi
+endkit
+controls C midi 0
+endcontrols
+slot 29 30 0 0 0 0
+track D melody midi 0 100 0 14 0 0 MIDI 14
+output - 14 0 0 1 7 10 74
+part D midi
+endkit
+controls D midi 0
+endcontrols
+slot 30 31 0 0 0 0
+track E melody midi 0 100 0 15 0 0 MIDI 15
+output - 15 0 0 1 7 10 74
+part E midi
+endkit
+controls E midi 0
+endcontrols
+slot 31 32 0 0 0 0
+track F melody midi 0 100 0 16 0 0 MIDI 16
+output - 16 0 0 1 7 10 74
+part F midi
+endkit
+controls F midi 0
+endcontrols
+sync 0 -
+timeline 34 1 0
+part 1 0 1 1 1 1 2 2 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 1 64 22 0 "Bass 64"
+timing 0 0
+note 0 48000 43 93
+note 72000 48000 36 93
+note 144000 48000 36 93
+note 216000 48000 36 93
+note 288000 48000 43 93
+note 360000 48000 36 93
+note 432000 48000 41 93
+note 504000 48000 41 93
+note 576000 48000 48 93
+note 648000 48000 41 93
+note 720000 48000 41 93
+note 792000 48000 36 93
+note 864000 48000 43 93
+note 936000 48000 36 93
+note 1008000 48000 36 93
+note 1080000 48000 36 93
+note 1152000 48000 48 93
+note 1224000 48000 41 93
+note 1296000 48000 41 93
+note 1368000 48000 41 93
+note 1440000 48000 48 93
+note 1512000 24000 41 93
+pattern 4 9 4 0 "Turn 9"
+timing 0 0
+note 0 24000 41 97
+note 48000 24000 41 97
+note 120000 24000 41 97
+note 192000 24000 43 97
+chain 1 1
+chain 4 2
+part 2 0 0 2 2 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 2 128 64 1 "Chords 128"
+timing 0 0
+note 0 144000 48 63
+note 0 144000 51 63
+note 0 144000 55 63
+note 0 144000 58 63
+note 192000 144000 48 63
+note 192000 144000 51 63
+note 192000 144000 55 63
+note 192000 144000 58 63
+note 384000 144000 48 63
+note 384000 144000 51 63
+note 384000 144000 55 63
+note 384000 144000 58 63
+note 576000 144000 48 63
+note 576000 144000 51 63
+note 576000 144000 55 63
+note 576000 144000 58 63
+note 768000 144000 53 63
+note 768000 144000 56 63
+note 768000 144000 60 63
+note 768000 144000 63 63
+note 960000 144000 53 63
+note 960000 144000 56 63
+note 960000 144000 60 63
+note 960000 144000 63 63
+note 1152000 144000 53 63
+note 1152000 144000 56 63
+note 1152000 144000 60 63
+note 1152000 144000 63 63
+note 1344000 144000 53 63
+note 1344000 144000 56 63
+note 1344000 144000 60 63
+note 1344000 144000 63 63
+note 1536000 144000 48 63
+note 1536000 144000 51 63
+note 1536000 144000 55 63
+note 1536000 144000 58 63
+note 1728000 144000 48 63
+note 1728000 144000 51 63
+note 1728000 144000 55 63
+note 1728000 144000 58 63
+note 1920000 144000 48 63
+note 1920000 144000 51 63
+note 1920000 144000 55 63
+note 1920000 144000 58 63
+note 2112000 144000 48 63
+note 2112000 144000 51 63
+note 2112000 144000 55 63
+note 2112000 144000 58 63
+note 2304000 144000 53 63
+note 2304000 144000 56 63
+note 2304000 144000 60 63
+note 2304000 144000 63 63
+note 2496000 144000 53 63
+note 2496000 144000 56 63
+note 2496000 144000 60 63
+note 2496000 144000 63 63
+note 2688000 144000 53 63
+note 2688000 144000 56 63
+note 2688000 144000 60 63
+note 2688000 144000 63 63
+note 2880000 144000 53 63
+note 2880000 144000 56 63
+note 2880000 144000 60 63
+note 2880000 144000 63 63
+point 768000 10 72
+part 3 1 0 3 3 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 3 15 14 0 "Drums 15"
+timing 0 0
+note 0 1 36 110
+note 0 1 42 71
+note 48000 1 42 71
+note 96000 1 36 110
+note 96000 1 38 100
+note 96000 1 42 71
+note 144000 1 42 71
+note 192000 1 36 110
+note 192000 1 42 71
+note 240000 1 42 71
+note 288000 1 36 110
+note 288000 1 38 100
+note 288000 1 42 71
+note 336000 1 42 71
+part 4 0 0 5 5 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 5 16 0 0 "Pattern 1"
+timing 0 0
+part 5 0 0 6 6 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 6 16 0 0 "Pattern 1"
+timing 0 0
+part 6 0 0 7 7 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 7 16 0 0 "Pattern 1"
+timing 0 0
+part 7 0 0 8 8 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 8 16 0 0 "Pattern 1"
+timing 0 0
+part 8 0 0 9 9 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 9 16 0 0 "Pattern 1"
+timing 0 0
+part 9 0 0 10 10 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 10 16 0 0 "Pattern 1"
+timing 0 0
+part 10 0 0 11 11 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 11 16 0 0 "Pattern 1"
+timing 0 0
+part 11 0 0 12 12 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 12 16 0 0 "Pattern 1"
+timing 0 0
+part 12 0 0 13 13 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 13 16 0 0 "Pattern 1"
+timing 0 0
+part 13 0 0 14 14 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 14 16 0 0 "Pattern 1"
+timing 0 0
+part 14 0 0 15 15 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 15 16 0 0 "Pattern 1"
+timing 0 0
+part 15 0 0 16 16 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 16 16 0 0 "Pattern 1"
+timing 0 0
+part 16 0 0 17 17 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 17 16 0 0 "Pattern 1"
+timing 0 0
+part 17 2 0 18 18 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 18 16 0 0 "Pattern 1"
+timing 0 0
+part 18 2 0 19 19 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 19 16 0 0 "Pattern 1"
+timing 0 0
+part 19 2 0 20 20 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 20 16 0 0 "Pattern 1"
+timing 0 0
+part 20 2 0 21 21 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 21 16 0 0 "Pattern 1"
+timing 0 0
+part 21 2 0 22 22 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 22 16 0 0 "Pattern 1"
+timing 0 0
+part 22 2 0 23 23 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 23 16 0 0 "Pattern 1"
+timing 0 0
+part 23 2 0 24 24 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 24 16 0 0 "Pattern 1"
+timing 0 0
+part 24 2 0 25 25 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 25 16 0 0 "Pattern 1"
+timing 0 0
+part 25 2 0 26 26 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 26 16 0 0 "Pattern 1"
+timing 0 0
+part 26 2 0 27 27 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 27 16 0 0 "Pattern 1"
+timing 0 0
+part 27 2 0 28 28 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 28 16 0 0 "Pattern 1"
+timing 0 0
+part 28 2 0 29 29 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 29 16 0 0 "Pattern 1"
+timing 0 0
+part 29 2 0 30 30 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 30 16 0 0 "Pattern 1"
+timing 0 0
+part 30 2 0 31 31 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 31 16 0 0 "Pattern 1"
+timing 0 0
+part 31 2 0 32 32 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 32 16 0 0 "Pattern 1"
+timing 0 0
+part 32 2 0 33 33 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 33 16 0 0 "Pattern 1"
+timing 0 0
+sections 2
+section 64 1 3 "Opening"
+assign 1 2 0
+assign 2 1 2
+assign 3 1 3
+section 65 1 3 "Continue"
+assign 1 3 0
+assign 2 3 0
+assign 3 3 0
+end

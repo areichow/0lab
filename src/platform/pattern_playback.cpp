@@ -40,8 +40,9 @@ constexpr unsigned kPeriodFrames = 512;
 class AudioQueue {
 public:
     static constexpr uint32_t kCapacity = 4096;
-    AudioQueue(platform::MasterRecording& recording, model::MidiTimeline& timeline, bool polyphonic)
-        : channels(polyphonic ? 2 : 1), recording_(recording), timeline_(timeline),
+    AudioQueue(platform::MasterRecording& recording, model::MidiTimeline& timeline, bool polyphonic,
+               platform::WavAudition& audition)
+        : channels(polyphonic ? 2 : 1), recording_(recording), timeline_(timeline), audition_(audition),
           first_(timeline.rendered.load()), measure_(polyphonic) {}
 
     const unsigned channels;
@@ -110,6 +111,7 @@ public:
             } else recording_.capture(samples, end ? until_end : frames, channels);
             if (end) recording_.stop();
         }
+        audition_.mix(samples, frames, channels);
         read_.store(read + count, std::memory_order_release);
         if (measure_) {
             callback_peak_ = std::max(callback_peak_, Clock::now() - start);
@@ -127,6 +129,7 @@ private:
     static_assert(std::atomic<uint32_t>::is_always_lock_free);
     platform::MasterRecording& recording_;
     model::MidiTimeline& timeline_;
+    platform::WavAudition& audition_;
     const uint32_t first_;
     std::array<int16_t, 2 * kCapacity> data_{};
     std::array<int16_t, 2 * kCapacity> master_{};
@@ -381,7 +384,7 @@ void PatternPlayback::run() {
         const auto sink = sink_;
         lock.unlock();
         const bool measure = pattern_.polyphonic();
-        AudioQueue queue(recording_, pattern_.midi, measure);
+        AudioQueue queue(recording_, pattern_.midi, measure, audition_);
         Clock::duration render_total{}, render_peak{};
         unsigned rendered = 0;
         const bool trace = measure && std::getenv("ZEROACID_TRACE_AUDIO");
@@ -415,10 +418,12 @@ void PatternPlayback::run() {
                 const auto start = measure ? Clock::now() : Clock::time_point{};
                 bool capture_end = false;
                 auto* recording = measure ? master.data() : nullptr;
-                if (!pattern_.try_render(block.data(), block_frames, &capture_end, queue.channels, recording)) {
+                bool transport_playing = false;
+                if (!pattern_.try_render(block.data(), block_frames, &capture_end, queue.channels, recording, &transport_playing)) {
                     if (trace) ++window_busy;
                     break;
                 }
+                if (transport_playing && audition_.active()) audition_.stop();
                 queue.push(block.data(), recording, block_frames, capture_end);
                 if (measure) {
                     const auto elapsed = Clock::now() - start;

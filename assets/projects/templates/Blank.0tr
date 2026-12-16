@@ -1,0 +1,105 @@
+ZEROACID TRACKS 12
+settings 120 50 1
+tracks 3 4
+slot 0 1 2 0 0 0
+track a melody amy 31 100 0 1 0 0 Bass
+part a amy
+endkit
+controls a amy 0
+endcontrols
+slot 1 2 4 0 0 0
+track b melody amy 18 100 0 2 0 0 Chords
+part b amy
+endkit
+controls b amy 0
+endcontrols
+slot 2 3 0 0 0 0
+track c drum 6w6 0 80 0 10 0 0 Drums
+part c 6w6
+endkit
+controls c 6w6 0
+endcontrols
+part c 8w8
+endkit
+controls c 8w8 0
+endcontrols
+part c 9w9
+endkit
+controls c 9w9 0
+endcontrols
+sync 0 -
+timeline 4 0 0
+part 1 0 0 1 1 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 1 16 0 0 "Pattern 1"
+timing 0 0
+part 2 0 0 2 2 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 2 16 0 0 "Pattern 1"
+timing 0 0
+part 3 1 0 3 3 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 3 16 0 0 "Pattern 1"
+timing 0 0
+sections 0
+end

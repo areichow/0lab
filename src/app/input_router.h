@@ -44,6 +44,7 @@ struct InputContext {
     bool drums = false;
     bool time_drawer = false;
     bool seq_grid = false, clear_dialog = false, control_chooser = false;
+    bool files = false, wav_audition = false;
 };
 
 class InputRouter {

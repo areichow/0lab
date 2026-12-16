@@ -7,7 +7,7 @@
 include(GNUInstallDirs)
 
 set(APP_DISPLAY_NAME "0lab" CACHE STRING "Human-readable application name used by launchers")
-set(APP_DEBIAN_REVISION "rev46" CACHE STRING "Debian package revision/vendor suffix")
+set(APP_DEBIAN_REVISION "rev47" CACHE STRING "Debian package revision/vendor suffix")
 set(APP_DEBIAN_ARCHITECTURE "arm64" CACHE STRING "Debian package architecture")
 set(APP_MAINTAINER "Aaron Reichow <areichow@gmail.com>" CACHE STRING "Debian package maintainer")
 set(APP_PACKAGE_DESCRIPTION "Pocket music laboratory and polyphonic sequencer for CardputerZero" CACHE STRING "Debian package summary")
@@ -84,6 +84,7 @@ install(FILES assets/fonts/dina/LICENSE DESTINATION "${CMAKE_INSTALL_DOCDIR}" RE
 install(FILES third_party/miniacid/fonts/Adafruit-GFX-LICENSE.txt DESTINATION "${CMAKE_INSTALL_DOCDIR}")
 install(FILES assets/projects/timing-demo.zpoly assets/projects/groove-demo.zpoly assets/projects/arrangement-demo.zpoly assets/projects/filter-sweep.zpoly assets/projects/multitrack-demo.zpoly assets/projects/large-groove.zpoly assets/projects/external-16.zpoly assets/projects/mixed-32.zpoly
     DESTINATION "${CMAKE_INSTALL_DATADIR}/${APP_NAME}/projects")
+install(DIRECTORY assets/projects/templates/ DESTINATION "${CMAKE_INSTALL_DATADIR}/${APP_NAME}/projects/templates")
 install(FILES third_party/amy/LICENSE DESTINATION "${CMAKE_INSTALL_DOCDIR}" RENAME "amy-license.txt")
 install(FILES third_party/amy/README.md DESTINATION "${CMAKE_INSTALL_DOCDIR}" RENAME "amy-upstream.md")
 install(FILES third_party/miniacid/LICENSE DESTINATION "${CMAKE_INSTALL_DOCDIR}" RENAME "miniacid-license.txt")

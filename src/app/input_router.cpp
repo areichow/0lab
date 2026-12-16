@@ -358,7 +358,10 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
             esc_can_quit_ = !event.alt && !event.shift && !alt_pressed_ && !context.control_chooser;
             esc_quit_fired_ = false;
             esc_dismissed_shift_ = shift_active() && alt_mode_ == AltMode::Off && !context.overlay;
-            if (esc_dismissed_shift_) unwind(context);
+            if (context.wav_audition) {
+                emit(InputAction::Unwind);
+                esc_dismissed_shift_ = true; // The release must not unwind again.
+            } else if (esc_dismissed_shift_) unwind(context);
         }
         return;
     }
@@ -433,11 +436,11 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
         else if (!event.repeat && key == 'g') { go_active_ = true; go_places_ = false; go_buffer_.clear(); }
         return;
     }
-    if (key == 'v') {
+    if (key == 'v' && !context.files) {
         if (!event.repeat) set_scope(static_cast<Scope>((static_cast<int>(scope_) + 1) % 4));
         return;
     }
-    const auto steer = scope_ == Scope::None || context.playing_keys ? InputAction::Steer : InputAction::ScopeEdit;
+    const auto steer = scope_ == Scope::None || context.playing_keys || context.files ? InputAction::Steer : InputAction::ScopeEdit;
     if (key == kKeyLeft) { emit(steer, 'z'); return; }
     if (key == kKeyRight) { emit(steer, 'c'); return; }
     if (key == kKeyUp) { emit(steer, 'f'); return; }

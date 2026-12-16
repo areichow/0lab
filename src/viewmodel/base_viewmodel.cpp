@@ -79,6 +79,7 @@ bool BaseViewModel::install_track_project(const LabProject& settings, model::Tra
                                           model::PolyphonicSession::LoadProgress progress,
                                           const std::atomic<bool>* cancel,
                                           std::function<void()> before_commit) {
+    wav_audition().stop();
     auto prepared = model::PolyphonicSession::prepare_tracks(settings, std::move(tracks), std::move(progress), cancel);
     if (!prepared) return false;
     if (before_commit) before_commit();
@@ -93,6 +94,7 @@ bool BaseViewModel::install_track_project(const LabProject& settings, model::Tra
 
 void BaseViewModel::toggle_playback() {
     if (song_capture_pending_) return;
+    wav_audition().stop();
     if (polyphonic()) {
         pattern_.with_polyphonic([](model::PolyphonicSession& session) { session.toggle_transport(); });
         set_playing(pattern_.is_playing());
@@ -108,6 +110,7 @@ void BaseViewModel::toggle_playback() {
 
 bool BaseViewModel::start_polyphonic_entry(int entry) {
     if (song_capture_pending_) return false;
+    wav_audition().stop();
     bool started = false;
     pattern_.with_polyphonic([&](auto& session) { started = session.start_entry(entry); });
     if (started) set_playing(true);
@@ -125,6 +128,7 @@ bool BaseViewModel::capture_song() {
 }
 
 void BaseViewModel::set_playing(bool playing) {
+    wav_audition().stop();
     if (!playing) stop_recording();
     if (!playing) pattern_.midi.transport(false);
     const auto needs = pattern_.needs_audio();
@@ -231,6 +235,7 @@ platform::PlaybackState BaseViewModel::refresh_playback_status() {
         case PlaybackState::Playing: status_subject_.set("Playing"); break;
         case PlaybackState::Stopping: status_subject_.set("Stopping..."); break;
         case PlaybackState::Error:
+            wav_audition().stop();
             stop_recording();
             pattern_.with_active([](MiniAcid& engine) { if (engine.isPlaying()) engine.stop(); },
                                  [](model::PolyphonicSession& session) { session.panic(); });

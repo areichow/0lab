@@ -1,0 +1,222 @@
+ZEROACID TRACKS 12
+settings 132 61 1
+tracks 3 4
+slot 0 1 1 0 0 0
+track a melody amy 31 78 0 1 0 0 Bass
+part a amy
+endkit
+controls a amy 0
+endcontrols
+slot 1 2 4 0 0 16
+track b melody amy 18 56 0 2 0 0 Chords
+part b amy
+endkit
+controls b amy 0
+endcontrols
+slot 2 3 0 0 0 0
+track c drum 6w6 0 80 0 4 0 0 Drums
+part c 6w6
+endkit
+controls c 6w6 0
+endcontrols
+part c 8w8
+endkit
+controls c 8w8 0
+endcontrols
+part c 9w9
+endkit
+controls c 9w9 0
+endcontrols
+sync 0 -
+timeline 5 1 0
+part 1 0 1 1 1 1 2 2 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 1 64 22 0 "Bass 64"
+timing 0 0
+note 0 48000 43 93
+note 72000 48000 36 93
+note 144000 48000 36 93
+note 216000 48000 36 93
+note 288000 48000 43 93
+note 360000 48000 36 93
+note 432000 48000 41 93
+note 504000 48000 41 93
+note 576000 48000 48 93
+note 648000 48000 41 93
+note 720000 48000 41 93
+note 792000 48000 36 93
+note 864000 48000 43 93
+note 936000 48000 36 93
+note 1008000 48000 36 93
+note 1080000 48000 36 93
+note 1152000 48000 48 93
+note 1224000 48000 41 93
+note 1296000 48000 41 93
+note 1368000 48000 41 93
+note 1440000 48000 48 93
+note 1512000 24000 41 93
+pattern 4 9 4 0 "Turn 9"
+timing 0 0
+note 0 24000 41 97
+note 48000 24000 41 97
+note 120000 24000 41 97
+note 192000 24000 43 97
+chain 1 1
+chain 4 2
+part 2 0 0 2 2 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 2 128 64 1 "Chords 128"
+timing 0 0
+note 0 144000 48 63
+note 0 144000 51 63
+note 0 144000 55 63
+note 0 144000 58 63
+note 192000 144000 48 63
+note 192000 144000 51 63
+note 192000 144000 55 63
+note 192000 144000 58 63
+note 384000 144000 48 63
+note 384000 144000 51 63
+note 384000 144000 55 63
+note 384000 144000 58 63
+note 576000 144000 48 63
+note 576000 144000 51 63
+note 576000 144000 55 63
+note 576000 144000 58 63
+note 768000 144000 53 63
+note 768000 144000 56 63
+note 768000 144000 60 63
+note 768000 144000 63 63
+note 960000 144000 53 63
+note 960000 144000 56 63
+note 960000 144000 60 63
+note 960000 144000 63 63
+note 1152000 144000 53 63
+note 1152000 144000 56 63
+note 1152000 144000 60 63
+note 1152000 144000 63 63
+note 1344000 144000 53 63
+note 1344000 144000 56 63
+note 1344000 144000 60 63
+note 1344000 144000 63 63
+note 1536000 144000 48 63
+note 1536000 144000 51 63
+note 1536000 144000 55 63
+note 1536000 144000 58 63
+note 1728000 144000 48 63
+note 1728000 144000 51 63
+note 1728000 144000 55 63
+note 1728000 144000 58 63
+note 1920000 144000 48 63
+note 1920000 144000 51 63
+note 1920000 144000 55 63
+note 1920000 144000 58 63
+note 2112000 144000 48 63
+note 2112000 144000 51 63
+note 2112000 144000 55 63
+note 2112000 144000 58 63
+note 2304000 144000 53 63
+note 2304000 144000 56 63
+note 2304000 144000 60 63
+note 2304000 144000 63 63
+note 2496000 144000 53 63
+note 2496000 144000 56 63
+note 2496000 144000 60 63
+note 2496000 144000 63 63
+note 2688000 144000 53 63
+note 2688000 144000 56 63
+note 2688000 144000 60 63
+note 2688000 144000 63 63
+note 2880000 144000 53 63
+note 2880000 144000 56 63
+note 2880000 144000 60 63
+note 2880000 144000 63 63
+point 768000 10 72
+part 3 1 0 3 3 0 1 0 ""
+capture 0
+transpose 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+pattern 3 15 14 0 "Drums 15"
+timing 0 0
+note 0 1 36 110
+note 0 1 42 71
+note 48000 1 42 71
+note 96000 1 36 110
+note 96000 1 38 100
+note 96000 1 42 71
+note 144000 1 42 71
+note 192000 1 36 110
+note 192000 1 42 71
+note 240000 1 42 71
+note 288000 1 36 110
+note 288000 1 38 100
+note 288000 1 42 71
+note 336000 1 42 71
+sections 2
+section 64 1 3 "Opening"
+assign 1 2 0
+assign 2 1 2
+assign 3 1 3
+section 65 1 3 "Continue"
+assign 1 3 0
+assign 2 3 0
+assign 3 3 0
+end

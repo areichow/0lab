@@ -121,7 +121,7 @@ constexpr Keys base_keys[] = {
     {"4 MUT","5 SLO","6 PAN","7 ALL","8 WAV"},
     {"4 +SCT","5 ASN","6 MOD","7 LOP","8 WAV"},
     {"4 TAP","5 MTR","6 CNT","7 QNT","8 MODE"},
-    {"4 LOAD","5 SAVE","6 NEW","7 WAV","8 SET"},
+    {"4 LOD","5 SAV","6 TMP","7 WAV","8 DEV"},
     {"4 THM","5 AUD","6 MID","7 SAV","8 RST"}
 };
 
@@ -447,6 +447,7 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
 void softkeys(const Canvas& c, const TrackView& v, Layer top) {
     const auto& p = c.p;
     auto keys = base_keys[int(v.screen)];
+    if (v.files.audition) keys[3] = "7 STOP";
     if (v.engine.valid && v.type == model::TrackType::Plugin)
         keys = {"4 PLG", "5 VCE", "6 LRN", "7 SMP", "8 INT"};
     else if (v.engine.valid) keys = {v.mode == model::SeqViewMode::Drum ? "4 KIT" : "4 ENG",
@@ -1397,6 +1398,42 @@ void setup_screen(const Canvas& c, const TrackView& v) {
     draw_diag(125, "ENC", s.diag_encoder, p.peach);
 }
 
+void files_screen(const Canvas& c, const FilesView& v) {
+    const auto& p = c.p;
+    constexpr const char* tabs[]{".0TR", "TEMPLATES", "WAV", "SETUP[U]"};
+    constexpr int x[]{6, 67, 154, 215};
+    constexpr int widths[]{57, 83, 57, 99};
+    c.box(0, 18, 320, 16, p.bg, p.bg);
+    for (int i = 0; i < 4; ++i) {
+        const bool current = i == v.tab;
+        c.box(x[i], 19, widths[i], 13, current ? p.cyanDim : p.card,
+              current ? (v.tabs_focused ? focus_outline(p.cyan) : p.cyan) : p.border);
+        c.label(x[i], 20, widths[i], tabs[i], current ? p.cyan : p.muted, GfxFont::kDinaCompact, Align::Center);
+    }
+
+    c.box(6, 36, 174, 114, p.card, p.border);
+    c.box(184, 36, 130, 114, p.panel, p.border);
+    for (int i = 0; i < FilesView::kVisibleRows; ++i) {
+        const int y = 40 + i * 17;
+        const bool current = i == v.focus && v.total;
+        if (current) c.box(9, y, 168, 15, p.cyanDim, v.tabs_focused ? p.cyan : focus_outline(p.cyan));
+        c.label(13, y + 2, 160, v.entries[i], current ? p.cyan : p.text);
+    }
+    if (v.total > FilesView::kVisibleRows)
+        c.label(9, 126, 164, std::to_string(v.first + v.focus + 1) + "/" + std::to_string(v.total),
+                p.muted, GfxFont::kDinaCompact, Align::Right);
+    const auto hints = v.tab == 0 || v.tab == 2 ? "D Rename  BS Delete" : "Enter Select";
+    c.label(11, 142, 164, v.notice.empty() ? hints : v.notice,
+            v.audition ? p.mint : v.notice.empty() ? p.muted : p.peach, GfxFont::kDinaCompact);
+
+    for (int i = 0; i < int(v.details.size()); ++i)
+        c.label(190, 41 + i * 14, 118, v.details[i], p.text);
+    c.label(190, 87, 118, "SYSTEM & I/O", p.peach);
+    c.label(190, 102, 118, "Audio " + v.audio, p.cyan);
+    c.label(190, 116, 118, "MIDI  " + v.midi, p.purple);
+    c.label(190, 130, 118, "8Enc  " + v.encoder, p.muted);
+}
+
 void fallback(const Canvas& c, const TrackView& v) {
     for (size_t row = 0; row < v.rows.size(); ++row)
         c.label(7, 36 + int(row) * 15, 306, v.rows[row], row == 0 || row == 2 ? c.p.text : c.p.muted);
@@ -1423,6 +1460,7 @@ void draw_tracks(IGfx& gfx, const TrackView& v, bool dark) {
     else if (v.mixer.visible) mixer_screen(c, v);
     else if (v.song_matrix.visible) song_screen(c, v);
     else if (v.setup.visible) setup_screen(c, v);
+    else if (v.files.visible) files_screen(c, v.files);
     else if (v.routing.visible) routing_cards(c, v.routing);
     else if (v.engine.valid) engine_cards(c, v.engine, v.mode == model::SeqViewMode::Drum);
     else if (v.macros.focus >= 0) macro_cards(c, v);

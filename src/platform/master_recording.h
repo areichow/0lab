@@ -21,6 +21,7 @@ public:
     bool start(unsigned channels); // UI thread only
     void stop();
     bool active() const;
+    bool busy() const { return writer_.joinable(); } // UI thread
     bool ready() const { return state_.load() == State::Active; }
     uint32_t recorded_frames() const { return active() ? write_.load(std::memory_order_relaxed) : 0; }
     uint32_t generation() const { return generation_.load(); }

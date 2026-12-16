@@ -68,7 +68,7 @@ public:
     }
     MidiTimeline midi;
     bool try_render(int16_t* samples, size_t frames, bool* capture_end, unsigned channels,
-                    int16_t* recording = nullptr);
+                    int16_t* recording = nullptr, bool* transport_playing = nullptr);
 
 private:
     std::mutex mutex_;

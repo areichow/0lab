@@ -67,6 +67,8 @@ public:
     platform::ExternalStatus external_status() const { return io_->status(); }
     platform::PlaybackState playback_state() const { return playback_->state(); }
     bool external_audio_connected() const { return playback_->external_connected(); }
+    platform::WavAudition& wav_audition() { return playback_->audition(); }
+    bool recording_busy() const { return recording_.busy(); }
     bool recording_active() const { return recording_.active(); }
     bool recording_master() const { return recording_.ready(); }
     uint32_t recording_seconds() const { return recording_.recorded_frames() / 44100u; }

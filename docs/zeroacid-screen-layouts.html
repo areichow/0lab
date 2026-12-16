@@ -659,15 +659,15 @@
         desc: 'Browse .0tr projects, project templates, and recorded master WAV takes with audition, alongside Audio/MIDI/Grove 8Encoder hardware setup.',
         regions: 'Row 1 includes right-aligned battery chrome (98% / +85% / non-modal 15%! per OD-5.7). FILES [O] shows [.0tr] TEMPLATES · WAV AUDITION · SETUP[U]. SETUP [U] shows 9 hardware/system rows (Theme, USB Audio, Sink, MIDI In/Source, MIDI Out/Dest, 8Encoder, I2C Bus) on the left and live Diagnostics (Battery, CPU temp/load, Audio, MIDI, 8Encoder) on the right.',
         controls: [
-          '<strong>FILES [O]</strong>: <strong>F / X</strong> selects entry; <strong>↵ OK</strong> opens project / auditions WAV.',
+          '<strong>FILES [O]</strong>: <strong>Tab</strong> switches focus; <strong>Z / C</strong> switches tabs; <strong>F / X</strong> selects an entry; <strong>↵ OK</strong> opens or auditions. <strong>D</strong> renames and <strong>Backspace</strong> deletes user files. <strong>Esc</strong> stops audition.',
           '<strong>SETUP [U]</strong>: <strong>F / X</strong> selects setting row; <strong>Z / C</strong> or <strong>B / M / K / N</strong> edits; <strong>4 THM · 5 AUD · 6 MID · 7 SAV / Ctrl+S · 8 RST</strong>; <strong>Esc</strong> returns.'
         ],
         softkeyHelp: [
           ['O / U', 'Open Files or Setup directly. Both page arrows are dim.'],
-          ['4 LOD', 'Load project (prompts CANCEL / DO IT if dirty)'],
+          ['4 LOD', 'Open selected project, or enter its name from the tabs (CANCEL / DO IT if dirty)'],
           ['5 SAV', 'Save / Save As (.0tr)'],
-          ['6 TMP', 'Open Groove / 16-MIDI / 32-Mixed templates'],
-          ['7 WAV', 'Audition & inspect recorded master WAV takes'],
+          ['6 TMP', 'Choose Groove, 16-MIDI, 32-Mixed, or Blank'],
+          ['7 WAV', 'Open recordings tab, or toggle audition on the selected WAV'],
           ['8 DEV', 'Jump directly to Audio / MIDI / 8Encoder setup']
         ]
       }
@@ -1476,9 +1476,7 @@
         '▶ ACID_JAM_04.0tr',
         '  LIVE_SET_128.0tr',
         '  MINIMAL_8W8.0tr',
-        '  [WAV] REC_179651 ▶',
-        '  [TMP] 32-MIXED-SONG',
-        '  [SET] AUDIO / MIDI'
+        '  LEGACY.ztrack'
       ];
       rRect(ctx, 6, 36, 174, 114, p.card, true, p.border);
       files.forEach((f, i) => {
@@ -1487,10 +1485,11 @@
         txt(ctx, f, 12, y + 2, i === 0 ? p.cyan : (i >= 3 ? p.peach : p.text), 8, i === 0);
       });
       rRect(ctx, 184, 36, 130, 114, p.panel, true, p.border);
-      txt(ctx, 'SYSTEM & I/O', 190, 41, p.peach, 8, true);
-      txt(ctx, 'Tracks:  14 / 32', 190, 56, p.text, 8);
-      txt(ctx, 'Voices:  14 / 32', 190, 70, p.text, 8);
-      txt(ctx, 'LV2 Ass: 2.4 MiB', 190, 84, p.mint, 8);
+      txt(ctx, 'D Rename   BS Delete', 12, 141, p.muted, 7);
+      txt(ctx, '14 tracks  14 voices', 190, 41, p.text, 8);
+      txt(ctx, '124 BPM', 190, 55, p.text, 8);
+      txt(ctx, 'LV2 assets 2.4 MiB', 190, 69, p.text, 8);
+      txt(ctx, 'SYSTEM & I/O', 190, 87, p.peach, 8, true);
       txt(ctx, 'Audio:   USB-C2', 190, 102, p.cyan, 8, true);
       txt(ctx, 'MIDI:    CH345:0', 190, 116, p.purple, 8, true);
       txt(ctx, '8Enc:    I2C · 51°C', 190, 130, p.muted, 8);
