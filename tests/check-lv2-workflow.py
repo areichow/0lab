@@ -144,7 +144,7 @@ def instrument_workflow(trial, root, midi, index, uri, ocr_language):
         def rows(data, prefix):
             return [row for row in data.splitlines() if row.startswith(prefix)]
 
-        trial.keys("a", "4", "m", "e")
+        trial.keys("a", "4", "return", "m", "e")
         automated = save("author step-one LV2 automation")
         assert b"\npoint 0 " in automated, "Missing authored step-one LV2 automation"
 
@@ -212,7 +212,7 @@ def sampler_workflow(trial, root, midi, index):
         trial.keys("6")
         os.write(midi, bytes((0xb0, 74, 64)))
         time.sleep(.2)
-        trial.keys("q", "shift+f", "a", "n", "c", "n", "ctrl+s", *"sampler", "return")
+        trial.keys("q", "shift+f", "a", "tab", "n", "c", "n", "ctrl+s", *"sampler", "return")
         trial.wait(project.exists, "portable sample save")
         saved = project.read_bytes()
         assert b'"http://samplv1.sourceforge.net/lv2"' in saved and b'asset "sample-0.wav" 44144' in saved

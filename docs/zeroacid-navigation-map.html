@@ -472,9 +472,9 @@
         softkeys: ['4 LOD', '5 SAV', '6 TMP', '7 WAV', '8 DEV'],
         chain: [
           { label: 'FILES [O]', dashed: false, note: '.0tr · Templates · WAV Recordings' },
-          { label: 'SETUP [U]', dashed: false, note: 'Audio · MIDI Ports · Grove 8Encoder' }
+          { label: 'SETUP [U]', dashed: false, note: 'Theme · Audio Sink · MIDI I/O · 8Encoder · Diagnostics (4 THM · 5 AUD · 6 MID · 7 SAV · 8 RST)' }
         ],
-        details: '1-key jump [O] (Files) or [U] (Setup) — also Ctrl+O / Ctrl+U. Esc cleanly returns to your workspace.'
+        details: '1-key jump [O] (Files) or [U] (Setup). In SETUP [U]: F/X selects row, Z/C or B/M/K/N edits, 4 THM toggles palette, 5 AUD tests/reapplies audio sink with rollback, 6 MID rescans/applies MIDI ports with rollback, 7 SAV / Ctrl+S persists ~/.0lab.conf, 8 RST reverts unsaved edits. Row 1 displays right-aligned battery chrome with non-modal <=15% warning (OD-5.7). Esc cleanly returns to your workspace.'
       }
     ];
 
@@ -503,7 +503,7 @@
         { id: 'U', base: 'Go SETUP', zone: 'Place [U]', cls: 'tone-cyan', shift: 'A# / Pad 15', alt_syn: 'M7 ▲', alt_drm: 'Mute Pad 15', go: 'SETUP', go_global: 'SETUP', scope: '—' },
         { id: 'I', base: 'Go MIXER', zone: 'Place [I]', cls: 'tone-cyan', shift: 'Gap / Pad 16', alt_syn: 'M8 ▲', alt_drm: 'Mute Pad 16', go: 'MIXER', go_global: 'MIXER', scope: '—' },
         { id: 'O', base: 'Go FILES', zone: 'Place [O]', cls: 'tone-cyan', shift: 'C#+1 / —', alt_syn: 'Mute Mode', alt_drm: 'Kit Macros ⇄', go: 'FILES', go_global: 'FILES', scope: 'Double 2×' },
-        { id: 'P', base: 'Go PAT', zone: 'Place [P]', cls: 'tone-cyan', shift: 'D#+1 / —', alt_syn: '1–8 Pat Q', alt_drm: '1–8 Pat Q', go: 'PAT', go_global: 'PAT', scope: '—' }
+        { id: 'P', base: 'Go PAT · Ctrl+P Patches', zone: 'Place [P]', cls: 'tone-cyan', shift: 'D#+1 / —', alt_syn: '1–8 Pat Q', alt_drm: '1–8 Pat Q', go: 'PAT', go_global: 'PAT', scope: '—' }
       ],
       [
         { id: 'SHF', base: 'KEYB (Music)', zone: 'Mod Col', cls: 'tone-shift', shift: 'LOCKED ON', alt_syn: 'Solo Mute', alt_drm: 'Solo Lane', go: '—', go_global: '—', scope: '—' },

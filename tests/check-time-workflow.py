@@ -41,7 +41,7 @@ def exercise(trial, dark):
 
     def focus(field):
         img = Image.open(BytesIO(shot(f"time-field-{field}"))).convert("RGB")
-        ink = (238, 242, 247) if dark else (31, 34, 37)
+        ink = (25, 158, 178) if dark else (1, 99, 149)
         border = (46, 56, 75) if dark else (203, 213, 225)
         assert [img.getpixel((8 + i % 3 * 102, 94 + i // 3 * 28)) for i in range(6)] == [
             ink if i == field else border for i in range(6)
