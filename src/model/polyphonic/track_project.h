@@ -26,11 +26,18 @@ constexpr bool track_cc_parameter(int index) { return index >= track_cc_base && 
 constexpr int track_fx_parameter(int slot, int param) { return track_fx_base + slot * instrument::kFxMaxParams + param; }
 constexpr int track_points_max = 4096;
 constexpr int track_content_max = 262144;
+constexpr int track_transpose_min = -48;
+constexpr int track_transpose_max = 48;
+
+constexpr int transposed_pitch(int pitch, int transpose) {
+    const int shifted = pitch + transpose;
+    return shifted >= 0 && shifted <= 127 ? shifted : -1;
+}
 
 enum class TrackType { Synth, Drums, Midi, Plugin };
 enum class VoiceMode { Poly, Mono };
 enum class SeqViewMode { Poly, Mono, Drum };
-enum class PropTarget { Gate, Velocity, Pitch, Micro, Length, Repeats, Value, Pan, Level, Octave, Slide, Accent };
+enum class PropTarget { Gate, Velocity, Pitch, Micro, Length, Repeats, Value, Pan, Level, Octave, Slide, Accent, Transpose };
 enum class LaunchQuantize { Imm, Beat, Bar };
 struct EngineAssignment {
     TrackType type = TrackType::Synth;
@@ -119,6 +126,7 @@ struct TrackPart {
     instrument::Lv2State plugin_state;
     unsigned plugin_bank = 0;
     VoiceMode voice = VoiceMode::Poly;
+    int8_t transpose = 0;
     PatternId selected = 0, launch = 0;
     bool use_chain = false, quantized = false;
     // Zero uses the kit note. Otherwise MIDI input pitch + 1 by kit lane.
@@ -184,6 +192,20 @@ struct QuantizeOptions {
 PatternCounts pattern_counts(const TrackPattern&, PatternRange);
 const char* edit_pattern(TrackPattern&, PatternAction, size_t room, int track_swing,
                          PatternRange = {}, QuantizeOptions = {}, int length = 0);
+struct StartPatternInfo {
+    enum class Source : uint8_t { None, Pattern, Chain, SongPattern, SongChain, Take };
+    PatternId start_pattern = 0;
+    PatternId active_pattern = 0;
+    PatternId queued_pattern = 0;
+    Source source = Source::None;
+    bool chained = false;
+    bool song_stopped = false;
+};
+
+size_t pattern_skipped_transpose_count(const TrackPart&, const TrackPattern&);
+size_t track_skipped_transpose_count(const TrackPart&);
+StartPatternInfo resolve_start_pattern(const TrackProject&, int slot, int start_section = 0);
+
 TrackType track_type(const LabTrack&);
 bool track_name_valid(const std::string&);
 TrackProject track_project_blank(const LabProject&);

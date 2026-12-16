@@ -12,7 +12,8 @@
 
 namespace model {
 namespace {
-constexpr char header[] = "ZEROACID TRACKS 11\n";
+constexpr char header[] = "ZEROACID TRACKS 12\n";
+constexpr char drum_out_header[] = "ZEROACID TRACKS 11\n";
 constexpr char macro_header[] = "ZEROACID TRACKS 10\n";
 constexpr char fx_header[] = "ZEROACID TRACKS 9\n";
 constexpr char expressive_header[] = "ZEROACID TRACKS 8\n";
@@ -120,7 +121,7 @@ bool read_fx(Reader& r, TrackPart& part, size_t& asset_bytes, bool macro_cc) {
     return true;
 }
 
-bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool legacy, bool expressive, bool fx, bool macro_cc, bool drum_out) {
+bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool legacy, bool expressive, bool fx, bool macro_cc, bool drum_out, bool transpose_field) {
     Reader r(file);
     int song, loop;
     if (!r.row("timeline") || !r.fields(p.next_pattern, song, loop) || song < 0 || song > 1 || loop < 0 || loop > 1) return false;
@@ -140,6 +141,12 @@ bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool le
         part.voice = static_cast<VoiceMode>(voice);
         part.use_chain = chain;
         if (expressive && (!r.row("capture") || !r.fields(part.quantized))) return false;
+        if (transpose_field) {
+            int transpose = 0;
+            if (!r.row("transpose") || !r.fields(transpose) ||
+                transpose < track_transpose_min || transpose > track_transpose_max) return false;
+            part.transpose = static_cast<int8_t>(transpose);
+        }
         if (!r.row("drum_input") || !r.midi_map(part.drum_input)) return false;
         if (drum_out) {
             std::string port;
@@ -241,6 +248,7 @@ bool write_parts(FILE* file, const LabProject& settings, const TrackProject& p) 
             << part.selected << ' ' << part.launch << ' ' << part.use_chain << ' ' << part.patterns.size() << ' '
             << part.chain.size() << ' ' << std::quoted(part.engine.plugin_uri) << '\n';
         out << "capture " << part.quantized << '\n';
+        out << "transpose " << int(part.transpose) << '\n';
         out << "drum_input";
         for (auto input : part.drum_input) out << ' ' << int(input);
         out << "\ndrum_port " << std::quoted(part.drum_route.port.data()) << ' ' << int(part.drum_route.channel);
@@ -302,12 +310,13 @@ const char* track_file_load(const std::filesystem::path& path, LabProject& setti
     TrackProject timeline;
     if (!std::fgets(first, sizeof first, file.get())) return "Empty track project";
     const bool legacy = !std::strcmp(first, legacy_header);
-    const bool drum_out = !std::strcmp(first, header);
+    const bool transpose_field = !std::strcmp(first, header);
+    const bool drum_out = transpose_field || !std::strcmp(first, drum_out_header);
     const bool macro_cc = drum_out || !std::strcmp(first, macro_header);
     const bool fx = macro_cc || !std::strcmp(first, fx_header);
     const bool expressive = fx || !std::strcmp(first, expressive_header);
-    if (!legacy && !expressive && std::strcmp(first, lv2_header)) return "Expected a v6 through v11 track project";
-    if (!lab_read_track_settings(file.get(), &candidate) || !read_parts(file.get(), candidate, timeline, legacy, expressive, fx, macro_cc, drum_out) ||
+    if (!legacy && !expressive && std::strcmp(first, lv2_header)) return "Expected a v6 through v12 track project";
+    if (!lab_read_track_settings(file.get(), &candidate) || !read_parts(file.get(), candidate, timeline, legacy, expressive, fx, macro_cc, drum_out, transpose_field) ||
         !timeline.valid(candidate)) return "Invalid track project";
     timeline.prepare();
     if (!lab_project_copy(&settings, &candidate)) return "Out of memory";

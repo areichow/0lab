@@ -311,7 +311,10 @@ bool TrackProject::assign(TrackId owner, EngineAssignment engine, bool discard) 
     for (auto& macro : part->macros) if (macro.source == MacroBinding::Source::Engine) macro = {};
     part->drum_input.fill(0);
     part->drum_route = {};
-    if (part->engine.type == TrackType::Drums) part->voice = VoiceMode::Poly;
+    if (part->engine.type == TrackType::Drums) {
+        part->voice = VoiceMode::Poly;
+        part->transpose = 0;
+    }
     return true;
 }
 bool TrackProject::chain_entry(TrackId owner, size_t index, ChainEntry e) {
@@ -397,6 +400,8 @@ bool TrackProject::valid(const LabProject& settings) const {
              part.engine.plugin_uri.empty() || part.engine.plugin_uri.size() > 200)) ||
             (part.engine.type != TrackType::Plugin && !part.engine.plugin_uri.empty()) ||
             (part.engine.type == TrackType::Drums && part.voice != VoiceMode::Poly) ||
+            part.transpose < track_transpose_min || part.transpose > track_transpose_max ||
+            (part.engine.type == TrackType::Drums && part.transpose != 0) ||
             !part.find(part.selected) || !part.find(part.launch) || part.patterns.size() > track_patterns_max ||
             part.chain.size() > track_chain_max || (part.use_chain && part.chain.empty())) return false;
         if (part.engine.type == TrackType::Plugin) {
@@ -489,6 +494,63 @@ bool TrackProject::valid(const LabProject& settings) const {
 }
 void TrackProject::prepare() {
     for (auto& part : parts) for (auto& pattern : part.patterns) pattern.prepare();
+}
+
+size_t pattern_skipped_transpose_count(const TrackPart& part, const TrackPattern& pattern) {
+    if (part.engine.type == TrackType::Drums || part.transpose == 0) return 0;
+    size_t skipped = 0;
+    for (const auto& note : pattern.notes)
+        if (transposed_pitch(note.pitch, part.transpose) < 0) ++skipped;
+    return skipped;
+}
+
+size_t track_skipped_transpose_count(const TrackPart& part) {
+    if (part.engine.type == TrackType::Drums || part.transpose == 0) return 0;
+    size_t skipped = 0;
+    for (const auto& pattern : part.patterns) skipped += pattern_skipped_transpose_count(part, pattern);
+    return skipped;
+}
+
+StartPatternInfo resolve_start_pattern(const TrackProject& project, int slot, int start_section) {
+    StartPatternInfo info{};
+    if (slot < 0 || slot >= LAB_TRACKS) return info;
+    const auto& part = project.parts[slot];
+    if (!part.owner) return info;
+    if (project.song) {
+        if (start_section < 0 || start_section >= int(project.sections.size())) {
+            info.song_stopped = true;
+            return info;
+        }
+        SectionMode mode = SectionMode::Stop;
+        PatternId assigned = 0;
+        for (const auto& a : project.sections[start_section].assignments) {
+            if (a.track == part.owner) {
+                mode = a.mode;
+                assigned = a.pattern;
+                break;
+            }
+        }
+        if (mode == SectionMode::Pattern && part.find(assigned)) {
+            info.start_pattern = assigned;
+            info.source = StartPatternInfo::Source::SongPattern;
+        } else if (mode == SectionMode::Chain && !part.chain.empty()) {
+            info.start_pattern = part.chain.front().pattern;
+            info.source = StartPatternInfo::Source::SongChain;
+            info.chained = true;
+        } else {
+            info.song_stopped = true;
+        }
+        return info;
+    }
+    if (part.use_chain && !part.chain.empty()) {
+        info.start_pattern = part.chain.front().pattern;
+        info.source = StartPatternInfo::Source::Chain;
+        info.chained = true;
+    } else if (part.find(part.launch)) {
+        info.start_pattern = part.launch;
+        info.source = StartPatternInfo::Source::Pattern;
+    }
+    return info;
 }
 TrackProject track_project_blank(const LabProject& settings) {
     TrackProject p;

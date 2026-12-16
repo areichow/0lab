@@ -194,6 +194,7 @@ public:
     bool rename_track(TrackId, const std::string&);
     bool move_track(TrackId, int delta);
     bool set_voice_mode(TrackId, VoiceMode);
+    bool set_track_transpose(TrackId, int transpose);
     std::unique_ptr<TrackProject> tracks;
     TrackTransport track_transport{this, track_output};
     TrackHistory history;

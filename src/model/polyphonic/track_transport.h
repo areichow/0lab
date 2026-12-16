@@ -73,11 +73,15 @@ public:
     bool pending_take() const { return take_ready_; }
     bool take_published() { return std::exchange(published_take_, false); }
     bool playing() const { return playing_; }
-    bool keyboard_sounding(int slot, int key_slot) const {
+    int keyboard_sounding_pitch(int slot, int key_slot) const {
         const auto& key = keyboard_[key_slot];
         const int mono = gates_[slot].mono;
-        return key.track == slot && (mono == -1 || mono == key.pitch);
+        return key.track == slot && key.sounding >= 0 && (mono == -1 || mono == key.sounding) ? key.sounding : -1;
     }
+    bool keyboard_sounding(int slot, int key_slot) const {
+        return keyboard_sounding_pitch(slot, key_slot) >= 0;
+    }
+    StartPatternInfo resolve_start_pattern(const TrackProject&, int slot, int start_section = 0) const;
     int section() const { return preroll() ? -1 : section_; }
     uint64_t section_start() const { return section_origin_; }
     double position() const { return now_; }
@@ -86,8 +90,13 @@ public:
 
 private:
     struct Hold { uint64_t order = 0; uint16_t count = 0; uint8_t velocity = 0; };
+    struct SeqHold { uint8_t raw = 0; int8_t sounding = -1; };
     struct Gates {
         std::array<std::array<Hold, 128>, 3> held{};
+        std::array<uint8_t, 128> midi_sounding{}; // sounding pitch + 1, or 0 when not sounding/skipped
+        std::array<uint8_t, 128> key_sounding{};  // sounding pitch + 1 for unslotted keyboard calls
+        std::array<SeqHold, 128> seq_holds{};
+        uint16_t seq_hold_count = 0;
         std::bitset<128> sustained, midi_down, sounding;
         std::bitset<128> sequence_up;
         bool pedal = false, sequence_pedal = false;
@@ -109,7 +118,7 @@ private:
     std::array<Cursor, LAB_TRACKS> cursors_{};
     std::array<Gates, LAB_TRACKS> gates_{};
     struct KeyboardGate {
-        int track = -1, pitch = -1, take_note = -1, velocity = 0;
+        int track = -1, pitch = -1, sounding = -1, take_note = -1, velocity = 0;
         uint64_t order = 0;
     };
     std::array<KeyboardGate, musical_keys.size()> keyboard_{};

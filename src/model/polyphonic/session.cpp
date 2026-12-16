@@ -1687,6 +1687,16 @@ bool PolyphonicSession::set_voice_mode(TrackId id, VoiceMode mode) {
     ++seq.revision;
     return true;
 }
+bool PolyphonicSession::set_track_transpose(TrackId id, int transpose) {
+    if (!tracks) return false;
+    auto* part = tracks->find(id);
+    if (!part || part->engine.type == TrackType::Drums) return false;
+    const int8_t clamped = static_cast<int8_t>(std::clamp(transpose, track_transpose_min, track_transpose_max));
+    if (part->transpose == clamped) return true;
+    part->transpose = clamped;
+    ++seq.revision;
+    return true;
+}
 
 bool PolyphonicSession::change_track_type(int slot, EngineId engine, bool discard, const std::string& uri, int patch,
     std::string* plugin_error) {

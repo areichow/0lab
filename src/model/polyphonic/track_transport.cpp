@@ -11,7 +11,9 @@ void TrackTransport::reconcile(const TrackProject& p, int t, int pitch) {
         uint64_t newest = 0;
         for (const auto& source : gates.held) for (int key = 0; key < 128; ++key) {
             const auto& held = source[key];
-            if ((held.count || (&source == &gates.held[Sequence] && gates.sequence_up[key])) && held.order > newest) {
+            const bool sustained = (&source == &gates.held[Sequence] && gates.sequence_up[key]) ||
+                                   (&source == &gates.held[Midi] && gates.sustained[key]);
+            if ((held.count || sustained) && held.order > newest) {
                 newest = held.order;
                 next = key;
                 velocity = held.velocity;
@@ -23,7 +25,8 @@ void TrackTransport::reconcile(const TrackProject& p, int t, int pitch) {
         if (next >= 0) send_(context_, LAB_ATTACK, t, next, velocity);
         return;
     }
-    int velocity = gates.sequence_up[pitch] ? gates.held[Sequence][pitch].velocity : 0;
+    int velocity = gates.sequence_up[pitch] ? gates.held[Sequence][pitch].velocity :
+                   gates.sustained[pitch] ? gates.held[Midi][pitch].velocity : 0;
     for (auto& source : gates.held)
         if (source[pitch].count) velocity = source[pitch].velocity;
     if (gates.sounding[pitch] == (velocity != 0)) return;
@@ -47,6 +50,7 @@ void TrackTransport::set(const TrackProject& p, int t, Source source, int pitch,
 void TrackTransport::clear(const TrackProject& p, int t, Source source) {
     auto& gates = gates_[t];
     if (source == Keyboard) {
+        gates.key_sounding.fill(0);
         for (int key = 0; key < int(keyboard_.size()); ++key) {
             auto& gate = keyboard_[key];
             if (gate.track != t) continue;
@@ -56,11 +60,16 @@ void TrackTransport::clear(const TrackProject& p, int t, Source source) {
     }
     if (source == Midi) {
         gates.pedal = false;
-        gates.sustained.reset();
         gates.midi_down.reset();
+        gates.midi_sounding.fill(0);
         if (take_slot_ == t) pre_take_midi_.fill(0);
+        for (int pitch = 0; pitch < 128; ++pitch) if (gates.sustained[pitch]) {
+            gates.sustained.reset(pitch);
+            reconcile(p, t, pitch);
+        }
     }
     if (source == Sequence) {
+        gates.seq_hold_count = 0;
         if (gates.sequence_pedal) send_(context_, LAB_CC, t, 64, 0);
         gates.sequence_pedal = false;
         for (int pitch = 0; pitch < 128; ++pitch) if (gates.sequence_up[pitch]) {
@@ -108,55 +117,93 @@ void TrackTransport::live(const TrackProject& p, int t, Source source, int pitch
         if (take_slot_ == t && !take_armed_ && source != Sequence) take_full_ = true;
         return;
     }
+    const bool drums = p.parts[t].engine.type == TrackType::Drums;
+    const int sounding = !monitor ? -1 : drums ? pitch : transposed_pitch(pitch, p.parts[t].transpose);
     const bool owned_key = source == Keyboard && unsigned(key_slot) < keyboard_.size();
+    int release_sounding = -1;
     if (owned_key) {
         auto& gate = keyboard_[key_slot];
         if (velocity) {
             if (gate.track >= 0) return;
-            gate = {t, pitch};
-        } else if (gate.track != t || gate.pitch != pitch) return;
+            gate = {t, pitch, sounding, -1, 0, 0};
+        } else {
+            if (gate.track != t || gate.pitch != pitch) return;
+            release_sounding = gate.sounding;
+        }
     }
     capture(p, t, source, pitch, velocity, owned_key ? key_slot : -1, pre_count);
     if (owned_key && !velocity) keyboard_[key_slot] = {};
     if (!monitor) return;
-    if (p.parts[t].engine.type == TrackType::Drums) {
+    if (drums) {
         drum_hit(p, t, source, pitch, velocity, mirror_drums);
         return;
     }
     auto& gates = gates_[t];
     if (source == Midi) {
-        if (!velocity && !gates.midi_down[pitch]) return;
-        gates.midi_down[pitch] = velocity > 0;
-        if (!velocity && gates.pedal) { gates.sustained[pitch] = true; return; }
-        gates.sustained[pitch] = false;
-    }
-    if (owned_key && !velocity) {
-        auto& held = gates.held[Keyboard][pitch];
-        if (held.count > 1) {
-            const KeyboardGate* newest = nullptr;
-            for (const auto& gate : keyboard_)
-                if (gate.track == t && gate.pitch == pitch && (!newest || gate.order > newest->order))
-                    newest = &gate;
-            if (newest) {
-                held.order = newest->order;
-                held.velocity = newest->velocity;
+        if (!velocity) {
+            if (!gates.midi_down[pitch]) return;
+            gates.midi_down[pitch] = false;
+            const int prev = std::exchange(gates.midi_sounding[pitch], 0) - 1;
+            if (prev < 0) return;
+            if (gates.pedal) {
+                auto& hold = gates.held[Midi][prev];
+                if (hold.count && !--hold.count) gates.sustained.set(prev);
+                return;
             }
+            gates.sustained.reset(prev);
+            set(p, t, Midi, prev, 0, true);
+            return;
         }
+        if (gates.midi_down[pitch]) {
+            const int prev = std::exchange(gates.midi_sounding[pitch], 0) - 1;
+            if (prev >= 0) set(p, t, Midi, prev, 0, true);
+        }
+        gates.midi_down[pitch] = true;
+        gates.midi_sounding[pitch] = sounding >= 0 ? uint8_t(sounding + 1) : 0;
+        if (sounding < 0) return;
+        gates.sustained.reset(sounding);
+        set(p, t, Midi, sounding, velocity, true);
+        return;
     }
-    set(p, t, source, pitch, velocity, owned_key);
-    if (owned_key && velocity) {
+    if (owned_key) {
+        if (!velocity) {
+            if (release_sounding < 0) return;
+            auto& held = gates.held[Keyboard][release_sounding];
+            if (held.count > 1) {
+                const KeyboardGate* newest = nullptr;
+                for (const auto& gate : keyboard_)
+                    if (gate.track == t && gate.sounding == release_sounding && (!newest || gate.order > newest->order))
+                        newest = &gate;
+                if (newest) {
+                    held.order = newest->order;
+                    held.velocity = newest->velocity;
+                }
+            }
+            set(p, t, Keyboard, release_sounding, 0, true);
+            return;
+        }
+        if (sounding < 0) return;
+        set(p, t, Keyboard, sounding, velocity, true);
         auto& gate = keyboard_[key_slot];
         gate.order = order_;
         gate.velocity = velocity;
+        return;
     }
+    if (!velocity) {
+        const int prev = std::exchange(gates.key_sounding[pitch], 0) - 1;
+        if (prev >= 0) set(p, t, Keyboard, prev, 0, true);
+        return;
+    }
+    const int prev = std::exchange(gates.key_sounding[pitch], sounding >= 0 ? uint8_t(sounding + 1) : 0) - 1;
+    if (prev >= 0) set(p, t, Keyboard, prev, 0, true);
+    if (sounding >= 0) set(p, t, Keyboard, sounding, velocity, true);
 }
 void TrackTransport::pedal(const TrackProject& p, int t, bool down) {
     auto& gates = gates_[t];
     gates.pedal = down;
     if (down) return;
     for (int pitch = 0; pitch < 128; ++pitch) if (gates.sustained[pitch]) {
-        gates.sustained[pitch] = false;
-        if (!gates.midi_down[pitch]) gates.held[Midi][pitch].count = 0;
+        gates.sustained.reset(pitch);
         if (p.parts[t].voice == VoiceMode::Poly) reconcile(p, t, pitch);
     }
     if (p.parts[t].voice == VoiceMode::Mono && p.parts[t].engine.type != TrackType::Drums) reconcile(p, t, 0);
@@ -376,12 +423,36 @@ void TrackTransport::track_until(TrackProject& p, const LabProject& settings, in
                 c.automation_dirty = true;
                 send_(context_, LAB_PARAMETERS, t, int(e.tick / LAB_STEP), 0);
             } else if (!drums) {
-                if (e.kind == TrackEvent::Release && gates.sequence_pedal) {
-                    auto& hold = gates.held[Sequence][e.item];
-                    if (hold.count && !--hold.count) gates.sequence_up.set(e.item);
-                } else if (e.kind == TrackEvent::Release || audible) {
-                    gates.sequence_up.reset(e.item);
-                    set(p, t, Sequence, e.item, int(e.value), true);
+                if (e.kind == TrackEvent::Attack) {
+                    if (!audible) continue;
+                    const int sounding = transposed_pitch(e.item, p.parts[t].transpose);
+                    if (gates.seq_hold_count < gates.seq_holds.size())
+                        gates.seq_holds[gates.seq_hold_count++] = {uint8_t(e.item), int8_t(sounding)};
+                    if (sounding >= 0) {
+                        gates.sequence_up.reset(sounding);
+                        set(p, t, Sequence, sounding, int(e.value), true);
+                    }
+                } else {
+                    int sounding = -1;
+                    bool found = false;
+                    for (uint16_t i = 0; i < gates.seq_hold_count; ++i) {
+                        if (gates.seq_holds[i].raw == e.item) {
+                            sounding = gates.seq_holds[i].sounding;
+                            for (uint16_t j = i + 1; j < gates.seq_hold_count; ++j)
+                                gates.seq_holds[j - 1] = gates.seq_holds[j];
+                            --gates.seq_hold_count;
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (!found || sounding < 0) continue;
+                    if (gates.sequence_pedal) {
+                        auto& hold = gates.held[Sequence][sounding];
+                        if (hold.count && !--hold.count) gates.sequence_up.set(sounding);
+                    } else {
+                        gates.sequence_up.reset(sounding);
+                        set(p, t, Sequence, sounding, 0, true);
+                    }
                 }
             } else if (e.kind == TrackEvent::Release || audible) {
                 drum_hit(p, t, Sequence, e.item, int(e.value), true);
@@ -604,6 +675,7 @@ void TrackTransport::refresh(const TrackProject& p, const LabProject& settings, 
     if (notes && type == TrackType::Drums && p.parts[slot].drum_route.port[0]) clear(p, slot, Sequence);
     const bool previous_pedal = gates.sequence_pedal;
     if (rebuild) {
+        gates.seq_hold_count = 0;
         gates.sequence_up.reset();
         gates.sequence_pedal = false;
         for (auto& hold : gates.held[Sequence]) hold.count = 0;
@@ -627,14 +699,35 @@ void TrackTransport::refresh(const TrackProject& p, const LabProject& settings, 
                 }
             }
         } else if (rebuild && audible) {
-            auto& hold = gates.held[Sequence][event.item];
             if (event.kind == TrackEvent::Attack) {
-                ++hold.count;
-                hold.order = ++order_;
-                hold.velocity = int(event.value);
-                gates.sequence_up.reset(event.item);
-            } else if (hold.count && !--hold.count && gates.sequence_pedal) {
-                gates.sequence_up.set(event.item);
+                const int sounding = transposed_pitch(event.item, p.parts[slot].transpose);
+                if (gates.seq_hold_count < gates.seq_holds.size())
+                    gates.seq_holds[gates.seq_hold_count++] = {uint8_t(event.item), int8_t(sounding)};
+                if (sounding >= 0) {
+                    auto& hold = gates.held[Sequence][sounding];
+                    ++hold.count;
+                    hold.order = ++order_;
+                    hold.velocity = int(event.value);
+                    gates.sequence_up.reset(sounding);
+                }
+            } else {
+                int sounding = -1;
+                bool found = false;
+                for (uint16_t i = 0; i < gates.seq_hold_count; ++i) {
+                    if (gates.seq_holds[i].raw == event.item) {
+                        sounding = gates.seq_holds[i].sounding;
+                        for (uint16_t j = i + 1; j < gates.seq_hold_count; ++j)
+                            gates.seq_holds[j - 1] = gates.seq_holds[j];
+                        --gates.seq_hold_count;
+                        found = true;
+                        break;
+                    }
+                }
+                if (found && sounding >= 0) {
+                    auto& hold = gates.held[Sequence][sounding];
+                    if (hold.count && !--hold.count && gates.sequence_pedal)
+                        gates.sequence_up.set(sounding);
+                }
             }
         }
     }
@@ -648,6 +741,24 @@ void TrackTransport::refresh(const TrackProject& p, const LabProject& settings, 
         else for (int pitch = 0; pitch < 128; ++pitch) reconcile(p, slot, pitch);
     }
 }
+StartPatternInfo TrackTransport::resolve_start_pattern(const TrackProject& p, int slot, int start_section) const {
+    auto info = model::resolve_start_pattern(p, slot, start_section);
+    if (slot < 0 || slot >= LAB_TRACKS || !p.parts[slot].owner) return info;
+    if (take_armed_ && take_slot_ == slot && p.parts[slot].find(take_pattern_)) {
+        info.start_pattern = take_pattern_;
+        info.source = StartPatternInfo::Source::Take;
+        info.chained = false;
+        info.song_stopped = false;
+    }
+    if (playing_) {
+        const auto& c = cursors_[slot];
+        info.active_pattern = c.active;
+        info.queued_pattern = c.queued;
+        if (c.chain >= 0 && c.chain < int(p.parts[slot].chain.size())) info.chained = true;
+    }
+    return info;
+}
+
 void TrackTransport::publish_take(TrackPattern& pattern) {
     pattern.notes.swap(replacement_.notes);
     pattern.events.swap(replacement_.events);
