@@ -57,7 +57,7 @@ def save(trial, name, new=True):
         trial.keys("ctrl+o", "2", *name.lower(), "return")
     else:
         trial.keys("ctrl+s")
-    path = trial.root / "data/zeroacid/tracks" / (name + ".ztrack")
+    path = trial.root / "data/0lab/tracks" / (name + ".0tr")
     trial.wait(path.exists, "save " + name)
     return path.read_bytes()
 
@@ -166,7 +166,7 @@ with keyboard:
         trial.wait(lambda: "Tracks Opened FINAL" in trial.log.read_text(), "reopen edited project")
         trial.keys("ctrl+s")
         trial.wait(lambda: "Tracks Saved FINAL" in trial.log.read_text(), "resave reopened project")
-        assert (root / "data/zeroacid/tracks/FINAL.ztrack").read_bytes() == final
+        assert (root / "data/0lab/tracks/FINAL.0tr").read_bytes() == final
         trial.keys("space", "ctrl+r")
         time.sleep(2.45)
         trial.keys("ctrl+r", "space", "ctrl+q")

@@ -17,8 +17,8 @@ with tempfile.TemporaryDirectory(prefix="zeroacid-mono-pitch-") as scratch:
     root = Path(scratch)
     with workflow["DesktopKeyboard"](root, tests / "polyphonic-sdl-input.c") as keyboard:
         trial = workflow["Trial"](root, binary, keyboard, None, "")
-        folder = root / "data/zeroacid/tracks"
-        path = folder / "MONOPITCH.ztrack"
+        folder = root / "data/0lab/tracks"
+        path = folder / "MONOPITCH.0tr"
         old_project(path)
         midi = path.read_text()
         for owner, kind in ((1, 0), (3, 2)):

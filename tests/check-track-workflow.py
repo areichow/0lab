@@ -29,7 +29,7 @@ def prepare(path, options):
         subprocess.run([
             "c++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-Isrc/model",
             str(Path(__file__).with_name("track-workflow-fixture.cpp")),
-            str(build / "libzeroacid_model.a"), str(build / "libzeroacid_amy.a"),
+            str(build / "lib0lab_model.a"), str(build / "libzeroacid_amy.a"),
             "-pthread", "-o", str(generator),
         ], check=True)
         size = "dense" if options.dense else "sparse" if options.sparse else "normal"
@@ -81,7 +81,7 @@ if options.midi_output:
 keyboard = workflow.DeviceKeyboard() if user else workflow.DesktopKeyboard(root, Path(__file__).with_name("polyphonic-sdl-input.c"))
 with keyboard:
     trial = workflow.Trial(root, options.binary, keyboard, user, "" if options.physical_midi else os.ttyname(slave))
-    project = root / "data/zeroacid/tracks/ODDTRACK.ztrack"
+    project = root / "data/0lab/tracks/ODDTRACK.0tr"
     project.parent.mkdir(parents=True, exist_ok=True)
     if options.fixture:
         shutil.copyfile(options.fixture, project)

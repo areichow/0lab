@@ -27,7 +27,7 @@ def timing_project(path):
 
 def exercise(trial, dark):
     keys = trial.keys
-    path = trial.root / "data/zeroacid/tracks/TIME.ztrack"
+    path = trial.root / "data/0lab/tracks/TIME.0tr"
     timing_project(path)
 
     def shot(label):

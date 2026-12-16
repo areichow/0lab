@@ -22,7 +22,7 @@ try:
   trial.project.parent.mkdir(parents=True)
   trial.project.write_text(fixtures.project(internal,external,os.ttyname(outs),bpm=160))
   if user:
-   for path in (root/'data',root/'data/zeroacid',trial.project.parent,trial.project): os.chown(path,user.pw_uid,user.pw_gid)
+   for path in (root/'data',root/'data/0lab',trial.project.parent,trial.project): os.chown(path,user.pw_uid,user.pw_gid)
   midi=bytearray()
   with trial.launch(a.mode):
    trial.enter(compatibility=True);trial.keys('ctrl+o','3',*'roundtrip','return')

@@ -1,6 +1,6 @@
-# ZeroAcid v2 colors
+# 0lab colors
 
-ZeroAcid has separate palettes for the track canvas, LVGL widgets, and the desktop simulator. The 320×170 track canvas paints its own background every frame. Changing the LVGL screen background alone leaves SEQ, PAT, AUTO, and the track overlays unchanged.
+0lab (formerly ZeroAcid v2) has separate palettes for the track canvas, LVGL widgets, and the desktop simulator. The 320×170 track canvas paints its own background every frame. Changing the LVGL screen background alone leaves SEQ, PAT, AUTO, and the track overlays unchanged.
 
 ## Track canvas
 
@@ -81,4 +81,4 @@ Ratios use opaque sRGB source values and relative luminance. They do not measure
 
 ## Startup and preferences
 
-[Startup](../src/app/app.cpp) loads the factory configuration first, then the per-user configuration. The [configuration loader](../src/app/application_config.cpp) uses `~/.zeroacid.conf` and seeds it from a legacy XDG config or the factory settings on first run. The [shipped configuration](../config/zeroacid.conf) and [compiled fallback](../src/app/application_config.h) currently default to light. A future default change should update both and preserve explicit existing choices. SETUP key 4 toggles the current session's theme.
+[Startup](../src/app/app.cpp) loads the factory configuration first, then the per-user configuration. The [configuration loader](../src/app/application_config.cpp) uses `~/.0lab.conf` and seeds it from `$XDG_CONFIG_HOME/0lab/0lab.conf` or the factory settings on first run (after one-way migration of any legacy ZeroAcid config). The [shipped configuration](../config/0lab.conf) and [compiled fallback](../src/app/application_config.h) currently default to light. A future default change should update both and preserve explicit existing choices. SETUP key 4 toggles the current session's theme.

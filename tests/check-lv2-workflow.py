@@ -24,7 +24,7 @@ workflow = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(workflow)
 
 def enter_v2(trial):
-    trial.wait(lambda: "ZeroAcid v2 boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
+    trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
 
 
 def enter_lv2(trial, index):
@@ -60,7 +60,7 @@ def check_replacement_disclosure(path, palette, language):
 
 
 def instrument_workflow(trial, root, midi, index, uri, ocr_language):
-    project = root / "data/zeroacid/tracks/LV2ENG.ztrack"
+    project = root / "data/0lab/tracks/LV2ENG.0tr"
     with trial.launch("lv2-eng"):
         enter_v2(trial)
         trial.keys("q", "shift+f", "ctrl+s", *"lv2eng", "return")
@@ -198,7 +198,7 @@ def sampler_workflow(trial, root, midi, index):
     (root / "invalid").write_bytes(b"Invalid WAV" * 8)
     with (root / "large").open("wb") as sample:
         sample.truncate(8 * 1024 * 1024 + 1)
-    project = root / "data/zeroacid/tracks/SAMPLER.ztrack"
+    project = root / "data/0lab/tracks/SAMPLER.0tr"
     with contextlib.chdir(root), trial.launch("sampler"):
         enter_v2(trial)
         enter_lv2(trial, index)
@@ -251,7 +251,7 @@ def sampler_workflow(trial, root, midi, index):
             "NOASSET": saved.replace(b"sample-0.wav\0", b"sample-1.wav\0", 1),
         }
         for name, data in unavailable.items():
-            path = project.with_name(name + ".ztrack")
+            path = project.with_name(name + ".0tr")
             path.write_bytes(data)
             trial.keys("ctrl+o", "4", *name.lower(), "return")
             trial.wait(lambda: f"Tracks Opened {name}" in trial.log.read_text(), f"open unavailable track {name}")
@@ -292,7 +292,7 @@ with keyboard:
         instrument_workflow(trial, root, master, options.index or 0, options.instrument,
                             options.confirmation_ocr_language)
         sys.exit(0)
-    project = root / "data/zeroacid/tracks/MIXEDLV2.ztrack"
+    project = root / "data/0lab/tracks/MIXEDLV2.0tr"
     with trial.launch("mixed"):
         trial.enter()
         trial.keys("ctrl+o", "v")

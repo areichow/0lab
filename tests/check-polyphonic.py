@@ -102,7 +102,7 @@ class Trial:
         self.physical_midi = physical_midi
         self.home = root / "home"
         self.home.mkdir(exist_ok=True)
-        conf = self.home / ".zeroacid.conf"
+        conf = self.home / ".0lab.conf"
         conf.write_text(f"""[application]
 dark_mode=1
 [external]
@@ -116,8 +116,8 @@ poly_edit.step_right=Right
             os.chown(self.home, user.pw_uid, user.pw_gid)
             os.chown(conf, user.pw_uid, user.pw_gid)
         self.config = conf
-        self.project = root / "data/zeroacid/polyphonic/ROUNDTRIP.zpoly"
-        self.wavs = root / "data/zeroacid/recordings"
+        self.project = root / "data/0lab/polyphonic/ROUNDTRIP.zpoly"
+        self.wavs = root / "data/0lab/recordings"
 
     @contextlib.contextmanager
     def launch(self, label):
@@ -182,7 +182,7 @@ poly_edit.step_right=Right
     def enter(self, compatibility=False):
         self.wait(lambda: "Project mode: Groovebox" in self.log.read_text(),
                   "launch into Groovebox")
-        self.wait(lambda: "SDL " in self.log.read_text() or "ZeroAcid engine:" in self.log.read_text(),
+        self.wait(lambda: "SDL " in self.log.read_text() or "0lab engine:" in self.log.read_text(),
                   "audio open")
         time.sleep(.15)
         if compatibility:
@@ -199,7 +199,7 @@ poly_edit.step_right=Right
     def asset_project(self, name):
         assets = Path(__file__).resolve().parents[1] / "assets/projects"
         if self.user and not assets.is_dir():
-            assets = Path("/usr/share/zeroacid/projects")
+            assets = Path("/usr/share/0lab/projects")
         return assets / f"{name}.zpoly"
 
     def capture(self, path, allow_clipping=False):
@@ -445,7 +445,7 @@ def dense_song(trial, master):
     trial.project.parent.mkdir(parents=True)
     trial.project.write_text("\n".join(dense) + "\n")
     if trial.user:
-        for path in (trial.root / "data", trial.root / "data/zeroacid", trial.project.parent, trial.project):
+        for path in (trial.root / "data", trial.root / "data/0lab", trial.project.parent, trial.project):
             os.chown(path, trial.user.pw_uid, trial.user.pw_gid)
     with trial.launch("dense-song"):
         trial.enter(compatibility=True)
@@ -634,7 +634,7 @@ def profile_multitrack(trial, master, output_fd, destination, heavy):
     trial.project.write_text("\n".join(["ZEROACID POLYPHONIC 5",
         f"song 200 55 1 {note_id} 2 0 1 1 0 1 1", *tracks, *pattern]) + "\n")
     if trial.user:
-        for path in (trial.root / "data", trial.root / "data/zeroacid", trial.project.parent, trial.project):
+        for path in (trial.root / "data", trial.root / "data/0lab", trial.project.parent, trial.project):
             os.chown(path, trial.user.pw_uid, trial.user.pw_gid)
 
     with trial.launch("heavy-multitrack" if heavy else "four-local-tracks"):

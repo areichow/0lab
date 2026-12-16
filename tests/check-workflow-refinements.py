@@ -36,7 +36,7 @@ def fixture(path, lv2_uri=None):
 
 
 def exercise(trial, dark, lv2_uri):
-    path = trial.root / "data/zeroacid/tracks/REFINE.ztrack"
+    path = trial.root / "data/0lab/tracks/REFINE.0tr"
     fixture(path, lv2_uri)
     keys = trial.keys
     peach = (244, 162, 126) if dark else (194, 65, 12)

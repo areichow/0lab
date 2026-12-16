@@ -53,9 +53,9 @@ for dark in (True, False):
         trial = workflow["Trial"](root, args.binary, keyboard, None, os.ttyname(slave))
         if not dark:
             trial.config.write_text(trial.config.read_text().replace("dark_mode=1", "dark_mode=0"))
-        focus_project = root / "data/zeroacid/tracks/ENGFOCUS.ztrack"
+        focus_project = root / "data/0lab/tracks/ENGFOCUS.0tr"
         with trial.launch("native-focus"):
-            trial.wait(lambda: "ZeroAcid v2 boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
+            trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
             trial.keys("e", "tab", "c", "tab")
             cutoff = capture(trial, "cutoff-before-paging")
             trial.keys("tab", "c", "c", "c", "tab", "x", "c")
@@ -89,9 +89,9 @@ for dark in (True, False):
             trial.wait(lambda: trial.log.read_text().count("Tracks Saved ENGFOCUS") == 7, "save octave return")
             assert focus_project.read_text() == saved
             trial.keys("ctrl+q")
-        project = root / "data/zeroacid/tracks/ENGTEST.ztrack"
+        project = root / "data/0lab/tracks/ENGTEST.0tr"
         with trial.launch("native-eng"):
-            trial.wait(lambda: "ZeroAcid v2 boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
+            trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
             trial.keys("e", "5", "f", "return")
             capture(trial, "mono")
             trial.keys("9", "c", "x")
@@ -154,7 +154,7 @@ for dark in (True, False):
             assert b"9w9" in saved and b"cc cutoff 0 71\n" in saved
             trial.keys("ctrl+q")
         with trial.launch("native-eng-reopen"):
-            trial.wait(lambda: "ZeroAcid v2 boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
+            trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
             trial.keys("ctrl+o", "4", *"engtest", "return")
             trial.wait(lambda: "Tracks Opened ENGTEST" in trial.log.read_text(), "reload native sound")
             trial.keys("ctrl+s")

@@ -91,7 +91,7 @@ note 96000 96000 55 65
 
 def exercise(trial, source, destination, port):
     keys = trial.keys
-    path = trial.root / "data/zeroacid/tracks/INTEGRATED.ztrack"
+    path = trial.root / "data/0lab/tracks/INTEGRATED.0tr"
     mixed_project(path, port)
 
     def open_project(name="INTEGRATED"):
@@ -103,7 +103,7 @@ def exercise(trial, source, destination, port):
         count = trial.log.read_text().count(message)
         keys("ctrl+s")
         trial.wait(lambda: trial.log.read_text().count(message) > count, f"save {name}")
-        return path.with_name(f"{name}.ztrack").read_bytes()
+        return path.with_name(f"{name}.0tr").read_bytes()
 
     def shot(label):
         return ROUTING["screenshot"](trial, label)
@@ -267,7 +267,7 @@ def exercise(trial, source, destination, port):
     absence = final.replace(SAMPLER.encode(), b"urn:zeroacid:missing-instrument", 1).replace(
         port.encode(), b"WP48-Missing:0"
     )
-    path.with_name("MISSING.ztrack").write_bytes(absence)
+    path.with_name("MISSING.0tr").write_bytes(absence)
     with trial.launch("integrated-unavailable"):
         open_project("MISSING")
         keys("g", "5", "return", "e")
@@ -295,10 +295,10 @@ def main():
     if args.owner_fixtures:
         root = args.owner_fixtures
         root.mkdir()
-        ROUTING["old_project"](root / "MIDI.ztrack")
-        runpy.run_path(str(TESTS / "check-time-workflow.py"))["timing_project"](root / "TIME.ztrack")
-        mixed_project(root / "INTEGRATED.ztrack", args.midi_port)
-        mixed_project(root / "MATCHED.ztrack", args.midi_port, version=9)
+        ROUTING["old_project"](root / "MIDI.0tr")
+        runpy.run_path(str(TESTS / "check-time-workflow.py"))["timing_project"](root / "TIME.0tr")
+        mixed_project(root / "INTEGRATED.0tr", args.midi_port)
+        mixed_project(root / "MATCHED.0tr", args.midi_port, version=9)
         shutil.copyfile(TESTS.parent / "docs/audio/filter-sweep.wav", root / "SAMPLE.wav")
         return
     if args.fixture:

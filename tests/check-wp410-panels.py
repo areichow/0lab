@@ -49,15 +49,15 @@ def main():
         workflow = source["WORKFLOW"]
         with workflow["DesktopKeyboard"](theme, directory / "polyphonic-sdl-input.c") as keyboard:
             trial = workflow["Trial"](theme, args.binary, keyboard, None, "")
-            path = theme / "data/zeroacid/tracks/PANELS.ztrack"
+            path = theme / "data/0lab/tracks/PANELS.0tr"
             path.parent.mkdir(parents=True, exist_ok=True)
-            fixtures = root / "fixtures/data/zeroacid/tracks"
-            shutil.copyfile(fixtures / "MIXED.ztrack", path)
+            fixtures = root / "fixtures/data/0lab/tracks"
+            shutil.copyfile(fixtures / "MIXED.0tr", path)
             kits = {"6w6": 11, "8w8": 18, "9w9": 21}
             for kit in kits:
                 project = path.read_bytes().replace(b"track b drum 6w6 ", f"track b drum {kit} ".encode(), 1)
-                path.with_name(f"KIT{kit[0]}.ztrack").write_bytes(project)
-            clear = path.with_name("CLEAR.ztrack")
+                path.with_name(f"KIT{kit[0]}.0tr").write_bytes(project)
+            clear = path.with_name("CLEAR.0tr")
             shutil.copyfile(fixtures / clear.name, clear)
             trial.config.write_text(trial.config.read_text().replace("dark_mode=1", f"dark_mode={int(dark)}"))
             keys = trial.keys

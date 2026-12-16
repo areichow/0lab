@@ -6,7 +6,7 @@ ZeroAcid launches directly into **SEQ `[Q]`** with an independent 32-track proje
 - [320×170 Screen Layout Studio v2](zeroacid-screen-layouts.html)
 - [v2 Architecture & Phased Implementation Spec](v2-implementation-plan.md)
 
-ZeroAcid v2 is a clean-slate replacement of V1: it boots exclusively into the Track Workspace (`SEQ [Q]`), with no Legacy MiniAcid or v5 card-ring compatibility mode. Project saves use `.ztrack` under `$XDG_DATA_HOME/zeroacid/tracks/` (default `~/.local/share/zeroacid/tracks/`).
+0lab (formerly ZeroAcid v2) is a clean-slate replacement of V1: it boots exclusively into the Track Workspace (`SEQ [Q]`), with no Legacy MiniAcid or v5 card-ring compatibility mode. Project saves use `.0tr` under `$XDG_DATA_HOME/0lab/tracks/` (default `~/.local/share/0lab/tracks/`), while retaining read compatibility with legacy `.ztrack` files and existing `ZEROACID TRACKS <N>` format headers.
 
 ---
 
@@ -36,7 +36,7 @@ ZeroAcid v2 is a clean-slate replacement of V1: it boots exclusively into the Tr
 - **Recording (`0` MPC Rec & MIDI Clock):**
   - Tap `0` for `●DUB` live overdub or long-press `0` for `●TAKE` cycle replacement (respecting Count-In from `TIME [W]`).
   - Notes held across the cycle boundary close cleanly on completion. Quantized capture snaps to sixteenths (minimum 1-step gate); unquantized capture preserves exact block-aligned note-on, note-off, velocity, control writes, and CC 0–119. A recorded lane replaces only points on that lane.
-  - Master WAV recording (`Ctrl+R`) writes 44,100 Hz S16 stereo PCM (`~/.local/share/zeroacid/recordings/`), capturing a ~1 s reverb/release tail when started from a stopped non-looping song.
+  - Master WAV recording (`Ctrl+R`) writes 44,100 Hz S16 stereo PCM (`~/.local/share/0lab/recordings/`), capturing a ~1 s reverb/release tail when started from a stopped non-looping song.
 
 ---
 
@@ -57,6 +57,6 @@ ZeroAcid v2 is a clean-slate replacement of V1: it boots exclusively into the Tr
   - `32` patterns/track, `1..1024` steps/pattern, `64` chain entries/track, `64` song sections.
   - `8,192` notes/pattern, `4,096` automation points/pattern, `262,144` combined notes/points/project.
   - **`4` insert FX slots per track** (`FxKind::None | Internal | Lv2Effect`, plus per-slot parameters, bypass flag, and optional `Lv2State`), addressable as automation targets and `Alt` 8-Macros.
-- **`.ztrack` Persistence & LV2 Assets:**
+- **`.0tr` Persistence & LV2 Assets:**
   - Empty patterns allocate zero heap note storage.
   - Embedded LV2 sample assets (e.g., `samplv1`) are captured through LV2 `state:mapPath`, bounded at **8 MiB per instance** and **32 MiB per project**, materialized into private temp directories on load and cleaned up on close. Missing plugins or assets preserve stored notes, controls, FX slots, and routing intact.

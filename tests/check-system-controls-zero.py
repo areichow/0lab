@@ -5,8 +5,8 @@ binary = sys.argv[1]
 import importlib.util, pathlib, pwd, tempfile, subprocess, os, time, re
 spec=importlib.util.spec_from_file_location('workflow',pathlib.Path(__file__).with_name('check-polyphonic.py')); w=importlib.util.module_from_spec(spec); spec.loader.exec_module(w)
 w.KEY.update(mute=113,volumedown=114,volumeup=115,brightnessdown=224,brightnessup=225)
-if subprocess.run(['pgrep','-x','zeroacid'],stdout=subprocess.DEVNULL).returncode == 0:
- raise RuntimeError('Quit the active ZeroAcid before running this test')
+if subprocess.run(['pgrep','-x','0lab'],stdout=subprocess.DEVNULL).returncode == 0:
+ raise RuntimeError('Quit the active 0lab before running this test')
 user=pwd.getpwnam('rev')
 env=dict(os.environ,XDG_RUNTIME_DIR='/run/user/1000',DBUS_SESSION_BUS_ADDRESS='unix:path=/run/user/1000/bus')
 def command(*args): return subprocess.check_output(['runuser','-u','rev','--',*args],env=env,text=True).strip()

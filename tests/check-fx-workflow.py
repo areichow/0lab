@@ -99,7 +99,7 @@ def timed_workflow():
     monotonic_us = lambda: time.monotonic_ns() // 1000
     with workflow["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyboard:
         trial = workflow["Trial"](root, args.binary, keyboard, None, "")
-        project = root / "data/zeroacid/tracks/FXTEST.ztrack"
+        project = root / "data/0lab/tracks/FXTEST.0tr"
         with trial.launch("fx-timing"):
             def time_operation(label, operation):
                 start = monotonic_us()
@@ -182,9 +182,9 @@ for dark in (True, False):
         trial = workflow["Trial"](root, args.binary, keyboard, None, "")
         if not dark:
             trial.config.write_text(trial.config.read_text().replace("dark_mode=1", "dark_mode=0"))
-        project = root / "data/zeroacid/tracks/FXTEST.ztrack"
+        project = root / "data/0lab/tracks/FXTEST.0tr"
         with trial.launch("effects"):
-            trial.wait(lambda: "ZeroAcid v2 boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
+            trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
             trial.keys("shift+f", "z", "r")
             empty = screenshot(trial, "empty")
             trial.keys("9")
@@ -276,7 +276,7 @@ for dark in (True, False):
         midi = midi.replace(b"part b amy\n", b"part b midi\n").replace(b"controls b amy ", b"controls b midi ")
         midi = re.sub(rb"(?m)^part 2 0 ", b"part 2 2 ", midi, count=1)
         assert b"track b melody midi " in midi and b"part 2 2 " in midi
-        project.with_name("FXMIDI.ztrack").write_bytes(midi)
+        project.with_name("FXMIDI.0tr").write_bytes(midi)
         with trial.launch("fx-reopen"):
             trial.keys("ctrl+o", "4", *"fxtest", "return")
             trial.wait(lambda: "Tracks Opened FXTEST" in trial.log.read_text(), "reopen FX project")

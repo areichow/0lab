@@ -1,6 +1,6 @@
-# ZeroAcid
+# 0lab
 
-ZeroAcid is a keyboard groovebox for CardputerZero and Linux desktop. It opens directly into **SEQ `[Q]`** on an independent-track project (32 tracks for up to 16 internal AMY / Schwung / LV2 instruments and 16 external MIDI tracks), with a per-track 4-slot insert FX chain, pattern bank & chain arranging, parameter/CC automation, and stereo WAV recording.
+0lab (formerly ZeroAcid) is a pocket music laboratory and keyboard groovebox for CardputerZero and Linux desktop. It opens directly into **SEQ `[Q]`** on an independent-track project (32 tracks for up to 16 internal AMY / Schwung / LV2 instruments and 16 external MIDI tracks), with a per-track 4-slot insert FX chain, pattern bank & chain arranging, parameter/CC automation, and stereo WAV recording.
 
 - **Canonical Controls & Navigation:** [docs/zeroacid-navigation-map.html](docs/zeroacid-navigation-map.html) and [HOTKEYS.md](HOTKEYS.md)
 - **Canonical 320×170 Screen Specs:** [docs/zeroacid-screen-layouts.html](docs/zeroacid-screen-layouts.html)
@@ -45,11 +45,11 @@ Set `ZEROACID_DRAW_TIMING=1` to log mean and p95 canvas draw times while playing
 
 ## Audio, Per-Track FX, and Editor Access
 
-Track projects run at 44,100 Hz stereo in 256-frame render quanta (`5.805 ms`). Keyboard edits, drawing, and waveform/meter reads run on the UI thread under the engine lock while the audio producer renders stereo master blocks into a lock-free ring queue consumed by the device audio callback (SDL on desktop, miniaudio/PulseAudio on the Zero). Master WAV recording (`Ctrl+R`) captures the pre-conversion 44,100 Hz stereo S16 stream to `~/.local/share/zeroacid/recordings/zeroacid-<timestamp>.wav` (honoring `$XDG_DATA_HOME`).
+Track projects run at 44,100 Hz stereo in 256-frame render quanta (`5.805 ms`). Keyboard edits, drawing, and waveform/meter reads run on the UI thread under the engine lock while the audio producer renders stereo master blocks into a lock-free ring queue consumed by the device audio callback (SDL on desktop, miniaudio/PulseAudio on the Zero). Master WAV recording (`Ctrl+R`) captures the pre-conversion 44,100 Hz stereo S16 stream to `~/.local/share/0lab/recordings/0lab-<timestamp>.wav` (honoring `$XDG_DATA_HOME`).
 
 Each track supports an AMY synth voice pool (Juno / DX7 patches within the shared 32-voice / 208-oscillator project budget), a Schwung/built-in drum kit (6W6, 8W8, 9W9, 808, 909, 606, 808 Early, CR-78), a hosted LV2 instrument, or external MIDI, followed by a 4-slot insert FX chain supporting zero-allocation built-in DSP effects and hosted LV2 audio effect plugins (`calf-plugins`, `dragonfly-reverb-lv2`, `dpf-plugins-lv2`). Bypassed slots are skipped with zero CPU cost, and idle effect tails auto-gate at `-84 dBFS`.
 
-See [docs/track-workspace.md](docs/track-workspace.md) for pattern capacities, `.ztrack` persistence, undo history (32 states / 128 MiB budget), and embedded LV2 asset rules.
+See [docs/track-workspace.md](docs/track-workspace.md) for pattern capacities, `.0tr` persistence (and legacy `.ztrack` read compatibility), undo history (32 states / 128 MiB budget), and embedded LV2 asset rules.
 
 ## Build and Package
 
@@ -58,7 +58,7 @@ On Linux, install CMake 3.31 or newer, Ninja, GCC, and the SDL2, FreeType, libpn
 ```sh
 cmake --preset linux-x86-64
 cmake --build --preset linux-x86-64-dbg
-./build/linux-x86-64/Debug/zeroacid
+./build/linux-x86-64/Debug/0lab
 ```
 
 Use `linux-x86-64-rel` for Release builds. See [BUILDING.md](BUILDING.md) for macOS/Windows presets, CardputerZero cross-compilation (`cmake --workflow --preset cp0-cross-package`), and `docs/rev12-build.md` for dependency version pins.
@@ -69,7 +69,7 @@ Use `linux-x86-64-rel` for Release builds. See [BUILDING.md](BUILDING.md) for ma
 bash tests/check-track-timeline.sh
 bash tests/check-polyphonic-engine.sh
 bash tests/check-external-core.sh
-./build/linux-x86-64/Debug/zeroacid --export-wav pattern.wav
+./build/linux-x86-64/Debug/0lab --export-wav pattern.wav
 ```
 
 Additional regression scripts live under `tests/` (`check-ajr.sh`, `check-drum-recording-stress.sh`, `check-lv2-workflow.py`, `check-expressive-workflow.py`, `compare-rates.sh`, `check-scenes.sh`). See [docs/performance-baseline.md](docs/performance-baseline.md) for physical Zero profiling methodology.

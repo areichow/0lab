@@ -12,6 +12,6 @@ export ZEROACID_9W9_ASSETS="$root/third_party/schwung-9w9"
   -I"$root/third_party/miniacid" -I"$root/third_party/miniacid/src/ui" \
   -I"$root/third_party/miniacid/src/dsp" -I"$root/third_party/schwung-6w6/src/dsp" \
   -I"$root/third_party/schwung-8w8/src/dsp" -I"$root/third_party/schwung-9w9/src/dsp" \
-  "$root/tests/parameter-cards.cpp" "$build/Debug"/lib{zeroacid_view,miniacid_engine,schwung_6w6,schwung_8w8,schwung_9w9}.a \
+  "$root/tests/parameter-cards.cpp" "$build/Debug"/lib{0lab_view,miniacid_engine,schwung_6w6,schwung_8w8,schwung_9w9}.a \
   -o "$scratch/test"
 "$scratch/test"

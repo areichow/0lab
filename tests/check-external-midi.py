@@ -83,7 +83,7 @@ def read_midi(fd):
 
 
 def run(trial, source, destination, output_end, port):
-    path = trial.root / "data/zeroacid/tracks/MIDI.ztrack"
+    path = trial.root / "data/0lab/tracks/MIDI.0tr"
     old_project(path)
     pcm = trial.root / "routing.pcm"
     keys = trial.keys

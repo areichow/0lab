@@ -50,7 +50,7 @@ def main():
         parser.error('executable must be an absolute path')
     args.output.mkdir(parents=True, exist_ok=False)
     # Refuse to interrupt another active ZeroAcid or driver session.
-    remote('rev', "! pgrep -x zeroacid && ! pgrep -f '[z]ero-key-driver.py' && ! pgrep -f '/tmp/[z]ero-key-discrete-.*/driver.py'")
+    remote('rev', "! pgrep -x 0lab && ! pgrep -x zeroacid && ! pgrep -f '[z]ero-key-driver.py' && ! pgrep -f '/tmp/[z]ero-key-discrete-.*/driver.py'")
     remote('rev', 'systemctl --user is-active --quiet APPLaunch.service')
     digest = subprocess.check_output(SSH + ['rev@zero', 'sha256sum ' + shlex.quote(args.executable)], text=True).split()[0]
     base = '/tmp/zero-key-discrete-' + str(time.time_ns())

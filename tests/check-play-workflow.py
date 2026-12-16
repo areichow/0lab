@@ -18,7 +18,7 @@ ROUTING = runpy.run_path(str(TESTS / "check-external-midi.py"))
 def play(trial, midi, port, lv2_index):
     read_midi = ROUTING["read_midi"]
     keys = trial.keys
-    project = trial.root / "data/zeroacid/tracks/PLAYTEST.ztrack"
+    project = trial.root / "data/0lab/tracks/PLAYTEST.0tr"
     ROUTING["old_project"](project)
     fixture = project.read_text().replace("output - 4 ", f"output {port} 4 ")
     fixture = fixture.replace('timeline 4 ', 'timeline 5 ')
@@ -62,7 +62,7 @@ def play(trial, midi, port, lv2_index):
         assert any(pcm.read_bytes()[offset:]), f"{key} produced silent PCM"
 
     with trial.launch("play"):
-        assert "ZeroAcid v2 boot: SEQ [Q]" in trial.log.read_text()
+        assert "0lab boot: SEQ [Q]" in trial.log.read_text()
         keys("ctrl+o", "4", *"playtest", "return", "l")
         trial.wait(lambda: "Tracks Opened PLAYTEST" in trial.log.read_text(), "open PLAY fixture")
         chromatic = shot("chromatic")

@@ -19,12 +19,12 @@ def make_fixtures(root):
 
     source = runpy.run_path(str(Path(__file__).with_name("check-phase4-workflow.py")))
     root.mkdir(parents=True, exist_ok=False)
-    projects = root / "data/zeroacid/tracks"
+    projects = root / "data/0lab/tracks"
     projects.mkdir(parents=True)
     (root / "config").mkdir()
     (root / "home").mkdir()
     with TemporaryDirectory() as scratch:
-        mixed = Path(scratch) / "mixed.ztrack"
+        mixed = Path(scratch) / "mixed.0tr"
         source["mixed_project"](mixed)
         rev36 = mixed.read_bytes()
 
@@ -48,14 +48,14 @@ def make_fixtures(root):
     # DUB and POLY Clear start with a Poly track and a stationary editing cursor.
     clear = clear.replace(b'part 1 0 1 6 1 0 2 0 ""', b'part 1 0 0 6 1 0 2 0 ""')
     with TemporaryDirectory() as scratch:
-        path = Path(scratch) / "time.ztrack"
+        path = Path(scratch) / "time.0tr"
         source["ROUTING"]["old_project"](path)
         silent = path.read_bytes().replace(b'note 0 1 36 115\n', b'').replace(
             b'pattern 2 16 1 0', b'pattern 2 16 0 0')
     mixed = rev36.replace(b"part a amy\nendkit", b"part a amy\nedit juno_width 55\nendkit", 1)
     for name, data in (("MIXED", mixed), ("REV36", rev36), ("MATCHED", rev36),
                        ("TAKE", take), ("CLEAR", clear), ("TIME", silent)):
-        write_new(projects / f"{name}.ztrack", data)
+        write_new(projects / f"{name}.0tr", data)
 
     asset = re.search(rb'(?m)^asset "sample-0.wav" (\d+)\n', rev36)
     assert asset
@@ -65,7 +65,7 @@ def make_fixtures(root):
 set -eu
 fixture=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 exec env HOME="$fixture/home" XDG_CONFIG_HOME="$fixture/config" \
-    XDG_DATA_HOME="$fixture/data" /usr/bin/zeroacid
+    XDG_DATA_HOME="$fixture/data" /usr/bin/0lab
 """)
     launch.chmod(0o755)
     files = sorted(p for p in root.rglob("*") if p.is_file())
