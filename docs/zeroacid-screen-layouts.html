@@ -1,11 +1,25 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ZeroAcid · 320×170 Screen Layout Studio v2</title>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
+    :root {
+      color-scheme: dark;
+      --background: #0f131a;
+      --foreground: #eef2f7;
+      --card: #171d27;
+      --border: #2e384b;
+      --card-border: #253042;
+      --primary: #35c99a;
+      --muted-foreground: #8894a8;
+    }
+    html, body {
+      background-color: var(--background);
+      color: var(--foreground);
+    }
     .pixel-canvas {
       image-rendering: pixelated;
       image-rendering: crisp-edges;
@@ -614,23 +628,26 @@
       {
         id: 'song', short: 'SONG · Arrangement', key: 'S', axis: 'Global · Song Mode', ribbonIdx: -1,
         trackName: 'SONG MODE', trackColor: 'yellow',
-        pagerBase: 'TRK', pagerCur: 1, pagerMax: 4,
-        props: ['REP:2', 'SEC:64'],
+        pagerBase: 'TRK ', pagerCur: 1, pagerMax: 4,
+        props: ['PTN:CH', 'LEN:64', 'REP:2'],
         softkeys: ['4 +SCT', '5 ASN', '6 MOD', '7 LOP', '8 WAV'],
-        desc: 'Coordinates independent track loops across sections with explicit visual flags for Continue (───►) and silent-Continue warnings (»∅).',
-        regions: 'Row 2 shows MODE: SNG · LOOP: OFF · SEC 2/5 · T1–T8. Matrix shows Section length×repeats + per-track rule: A1 (Restart Pat), CH (Chain), » (Continue phase), »∅ (warn), · (Stop).',
+        desc: 'Coordinates independent polyrhythmic track loops across sections with explicit visual flags for Continue (») and silent-Continue warnings (»∅).',
+        regions: 'Row 2 shows MODE: PAT|SNG · LOOP: ON|OFF · SEC cur/total · [PROP: LEN|REP|PTN] · <3 TRK 1-8 9> (4 banks across 32 tracks per OD-5.5). Matrix shows Section (LEN×REP) + per-track rule: A1 (Restart Pat), CH (Chain), » (Continue phase), »∅ (amber/yellow warning after silent/Stop prior cell), · (Stop).',
         controls: [
-          '<strong>F / Z X C</strong>: Steer Section × Track matrix.',
-          '<strong>↵ OK</strong>: Cycle launch rule or start playback from section.',
-          '<strong>K / B N M</strong>: Edit section duration or repeat count.'
+          '<strong>F / X</strong>: Select section rows (vertical scroll when &gt; 5 sections).',
+          '<strong>Z / C</strong>: Select track column across the 8 visible tracks (or LEN / REP in Section Header focus).',
+          '<strong>&lt;3 / 9&gt;</strong>: Switch 8-track bank (TRK 1-8 · 9-16 · 17-24 · 25-32) per OD-5.5.',
+          '<strong>Tab</strong>: Toggle Section Header (LEN / REP / 5 REN / 8 DEL) ↔ Matrix Cells.',
+          '<strong>↵ OK</strong>: Cycle cell rule (Stop → Pat → Chain → Continue) on Matrix Cells, or launch playback from focused section on Section Header.',
+          '<strong>K / B N M</strong>: Edit section LEN/REP (Header focus) or cycle assigned pattern (Matrix focus).'
         ],
         softkeyHelp: [
-          ['<3 / 9>', 'Select previous or next song section'],
-          ['4 +SCT', 'Add Song Section after cursor'],
-          ['5 ASN', 'Assign track’s Edit pattern to cell'],
+          ['<3 / 9>', 'Switch 8-track bank (TRK 1-8 · 9-16 · 17-24 · 25-32) per OD-5.5'],
+          ['4 +SCT', 'Insert new Song Section after cursor'],
+          ['5 ASN', 'Assign track’s ED: pattern to cell (5 REN in Section Header focus)'],
           ['6 MOD', 'Toggle Transport Mode: PAT ↔ SNG'],
           ['7 LOP', 'Toggle Song Loop vs. Play Once (captures 1s tail)'],
-          ['8 WAV', 'Render / Record full song arrangement to WAV']
+          ['8 WAV', 'Render / Record song arrangement to WAV (8 DEL / ⌫ in Section Header focus)']
         ]
       },
       {
@@ -672,7 +689,7 @@
     let state = {
       screenId: 'seq_piano',
       overlayId: 'none',
-      themeMode: 'auto',
+      themeMode: 'dark',
       scale: 2,
       playing: true,
       recState: 0,
@@ -886,7 +903,9 @@
         txt(ctx, `[${propLabel}]`, 236, 22, p.cyan, 7, true, 'center');
 
         const flwMark = (scr.id.startsWith('seq') || scr.id === 'auto') && follow ? '»' : '';
-        const pagerStr = `${scr.pagerBase}${pagerVal}/${scr.pagerMax}${flwMark}`;
+        const pagerStr = scr.id === 'song'
+          ? `TRK ${(pagerVal - 1) * 8 + 1}-${pagerVal * 8}`
+          : `${scr.pagerBase}${pagerVal}/${scr.pagerMax}${flwMark}`;
         rRect(ctx, 261, 20, 55, 12, p.card, true, p.border);
         txt(ctx, pagerStr, 288, 22, p.text, 7, true, 'center');
       }
@@ -906,11 +925,13 @@
       else if (scr.id === 'play') drawPlay(ctx, p);
       else if (scr.id === 'tracks') drawTracks(ctx, p);
       else if (scr.id === 'mixer') drawMixer(ctx, p);
-      else if (scr.id === 'song') drawSong(ctx, p);
+      else if (scr.id === 'song') drawSong(ctx, p, pagerVal, scopeFocus);
       else if (scr.id === 'files') drawFiles(ctx, p);
 
       // OVERLAYS
-      let softkeys = scr.softkeys;
+      let softkeys = (scr.id === 'song' && scopeFocus)
+        ? ['4 +SCT', '5 REN', '6 MOD', '7 LOP', '8 DEL']
+        : scr.softkeys;
       let softTone = 'base';
       if (overlay === 'time') {
         drawTimeDrawer(ctx, p, state.metro);
@@ -1415,28 +1436,36 @@
       });
     }
 
-    function drawSong(ctx, p) {
+    function drawSong(ctx, p, bank = 1, headerFocus = false) {
+      const baseTrk = (bank - 1) * 8;
       rRect(ctx, 6, 36, 308, 13, p.panel, true, p.border);
-      txt(ctx, 'SECTION (LEN×REP)', 10, 38, p.muted, 7, true);
+      txt(ctx, 'SECTION (LEN×REP)', 10, 38, headerFocus ? p.peach : p.muted, 7, true);
       for (let t = 0; t < 8; t++) {
-        txt(ctx, `T${t + 1}`, 124 + t * 24, 38, t === 2 ? p.cyan : p.muted, 7, t === 2, 'center');
+        const activeCol = !headerFocus && t === 2;
+        txt(ctx, `T${baseTrk + t + 1}`, 124 + t * 25, 38, activeCol ? p.cyan : p.muted, 7, activeCol, 'center');
       }
       const secs = [
-        ['1 INTRO  64×1', ['A1','A1','A1','·','·','·','·','·'], false],
-        ['2 ▶MAIN  64×2', ['A1','A2','CH','A1','»','A1','·','·'], true],
-        ['3 BREAK  65×1', ['A3','·','»','A2','»∅','·','A1','·'], false],
+        ['1 INTRO  64×1', ['A1','A1','A1','·','A1','·','·','·'], false],
+        ['2 ▶MAIN  64×2', ['A1','A2','CH','A1','»','·','·','·'], true],
+        ['3 BREAK  65×1', ['A3','·','»','A2','»','»∅','A1','·'], false],
         ['4 BUILD  32×2', ['A4','A3','A4','CH','A2','A2','A2','A1'], false],
         ['5 OUTRO  64×1', ['A5','A4','A5','·','·','·','·','·'], false]
       ];
       secs.forEach((s, r) => {
         const y = 52 + r * 19;
-        rRect(ctx, 6, y, 102, 17, s[2] ? p.mintDim : p.card, true, s[2] ? p.mint : p.border);
+        const hdrFocus = headerFocus && r === 1;
+        const hdrFill = s[2] ? p.mintDim : (hdrFocus ? p.peachDim : p.card);
+        const hdrBorder = hdrFocus ? focusOutline(p.peach) : (s[2] ? p.mint : p.border);
+        rRect(ctx, 6, y, 102, 17, hdrFill, true, hdrBorder);
         txt(ctx, s[0], 10, y + 4, s[2] ? p.mint : p.text, 8, s[2]);
         s[1].forEach((cell, c) => {
           const cx = 112 + c * 25;
-          const isCur = r === 1 && c === 2;
-          const cCol = cell === '·' ? p.muted : (cell.startsWith('»') ? p.yellow : (cell === 'CH' ? p.purple : p.cyan));
-          rRect(ctx, cx, y, 23, 17, isCur ? p.cyanDim : p.card, true, isCur ? p.text : p.border);
+          const isCur = !headerFocus && r === 1 && c === 2;
+          const isWarn = cell === '»∅';
+          const cCol = cell === '·' ? p.muted : isWarn ? p.yellow : cell === '»' ? p.mint : cell === 'CH' ? p.purple : p.cyan;
+          const cFill = isWarn ? p.yellowDim : isCur ? p.cyanDim : p.card;
+          const cBdr = isCur ? focusOutline(p.cyan) : isWarn ? p.yellow : p.border;
+          rRect(ctx, cx, y, 23, 17, cFill, true, cBdr);
           txt(ctx, cell, cx + 11, y + 4, cCol, 8, cell !== '·', 'center');
         });
       });
@@ -1720,8 +1749,11 @@
 
       const [pagerVal, maxPages] = previewPager(scr, state.category, state.pagerOffset);
       const recStr = state.recState === 1 ? '●DUB' : state.recState === 2 ? '●TAKE' : 'REC OFF';
+      const pagerText = scr.id === 'song'
+        ? `TRK ${(pagerVal - 1) * 8 + 1}-${pagerVal * 8}`
+        : `${scr.pagerBase}${pagerVal}/${maxPages}`;
       document.getElementById('sim-status-line').textContent =
-        `${scr.trackName} · ${state.playing ? '▶ PLAY' : '■ STOP'} 124.0 BPM · ${scr.pagerBase}${pagerVal}/${maxPages} · ${recStr}`;
+        `${scr.trackName} · ${state.playing ? '▶ PLAY' : '■ STOP'} 124.0 BPM · ${pagerText} · ${recStr}`;
     }
 
     function renderSpecPanel() {
@@ -1810,7 +1842,7 @@
     document.getElementById('hw-tab').addEventListener('click', () => {
       const scr = getActiveScreen();
       if (state.overlayId !== 'none') return;
-      if (scr.nativeFamily || ['pat', 'auto', 'eng_drum', 'eng_lv2'].includes(scr.id)) state.scopeFocus = !state.scopeFocus;
+      if (scr.nativeFamily || ['pat', 'auto', 'eng_drum', 'eng_lv2', 'song'].includes(scr.id)) state.scopeFocus = !state.scopeFocus;
       else if (scr.id.startsWith('seq') || scr.id === 'mixer') state.propIdx = (state.propIdx + 1) % scr.props.length;
       else if (scr.id === 'fx_slots') state.screenId = 'fx_macros';
       else if (scr.id === 'fx_macros') state.screenId = 'fx_slots';

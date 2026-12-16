@@ -1,11 +1,25 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ZeroAcid · Navigation &amp; Control Map v2</title>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
+    :root {
+      color-scheme: dark;
+      --background: #0f131a;
+      --foreground: #eef2f7;
+      --card: #171d27;
+      --border: #2e384b;
+      --card-border: #253042;
+      --primary: #35c99a;
+      --muted-foreground: #8894a8;
+    }
+    html, body {
+      background-color: var(--background);
+      color: var(--foreground);
+    }
     .key-tile {
       transition: transform 120ms ease, border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
     }
@@ -449,12 +463,13 @@
       },
       {
         id: 'song', axis: 'B', keyBadge: 'S', name: 'SONG', subtitle: 'Polyrhythmic Arrangement', bootHome: false,
-        pager: '<3 TRK 1-8 9>', tabTarget: 'Sections ↔ Launch Rules',
-        softkeys: ['4 +SCT', '5 ASN', '6 MODE', '7 LOP', '8 WAV'],
+        pager: '<3 TRK 1-8 9>', tabTarget: 'Section Header (LEN/REP/Ren/Del) ↔ Matrix Cells',
+        softkeys: ['4 +SCT', '5 ASN', '6 MOD', '7 LOP', '8 WAV'],
         chain: [
-          { label: 'SONG SECTIONS', dashed: false, note: 'Stop · Restart Pat · Restart Chain · Continue' }
+          { label: 'SECTION HEADER', dashed: false, note: 'LEN×REP · Rename (5 REN) · Delete (8 DEL / ⌫) · ↵ Launch' },
+          { label: 'MATRIX CELLS', dashed: false, note: 'A1 Pat · CH Chain · » Continue · »∅ Silent Warn · · Stop' }
         ],
-        details: '1-key jump [S]. Softkey 6:MODE switches PAT ↔ SNG transport mode; ↵ OK launches playback from selected section.'
+        details: '1-key jump [S]. F/X selects section rows (scrolls > 5); Z/C moves across the 8 visible tracks (or LEN/REP in Header focus); <3/9> switches 8-track banks (TRK 1-8..25-32 per OD-5.5); Tab toggles Section Header ↔ Matrix Cells; ↵ OK cycles cell rule (Stop → Pat → Chain → Continue) or launches playback from focused section; K/B N M edits LEN/REP or cycles assigned pattern; 4 +SCT inserts section after cursor, 5 ASN assigns ED: pattern, 6 MOD toggles PAT ↔ SNG, 7 LOP toggles Loop ↔ Play Once (1s tail), 8 WAV renders/records arrangement.'
       },
       {
         id: 'time', axis: 'B', keyBadge: 'W', name: 'TIME', subtitle: 'Clock, Swing, Quantize & Metro', bootHome: false,
