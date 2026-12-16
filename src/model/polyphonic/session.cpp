@@ -1534,11 +1534,14 @@ std::unique_ptr<PolyphonicSession::PreparedTracks> PolyphonicSession::prepare_tr
         }
     }
     int done_lv2 = 0;
+    float max_progress = 0.0f;
     auto emit_phase = [&](const std::string& status, float sub) {
         if (!progress) return;
         const float base = total_lv2 > 0 ? float(done_lv2) / float(total_lv2) : 0.5f;
         const float span = total_lv2 > 0 ? 1.0f / float(total_lv2) : 0.5f;
-        progress(status, std::clamp(0.05f + 0.90f * (base + span * std::clamp(sub, 0.0f, 1.0f)), 0.0f, 0.99f));
+        const float frac = std::clamp(0.05f + 0.90f * (base + span * std::clamp(sub, 0.0f, 1.0f)), 0.0f, 0.99f);
+        max_progress = std::max(max_progress, frac);
+        progress(status, max_progress);
     };
 
     auto prepared = std::make_unique<PreparedTracks>();
