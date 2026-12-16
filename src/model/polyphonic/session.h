@@ -84,7 +84,9 @@ public:
     bool install_tracks(const LabProject&, TrackProject, bool reuse = false, int required_plugin = -1,
         bool restore_state = false, std::string* plugin_error = nullptr);
     class PreparedTracks;
-    static std::unique_ptr<PreparedTracks> prepare_tracks(const LabProject&, TrackProject);
+    using LoadProgress = std::function<void(const std::string& status, float progress)>;
+    static std::unique_ptr<PreparedTracks> prepare_tracks(const LabProject&, TrackProject,
+        LoadProgress progress = {}, const std::atomic<bool>* cancel = nullptr);
     bool install_tracks(const LabProject&, PreparedTracks&);
     int add_plugin(const std::string&, std::string&);
     bool replace_plugin(int, const std::string&, bool discard, std::string&);
@@ -300,7 +302,8 @@ private:
     };
     static PluginSlot prepare_plugin(TrackPart&);
     static std::unique_ptr<PreparedTracks> prepare_tracks(const LabProject&, TrackProject,
-        const PolyphonicSession* previous, int required_plugin, bool restore_state, std::string* plugin_error = nullptr);
+        const PolyphonicSession* previous, int required_plugin, bool restore_state, std::string* plugin_error = nullptr,
+        LoadProgress progress = {}, const std::atomic<bool>* cancel = nullptr);
     bool install_settings(const LabProject&);
     struct WritePoint { int slot; PatternId pattern; uint32_t tick; int index; float value; };
     struct EngineWrite { WritePoint point; uint64_t origin; };

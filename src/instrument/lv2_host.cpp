@@ -119,15 +119,21 @@ float number(const LilvNode* n, float fallback) {
     if (n && lilv_node_is_int(n)) return lilv_node_as_int(n);
     return fallback;
 }
-struct CatalogSignature {
-    std::string lv2_path;
+struct DiskBundle {
+    std::string path;
     uint64_t hash_lo = 0;
     uint64_t hash_hi = 0;
-    uint32_t bundle_count = 0;
-    bool operator==(const CatalogSignature& rhs) const {
-        return lv2_path == rhs.lv2_path && hash_lo == rhs.hash_lo &&
-               hash_hi == rhs.hash_hi && bundle_count == rhs.bundle_count;
-    }
+};
+
+struct CachedBundle {
+    std::string path;
+    std::string bundle_uri;
+    uint64_t hash_lo = 0;
+    uint64_t hash_hi = 0;
+    bool complete = false;
+    std::vector<std::string> plugin_uris;
+    std::vector<std::string> excluded_uris;
+    std::vector<Lv2Plugin> plugins;
 };
 
 struct Hasher {
@@ -169,27 +175,14 @@ std::vector<std::string> effective_lv2_dirs() {
     return dirs;
 }
 
-CatalogSignature compute_catalog_signature() {
-    CatalogSignature sig;
+std::vector<DiskBundle> scan_disk_bundles() {
+    std::vector<DiskBundle> result;
+    std::unordered_set<std::string> seen_paths;
     const auto dirs = effective_lv2_dirs();
-    Hasher h;
-    for (size_t i = 0; i < dirs.size(); ++i) {
-        if (i) sig.lv2_path.push_back(':');
-        sig.lv2_path += dirs[i];
-    }
-    h.mix_str(sig.lv2_path);
     std::vector<std::string> entries, sub_entries;
     for (const auto& dir : dirs) {
-        h.mix_str(dir);
         struct stat st{};
-        if (::stat(dir.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) {
-            h.mix_u64(0);
-            continue;
-        }
-        h.mix_u64(1);
-        h.mix_u64(uint64_t(st.st_mtim.tv_sec));
-        h.mix_u64(uint64_t(st.st_mtim.tv_nsec));
-        h.mix_u64(uint64_t(st.st_ino));
+        if (::stat(dir.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) continue;
         DIR* dp = ::opendir(dir.c_str());
         if (!dp) continue;
         entries.clear();
@@ -202,43 +195,44 @@ CatalogSignature compute_catalog_signature() {
         std::sort(entries.begin(), entries.end());
         for (const auto& entry : entries) {
             const std::string bundle_path = dir + "/" + entry;
+            if (!seen_paths.insert(bundle_path).second) continue;
             struct stat bst{};
             if (::stat(bundle_path.c_str(), &bst) != 0 || !S_ISDIR(bst.st_mode)) continue;
             const std::string manifest = bundle_path + "/manifest.ttl";
             struct stat mst{};
             if (::stat(manifest.c_str(), &mst) != 0 || !S_ISREG(mst.st_mode)) continue;
-            ++sig.bundle_count;
+            Hasher h;
             h.mix_str(bundle_path);
             h.mix_u64(uint64_t(bst.st_mtim.tv_sec));
             h.mix_u64(uint64_t(bst.st_mtim.tv_nsec));
             h.mix_u64(uint64_t(bst.st_ino));
             DIR* bdp = ::opendir(bundle_path.c_str());
-            if (!bdp) continue;
-            sub_entries.clear();
-            while (const auto* bde = ::readdir(bdp)) {
-                if (bde->d_name[0] == '.' && (bde->d_name[1] == '\0' || (bde->d_name[1] == '.' && bde->d_name[2] == '\0')))
-                    continue;
-                sub_entries.emplace_back(bde->d_name);
+            if (bdp) {
+                sub_entries.clear();
+                while (const auto* bde = ::readdir(bdp)) {
+                    if (bde->d_name[0] == '.' && (bde->d_name[1] == '\0' || (bde->d_name[1] == '.' && bde->d_name[2] == '\0')))
+                        continue;
+                    sub_entries.emplace_back(bde->d_name);
+                }
+                ::closedir(bdp);
+                std::sort(sub_entries.begin(), sub_entries.end());
+                h.mix_u64(sub_entries.size());
+                for (const auto& sub : sub_entries) {
+                    const std::string fp = bundle_path + "/" + sub;
+                    struct stat fst{};
+                    if (::stat(fp.c_str(), &fst) != 0) continue;
+                    h.mix_str(sub);
+                    h.mix_u64(uint64_t(fst.st_mode & S_IFMT));
+                    h.mix_u64(uint64_t(fst.st_size));
+                    h.mix_u64(uint64_t(fst.st_mtim.tv_sec));
+                    h.mix_u64(uint64_t(fst.st_mtim.tv_nsec));
+                    h.mix_u64(uint64_t(fst.st_ino));
+                }
             }
-            ::closedir(bdp);
-            std::sort(sub_entries.begin(), sub_entries.end());
-            h.mix_u64(sub_entries.size());
-            for (const auto& sub : sub_entries) {
-                const std::string fp = bundle_path + "/" + sub;
-                struct stat fst{};
-                if (::stat(fp.c_str(), &fst) != 0) continue;
-                h.mix_str(sub);
-                h.mix_u64(uint64_t(fst.st_mode & S_IFMT));
-                h.mix_u64(uint64_t(fst.st_size));
-                h.mix_u64(uint64_t(fst.st_mtim.tv_sec));
-                h.mix_u64(uint64_t(fst.st_mtim.tv_nsec));
-                h.mix_u64(uint64_t(fst.st_ino));
-            }
+            result.push_back({bundle_path, h.lo, h.hi});
         }
     }
-    sig.hash_lo = h.lo;
-    sig.hash_hi = h.hi;
-    return sig;
+    return result;
 }
 
 bool timing_enabled() {
@@ -251,8 +245,8 @@ double ms_since(std::chrono::steady_clock::time_point t0) {
 }
 
 constexpr char kCacheMagic[8] = {'0', 'L', 'A', 'B', 'L', 'V', '2', 'C'};
-constexpr char kCacheTrailer[8] = {'0', 'L', 'A', 'B', 'E', 'N', 'D', '1'};
-constexpr uint32_t kCacheVersion = 1;
+constexpr char kCacheTrailer[8] = {'0', 'L', 'A', 'B', 'E', 'N', 'D', '2'};
+constexpr uint32_t kCacheVersion = 2;
 
 template<typename T>
 bool write_pod(std::ostream& out, const T& value) {
@@ -370,31 +364,294 @@ bool read_plugin(std::istream& in, Lv2Plugin& p) {
     return !p.uri.empty();
 }
 
+struct CachedNodes {
+    Node rdf_type{nullptr, lilv_node_free};
+    Node rdfs_range{nullptr, lilv_node_free};
+    Node rdfs_label{nullptr, lilv_node_free};
+    Node lv2_instrument{nullptr, lilv_node_free};
+    Node lv2_symbol{nullptr, lilv_node_free};
+    Node lv2_name{nullptr, lilv_node_free};
+    Node lv2_input_port{nullptr, lilv_node_free};
+    Node lv2_output_port{nullptr, lilv_node_free};
+    Node lv2_audio_port{nullptr, lilv_node_free};
+    Node lv2_control_port{nullptr, lilv_node_free};
+    Node lv2_integer{nullptr, lilv_node_free};
+    Node lv2_toggled{nullptr, lilv_node_free};
+    Node lv2_enumeration{nullptr, lilv_node_free};
+    Node lv2_connection_optional{nullptr, lilv_node_free};
+    Node atom_port{nullptr, lilv_node_free};
+    Node atom_buffer_type{nullptr, lilv_node_free};
+    Node midi_event{nullptr, lilv_node_free};
+    Node time_position{nullptr, lilv_node_free};
+    Node patch_message{nullptr, lilv_node_free};
+    Node patch_writable{nullptr, lilv_node_free};
+    Node resize_min_size{nullptr, lilv_node_free};
+    Node options_required{nullptr, lilv_node_free};
+    Node worker_interface{nullptr, lilv_node_free};
+    Node state_interface{nullptr, lilv_node_free};
+    Node port_props_log{nullptr, lilv_node_free};
+    Node units_unit{nullptr, lilv_node_free};
+    Node units_symbol{nullptr, lilv_node_free};
+    Node pg_group{nullptr, lilv_node_free};
+
+    void init(LilvWorld* w) {
+        auto u = [w](const char* v) { return Node(lilv_new_uri(w, v), lilv_node_free); };
+        rdf_type = u(LILV_NS_RDF "type");
+        rdfs_range = u(LILV_NS_RDFS "range");
+        rdfs_label = u(LILV_NS_RDFS "label");
+        lv2_instrument = u(LV2_CORE__InstrumentPlugin);
+        lv2_symbol = u(LV2_CORE__symbol);
+        lv2_name = u(LV2_CORE__name);
+        lv2_input_port = u(LV2_CORE__InputPort);
+        lv2_output_port = u(LV2_CORE__OutputPort);
+        lv2_audio_port = u(LV2_CORE__AudioPort);
+        lv2_control_port = u(LV2_CORE__ControlPort);
+        lv2_integer = u(LV2_CORE__integer);
+        lv2_toggled = u(LV2_CORE__toggled);
+        lv2_enumeration = u(LV2_CORE__enumeration);
+        lv2_connection_optional = u(LV2_CORE__connectionOptional);
+        atom_port = u(LV2_ATOM__AtomPort);
+        atom_buffer_type = u(LV2_ATOM__bufferType);
+        midi_event = u(LV2_MIDI__MidiEvent);
+        time_position = u(LV2_TIME__Position);
+        patch_message = u(LV2_PATCH__Message);
+        patch_writable = u(LV2_PATCH__writable);
+        resize_min_size = u(LV2_RESIZE_PORT__minimumSize);
+        options_required = u(LV2_OPTIONS__requiredOption);
+        worker_interface = u(LV2_WORKER__interface);
+        state_interface = u(LV2_STATE__interface);
+        port_props_log = u(LV2_PORT_PROPS__logarithmic);
+        units_unit = u(LV2_UNITS__unit);
+        units_symbol = u(LV2_UNITS__symbol);
+        pg_group = u(LV2_PORT_GROUPS__group);
+    }
+};
+
+Lv2Parameter describe_parameter(LilvWorld* w, const CachedNodes& n, const LilvPlugin* p,
+                                const LilvPort* port, const std::string& symbol) {
+    Lv2Parameter d;
+    d.symbol = symbol;
+    d.name = name(Node(lilv_port_get_name(p, port), lilv_node_free).get());
+    if (d.name.empty()) d.name = symbol;
+    d.integer = lilv_port_has_property(p, port, n.lv2_integer.get());
+    d.toggle = lilv_port_has_property(p, port, n.lv2_toggled.get());
+    d.logarithmic = lilv_port_has_property(p, port, n.port_props_log.get());
+    d.enumeration = lilv_port_has_property(p, port, n.lv2_enumeration.get());
+    LilvNode *initial = nullptr, *minimum = nullptr, *maximum = nullptr;
+    lilv_port_get_range(p, port, &initial, &minimum, &maximum);
+    d.minimum = number(Node(minimum, lilv_node_free).get(), 0);
+    d.maximum = number(Node(maximum, lilv_node_free).get(), 1);
+    if (!std::isfinite(d.minimum) || !std::isfinite(d.maximum) || d.minimum > d.maximum) {
+        d.minimum = 0;
+        d.maximum = 1;
+    }
+    d.initial = d.minimum;
+    const float start = number(Node(initial, lilv_node_free).get(), d.minimum);
+    auto unit = Node(lilv_port_get(p, port, n.units_unit.get()), lilv_node_free);
+    if (unit) {
+        d.semitones = name(unit.get()) == LV2_UNITS__semitone12TET;
+        d.unit = name(Node(lilv_world_get(w, unit.get(), n.units_symbol.get(), nullptr), lilv_node_free).get());
+    }
+    auto group = Node(lilv_port_get(p, port, n.pg_group.get()), lilv_node_free);
+    if (group) {
+        d.group_id = name(group.get());
+        for (const LilvNode* key : {n.lv2_symbol.get(), n.lv2_name.get(), n.rdfs_label.get()}) {
+            auto label = Node(lilv_world_get(w, group.get(), key, nullptr), lilv_node_free);
+            d.group = name(label.get());
+            if (!d.group.empty()) break;
+        }
+        if (d.group.empty()) d.group = d.group_id.substr(d.group_id.find_last_of("#/") + 1);
+    }
+    auto points = std::unique_ptr<LilvScalePoints, decltype(&lilv_scale_points_free)>(
+        lilv_port_get_scale_points(p, port), lilv_scale_points_free);
+    if (points) LILV_FOREACH(scale_points, i, points.get()) {
+        const auto* point = lilv_scale_points_get(points.get(), i);
+        const float v = number(lilv_scale_point_get_value(point), d.minimum);
+        if (std::isfinite(v) && v >= d.minimum && v <= d.maximum)
+            d.choices.emplace_back(v, name(lilv_scale_point_get_label(point)));
+    }
+    std::sort(d.choices.begin(), d.choices.end());
+    d.initial = d.clamp(start);
+    return d;
+}
+
+Lv2Plugin describe_plugin(LilvWorld* w, const CachedNodes& n, const LilvPlugin* p) {
+    Lv2Plugin d;
+    auto types = Nodes(lilv_plugin_get_value(p, n.rdf_type.get()), lilv_nodes_free);
+    const auto* cls = lilv_plugin_get_class(p);
+    const bool classified = types && lilv_nodes_contains(types.get(), n.lv2_instrument.get());
+    d.uri = name(lilv_plugin_get_uri(p));
+    d.name = name(Node(lilv_plugin_get_name(p), lilv_node_free).get());
+    d.classification = cls ? name(lilv_plugin_class_get_label(cls)) : "";
+    if (d.name.empty()) d.name = d.uri;
+
+    const auto count = lilv_plugin_get_num_ports(p);
+    d.ports.reserve(count);
+    std::vector<unsigned> control_in_indices;
+    unsigned midi = 0, required_midi = 0;
+    uint64_t sequence_storage = 0;
+    for (unsigned i = 0; i < count; ++i) {
+        const auto* port = lilv_plugin_get_port_by_index(p, i);
+        if (!port) { d.unavailable = "Missing port index"; break; }
+        const bool input = lilv_port_is_a(p, port, n.lv2_input_port.get());
+        const bool output = lilv_port_is_a(p, port, n.lv2_output_port.get());
+        Lv2Port q;
+        q.symbol = name(lilv_port_get_symbol(p, port));
+        if (input != output && lilv_port_is_a(p, port, n.lv2_audio_port.get())) {
+            q.type = input ? Lv2PortType::AudioIn : Lv2PortType::AudioOut;
+            d.audio_inputs += input;
+            d.audio_outputs += output;
+        } else if (input != output && lilv_port_is_a(p, port, n.lv2_control_port.get())) {
+            q.type = input ? Lv2PortType::ControlIn : Lv2PortType::ControlOut;
+            if (input) control_in_indices.push_back(i);
+        } else if (input != output && lilv_port_is_a(p, port, n.atom_port.get()) &&
+                   name(Node(lilv_port_get(p, port, n.atom_buffer_type.get()), lilv_node_free).get()) == LV2_ATOM__Sequence) {
+            q.type = input ? Lv2PortType::SequenceIn : Lv2PortType::SequenceOut;
+            q.midi = input && lilv_port_supports_event(p, port, n.midi_event.get());
+            q.time = input && lilv_port_supports_event(p, port, n.time_position.get());
+            q.patch = input && lilv_port_supports_event(p, port, n.patch_message.get());
+            const auto minimum = Node(lilv_port_get(p, port, n.resize_min_size.get()), lilv_node_free);
+            const double minimum_size = minimum && (lilv_node_is_int(minimum.get()) || lilv_node_is_float(minimum.get())) ?
+                std::strtod(lilv_node_as_string(minimum.get()), nullptr) : 0;
+            if (!std::isfinite(minimum_size) || minimum_size > max_sequence_storage)
+                d.unavailable = "LV2 sequence port exceeds 64 MiB";
+            else if (minimum_size < 0)
+                d.unavailable = "Invalid LV2 sequence port size";
+            else {
+                q.sequence_bytes = std::max(default_sequence_bytes, (unsigned(std::ceil(minimum_size)) + 7u) & ~7u);
+                sequence_storage += q.sequence_bytes;
+            }
+            midi += q.midi;
+            required_midi += q.midi && !lilv_port_has_property(p, port, n.lv2_connection_optional.get());
+        } else if (!lilv_port_has_property(p, port, n.lv2_connection_optional.get())) {
+            d.unavailable = "Unsupported required port " + q.symbol;
+        }
+        d.ports.push_back(std::move(q));
+    }
+    const bool supported_outputs = d.audio_outputs >= 1 && d.audio_outputs <= 2;
+    const bool effect_io = supported_outputs && d.audio_inputs >= 1 && d.audio_inputs <= 2;
+    bool declared_effect = false;
+    if (d.audio_inputs && types) LILV_FOREACH(nodes, i, types.get()) {
+        const auto type_uri = name(lilv_nodes_get(types.get(), i));
+        if (type_uri.compare(0, sizeof(LV2_CORE_PREFIX) - 1, LV2_CORE_PREFIX) == 0 &&
+            type_uri != LV2_CORE__Plugin && type_uri != LV2_CORE__InstrumentPlugin)
+            declared_effect = true;
+    }
+    d.is_instrument = classified || (!declared_effect && midi && supported_outputs && (!effect_io || required_midi));
+    d.is_effect = !d.is_instrument && effect_io;
+    if (!d.is_instrument && !d.is_effect) return {};
+
+    auto required = Nodes(lilv_plugin_get_required_features(p), lilv_nodes_free);
+    auto options = Nodes(lilv_plugin_get_value(p, n.options_required.get()), lilv_nodes_free);
+    if (required) LILV_FOREACH(nodes, i, required.get()) {
+        const auto feature = name(lilv_nodes_get(required.get(), i));
+        d.required.push_back(feature);
+        if (std::find(std::begin(supported), std::end(supported), feature) == std::end(supported))
+            d.unavailable = "Required feature " + feature;
+    }
+    if (options) LILV_FOREACH(nodes, i, options.get()) {
+        const auto key = name(lilv_nodes_get(options.get(), i));
+        if (std::find(std::begin(option_keys), std::end(option_keys), key) == std::end(option_keys))
+            d.unavailable = "Required option " + key;
+    }
+    d.worker = lilv_plugin_has_extension_data(p, n.worker_interface.get());
+    d.state = lilv_plugin_has_extension_data(p, n.state_interface.get());
+    if (!d.worker && std::find(d.required.begin(), d.required.end(), LV2_WORKER__schedule) != d.required.end())
+        d.unavailable = "Missing worker interface";
+    auto writable = Nodes(lilv_plugin_get_value(p, n.patch_writable.get()), lilv_nodes_free);
+    if (writable) LILV_FOREACH(nodes, i, writable.get()) {
+        const auto* property = lilv_nodes_get(writable.get(), i);
+        auto range = Node(lilv_world_get(w, property, n.rdfs_range.get(), nullptr), lilv_node_free);
+        if (name(range.get()) == LV2_ATOM__Path &&
+            name(property) == "http://samplv1.sourceforge.net/lv2#P101_SAMPLE_FILE") {
+            d.file_property = name(property);
+            break;
+        }
+    }
+    if (count > max_ports) d.unavailable = "Too many ports";
+    if (sequence_storage > max_sequence_storage)
+        d.unavailable = "LV2 sequence buffers exceed 64 MiB per plug-in";
+    else d.sequence_storage = unsigned(sequence_storage);
+    if (d.is_instrument && (!midi || !supported_outputs) && d.unavailable.empty())
+        d.unavailable = "Requires MIDI input and one or two audio outputs";
+    if (count <= max_ports) {
+        d.parameters.reserve(control_in_indices.size());
+        for (unsigned idx : control_in_indices) {
+            const auto* port = lilv_plugin_get_port_by_index(p, idx);
+            d.parameters.push_back(describe_parameter(w, n, p, port, d.ports[idx].symbol));
+        }
+    }
+    return d;
+}
+
+std::unique_ptr<LilvWorld, decltype(&lilv_world_free)> make_lilv_world() {
+    std::unique_ptr<LilvWorld, decltype(&lilv_world_free)> w(lilv_world_new(), lilv_world_free);
+    if (!w) return w;
+    auto no = Node(lilv_new_bool(w.get(), false), lilv_node_free);
+    lilv_world_set_option(w.get(), LILV_OPTION_DYN_MANIFEST, no.get());
+    if (const auto* path = std::getenv("LV2_PATH")) {
+        auto expanded = Node(lilv_new_string(w.get(), (std::string(path) + ":/usr/lib/lv2").c_str()), lilv_node_free);
+        lilv_world_set_option(w.get(), LILV_OPTION_LV2_PATH, expanded.get());
+    }
+    return w;
+}
+
+bool write_bundle(std::ostream& out, const CachedBundle& b) {
+    const uint8_t complete = b.complete ? 1 : 0;
+    const uint32_t uri_n = uint32_t(b.plugin_uris.size());
+    const uint32_t excl_n = uint32_t(b.excluded_uris.size());
+    const uint32_t plug_n = uint32_t(b.plugins.size());
+    if (!write_str(out, b.path) || !write_str(out, b.bundle_uri) ||
+        !write_pod(out, b.hash_lo) || !write_pod(out, b.hash_hi) || !write_pod(out, complete) ||
+        !write_pod(out, uri_n)) return false;
+    for (const auto& u : b.plugin_uris) if (!write_str(out, u)) return false;
+    if (!write_pod(out, excl_n)) return false;
+    for (const auto& u : b.excluded_uris) if (!write_str(out, u)) return false;
+    if (!write_pod(out, plug_n)) return false;
+    for (const auto& p : b.plugins) if (!write_plugin(out, p)) return false;
+    return true;
+}
+
+bool read_bundle(std::istream& in, CachedBundle& b) {
+    uint8_t complete = 0;
+    uint32_t uri_n = 0, excl_n = 0, plug_n = 0;
+    if (!read_str(in, b.path) || !read_str(in, b.bundle_uri) ||
+        !read_pod(in, b.hash_lo) || !read_pod(in, b.hash_hi) || !read_pod(in, complete) || complete > 1 ||
+        !read_pod(in, uri_n) || uri_n > 4096) return false;
+    b.complete = complete != 0;
+    b.plugin_uris.resize(uri_n);
+    for (auto& u : b.plugin_uris) if (!read_str(in, u)) return false;
+    if (!read_pod(in, excl_n) || excl_n > 4096) return false;
+    b.excluded_uris.resize(excl_n);
+    for (auto& u : b.excluded_uris) if (!read_str(in, u)) return false;
+    if (!read_pod(in, plug_n) || plug_n > 4096) return false;
+    b.plugins.resize(plug_n);
+    for (auto& p : b.plugins) if (!read_plugin(in, p)) return false;
+    return !b.path.empty();
+}
+
 class World {
 public:
     World(const char* bundle, const char* selected)
-        : world(lilv_world_new(), lilv_world_free), helper_mode_(bundle != nullptr || selected != nullptr) {
+        : world(make_lilv_world()), helper_mode_(bundle != nullptr || selected != nullptr) {
         if (!world) return;
         const auto t0 = std::chrono::steady_clock::now();
-        auto no = Node(lilv_new_bool(world.get(), false), lilv_node_free);
-        lilv_world_set_option(world.get(), LILV_OPTION_DYN_MANIFEST, no.get());
-        // Keep Lilv's defaults unless the user supplied an explicit search path.
-        if (const auto* path = std::getenv("LV2_PATH")) {
-            auto expanded = Node(lilv_new_string(world.get(), (std::string(path) + ":/usr/lib/lv2").c_str()), lilv_node_free);
-            lilv_world_set_option(world.get(), LILV_OPTION_LV2_PATH, expanded.get());
-        }
-        init_nodes();
+        n_.init(world.get());
         if (helper_mode_) {
             if (bundle && *bundle) {
+                lilv_world_load_specifications(world.get());
+                lilv_world_load_plugin_classes(world.get());
+                specs_loaded_ = true;
                 lilv_world_load_bundle(world.get(), uri(bundle).get());
                 loaded_bundles_.insert(bundle);
             } else {
                 lilv_world_load_all(world.get());
                 all_manifests_loaded_ = true;
+                specs_loaded_ = true;
             }
             if (selected) {
                 if (const auto* plugin = find_locked(selected)) {
-                    auto d = describe_locked(plugin);
+                    auto d = describe_plugin(world.get(), n_, plugin);
                     if (!d.uri.empty()) {
                         bundle_index_[d.uri] = name(lilv_plugin_get_bundle_uri(plugin));
                         const auto key = d.uri;
@@ -408,17 +665,29 @@ public:
                 rebuild_filtered_locked();
                 return;
             }
-            load_all_and_describe_locked();
+            scan_remaining_on_caller_locked();
             return;
         }
-        signature_ = compute_catalog_signature();
         cache_file_ = lv2_cache_path();
-        const bool hit = try_load_cache_locked();
-        if (timing_enabled()) {
-            std::fprintf(stderr, "LV2 init: %.2f ms (cache=%s, full=%d, bundles=%u, index=%zu, described=%zu)\n",
-                ms_since(t0), hit ? "hit" : "miss", full_catalog_loaded_ ? 1 : 0,
-                signature_.bundle_count, bundle_index_.size(), described_.size());
-        }
+    }
+
+    ~World() { stop_warmup(); }
+
+    void start_warmup() {
+        if (helper_mode_) return;
+        std::lock_guard lock(warmup_lifecycle_mutex_);
+        if (warmup_started_) return;
+        warmup_started_ = true;
+        warmup_stop_.store(false, std::memory_order_release);
+        warmup_running_.store(true, std::memory_order_release);
+        warmup_thread_ = std::thread([this] { run_warmup(); });
+    }
+
+    void stop_warmup() {
+        std::lock_guard lock(warmup_lifecycle_mutex_);
+        warmup_stop_.store(true, std::memory_order_release);
+        if (warmup_thread_.joinable()) warmup_thread_.join();
+        warmup_running_.store(false, std::memory_order_release);
     }
 
     bool full_catalog_ready() const {
@@ -429,25 +698,24 @@ public:
     const Lv2Plugin* lookup_plugin(const std::string& id) {
         std::lock_guard lock(mutex_);
         if (!world) return nullptr;
+        ensure_cache_checked_locked();
         if (auto it = described_.find(id); it != described_.end()) return it->second.get();
         if (excluded_.count(id) || full_catalog_loaded_) return nullptr;
-        ensure_index_locked();
+        if (bundle_index_.find(id) == bundle_index_.end()) ensure_index_locked();
         auto bit = bundle_index_.find(id);
         if (bit == bundle_index_.end()) return nullptr;
         const auto t0 = std::chrono::steady_clock::now();
         ensure_bundle_loaded_locked(bit->second);
         const auto* plugin = find_locked(id);
         if (!plugin) return nullptr;
-        auto d = describe_locked(plugin);
+        auto d = describe_plugin(world.get(), n_, plugin);
         if (d.uri.empty()) {
             excluded_.insert(id);
-            save_cache_locked();
             return nullptr;
         }
         auto ptr = std::make_unique<Lv2Plugin>(std::move(d));
         const Lv2Plugin* result = ptr.get();
         described_[id] = std::move(ptr);
-        save_cache_locked();
         if (timing_enabled()) {
             std::fprintf(stderr, "LV2 targeted describe %s: %.2f ms\n", id.c_str(), ms_since(t0));
         }
@@ -457,6 +725,7 @@ public:
     std::string bundle_uri(const std::string& id) {
         std::lock_guard lock(mutex_);
         if (!world) return "";
+        if (!helper_mode_) ensure_cache_checked_locked();
         if (auto it = bundle_index_.find(id); it != bundle_index_.end()) return it->second;
         if (!helper_mode_) ensure_index_locked();
         if (auto it = bundle_index_.find(id); it != bundle_index_.end()) return it->second;
@@ -470,7 +739,8 @@ public:
         const auto* plugin = find_locked(id);
         if (!plugin) {
             if (!helper_mode_) {
-                ensure_index_locked();
+                ensure_cache_checked_locked();
+                if (bundle_index_.find(id) == bundle_index_.end()) ensure_index_locked();
                 if (auto it = bundle_index_.find(id); it != bundle_index_.end())
                     ensure_bundle_loaded_locked(it->second);
             }
@@ -480,87 +750,25 @@ public:
     }
 
     const std::vector<Lv2Plugin>& full_catalog() {
+        wait_or_scan_full_catalog();
         std::lock_guard lock(mutex_);
-        ensure_full_catalog_locked();
         return catalog_;
     }
 
     const std::vector<Lv2Plugin>& instruments() {
+        wait_or_scan_full_catalog();
         std::lock_guard lock(mutex_);
-        ensure_full_catalog_locked();
         return instruments_;
     }
 
     const std::vector<Lv2Plugin>& effects() {
+        wait_or_scan_full_catalog();
         std::lock_guard lock(mutex_);
-        ensure_full_catalog_locked();
         return effects_;
     }
 
 private:
-    struct CachedNodes {
-        Node rdf_type{nullptr, lilv_node_free};
-        Node rdfs_range{nullptr, lilv_node_free};
-        Node rdfs_label{nullptr, lilv_node_free};
-        Node lv2_instrument{nullptr, lilv_node_free};
-        Node lv2_symbol{nullptr, lilv_node_free};
-        Node lv2_name{nullptr, lilv_node_free};
-        Node lv2_input_port{nullptr, lilv_node_free};
-        Node lv2_output_port{nullptr, lilv_node_free};
-        Node lv2_audio_port{nullptr, lilv_node_free};
-        Node lv2_control_port{nullptr, lilv_node_free};
-        Node lv2_integer{nullptr, lilv_node_free};
-        Node lv2_toggled{nullptr, lilv_node_free};
-        Node lv2_enumeration{nullptr, lilv_node_free};
-        Node lv2_connection_optional{nullptr, lilv_node_free};
-        Node atom_port{nullptr, lilv_node_free};
-        Node atom_buffer_type{nullptr, lilv_node_free};
-        Node midi_event{nullptr, lilv_node_free};
-        Node time_position{nullptr, lilv_node_free};
-        Node patch_message{nullptr, lilv_node_free};
-        Node patch_writable{nullptr, lilv_node_free};
-        Node resize_min_size{nullptr, lilv_node_free};
-        Node options_required{nullptr, lilv_node_free};
-        Node worker_interface{nullptr, lilv_node_free};
-        Node state_interface{nullptr, lilv_node_free};
-        Node port_props_log{nullptr, lilv_node_free};
-        Node units_unit{nullptr, lilv_node_free};
-        Node units_symbol{nullptr, lilv_node_free};
-        Node pg_group{nullptr, lilv_node_free};
-    };
-
     Node uri(const char* value) const { return Node(lilv_new_uri(world.get(), value), lilv_node_free); }
-
-    void init_nodes() {
-        n_.rdf_type = uri(LILV_NS_RDF "type");
-        n_.rdfs_range = uri(LILV_NS_RDFS "range");
-        n_.rdfs_label = uri(LILV_NS_RDFS "label");
-        n_.lv2_instrument = uri(LV2_CORE__InstrumentPlugin);
-        n_.lv2_symbol = uri(LV2_CORE__symbol);
-        n_.lv2_name = uri(LV2_CORE__name);
-        n_.lv2_input_port = uri(LV2_CORE__InputPort);
-        n_.lv2_output_port = uri(LV2_CORE__OutputPort);
-        n_.lv2_audio_port = uri(LV2_CORE__AudioPort);
-        n_.lv2_control_port = uri(LV2_CORE__ControlPort);
-        n_.lv2_integer = uri(LV2_CORE__integer);
-        n_.lv2_toggled = uri(LV2_CORE__toggled);
-        n_.lv2_enumeration = uri(LV2_CORE__enumeration);
-        n_.lv2_connection_optional = uri(LV2_CORE__connectionOptional);
-        n_.atom_port = uri(LV2_ATOM__AtomPort);
-        n_.atom_buffer_type = uri(LV2_ATOM__bufferType);
-        n_.midi_event = uri(LV2_MIDI__MidiEvent);
-        n_.time_position = uri(LV2_TIME__Position);
-        n_.patch_message = uri(LV2_PATCH__Message);
-        n_.patch_writable = uri(LV2_PATCH__writable);
-        n_.resize_min_size = uri(LV2_RESIZE_PORT__minimumSize);
-        n_.options_required = uri(LV2_OPTIONS__requiredOption);
-        n_.worker_interface = uri(LV2_WORKER__interface);
-        n_.state_interface = uri(LV2_STATE__interface);
-        n_.port_props_log = uri(LV2_PORT_PROPS__logarithmic);
-        n_.units_unit = uri(LV2_UNITS__unit);
-        n_.units_symbol = uri(LV2_UNITS__symbol);
-        n_.pg_group = uri(LV2_PORT_GROUPS__group);
-    }
 
     const LilvPlugin* find_locked(const std::string& id) const {
         if (!world) return nullptr;
@@ -568,10 +776,18 @@ private:
         return lilv_plugins_get_by_uri(lilv_world_get_all_plugins(world.get()), key.get());
     }
 
+    void ensure_specs_loaded_locked() {
+        if (specs_loaded_ || !world) return;
+        lilv_world_load_specifications(world.get());
+        lilv_world_load_plugin_classes(world.get());
+        specs_loaded_ = true;
+    }
+
     void ensure_bundle_loaded_locked(const std::string& b_uri) {
         if (all_manifests_loaded_ || b_uri.empty()) return;
         if (!loaded_bundles_.insert(b_uri).second) return;
         const auto t0 = std::chrono::steady_clock::now();
+        ensure_specs_loaded_locked();
         lilv_world_load_bundle(world.get(), uri(b_uri.c_str()).get());
         if (timing_enabled()) {
             std::fprintf(stderr, "LV2 load_bundle %s: %.2f ms\n", b_uri.c_str(), ms_since(t0));
@@ -585,76 +801,242 @@ private:
         if (!all_manifests_loaded_) {
             lilv_world_load_all(world.get());
             all_manifests_loaded_ = true;
+            specs_loaded_ = true;
         }
         const auto* plugins = lilv_world_get_all_plugins(world.get());
         LILV_FOREACH(plugins, i, plugins) {
             const auto* p = lilv_plugins_get(plugins, i);
             const auto u = name(lilv_plugin_get_uri(p));
             const auto b = name(lilv_plugin_get_bundle_uri(p));
-            if (!u.empty() && !b.empty()) bundle_index_[u] = b;
+            if (!u.empty() && !b.empty() && !bundle_index_.count(u)) bundle_index_[u] = b;
         }
         index_loaded_ = true;
-        save_cache_locked();
         if (timing_enabled()) {
             std::fprintf(stderr, "LV2 manifest scan: %.2f ms (%zu plugins)\n", ms_since(t0), bundle_index_.size());
         }
     }
 
-    void ensure_full_catalog_locked() {
-        if (full_catalog_loaded_ || !world) return;
-        load_all_and_describe_locked();
+    void wait_or_scan_full_catalog() {
+        while (warmup_running_.load(std::memory_order_acquire)) {
+            const size_t total = warmup_total_.load(std::memory_order_acquire);
+            const size_t done = warmup_done_.load(std::memory_order_acquire);
+            if (total > 0) {
+                report_lv2_progress("Scanning LV2... " + std::to_string(done) + "/" + std::to_string(total),
+                                    0.10f + 0.85f * float(done) / float(total));
+            } else {
+                report_lv2_progress("Scanning LV2...", 0.50f);
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        }
+        std::lock_guard lock(mutex_);
+        ensure_cache_checked_locked();
+        if (!full_catalog_loaded_) scan_remaining_on_caller_locked();
     }
 
-    void load_all_and_describe_locked() {
-        const auto t0 = std::chrono::steady_clock::now();
-        report_lv2_progress("Scanning LV2...", 0.05f);
-        if (!all_manifests_loaded_) {
-            lilv_world_load_all(world.get());
-            all_manifests_loaded_ = true;
-        }
-        const auto* plugins = lilv_world_get_all_plugins(world.get());
-        std::vector<const LilvPlugin*> all;
+    static CachedBundle scan_single_bundle(LilvWorld* scratch, const CachedNodes& nodes,
+                                           std::unordered_set<std::string>& seen_uris,
+                                           const DiskBundle& disk) {
+        CachedBundle cb;
+        cb.path = disk.path;
+        cb.hash_lo = disk.hash_lo;
+        cb.hash_hi = disk.hash_hi;
+        auto b_node = Node(lilv_new_file_uri(scratch, nullptr, (disk.path + "/").c_str()), lilv_node_free);
+        cb.bundle_uri = name(b_node.get());
+        if (b_node) lilv_world_load_bundle(scratch, b_node.get());
+        const auto* plugins = lilv_world_get_all_plugins(scratch);
         LILV_FOREACH(plugins, i, plugins) {
             const auto* p = lilv_plugins_get(plugins, i);
-            all.push_back(p);
             const auto u = name(lilv_plugin_get_uri(p));
+            if (u.empty() || !seen_uris.insert(u).second) continue;
             const auto b = name(lilv_plugin_get_bundle_uri(p));
-            if (!u.empty() && !b.empty()) bundle_index_[u] = b;
+            if (!b.empty()) cb.bundle_uri = b;
+            cb.plugin_uris.push_back(u);
+            auto d = describe_plugin(scratch, nodes, p);
+            if (!d.uri.empty()) cb.plugins.push_back(std::move(d));
+            else cb.excluded_uris.push_back(u);
         }
-        index_loaded_ = true;
-        const size_t total = all.size();
-        for (size_t i = 0; i < total; ++i) {
-            if ((i & 15u) == 0 && total > 0) {
-                report_lv2_progress("Scanning LV2... " + std::to_string(i) + "/" + std::to_string(total),
-                                    0.10f + 0.85f * float(i) / float(total));
+        cb.complete = true;
+        return cb;
+    }
+
+    void merge_bundle_locked(CachedBundle cb) {
+        const auto key = cb.path;
+        for (const auto& u : cb.plugin_uris) {
+            if (!cb.bundle_uri.empty()) bundle_index_.emplace(u, cb.bundle_uri);
+        }
+        for (const auto& u : cb.excluded_uris) {
+            if (!described_.count(u)) excluded_.insert(u);
+        }
+        for (const auto& p : cb.plugins) {
+            if (!described_.count(p.uri)) {
+                described_[p.uri] = std::make_unique<Lv2Plugin>(p);
             }
-            const auto* p = all[i];
-            const auto u = name(lilv_plugin_get_uri(p));
-            if (u.empty() || described_.count(u) || excluded_.count(u)) continue;
-            auto d = describe_locked(p);
-            if (!d.uri.empty()) {
-                const auto key = d.uri;
-                described_[key] = std::make_unique<Lv2Plugin>(std::move(d));
-            } else excluded_.insert(u);
         }
-        rebuild_catalog_locked();
-        full_catalog_loaded_ = true;
-        report_lv2_progress("Scanning LV2...", 1.0f);
-        if (!helper_mode_) save_cache_locked();
+        cached_bundles_[key] = std::move(cb);
+    }
+
+    void ensure_cache_checked_locked() {
+        if (cache_checked_ || helper_mode_) return;
+        const auto t0 = std::chrono::steady_clock::now();
+        disk_bundles_ = scan_disk_bundles();
+        size_t reused = 0;
+        const bool had_cache = load_incremental_cache_locked(reused);
+        cache_checked_ = true;
         if (timing_enabled()) {
-            std::fprintf(stderr, "LV2 full catalog scan: %.2f ms (%zu/%zu plugins)\n",
-                ms_since(t0), catalog_.size(), total);
+            std::fprintf(stderr, "LV2 cache check: %.2f ms (cache=%s, bundles=%zu, reused=%zu, dirty=%zu, full=%d, index=%zu, described=%zu)\n",
+                ms_since(t0), had_cache ? "present" : "miss", disk_bundles_.size(), reused,
+                dirty_bundles_.size(), full_catalog_loaded_ ? 1 : 0, bundle_index_.size(), described_.size());
         }
     }
 
-    void rebuild_catalog_locked() {
-        catalog_.clear();
-        catalog_.reserve(described_.size());
-        for (const auto& kv : described_) catalog_.push_back(*kv.second);
+    void run_warmup() {
+        const auto t0 = std::chrono::steady_clock::now();
+        std::vector<DiskBundle> todo;
+        {
+            std::lock_guard lock(mutex_);
+            ensure_cache_checked_locked();
+            todo = dirty_bundles_;
+            warmup_total_.store(todo.size(), std::memory_order_release);
+            warmup_done_.store(0, std::memory_order_release);
+            if (todo.empty()) {
+                warmup_running_.store(false, std::memory_order_release);
+                return;
+            }
+        }
+        auto scratch = make_lilv_world();
+        if (!scratch) {
+            warmup_running_.store(false, std::memory_order_release);
+            return;
+        }
+        CachedNodes nodes;
+        nodes.init(scratch.get());
+        lilv_world_load_specifications(scratch.get());
+        lilv_world_load_plugin_classes(scratch.get());
+        std::unordered_set<std::string> seen_uris;
+        size_t scanned = 0;
+        for (const auto& disk : todo) {
+            if (warmup_stop_.load(std::memory_order_acquire)) break;
+            auto cb = scan_single_bundle(scratch.get(), nodes, seen_uris, disk);
+            {
+                std::lock_guard lock(mutex_);
+                merge_bundle_locked(std::move(cb));
+            }
+            ++scanned;
+            warmup_done_.store(scanned, std::memory_order_release);
+        }
+        {
+            std::lock_guard lock(mutex_);
+            if (scanned == todo.size()) {
+                dirty_bundles_.clear();
+                finish_full_catalog_locked();
+            }
+            save_cache_locked();
+        }
+        if (timing_enabled()) {
+            std::fprintf(stderr, "LV2 background warmup: %.2f ms (scanned=%zu/%zu bundles, catalog=%zu)\n",
+                ms_since(t0), scanned, todo.size(), catalog_.size());
+        }
+        warmup_running_.store(false, std::memory_order_release);
+    }
+
+    void scan_remaining_on_caller_locked() {
+        const auto t0 = std::chrono::steady_clock::now();
+        report_lv2_progress("Scanning LV2...", 0.05f);
+        if (helper_mode_) {
+            if (!all_manifests_loaded_) {
+                lilv_world_load_all(world.get());
+                all_manifests_loaded_ = true;
+                specs_loaded_ = true;
+            }
+            const auto* plugins = lilv_world_get_all_plugins(world.get());
+            LILV_FOREACH(plugins, i, plugins) {
+                const auto* p = lilv_plugins_get(plugins, i);
+                const auto u = name(lilv_plugin_get_uri(p));
+                const auto b = name(lilv_plugin_get_bundle_uri(p));
+                if (!u.empty() && !b.empty()) bundle_index_.emplace(u, b);
+                if (u.empty() || described_.count(u) || excluded_.count(u)) continue;
+                auto d = describe_plugin(world.get(), n_, p);
+                if (!d.uri.empty()) {
+                    const auto key = d.uri;
+                    described_[key] = std::make_unique<Lv2Plugin>(std::move(d));
+                } else excluded_.insert(u);
+            }
+            finish_full_catalog_locked();
+            report_lv2_progress("Scanning LV2...", 1.0f);
+            return;
+        }
+        std::vector<DiskBundle> remaining;
+        for (const auto& disk : dirty_bundles_) {
+            auto it = cached_bundles_.find(disk.path);
+            if (it == cached_bundles_.end() || !it->second.complete) remaining.push_back(disk);
+        }
+        if (!remaining.empty()) {
+            auto scratch = make_lilv_world();
+            if (scratch) {
+                CachedNodes nodes;
+                nodes.init(scratch.get());
+                lilv_world_load_specifications(scratch.get());
+                lilv_world_load_plugin_classes(scratch.get());
+                std::unordered_set<std::string> seen_uris;
+                const size_t total = remaining.size();
+                for (size_t i = 0; i < total; ++i) {
+                    if ((i & 7u) == 0 && total > 0) {
+                        report_lv2_progress("Scanning LV2... " + std::to_string(i) + "/" + std::to_string(total),
+                                            0.10f + 0.85f * float(i) / float(total));
+                    }
+                    auto cb = scan_single_bundle(scratch.get(), nodes, seen_uris, remaining[i]);
+                    merge_bundle_locked(std::move(cb));
+                }
+            }
+        }
+        dirty_bundles_.clear();
+        finish_full_catalog_locked();
+        report_lv2_progress("Scanning LV2...", 1.0f);
+        save_cache_locked();
+        if (timing_enabled()) {
+            std::fprintf(stderr, "LV2 incremental full scan: %.2f ms (scanned=%zu bundles, catalog=%zu)\n",
+                ms_since(t0), remaining.size(), catalog_.size());
+        }
+    }
+
+    void finish_full_catalog_locked() {
+        // Reconcile LV2_PATH precedence across all active bundles in disk_bundles_ order.
+        if (!helper_mode_) {
+            bundle_index_.clear();
+            excluded_.clear();
+            std::unordered_set<std::string> active_uris;
+            for (const auto& disk : disk_bundles_) {
+                auto it = cached_bundles_.find(disk.path);
+                if (it == cached_bundles_.end()) continue;
+                const auto& cb = it->second;
+                for (const auto& u : cb.plugin_uris) {
+                    if (!cb.bundle_uri.empty()) bundle_index_.emplace(u, cb.bundle_uri);
+                }
+                for (const auto& p : cb.plugins) {
+                    if (active_uris.insert(p.uri).second) {
+                        if (!described_.count(p.uri)) described_[p.uri] = std::make_unique<Lv2Plugin>(p);
+                    }
+                }
+                for (const auto& u : cb.excluded_uris) {
+                    if (!active_uris.count(u)) excluded_.insert(u);
+                }
+            }
+            catalog_.clear();
+            catalog_.reserve(active_uris.size());
+            for (const auto& u : active_uris) {
+                if (auto it = described_.find(u); it != described_.end()) catalog_.push_back(*it->second);
+            }
+        } else {
+            catalog_.clear();
+            catalog_.reserve(described_.size());
+            for (const auto& kv : described_) catalog_.push_back(*kv.second);
+        }
         std::sort(catalog_.begin(), catalog_.end(), [](const auto& a, const auto& b) {
             return a.name != b.name ? a.name < b.name : a.uri < b.uri;
         });
         rebuild_filtered_locked();
+        index_loaded_ = true;
+        full_catalog_loaded_ = true;
     }
 
     void rebuild_filtered_locked() {
@@ -666,88 +1048,69 @@ private:
         }
     }
 
-    bool try_load_cache_locked() {
-        if (cache_file_.empty()) return false;
-        std::ifstream in(cache_file_, std::ios::binary);
-        if (!in) return false;
-        char magic[8]{};
-        uint32_t version = 0;
-        CatalogSignature stored;
-        uint8_t full = 0;
-        if (!in.read(magic, sizeof magic) || std::memcmp(magic, kCacheMagic, sizeof magic) != 0 ||
-            !read_pod(in, version) || version != kCacheVersion ||
-            !read_str(in, stored.lv2_path, 32768) ||
-            !read_pod(in, stored.hash_lo) || !read_pod(in, stored.hash_hi) ||
-            !read_pod(in, stored.bundle_count) || !read_pod(in, full) || full > 1 ||
-            !(stored == signature_)) {
-            return false;
+    bool load_incremental_cache_locked(size_t& reused_out) {
+        reused_out = 0;
+        std::unordered_map<std::string, CachedBundle> on_disk_cache;
+        bool had_cache = false;
+        if (!cache_file_.empty()) {
+            std::ifstream in(cache_file_, std::ios::binary);
+            if (in) {
+                char magic[8]{};
+                uint32_t version = 0, count = 0;
+                if (in.read(magic, sizeof magic) && std::memcmp(magic, kCacheMagic, sizeof magic) == 0 &&
+                    read_pod(in, version) && version == kCacheVersion &&
+                    read_pod(in, count) && count <= 16384) {
+                    std::unordered_map<std::string, CachedBundle> parsed;
+                    parsed.reserve(count);
+                    bool ok = true;
+                    for (uint32_t i = 0; i < count; ++i) {
+                        CachedBundle cb;
+                        if (!read_bundle(in, cb)) { ok = false; break; }
+                        const auto key = cb.path;
+                        parsed[key] = std::move(cb);
+                    }
+                    char trailer[8]{};
+                    if (ok && in.read(trailer, sizeof trailer) &&
+                        std::memcmp(trailer, kCacheTrailer, sizeof trailer) == 0) {
+                        on_disk_cache = std::move(parsed);
+                        had_cache = true;
+                    }
+                }
+            }
         }
-        uint32_t index_n = 0, excl_n = 0, desc_n = 0;
-        if (!read_pod(in, index_n) || index_n > 65536) return false;
-        std::unordered_map<std::string, std::string> idx;
-        idx.reserve(index_n);
-        for (uint32_t i = 0; i < index_n; ++i) {
-            std::string u, b;
-            if (!read_str(in, u) || !read_str(in, b)) return false;
-            idx[std::move(u)] = std::move(b);
+        // Match current disk bundles incrementally: keep unchanged bundles, drop removed ones, queue only dirty/new ones.
+        dirty_bundles_.clear();
+        for (const auto& disk : disk_bundles_) {
+            auto it = on_disk_cache.find(disk.path);
+            if (it != on_disk_cache.end() && it->second.complete &&
+                it->second.hash_lo == disk.hash_lo && it->second.hash_hi == disk.hash_hi) {
+                ++reused_out;
+                merge_bundle_locked(std::move(it->second));
+            } else {
+                dirty_bundles_.push_back(disk);
+            }
         }
-        if (!read_pod(in, excl_n) || excl_n > 65536) return false;
-        std::unordered_set<std::string> excl;
-        excl.reserve(excl_n);
-        for (uint32_t i = 0; i < excl_n; ++i) {
-            std::string u;
-            if (!read_str(in, u)) return false;
-            excl.insert(std::move(u));
+        if (dirty_bundles_.empty()) {
+            finish_full_catalog_locked();
+            // If bundles were removed since the cache was saved, prune the cache file now.
+            if (had_cache && on_disk_cache.size() != cached_bundles_.size()) save_cache_locked();
         }
-        if (!read_pod(in, desc_n) || desc_n > 16384) return false;
-        std::unordered_map<std::string, std::unique_ptr<Lv2Plugin>> desc;
-        desc.reserve(desc_n);
-        for (uint32_t i = 0; i < desc_n; ++i) {
-            auto plugin = std::make_unique<Lv2Plugin>();
-            if (!read_plugin(in, *plugin)) return false;
-            const auto key = plugin->uri;
-            desc[key] = std::move(plugin);
-        }
-        char trailer[8]{};
-        if (!in.read(trailer, sizeof trailer) || std::memcmp(trailer, kCacheTrailer, sizeof trailer) != 0)
-            return false;
-        bundle_index_ = std::move(idx);
-        excluded_ = std::move(excl);
-        described_ = std::move(desc);
-        index_loaded_ = true;
-        if (full) {
-            rebuild_catalog_locked();
-            full_catalog_loaded_ = true;
-        }
-        return true;
+        return had_cache;
     }
 
     void save_cache_locked() const {
-        if (helper_mode_ || cache_file_.empty() || !index_loaded_) return;
+        if (helper_mode_ || cache_file_.empty() || cached_bundles_.empty()) return;
         std::error_code ec;
         std::filesystem::create_directories(cache_file_.parent_path(), ec);
         if (ec) return;
         const auto tmp = std::filesystem::path(cache_file_.string() + ".tmp." + std::to_string(::getpid()));
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
         if (!out) return;
-        const uint8_t full = full_catalog_loaded_ ? 1 : 0;
+        const uint32_t count = uint32_t(cached_bundles_.size());
         bool ok = bool(out.write(kCacheMagic, sizeof kCacheMagic)) &&
             write_pod(out, kCacheVersion) &&
-            write_str(out, signature_.lv2_path) &&
-            write_pod(out, signature_.hash_lo) &&
-            write_pod(out, signature_.hash_hi) &&
-            write_pod(out, signature_.bundle_count) &&
-            write_pod(out, full);
-        const uint32_t index_n = uint32_t(bundle_index_.size());
-        ok = ok && write_pod(out, index_n);
-        for (const auto& kv : bundle_index_)
-            ok = ok && write_str(out, kv.first) && write_str(out, kv.second);
-        const uint32_t excl_n = uint32_t(excluded_.size());
-        ok = ok && write_pod(out, excl_n);
-        for (const auto& u : excluded_) ok = ok && write_str(out, u);
-        const uint32_t desc_n = uint32_t(described_.size());
-        ok = ok && write_pod(out, desc_n);
-        for (const auto& kv : described_) ok = ok && write_plugin(out, *kv.second);
+            write_pod(out, count);
+        for (const auto& kv : cached_bundles_) ok = ok && write_bundle(out, kv.second);
         ok = ok && bool(out.write(kCacheTrailer, sizeof kCacheTrailer));
         out.close();
         if (!ok || !out) {
@@ -758,175 +1121,27 @@ private:
         if (ec) std::filesystem::remove(tmp, ec);
     }
 
-    Lv2Plugin describe_locked(const LilvPlugin* p) const {
-        Lv2Plugin d;
-        auto types = Nodes(lilv_plugin_get_value(p, n_.rdf_type.get()), lilv_nodes_free);
-        const auto* cls = lilv_plugin_get_class(p);
-        // Include synths explicitly classified as instruments, and MIDI instruments
-        // whose bundle uses a custom class or only declares the generic plugin class.
-        const bool classified = types && lilv_nodes_contains(types.get(), n_.lv2_instrument.get());
-        d.uri = name(lilv_plugin_get_uri(p));
-        d.name = name(Node(lilv_plugin_get_name(p), lilv_node_free).get());
-        d.classification = cls ? name(lilv_plugin_class_get_label(cls)) : "";
-        if (d.name.empty()) d.name = d.uri;
-
-        const auto count = lilv_plugin_get_num_ports(p);
-        d.ports.reserve(count);
-        std::vector<unsigned> control_in_indices;
-        unsigned midi = 0, required_midi = 0;
-        uint64_t sequence_storage = 0;
-        for (unsigned i = 0; i < count; ++i) {
-            const auto* port = lilv_plugin_get_port_by_index(p, i);
-            if (!port) { d.unavailable = "Missing port index"; break; }
-            const bool input = lilv_port_is_a(p, port, n_.lv2_input_port.get());
-            const bool output = lilv_port_is_a(p, port, n_.lv2_output_port.get());
-            Lv2Port q;
-            q.symbol = name(lilv_port_get_symbol(p, port));
-            if (input != output && lilv_port_is_a(p, port, n_.lv2_audio_port.get())) {
-                q.type = input ? Lv2PortType::AudioIn : Lv2PortType::AudioOut;
-                d.audio_inputs += input;
-                d.audio_outputs += output;
-            } else if (input != output && lilv_port_is_a(p, port, n_.lv2_control_port.get())) {
-                q.type = input ? Lv2PortType::ControlIn : Lv2PortType::ControlOut;
-                if (input) control_in_indices.push_back(i);
-            } else if (input != output && lilv_port_is_a(p, port, n_.atom_port.get()) &&
-                       name(Node(lilv_port_get(p, port, n_.atom_buffer_type.get()), lilv_node_free).get()) == LV2_ATOM__Sequence) {
-                q.type = input ? Lv2PortType::SequenceIn : Lv2PortType::SequenceOut;
-                q.midi = input && lilv_port_supports_event(p, port, n_.midi_event.get());
-                q.time = input && lilv_port_supports_event(p, port, n_.time_position.get());
-                q.patch = input && lilv_port_supports_event(p, port, n_.patch_message.get());
-                const auto minimum = Node(lilv_port_get(p, port, n_.resize_min_size.get()), lilv_node_free);
-                const double minimum_size = minimum && (lilv_node_is_int(minimum.get()) || lilv_node_is_float(minimum.get())) ?
-                    std::strtod(lilv_node_as_string(minimum.get()), nullptr) : 0;
-                if (!std::isfinite(minimum_size) || minimum_size > max_sequence_storage)
-                    d.unavailable = "LV2 sequence port exceeds 64 MiB";
-                else if (minimum_size < 0)
-                    d.unavailable = "Invalid LV2 sequence port size";
-                else {
-                    q.sequence_bytes = std::max(default_sequence_bytes, (unsigned(std::ceil(minimum_size)) + 7u) & ~7u);
-                    sequence_storage += q.sequence_bytes;
-                }
-                midi += q.midi;
-                required_midi += q.midi && !lilv_port_has_property(p, port, n_.lv2_connection_optional.get());
-            } else if (!lilv_port_has_property(p, port, n_.lv2_connection_optional.get())) {
-                d.unavailable = "Unsupported required port " + q.symbol;
-            }
-            d.ports.push_back(std::move(q));
-        }
-        const bool supported_outputs = d.audio_outputs >= 1 && d.audio_outputs <= 2;
-        const bool effect_io = supported_outputs && d.audio_inputs >= 1 && d.audio_inputs <= 2;
-        bool declared_effect = false;
-        if (d.audio_inputs && types) LILV_FOREACH(nodes, i, types.get()) {
-            const auto type_uri = name(lilv_nodes_get(types.get(), i));
-            if (type_uri.compare(0, sizeof(LV2_CORE_PREFIX) - 1, LV2_CORE_PREFIX) == 0 &&
-                type_uri != LV2_CORE__Plugin && type_uri != LV2_CORE__InstrumentPlugin)
-                declared_effect = true;
-        }
-        // Some inserts advertise MIDI on a UI event input without marking it optional.
-        d.is_instrument = classified || (!declared_effect && midi && supported_outputs && (!effect_io || required_midi));
-        d.is_effect = !d.is_instrument && effect_io;
-        if (!d.is_instrument && !d.is_effect) return {};
-
-        auto required = Nodes(lilv_plugin_get_required_features(p), lilv_nodes_free);
-        auto options = Nodes(lilv_plugin_get_value(p, n_.options_required.get()), lilv_nodes_free);
-        if (required) LILV_FOREACH(nodes, i, required.get()) {
-            const auto feature = name(lilv_nodes_get(required.get(), i));
-            d.required.push_back(feature);
-            if (std::find(std::begin(supported), std::end(supported), feature) == std::end(supported))
-                d.unavailable = "Required feature " + feature;
-        }
-        if (options) LILV_FOREACH(nodes, i, options.get()) {
-            const auto key = name(lilv_nodes_get(options.get(), i));
-            if (std::find(std::begin(option_keys), std::end(option_keys), key) == std::end(option_keys))
-                d.unavailable = "Required option " + key;
-        }
-        d.worker = lilv_plugin_has_extension_data(p, n_.worker_interface.get());
-        d.state = lilv_plugin_has_extension_data(p, n_.state_interface.get());
-        if (!d.worker && std::find(d.required.begin(), d.required.end(), LV2_WORKER__schedule) != d.required.end())
-            d.unavailable = "Missing worker interface";
-        auto writable = Nodes(lilv_plugin_get_value(p, n_.patch_writable.get()), lilv_nodes_free);
-        if (writable) LILV_FOREACH(nodes, i, writable.get()) {
-            const auto* property = lilv_nodes_get(writable.get(), i);
-            auto range = Node(lilv_world_get(world.get(), property, n_.rdfs_range.get(), nullptr), lilv_node_free);
-            // A writable Path alone can be a tuning table or another non-audio file.
-            if (name(range.get()) == LV2_ATOM__Path &&
-                name(property) == "http://samplv1.sourceforge.net/lv2#P101_SAMPLE_FILE") {
-                d.file_property = name(property);
-                break;
-            }
-        }
-        if (count > max_ports) d.unavailable = "Too many ports";
-        if (sequence_storage > max_sequence_storage)
-            d.unavailable = "LV2 sequence buffers exceed 64 MiB per plug-in";
-        else d.sequence_storage = unsigned(sequence_storage);
-        if (d.is_instrument && (!midi || !supported_outputs) && d.unavailable.empty())
-            d.unavailable = "Requires MIDI input and one or two audio outputs";
-        if (count <= max_ports) {
-            d.parameters.reserve(control_in_indices.size());
-            for (unsigned idx : control_in_indices) {
-                const auto* port = lilv_plugin_get_port_by_index(p, idx);
-                d.parameters.push_back(parameter_locked(p, port, d.ports[idx].symbol));
-            }
-        }
-        return d;
-    }
-
-    Lv2Parameter parameter_locked(const LilvPlugin* p, const LilvPort* port, const std::string& symbol) const {
-        Lv2Parameter d;
-        d.symbol = symbol;
-        d.name = name(Node(lilv_port_get_name(p, port), lilv_node_free).get());
-        if (d.name.empty()) d.name = symbol;
-        d.integer = lilv_port_has_property(p, port, n_.lv2_integer.get());
-        d.toggle = lilv_port_has_property(p, port, n_.lv2_toggled.get());
-        d.logarithmic = lilv_port_has_property(p, port, n_.port_props_log.get());
-        d.enumeration = lilv_port_has_property(p, port, n_.lv2_enumeration.get());
-        LilvNode *initial = nullptr, *minimum = nullptr, *maximum = nullptr;
-        lilv_port_get_range(p, port, &initial, &minimum, &maximum);
-        d.minimum = number(Node(minimum, lilv_node_free).get(), 0);
-        d.maximum = number(Node(maximum, lilv_node_free).get(), 1);
-        if (!std::isfinite(d.minimum) || !std::isfinite(d.maximum) || d.minimum > d.maximum) {
-            d.minimum = 0;
-            d.maximum = 1;
-        }
-        d.initial = d.minimum;
-        const float start = number(Node(initial, lilv_node_free).get(), d.minimum);
-        auto unit = Node(lilv_port_get(p, port, n_.units_unit.get()), lilv_node_free);
-        if (unit) {
-            d.semitones = name(unit.get()) == LV2_UNITS__semitone12TET;
-            d.unit = name(Node(lilv_world_get(world.get(), unit.get(), n_.units_symbol.get(), nullptr), lilv_node_free).get());
-        }
-        auto group = Node(lilv_port_get(p, port, n_.pg_group.get()), lilv_node_free);
-        if (group) {
-            d.group_id = name(group.get());
-            for (const LilvNode* key : {n_.lv2_symbol.get(), n_.lv2_name.get(), n_.rdfs_label.get()}) {
-                auto label = Node(lilv_world_get(world.get(), group.get(), key, nullptr), lilv_node_free);
-                d.group = name(label.get());
-                if (!d.group.empty()) break;
-            }
-            if (d.group.empty()) d.group = d.group_id.substr(d.group_id.find_last_of("#/") + 1);
-        }
-        auto points = std::unique_ptr<LilvScalePoints, decltype(&lilv_scale_points_free)>(
-            lilv_port_get_scale_points(p, port), lilv_scale_points_free);
-        if (points) LILV_FOREACH(scale_points, i, points.get()) {
-            const auto* point = lilv_scale_points_get(points.get(), i);
-            const float v = number(lilv_scale_point_get_value(point), d.minimum);
-            if (std::isfinite(v) && v >= d.minimum && v <= d.maximum)
-                d.choices.emplace_back(v, name(lilv_scale_point_get_label(point)));
-        }
-        std::sort(d.choices.begin(), d.choices.end());
-        d.initial = d.clamp(start);
-        return d;
-    }
-
     mutable std::mutex mutex_;
+    std::mutex warmup_lifecycle_mutex_;
+    std::thread warmup_thread_;
+    bool warmup_started_ = false;
+    std::atomic<bool> warmup_stop_{false};
+    std::atomic<bool> warmup_running_{false};
+    std::atomic<size_t> warmup_done_{0};
+    std::atomic<size_t> warmup_total_{0};
+
     std::unique_ptr<LilvWorld, decltype(&lilv_world_free)> world;
     CachedNodes n_;
     bool helper_mode_ = false;
+    bool cache_checked_ = false;
+    bool specs_loaded_ = false;
     bool all_manifests_loaded_ = false;
     bool index_loaded_ = false;
     bool full_catalog_loaded_ = false;
-    CatalogSignature signature_;
     std::filesystem::path cache_file_;
+    std::vector<DiskBundle> disk_bundles_;
+    std::vector<DiskBundle> dirty_bundles_;
+    std::unordered_map<std::string, CachedBundle> cached_bundles_;
     std::unordered_set<std::string> loaded_bundles_;
     std::unordered_map<std::string, std::string> bundle_index_;
     std::unordered_set<std::string> excluded_;
@@ -1811,6 +2026,8 @@ static int run_lv2_isolated(const char* uri, int socket, const char* directory) 
     return 0;
 }
 void enable_lv2_probe() { probe_enabled = true; }
+void start_lv2_background_warmup() { world().start_warmup(); }
+void stop_lv2_background_warmup() { world().stop_warmup(); }
 bool lv2_catalog_ready() { return world().full_catalog_ready(); }
 const std::vector<Lv2Plugin>& lv2_catalog() { return world().full_catalog(); }
 const std::vector<Lv2Plugin>& lv2_instruments() { return world().instruments(); }
@@ -1865,6 +2082,8 @@ unsigned Lv2Instance::overflows() const { return 0; }
 bool Lv2Instance::failed() const { return true; }
 static int run_lv2_isolated(const char*, int, const char*) { return 1; }
 void enable_lv2_probe() {}
+void start_lv2_background_warmup() {}
+void stop_lv2_background_warmup() {}
 bool lv2_catalog_ready() { return true; }
 const std::vector<Lv2Plugin>& lv2_catalog() { static const std::vector<Lv2Plugin> empty; return empty; }
 const std::vector<Lv2Plugin>& lv2_instruments() { static const std::vector<Lv2Plugin> empty; return empty; }

@@ -171,7 +171,10 @@ bool TrackViewModel::fx_input(app::InputCommand command) {
             else fx_notice_ = s.writing() && !s.playing() ? "Play before writing" : "FX edit unavailable";
         }
     });
-    if (browser_ == Browser::Fx) lv2_effects();
+    if (browser_ == Browser::Fx) {
+        ensure_lv2_catalog();
+        lv2_effects();
+    }
     if (bypass) {
         fx_notice_.clear();
         if (bypass->kind == FxKind::None) fx_notice_ = "Empty slot";

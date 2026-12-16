@@ -109,6 +109,8 @@ private:
 
 void enable_lv2_probe();
 int run_lv2_helper(int argc, char** argv);
+void start_lv2_background_warmup();
+void stop_lv2_background_warmup();
 bool lv2_catalog_ready();
 std::filesystem::path lv2_cache_path();
 const std::vector<Lv2Plugin>& lv2_catalog();

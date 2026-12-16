@@ -262,6 +262,16 @@ static void home_and_overlays(bool dark) {
         assert(frame.at(2, 74) != cyan && frame.pixels != time);
         if (kind == ModalKind::Clear || kind == ModalKind::Quantize) assert(frame.at(32, 87) == color);
     }
+    const auto card = dark ? 0x1b2230u : 0xf8fafcu;
+    view.modal.kind = ModalKind::Loading;
+    view.modal.title = "LOADING MATCHED";
+    view.modal.target = "Loading samplv1...";
+    view.modal.hint = "Please wait...";
+    view.modal.progress = 0.5f;
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.at(24, 38) == cyan && frame.at(295, 148) == cyan);
+    assert(frame.at(36, 92) == mint && frame.at(280, 92) == card);
+    assert(frame.at(168, 126) != cyan);
 }
 
 static void engine_cards(bool dark) {

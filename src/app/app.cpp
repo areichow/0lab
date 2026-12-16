@@ -105,8 +105,8 @@ std::optional<platform::KeyboardEvent> system_alias(std::string text) {
 class TrackController {
 public:
     TrackController(viewmodel::BaseViewModel& model, screen::EditorScreen& editor,
-                    const ApplicationConfig& config)
-        : model_(model), editor_(editor), tracks_(model), toast_(lv_layer_top()),
+                    lv_display_t* display, const ApplicationConfig& config)
+        : model_(model), editor_(editor), display_(display), tracks_(model), toast_(lv_layer_top()),
           router_([this](InputCommand command) { dispatch(command); }) {
         toast_.build();
         constexpr const char* names[] = {"global.system_mute", "global.system_volume_down",
@@ -120,8 +120,8 @@ public:
     bool start(const std::function<void(const std::string&, float)>& progress = {}) {
         if (progress) progress("Starting audio engine...", 0.60f);
         if (!model_.activate_polyphonic(true)) return false;
-        if (progress) progress("Opening workspace...", 0.82f);
-        if (!tracks_.open(true)) return false;
+        if (progress) progress("Opening workspace...", 0.78f);
+        if (!tracks_.open(true, progress)) return false;
         if (progress) progress("Ready", 1.0f);
         editor_.set_overlay([this](IGfx& gfx) {
             auto view = tracks_.snapshot();
@@ -136,6 +136,10 @@ public:
             view.kit_macros = router_.kit_macros();
             view.pattern_queue = router_.pattern_queue();
             screen::draw_tracks(gfx, view, model_.is_dark_mode());
+        });
+        tracks_.set_progress_presenter([this](const std::string&, float) {
+            editor_.render_now();
+            if (display_) lv_refr_now(display_);
         });
         timer_ = lv_timer_create([](lv_timer_t* timer) {
             auto& self = *static_cast<TrackController*>(lv_timer_get_user_data(timer));
@@ -220,6 +224,7 @@ private:
 
     viewmodel::BaseViewModel& model_;
     screen::EditorScreen& editor_;
+    lv_display_t* display_ = nullptr;
     viewmodel::TrackViewModel tracks_;
     view::widgets::Toast toast_;
     InputRouter router_;
@@ -355,12 +360,13 @@ int Application::run(bool reference_size) {
     }
     view_model.configure_external(config.external);
 
-    TrackController controller(view_model, editor, config);
+    TrackController controller(view_model, editor, display, config);
     if (!controller.start(update_splash)) {
         LOG_ERROR("failed to initialize the v2 track workspace");
         view_model.shutdown_audio();
         return 1;
     }
+    instrument::start_lv2_background_warmup();
 
 #if USE_DESKTOP
     SDL_PumpEvents();
@@ -398,6 +404,7 @@ int Application::run(bool reference_size) {
         lv_observer_remove(quit_observer);
     }
 
+    instrument::stop_lv2_background_warmup();
     view_model.shutdown_audio();
     return 0;
 }

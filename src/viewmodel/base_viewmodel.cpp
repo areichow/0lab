@@ -75,9 +75,13 @@ bool BaseViewModel::install_polyphonic(const LabProject& project) {
     return installed;
 }
 
-bool BaseViewModel::install_track_project(const LabProject& settings, model::TrackProject tracks) {
-    auto prepared = model::PolyphonicSession::prepare_tracks(settings, std::move(tracks));
+bool BaseViewModel::install_track_project(const LabProject& settings, model::TrackProject tracks,
+                                          model::PolyphonicSession::LoadProgress progress,
+                                          const std::atomic<bool>* cancel,
+                                          std::function<void()> before_commit) {
+    auto prepared = model::PolyphonicSession::prepare_tracks(settings, std::move(tracks), std::move(progress), cancel);
     if (!prepared) return false;
+    if (before_commit) before_commit();
     stop_recording();
     playback_->suspend();
     bool installed = false;

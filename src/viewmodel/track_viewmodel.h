@@ -12,8 +12,10 @@
 namespace viewmodel {
 class TrackViewModel {
 public:
+    using ProgressPresenter = std::function<void(const std::string& status, float progress)>;
     explicit TrackViewModel(BaseViewModel&);
-    bool open(bool blank = false);
+    bool open(bool blank = false, ProgressPresenter startup_progress = {});
+    void set_progress_presenter(ProgressPresenter presenter) { progress_presenter_ = std::move(presenter); }
     bool browsing() const { return browser_ != Browser::None; }
     bool mode();
     void discard_or(std::string operation, std::function<void()>);
@@ -40,8 +42,13 @@ public:
 private:
     enum class Browser { None, Add, Assign, NativeEngine, NativeVoice, Fx, Macro };
     enum class Prompt { None, Open, Save, Pattern, Duplicate, RenamePattern, RenameTrack, Synth, Drum, Midi, Sample };
-    void install(LabProject&, model::TrackProject, std::string name, bool clean);
-    void example(bool dense, bool blank = false, bool mc101 = false, bool sparse_long = false);
+    void install(LabProject&, model::TrackProject, std::string name, bool clean,
+                 ProgressPresenter startup_progress = {});
+    void example(bool dense, bool blank = false, bool mc101 = false, bool sparse_long = false,
+                 ProgressPresenter startup_progress = {});
+    void ensure_lv2_catalog();
+    void run_with_loading(const std::string& title, const std::string& initial_status,
+                          const std::function<void(const model::PolyphonicSession::LoadProgress&)>& body);
     void mixed_example();
     void browser_action(std::string_view, bool);
     void ask(std::string title, std::string target, std::string detail, std::function<void()>);
@@ -78,7 +85,7 @@ private:
     void automation_view(TrackView&, const model::PolyphonicSession&, int slot) const;
     void page_pattern_bank(int direction);
     void plugin_engine_view(TrackView&, const model::PolyphonicSession&, int) const;
-    bool plugin_eng_input(app::InputCommand, model::PolyphonicSession&, int);
+    bool plugin_eng_input(app::InputCommand, model::PolyphonicSession&, int, std::string& open_assign_uri);
     void adjust_engine_control(model::PolyphonicSession&, int, int, int);
     bool native_eng_input(app::InputCommand);
     void dispatch_input(app::InputCommand command);
@@ -215,6 +222,16 @@ private:
     int plugin_index_ = 0, detail_offset_ = 0;
     Prompt prompt_ = Prompt::None;
     std::string name_, typed_, status_;
+    ProgressPresenter progress_presenter_;
+    struct LoadingState {
+        bool active = false;
+        std::string title, status, hint;
+        float progress = 0.0f;
+        std::string track_label;
+        int bpm = 120;
+        bool playing = false;
+        model::Screen screen = model::Screen::Seq;
+    } loading_;
     std::optional<model::PolyphonicSession::SampleStage> sample_stage_;
     std::vector<model::TrackNote> clipboard_;
     struct Held {

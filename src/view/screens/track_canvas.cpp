@@ -937,6 +937,15 @@ void modal(const Canvas& c, const TrackModalView& view) {
         c.box(32, 69, 256, 20, p.card, ink);
         c.label(36, 73, 248, view.target, p.text);
         c.label(36, 99, 248, view.hint, p.muted);
+    } else if (view.kind == ModalKind::Loading) {
+        c.label(34, 64, 252, view.target.empty() ? std::string("Loading...") : view.target, p.text);
+        const int bar_x = 34, bar_y = 88, bar_w = 252, bar_h = 9;
+        c.box(bar_x, bar_y, bar_w, bar_h, p.card, p.border);
+        const float clamped = std::clamp(view.progress, 0.0f, 1.0f);
+        const int fill = int(std::lround(float(bar_w - 2) * clamped));
+        if (fill > 0) c.gfx.fillRect(bar_x + 1, bar_y + 1, fill, bar_h - 2, p.mint);
+        if (!view.hint.empty()) c.label(34, 108, 252, view.hint, p.muted);
+        return;
     } else {
         c.label(34, 60, 252, "TARGET " + view.target, p.text);
         c.label(34, 73, 252, "SCOPE  " + (view.scope.empty() ? view.target : view.scope), p.text);

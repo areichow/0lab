@@ -111,9 +111,10 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
         !(action == InputAction::Edit && command.value == '\n')) return false;
 
     bool handled = false;
+    std::string open_assign_uri;
     app_.with_polyphonic([&](auto& s) {
         const int slot = lab_track_find(&s.seq.project, selected_);
-        if (slot >= 0 && s.is_plugin(slot)) { handled = plugin_eng_input(command, s, slot); return; }
+        if (slot >= 0 && s.is_plugin(slot)) { handled = plugin_eng_input(command, s, slot, open_assign_uri); return; }
         if (!native_engine(s, slot)) return;
 
         handled = true;
@@ -256,6 +257,15 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
             }
         }
     });
+    if (!open_assign_uri.empty()) {
+        ensure_lv2_catalog();
+        const auto& list = instrument::lv2_instruments();
+        const auto current = std::find_if(list.begin(), list.end(),
+            [&](const auto& choice) { return choice.uri == open_assign_uri; });
+        plugin_index_ = current == list.end() ? 0 : int(current - list.begin());
+        detail_offset_ = 0;
+        browser_ = Browser::Assign;
+    }
     return handled;
 }
 
@@ -303,6 +313,7 @@ void TrackViewModel::replace_native(TrackId owner, EngineId previous, int old_pa
         browser_ = Browser::None;
         status_.clear();
     });
+    if (browser_ == Browser::Assign) ensure_lv2_catalog();
 }
 
 void TrackViewModel::native_picker_action(int key) {
@@ -376,6 +387,7 @@ void TrackViewModel::native_picker_action(int key) {
         browser_ = Browser::None;
         status_.clear();
     });
+    if (browser_ == Browser::Assign) ensure_lv2_catalog();
 }
 
 void TrackViewModel::native_picker_view(TrackView& v) {
@@ -580,7 +592,8 @@ PluginPage plugin_page(const PluginCards& cards, const TrackPart& part,
 }
 }
 
-bool TrackViewModel::plugin_eng_input(app::InputCommand command, PolyphonicSession& s, int slot) {
+bool TrackViewModel::plugin_eng_input(app::InputCommand command, PolyphonicSession& s, int slot,
+                                      std::string& open_assign_uri) {
     const auto& part = s.tracks->parts[slot];
     const auto& track = s.seq.project.tracks[slot];
     const auto cards = plugin_cards(s, slot);
@@ -610,12 +623,8 @@ bool TrackViewModel::plugin_eng_input(app::InputCommand command, PolyphonicSessi
             engine_notice_ = pending ? "SAMPLE PENDING" : "STOP TO REPLACE";
             return true;
         }
-        const auto& list = instrument::lv2_instruments();
-        const auto current = std::find_if(list.begin(), list.end(),
-            [&](const auto& choice) { return choice.uri == part.engine.plugin_uri; });
-        plugin_index_ = current == list.end() ? 0 : int(current - list.begin());
-        detail_offset_ = 0;
-        browser_ = Browser::Assign;
+        open_assign_uri = part.engine.plugin_uri;
+        return true;
     } else if (softkey(5)) {
         native_choice_ = part.voice == VoiceMode::Mono ? 0 : 1;
         native_picker_track_ = selected_;

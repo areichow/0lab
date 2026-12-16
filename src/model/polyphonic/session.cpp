@@ -1501,24 +1501,66 @@ bool PolyphonicSession::install_tracks(const LabProject& settings, TrackProject 
 }
 
 std::unique_ptr<PolyphonicSession::PreparedTracks> PolyphonicSession::prepare_tracks(const LabProject& settings,
-    TrackProject project) {
-    return prepare_tracks(settings, std::move(project), nullptr, -1, false);
+    TrackProject project, LoadProgress progress, const std::atomic<bool>* cancel) {
+    return prepare_tracks(settings, std::move(project), nullptr, -1, false, nullptr, std::move(progress), cancel);
 }
 
 std::unique_ptr<PolyphonicSession::PreparedTracks> PolyphonicSession::prepare_tracks(const LabProject& settings,
-    TrackProject project, const PolyphonicSession* previous, int required_plugin, bool restore_state, std::string* plugin_error) {
+    TrackProject project, const PolyphonicSession* previous, int required_plugin, bool restore_state, std::string* plugin_error,
+    LoadProgress progress, const std::atomic<bool>* cancel) {
     if (!project.valid(settings)) return {};
+    const auto cancelled = [&] { return cancel && cancel->load(std::memory_order_acquire); };
+    if (cancelled()) return {};
+
+    // Count LV2 instruments and effects to report truthful multi-phase progress.
+    int total_lv2 = 0;
+    for (int t = 0; t < LAB_TRACKS; ++t) {
+        const auto& part = project.parts[t];
+        if (!part.owner) continue;
+        if (part.engine.type != TrackType::Midi) {
+            const bool retain_rack = previous && previous->audio_track(t) &&
+                part.owner == previous->tracks->parts[t].owner && part.fx_slots == previous->tracks->parts[t].fx_slots;
+            if (!retain_rack) {
+                for (const auto& fx : part.fx_slots)
+                    if (fx.kind == instrument::FxKind::Lv2Effect && !fx.lv2_uri.empty()) ++total_lv2;
+            }
+        }
+        if (part.engine.type == TrackType::Plugin) {
+            const bool retain_plugin = previous && t != required_plugin && previous->is_plugin(t) &&
+                previous->tracks->parts[t].owner == part.owner &&
+                previous->tracks->parts[t].engine.plugin_uri == part.engine.plugin_uri &&
+                (!restore_state || previous->tracks->parts[t].plugin_state == part.plugin_state);
+            if (!retain_plugin) ++total_lv2;
+        }
+    }
+    int done_lv2 = 0;
+    auto emit_phase = [&](const std::string& status, float sub) {
+        if (!progress) return;
+        const float base = total_lv2 > 0 ? float(done_lv2) / float(total_lv2) : 0.5f;
+        const float span = total_lv2 > 0 ? 1.0f / float(total_lv2) : 0.5f;
+        progress(status, std::clamp(0.05f + 0.90f * (base + span * std::clamp(sub, 0.0f, 1.0f)), 0.0f, 0.99f));
+    };
+
     auto prepared = std::make_unique<PreparedTracks>();
     for (int t = 0; t < LAB_TRACKS; ++t) {
+        if (cancelled()) return {};
         auto& part = project.parts[t];
         if (previous && previous->audio_track(t) && part.engine.type != TrackType::Midi &&
             part.owner == previous->tracks->parts[t].owner && part.fx_slots == previous->tracks->parts[t].fx_slots) {
             prepared->retained_racks.set(t);
         } else if (part.owner && part.engine.type != TrackType::Midi) {
             for (int s = 0; s < instrument::kTrackFxSlots; ++s) {
+                if (cancelled()) return {};
+                const bool lv2_fx = part.fx_slots[s].kind == instrument::FxKind::Lv2Effect && !part.fx_slots[s].lv2_uri.empty();
                 std::string error;
-                // Keep an unavailable effect's configuration so a project can be reopened on another host.
-                prepared->racks[t].configure(s, part.fx_slots[s], error);
+                if (lv2_fx && progress) {
+                    instrument::ScopedLv2Progress scoped([&](const std::string& msg, float sub) { emit_phase(msg, sub); });
+                    prepared->racks[t].configure(s, part.fx_slots[s], error);
+                    ++done_lv2;
+                } else {
+                    // Keep an unavailable effect's configuration so a project can be reopened on another host.
+                    prepared->racks[t].configure(s, part.fx_slots[s], error);
+                }
             }
         }
         if (part.engine.type != TrackType::Plugin) continue;
@@ -1530,7 +1572,14 @@ std::unique_ptr<PolyphonicSession::PreparedTracks> PolyphonicSession::prepare_tr
                 continue;
             }
         }
-        prepared->plugins[t] = prepare_plugin(part);
+        if (cancelled()) return {};
+        if (progress) {
+            instrument::ScopedLv2Progress scoped([&](const std::string& msg, float sub) { emit_phase(msg, sub); });
+            prepared->plugins[t] = prepare_plugin(part);
+            ++done_lv2;
+        } else {
+            prepared->plugins[t] = prepare_plugin(part);
+        }
         if (!prepared->plugins[t].instance) {
             const auto* descriptor = instrument::lv2_plugin(part.engine.plugin_uri);
             if (t == required_plugin || (restore_state && descriptor && descriptor->unavailable.empty())) {
@@ -1539,8 +1588,10 @@ std::unique_ptr<PolyphonicSession::PreparedTracks> PolyphonicSession::prepare_tr
             }
         }
     }
+    if (cancelled()) return {};
     project.prepare();
     prepared->project = std::make_unique<TrackProject>(std::move(project));
+    if (progress) progress("Ready", 1.0f);
     return prepared;
 }
 

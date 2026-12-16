@@ -34,8 +34,8 @@ bool TrackViewModel::mode() {
     app_.with_polyphonic([&](auto& s) { result = s.track_mode(); });
     return result;
 }
-bool TrackViewModel::open(bool blank) {
-    example(false, blank);
+bool TrackViewModel::open(bool blank, ProgressPresenter startup_progress) {
+    example(false, blank, false, false, std::move(startup_progress));
     return mode();
 }
 void TrackViewModel::ask(std::string title, std::string target, std::string detail, std::function<void()> accept) {
@@ -236,10 +236,75 @@ void TrackViewModel::select(const LabProject& p, int slot) {
     prop_target_ = p.tracks[slot].kind == TRACK_DRUM ? PropTarget::Velocity : PropTarget::Gate;
     range_ = {};
 }
-void TrackViewModel::install(LabProject& settings, TrackProject p, std::string name, bool clean) {
-    release_all();
-    sample_stage_.reset();
-    if (!app_.install_track_project(settings, std::move(p))) { status_ = "Cannot prepare track project"; return; }
+void TrackViewModel::run_with_loading(const std::string& title, const std::string& initial_status,
+                                      const std::function<void(const PolyphonicSession::LoadProgress&)>& body) {
+    LoadingState saved = loading_;
+    loading_ = {};
+    loading_.active = true;
+    loading_.title = title;
+    loading_.status = initial_status;
+    loading_.hint = "Please wait...";
+    loading_.progress = 0.05f;
+    loading_.screen = page_ == Screen::TimeDrawer ? time_underlay_ : page_;
+    app_.inspect_polyphonic([&](const auto& s) {
+        if (!s.tracks) return;
+        const auto& settings = s.seq.project;
+        const int chosen = lab_track_find(&settings, selected_);
+        const int slot = chosen < 0 ? settings.order[0] : chosen;
+        const int position = lab_track_position(&settings, slot) + 1;
+        loading_.track_label = std::string(position < 10 ? "T-0" : "T-") + std::to_string(position) + " " + settings.tracks[slot].name;
+        loading_.bpm = settings.bpm;
+        loading_.playing = s.playing();
+    });
+    auto last_paint = std::chrono::steady_clock::now() - std::chrono::milliseconds(100);
+    std::string last_status;
+    auto present = [&](const std::string& status, float progress) {
+        loading_.status = status;
+        loading_.progress = progress;
+        if (!progress_presenter_) return;
+        const auto now = std::chrono::steady_clock::now();
+        if (status != last_status || progress >= 0.99f || now - last_paint >= std::chrono::milliseconds(33)) {
+            last_status = status;
+            last_paint = now;
+            progress_presenter_(status, progress);
+        }
+    };
+    present(initial_status, 0.05f);
+    struct Guard {
+        LoadingState& slot;
+        LoadingState restore;
+        ~Guard() { slot = std::move(restore); }
+    } guard{loading_, std::move(saved)};
+    body(present);
+}
+
+void TrackViewModel::ensure_lv2_catalog() {
+    if (instrument::lv2_catalog_ready()) return;
+    run_with_loading("SCANNING LV2", "Scanning LV2...", [](const PolyphonicSession::LoadProgress& present) {
+        instrument::ScopedLv2Progress scoped([&](const std::string& msg, float frac) { present(msg, frac); });
+        (void)instrument::lv2_catalog();
+    });
+}
+
+void TrackViewModel::install(LabProject& settings, TrackProject p, std::string name, bool clean,
+                             ProgressPresenter startup_progress) {
+    bool installed = false;
+    auto before_commit = [this] {
+        release_all();
+        sample_stage_.reset();
+    };
+    if (startup_progress) {
+        auto mapped = [&](const std::string& msg, float frac) {
+            startup_progress(msg, 0.78f + 0.20f * std::clamp(frac, 0.0f, 1.0f));
+        };
+        installed = app_.install_track_project(settings, std::move(p), mapped, nullptr, before_commit);
+    } else {
+        const std::string title = name.empty() ? "LOADING PROJECT" : "LOADING " + name;
+        run_with_loading(title, "Preparing project...", [&](const PolyphonicSession::LoadProgress& present) {
+            installed = app_.install_track_project(settings, std::move(p), present, nullptr, before_commit);
+        });
+    }
+    if (!installed) { status_ = "Cannot prepare track project"; return; }
     select(settings, settings.order[0]);
     page_ = Screen::Seq;
     previous_screen_ = Screen::Tracks;
@@ -269,7 +334,8 @@ void TrackViewModel::install(LabProject& settings, TrackProject p, std::string n
     status_ = name_.empty() ? "Track project ready" : "Opened " + name_;
     std::fprintf(stderr, "Tracks %s\n", status_.c_str());
 }
-void TrackViewModel::example(bool dense, bool blank, bool mc101, bool sparse_long) {
+void TrackViewModel::example(bool dense, bool blank, bool mc101, bool sparse_long,
+                             ProgressPresenter startup_progress) {
     LabProject settings{};
     TrackProject project;
     if (blank) {
@@ -285,7 +351,7 @@ void TrackViewModel::example(bool dense, bool blank, bool mc101, bool sparse_lon
             project.add(lead, settings.tracks[lead]);
         }
     }
-    install(settings, std::move(project), {}, true);
+    install(settings, std::move(project), {}, true, std::move(startup_progress));
 }
 
 void TrackViewModel::mixed_example() {
@@ -1209,6 +1275,19 @@ void TrackViewModel::refresh() {
 
 TrackView TrackViewModel::snapshot() {
     TrackView v;
+    if (loading_.active) {
+        v.screen = loading_.screen;
+        v.track_label = loading_.track_label;
+        v.bpm = loading_.bpm;
+        v.playing = loading_.playing;
+        v.modal.kind = ModalKind::Loading;
+        v.modal.title = loading_.title;
+        v.modal.target = loading_.status;
+        v.modal.hint = loading_.hint;
+        v.modal.progress = loading_.progress;
+        v.input_overlay = true;
+        return v;
+    }
     v.recording_master = app_.recording_master();
     v.input_overlay = browsing() || help_ || fx_destination_ >= 0 || plugin_category_ || native_category_ || auto_chooser_;
     v.time_drawer = page_ == Screen::TimeDrawer;

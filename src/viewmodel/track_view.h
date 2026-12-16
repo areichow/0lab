@@ -116,12 +116,13 @@ struct PlayView {
     bool drums = false, latch = false, meters = true;
 };
 
-enum class ModalKind { None, EngineReset, Confirm, Clear, Quantize, Text };
+enum class ModalKind { None, EngineReset, Confirm, Clear, Quantize, Text, Loading };
 struct TrackModalView {
     ModalKind kind = ModalKind::None;
     std::string title, target, scope, loss, hint;
     std::array<std::string, 5> fields;
     int field = -1;
+    float progress = 0.0f;
 };
 
 struct TrackView {
