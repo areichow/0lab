@@ -15,6 +15,7 @@ public:
     ~EditorScreen() override;
 
     void set_overlay(std::function<void(IGfx&)> overlay) { overlay_ = std::move(overlay); }
+    void render_now();
 
 private:
     void build_content(lv_obj_t* content) override;

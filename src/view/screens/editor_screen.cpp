@@ -38,6 +38,10 @@ void EditorScreen::build_content(lv_obj_t* content) {
     }, 33, this);
 }
 
+void EditorScreen::render_now() {
+    draw();
+}
+
 void EditorScreen::draw() {
 #ifdef ZEROACID_PERF_TRACE
     performance_trace::Scope draw_time(performance_trace::UiDraw);
