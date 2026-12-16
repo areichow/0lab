@@ -20,12 +20,13 @@ All legacy MiniAcid, v5 Groovebox, and pre-v2 Track workspace shortcut tables ha
    - Bare `F / Z / X / C` moves the 2D cursor without editing data.
    - `B / M` adjusts the active `[PROP]` pill by `±1` fine (`GATE`, `VEL`, `PITCH`, `MICRO`, `LEN`, `REP`, `VAL`, `PAN`, `LVL`); `K / N` adjusts coarse (`±10`, octave, or bar). On `SEQ`, softkey `6:PROP` cycles the active property pill.
 2. **`1 / 2` picks track (`T-01..32`); `<3 / 9>` turns horizontal page/bar/bank; bare letters jump in 1 key.**
-   - **Track Ribbon (frequency-ordered):** `P` (`PAT`) ↔ `Q` (`SEQ`, Boot Home) ↔ `A` (`AUTO`) ↔ `E` (`ENG`) ↔ `R` (`ROUTE/FX`) ↔ `L` (`PLAY`)
+   - **Track Ribbon (frequency-ordered):** `P` (`PAT`) ↔ `Q` (`SEQ`, Boot Home) ↔ `A` (`AUTO`) ↔ `E` (`ENG`) ↔ `R` (`ROUTE/FX`). `L` opens the `PLAY` popover over the current screen.
    - **Global Views & Drawers:** `T` (`TRACKS`), `I` (`MIXER`), `S` (`SONG`), `W` (`TIME` drawer), `O` (`FILES`), `U` (`SETUP`)
    - **Local Edit Verbs:** `D` (Duplicate), `Y` (Yank/Copy), `J` (Paste), `⌫` (Delete/Clear)
 3. **`Esc` climbs out (long-press = Quit); `Ctrl+Esc` = Panic; `↵ OK` commits (`DO IT`); `Tab` hops panes.**
    - All confirmation modals consistently map `Esc` → `CANCEL` and `Enter/Return` (`↵ OK`) → `DO IT`, blocking underlying sequencer commands while open.
    - `Space` starts transport or pre-roll and stops either immediately. TIME `6 CNT` sets the pre-roll for a stopped DUB or TAKE start. `5 MTR` cycles OFF, REC, ON, CNT IN and ALWAYS.
+   - In PLAY, bare note keys play the selected instrument, `3/9` changes octave, `4 SCL` cycles the scale, and `5 ROT` cycles the key. `Esc` closes PLAY and restores the previous screen and focus. Key, scale and octave are stored in the project. DUB and TAKE use key-hold duration for melodic PLAY notes.
 4. **`G` leader accepts strictly Numbers & Places (`GO:`):**
    - Examples: `G 12` (jump to track 12), `G 3p1` (track 3, pattern 1), `G 12r` (track 12 on `ROUTE/FX`), `G p4 ↵` (live-queue pattern 4 on current track).
    - `G G` swaps to your previous screen; `G + <3 / 9>` flips softkeys `4–8` between Ribbon (`P Q A E R`) and Global (`T I S W O`) destinations.

@@ -208,7 +208,9 @@ public:
     bool delete_track(int slot);
     bool change_kit(int slot, EngineId);
     bool change_track_patch(int slot, int patch, bool discard);
-    void keys_for_track(uint32_t id, int note, int velocity, int key_slot = -1);
+    void keys_for_track(uint32_t id, int note, int velocity, int key_slot = -1, bool play_key = false);
+    void release_keyboard_capture(TrackId, int pitch, int key_slot);
+    bool arm_track_take(int slot, PatternId, unsigned count_in_ticks);
     void panic();
     bool render(int16_t*, size_t, unsigned channels = 1, int16_t* recording = nullptr);
     MetronomeMode metronome() const { return metronome_; }
@@ -288,6 +290,16 @@ private:
     bool dubbing(int slot) const;
     void record_dub_note(int slot, int pitch, int velocity);
     struct DubNote { int slot; PatternId pattern; TrackNote note; };
+    struct PlayDub {
+        TrackId owner = 0;
+        DubNote captured{};
+        int swing = 50;
+        double down_tick = 0;
+    };
+    void start_play_dub(int slot, int pitch, int velocity, int key_slot);
+    void finish_play_dub(PlayDub&);
+    void finish_play_dubs(TrackId owner = 0);
+    std::array<PlayDub, musical_keys.size()> play_dubs_{};
     std::array<DubNote, 256> dub_notes_{};
     unsigned dub_note_count_ = 0;
     unsigned click_left_ = 0, click_period_ = 0;
@@ -348,12 +360,13 @@ private:
     void release_engine_auditions(int slot);
     static void output(void*, LabSound, int, int, int);
     struct Event {
-        enum Kind { Byte, Key, MidiLost, KeyboardLost } kind;
+        enum Kind { Byte, Key, KeyCaptureRelease, MidiLost, KeyboardLost } kind;
         uint32_t track;
         int pitch, value;
         uint32_t excluded_tracks = 0;
         int key_slot = -1;
         bool pre_count = false;
+        bool play_key = false;
     };
     void queue(Event);
     void consume();

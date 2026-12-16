@@ -560,17 +560,17 @@
         ]
       },
       {
-        id: 'play', short: 'PLAY · Live Keys', key: 'L', axis: 'Ribbon · Live Play', ribbonIdx: 5,
+        id: 'play', short: 'PLAY · Live Keys', key: 'L', axis: 'Popover · Live Play', ribbonIdx: 1,
         trackName: 'T-03 JUNO-Z', trackColor: 'cyan',
         pagerBase: 'OCT', pagerCur: 4, pagerMax: 8,
         props: ['C CHR', 'VEL:95'],
         softkeys: ['4 SCL', '5 ROT', '6 HLD', '7 VEL', '8 MCR'],
-        desc: 'Dedicated live keys and 16-pad surface. In Chromatic the upper row holds sharps and its gaps move with the root. Scales use all 19 keys, ascending from A–L to Q–P. Esc returns to SEQ.',
-        regions: 'Row 2 shows scale, root, velocity and sounding notes. The top strip shows 8 live macro meters (M1..M8). Melodic keys show the pitch and octave in bold above the smaller physical letter. Inactive slots stay blank. Root and held indicators remain distinct. Drum pads retain their voice labels.',
+        desc: 'Cyan live keyboard and 16-pad popover. In Chromatic the upper row holds sharps and its gaps move with the root. Scales use all 19 keys, ascending from A–L to Q–P. Esc restores the underlying screen and focus.',
+        regions: 'The current screen keeps its header and context. The popover starts below them with a cyan PLAY label, then key, scale, velocity, sounding notes and octave. Eight live macro meters sit above the two rows of keys. Melodic keys show pitch above the physical letter. Key, scale and octave are saved with the project.',
         controls: [
           '<strong>Q–P &amp; A–L (Bare)</strong>: Play notes / 16 drum pads immediately on press.',
-          '<strong>&lt;3 / 9&gt;</strong>: Octave −/+; <strong>0 (REC)</strong>: Tap while playing for MPC ●DUB!',
-          '<strong>Esc</strong>: Exit PLAY back to SEQ.'
+          '<strong>&lt;3 / 9&gt;</strong>: Octave −/+. <strong>0 (REC)</strong>: Tap for DUB or hold for TAKE. Melodic note gates follow time held.',
+          '<strong>Esc</strong>: Close PLAY and return to the same screen.'
         ],
         softkeyHelp: [
           ['<3 / 9>', 'Shift melodic octave − / +. Drum PLAY has no pages. Mint keys mark the root pitch class.'],
@@ -876,6 +876,12 @@
           txt(ctx, lbl, rx + 24, 22, act ? p.yellow : p.text, 7, act, 'center');
           rx += 52;
         });
+      } else if (scr.id === 'play') {
+        drawSubHeader(ctx, SCREEN_DEFS.find(item => item.id === 'seq_piano'), p, 1, false);
+        rRect(ctx, 214, 20, 44, 12, p.cyanDim, true, p.cyan);
+        txt(ctx, '[GATE]', 236, 22, p.cyan, 7, true, 'center');
+        rRect(ctx, 261, 20, 55, 12, p.card, true, p.border);
+        txt(ctx, 'B1/8', 288, 22, p.text, 7, true, 'center');
       } else if (category || scr.id === 'eng_drum') {
         const names = chooserRows(scr, 'category');
         const drum = scr.id === 'eng_drum';
@@ -922,7 +928,7 @@
       else if (scr.id === 'eng_midi') drawEngMidi(ctx, p);
       else if (scr.id === 'fx_slots') drawFxSlots(ctx, p);
       else if (scr.id === 'fx_macros') drawFxMacros(ctx, p);
-      else if (scr.id === 'play') drawPlay(ctx, p);
+      else if (scr.id === 'play') { drawSeqPiano(ctx, p, playing); drawPlay(ctx, p, pagerVal); }
       else if (scr.id === 'tracks') drawTracks(ctx, p);
       else if (scr.id === 'mixer') drawMixer(ctx, p);
       else if (scr.id === 'song') drawSong(ctx, p, pagerVal, scopeFocus);
@@ -932,7 +938,7 @@
       let softkeys = (scr.id === 'song' && scopeFocus)
         ? ['4 +SCT', '5 REN', '6 MOD', '7 LOP', '8 DEL']
         : scr.softkeys;
-      let softTone = 'base';
+      let softTone = scr.id === 'play' ? 'cyan' : 'base';
       if (overlay === 'time') {
         drawTimeDrawer(ctx, p, state.metro);
         softkeys = ['4 TAP', '5 MTR', '6 CNT', '7 QNT', '8 MOD'];
@@ -1017,8 +1023,6 @@
         txt(ctx, 'IN→1:SAT→[2:CHR]→3:DLY→4:RVB', 6, 22, p.cyan, 7, true);
       } else if (scr.id === 'fx_macros') {
         txt(ctx, '8-MACRO / 8ENC MAP · IN:CH03', 6, 22, p.mint, 7, true);
-      } else if (scr.id === 'play') {
-        txt(ctx, 'C MINOR · ROOT:C · CHORD: C4·Eb4·G4', 6, 22, p.cyan, 7, true);
       } else if (scr.id === 'tracks') {
         const flt = ['ALL32','DRM','SYN','PLG','MID'];
         let fx = 5;
@@ -1345,30 +1349,39 @@
       ], 0);
     }
 
-    function drawPlay(ctx, p) {
+    function drawPlay(ctx, p, octave) {
+      rRect(ctx, 2, 34, 316, 119, p.panel, true, p.cyan);
+      txt(ctx, 'PLAY', 8, 39, p.cyan, 8, true);
+      rRect(ctx, 43, 37, 145, 12, p.card, true, p.border);
+      txt(ctx, 'C Chromatic', 47, 39, p.text, 7);
+      txt(ctx, 'VEL 95', 145, 39, p.text, 7);
+      txt(ctx, `C${octave} G${octave}`, 192, 39, p.peach, 7);
+      rRect(ctx, 260, 37, 54, 12, p.card, true, p.borderStrong);
+      txt(ctx, `OCT ${octave}`, 287, 39, p.text, 7, true, 'center');
       const mc = [
         ['M1',0.64,p.peach], ['M2',0.35,p.cyan], ['M3',0.70,p.cyan], ['M4',0.42,p.mint],
         ['M5',0.38,p.cyan],  ['M6',0.55,p.purple],['M7',0.25,p.peach],['M8',0.90,p.mint]
       ];
       mc.forEach((m, i) => {
         const x = 6 + i * 39;
-        rRect(ctx, x, 37, 36, 20, p.card, true, p.border);
-        txt(ctx, m[0], x + 4, 39, p.muted, 7, true);
-        rRect(ctx, x + 4, 49, 28, 4, p.bg);
-        rRect(ctx, x + 4, 49, 28 * m[1], 4, m[2]);
+        rRect(ctx, x, 53, 36, 20, p.card, true, p.border);
+        txt(ctx, m[0], x + 4, 55, p.muted, 7, true);
+        rRect(ctx, x + 4, 65, 28, 4, p.bg);
+        rRect(ctx, x + 4, 65, 28 * m[1], 4, m[2]);
       });
       const rows = [
-        { keys: 'QWERTYUIOP', notes: ['', 'C#3', 'D#3', '', 'F#3', 'G#3', 'A#3', '', 'C#4', 'D#4'], y: 64, h: 39 },
-        { keys: 'ASDFGHJKL', notes: ['C3', 'D3', 'E3', 'F3', 'G3', 'A3', 'B3', 'C4', 'D4'], y: 108, h: 41 }
+        { keys: 'QWERTYUIOP', notes: ['', 'C#', 'D#', '', 'F#', 'G#', 'A#', '', 'C#', 'D#'], y: 77 },
+        { keys: 'ASDFGHJKL', notes: ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'C', 'D'], y: 114 }
       ];
       rows.forEach(row => row.notes.forEach((note, i) => {
         const x = 6 + i * 31;
-        const root = /^C[34]$/.test(note);
-        const on = row.keys[i] === 'A' || row.keys[i] === 'G';
-        rRect(ctx, x, row.y, 29, row.h, on ? p.cyanDim : root ? p.mintDim : p.card,
-          true, on ? p.cyan : root ? p.mint : p.border);
         if (!note) return;
-        txt(ctx, note, x + 14, row.y + 6, root ? p.mint : on ? p.cyan : p.text, 10, true, 'center');
+        const root = note === 'C';
+        const on = row.keys[i] === 'A' || row.keys[i] === 'G';
+        rRect(ctx, x, row.y, 29, 35, on ? p.cyanDim : root ? p.mintDim : p.card,
+          true, on ? p.cyan : root ? p.mint : p.border);
+        const pitch = note + (i >= (row.keys[0] === 'Q' ? 8 : 7) ? octave + 1 : octave);
+        txt(ctx, pitch, x + 14, row.y + 6, root ? p.mint : on ? p.cyan : p.text, 10, true, 'center');
         txt(ctx, row.keys[i], x + 14, row.y + 23, p.muted, 7, false, 'center');
       }));
     }

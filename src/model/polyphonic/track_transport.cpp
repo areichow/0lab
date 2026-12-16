@@ -111,7 +111,7 @@ void TrackTransport::drum_hit(const TrackProject& p, int t, Source source, int p
 }
 
 void TrackTransport::live(const TrackProject& p, int t, Source source, int pitch, int velocity, bool monitor,
-                          bool mirror_drums, int key_slot, bool pre_count) {
+                          bool mirror_drums, int key_slot, bool pre_count, bool play_key) {
     if (t < 0 || t >= LAB_TRACKS || !p.parts[t].owner) return;
     if (pitch < 0 || pitch > 127 || velocity < 0 || velocity > 127) {
         if (take_slot_ == t && !take_armed_ && source != Sequence) take_full_ = true;
@@ -125,7 +125,7 @@ void TrackTransport::live(const TrackProject& p, int t, Source source, int pitch
         auto& gate = keyboard_[key_slot];
         if (velocity) {
             if (gate.track >= 0) return;
-            gate = {t, pitch, sounding, -1, 0, 0};
+            gate = {t, pitch, sounding, -1, 0, 0, play_key};
         } else {
             if (gate.track != t || gate.pitch != pitch) return;
             release_sounding = gate.sounding;
@@ -207,6 +207,12 @@ void TrackTransport::pedal(const TrackProject& p, int t, bool down) {
         if (p.parts[t].voice == VoiceMode::Poly) reconcile(p, t, pitch);
     }
     if (p.parts[t].voice == VoiceMode::Mono && p.parts[t].engine.type != TrackType::Drums) reconcile(p, t, 0);
+}
+
+void TrackTransport::release_keyboard_capture(const TrackProject& p, int slot, int pitch, int key_slot) {
+    if (unsigned(key_slot) >= keyboard_.size()) return;
+    const auto& gate = keyboard_[key_slot];
+    if (gate.track == slot && gate.pitch == pitch) capture(p, slot, Keyboard, pitch, 0, key_slot);
 }
 
 void TrackTransport::enter(const TrackProject& p, int t, PatternId id, uint64_t origin) {
@@ -626,21 +632,31 @@ void TrackTransport::capture(const TrackProject& p, int slot, Source source, int
     if (take_armed_ || pre_count || !playing_) return;
     auto& open = take_held_[source - 1][pitch];
     if (!velocity) {
-        const int index = key_slot >= 0 ? keyboard_[key_slot].take_note : open.first;
+        auto* gate = key_slot >= 0 ? &keyboard_[key_slot] : nullptr;
+        const int index = gate ? std::exchange(gate->take_note, -1) : open.first;
         if (index < 0) return;
         auto& note = take_[index];
         if (key_slot < 0) {
             open.first = take_next_[index];
             if (open.first < 0) open.last = -1;
         }
-        const uint32_t minimum = take_quantized_ ? LAB_STEP : 1;
-        note.duration = uint32_t(std::max(int64_t(minimum), int64_t(take_tick(true)) - note.start));
+        if (gate && gate->play_key) {
+            const auto held = std::llround(phrase_unwarp(now_, take_swing_) - gate->take_down);
+            note.duration = uint32_t(std::clamp<int64_t>(held, 1, take_length_ - note.start));
+        } else {
+            const uint32_t minimum = take_quantized_ ? LAB_STEP : 1;
+            note.duration = uint32_t(std::max(int64_t(minimum), int64_t(take_tick(true)) - note.start));
+        }
         take_changed_ = true;
         return;
     }
     if (take_.size() == track_notes_max) { take_full_ = true; return; }
     const bool drums = p.parts[slot].engine.type == TrackType::Drums;
-    if (!drums && key_slot >= 0) keyboard_[key_slot].take_note = int(take_.size());
+    if (!drums && key_slot >= 0) {
+        auto& gate = keyboard_[key_slot];
+        gate.take_note = int(take_.size());
+        if (gate.play_key) gate.take_down = phrase_unwarp(now_, take_swing_);
+    }
     else if (!drums) {
         const int next = int(take_.size());
         take_next_[next] = -1;

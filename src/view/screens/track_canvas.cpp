@@ -32,7 +32,7 @@ constexpr Palette light_palette{
 };
 
 enum class Align { Left, Center, Right };
-enum class Layer { Normal, Time, Shift, Alt, Go, Scope };
+enum class Layer { Normal, Time, Play, Shift, Alt, Go, Scope };
 
 constexpr IGfxColor focus_outline(IGfxColor accent) {
     const auto rgb = accent.color24();
@@ -102,7 +102,8 @@ Layer layer(const TrackView& v) {
     if (v.shift) return Layer::Shift;
     if (v.go) return Layer::Go;
     if (v.time_drawer || v.screen == Screen::TimeDrawer) return Layer::Time;
-    if (v.scope != app::Scope::None && v.screen != Screen::Play) return Layer::Scope;
+    if (v.play_drawer) return Layer::Play;
+    if (v.scope != app::Scope::None) return Layer::Scope;
     if (v.ribbon_focus) return Layer::Go;
     return Layer::Normal;
 }
@@ -205,21 +206,6 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
         for (int i = 0; i < 6; ++i)
             c.badge(4 + 52 * i, 20, 48, places[i], i == focus ? p.yellowDim : p.card,
                     i == focus ? p.yellow : p.borderStrong);
-        return;
-    }
-    if (v.screen == Screen::Play && v.body_ready) {
-        const auto& play = v.keyboard;
-        const bool focused = play.focus >= 0;
-        c.box(4, 20, 140, 12, focused ? p.cyanDim : p.card, focused ? focus_outline(p.cyan) : p.border);
-        const auto scale = play.drums ? play.scale : play.root + " " + play.scale;
-        c.label(7, 21, 88, scale, focused ? p.cyan : p.text);
-        c.label(96, 21, 45, "VEL " + std::to_string(play.velocity), p.text);
-        if (!play.drums) {
-            auto chord = play.chord;
-            if (chord.size() > 18) chord = chord.substr(0, chord.rfind(' ', 16)) + " +";
-            c.label(148, 21, 108, chord, p.peach);
-            c.badge(260, 20, 56, v.pager, p.card, p.borderStrong);
-        }
         return;
     }
     if (v.tracks.visible) {
@@ -466,7 +452,6 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
         keys = {"4 UP", "5 DN", "6 REN", "7 DEL", "8 DONE"};
     else if (v.song_matrix.visible && v.song_matrix.header_focus)
         keys = {"4 +SCT", "5 REN", "6 MOD", "7 LOP", "8 DEL"};
-    else if (v.screen == Screen::Play && v.keyboard.drums) keys[0] = keys[1] = "";
     std::array<std::string, 5> alt_keys;
     auto fill = p.card, border = p.border, text = p.text;
     if (top == Layer::Go) {
@@ -493,18 +478,24 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
     } else if (top == Layer::Time) {
         keys = base_keys[int(Screen::TimeDrawer)];
         fill = p.cyanDim; border = text = p.cyan;
+    } else if (top == Layer::Play) {
+        keys = base_keys[int(Screen::Play)];
+        if (v.keyboard.drums) keys[0] = keys[1] = "";
+        fill = p.cyanDim; border = text = p.cyan;
     }
     c.gfx.fillRect(0, 154, 320, 16, p.panel);
     c.gfx.fillRect(0, 154, 320, 1, p.border);
     c.box(1, 156, 18, 12, p.card, p.border);
     const bool page_keys = !v.input_overlay && v.modal.kind == ModalKind::None &&
         (!v.time_drawer || v.go || top == Layer::Alt);
-    const bool back = page_keys && top != Layer::Alt && (v.go || v.page_back);
-    const bool forward = page_keys && (v.go || top == Layer::Alt || v.page_forward);
+    const bool play_back = !v.keyboard.drums && v.keyboard.octave > 0;
+    const bool play_forward = !v.keyboard.drums && v.keyboard.octave < model::KeyboardSettings::max_octave;
+    const bool back = page_keys && top != Layer::Alt && (v.go || (v.play_drawer ? play_back : v.page_back));
+    const bool forward = page_keys && (v.go || top == Layer::Alt || (v.play_drawer ? play_forward : v.page_forward));
     c.label(1, 157, 18, "<3", back ? p.peach : p.muted, GfxFont::kDinaCompact, Align::Center);
     for (int i = 0; i < 5; ++i) {
         const int x = 21 + i * 57;
-        const bool play = v.screen == Screen::Play && top == Layer::Normal;
+        const bool play = top == Layer::Play;
         const bool mixer_active = v.mixer.visible && top == Layer::Normal &&
             ((i == 2 && v.mixer.pan_focus) || (i == 4 && v.mixer.recording_wav));
         const bool active = (keys[i] == "7 FLW" && v.follow) || mixer_active ||
@@ -518,33 +509,46 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
             GfxFont::kDinaCompact, Align::Center);
 }
 
-void live_keys(const Canvas& c, const PlayView& play) {
+void play_panel(const Canvas& c, const PlayView& play) {
     const auto& p = c.p;
+    const bool focused = play.focus >= 0;
+    c.box(2, 34, 316, 119, p.panel, p.cyan);
+    c.label(8, 39, 34, "PLAY", p.cyan, GfxFont::kDinaBold);
+    c.box(43, 37, 145, 12, focused ? p.cyanDim : p.card, focused ? focus_outline(p.cyan) : p.border);
+    const auto scale = play.drums ? play.scale : play.root + " " + play.scale;
+    c.label(47, 38, 96, scale, focused ? p.cyan : p.text);
+    c.label(143, 38, 42, "VEL " + std::to_string(play.velocity), p.text, GfxFont::kDinaCompact);
+    if (!play.drums) {
+        auto chord = play.chord;
+        if (chord.size() > 12) chord = chord.substr(0, chord.rfind(' ', 10)) + " +";
+        c.label(192, 38, 66, chord, p.peach, GfxFont::kDinaCompact);
+        c.badge(260, 37, 54, "OCT " + std::to_string(play.octave), p.card, p.borderStrong);
+    }
     if (play.meters) {
         const IGfxColor colors[]{p.peach, p.cyan, p.cyan, p.mint, p.cyan, p.purple, p.peach, p.mint};
         for (int i = 0; i < int(play.levels.size()); ++i) {
             const int x = 6 + i * 39;
             const float level = play.levels[i];
-            c.box(x, 37, 36, 20, p.card, p.border);
-            c.label(x + 4, 39, 28, "M" + std::to_string(i + 1), p.muted);
-            c.gfx.fillRect(x + 4, 49, 28, 4, p.bg);
-            if (level > 0.f) c.gfx.fillRect(x + 4, 49, std::lround(28 * std::min(level, 1.f)), 4, colors[i]);
-            else if (level < 0.f) c.label(x + 23, 39, 8, "-", p.muted);
+            c.box(x, 53, 36, 20, p.card, p.border);
+            c.label(x + 4, 55, 28, "M" + std::to_string(i + 1), p.muted);
+            c.gfx.fillRect(x + 4, 65, 28, 4, p.bg);
+            if (level > 0.f) c.gfx.fillRect(x + 4, 65, std::lround(28 * std::min(level, 1.f)), 4, colors[i]);
+            else if (level < 0.f) c.label(x + 23, 55, 8, "-", p.muted);
         }
     } else if (!play.chord.empty()) {
-        c.label(6, 42, 308, play.chord, p.peach, GfxFont::kDinaBold);
+        c.label(8, 58, 304, play.chord, p.peach, GfxFont::kDinaBold);
     }
 
-    c.gfx.drawRect(2, 62, 316, 89, play.focus >= 0 ? p.border : focus_outline(p.cyan));
+    c.gfx.drawRect(4, 75, 312, 76, focused ? p.border : focus_outline(p.cyan));
     for (int i = 0; i < int(model::musical_keys.size()); ++i) {
         const auto key = model::musical_keys[i];
         if (play.drums && key.lane() < 0) continue;
         const auto& card = play.keys[i];
         if (card.gap && !card.active) continue;
         const bool lower = !key.upper;
-        const int x = play.drums ? 4 + key.column * 39 : 6 + key.column * 31;
-        const int y = lower ? 108 : 64;
-        const int w = play.drums ? 37 : 29, h = lower && !play.drums ? 41 : 39;
+        const int x = 6 + key.column * (play.drums ? 39 : 31);
+        const int y = lower ? 114 : 77;
+        const int w = play.drums ? 35 : 29, h = 35;
         const auto active = lower ? p.peach : p.cyan;
         c.box(x, y, w, h, card.active ? (lower ? p.peachDim : p.cyanDim) :
               card.root ? p.mintDim : card.available ? p.card : p.bg,
@@ -566,9 +570,9 @@ void live_keys(const Canvas& c, const PlayView& play) {
             const auto space = name.find(' ');
             const auto split = space == name.npos && name.size() > 6 ? (name.size() + 1) / 2 : space;
             const auto ink = card.muted ? p.red : p.text;
-            c.label(x, y + 18, w, name.substr(0, split), ink, GfxFont::kDinaCompact, Align::Center);
+            c.label(x, y + 17, w, name.substr(0, split), ink, GfxFont::kDinaCompact, Align::Center);
             if (split != name.npos)
-                c.label(x, y + 27, w, name.substr(split + (space != name.npos)), ink, GfxFont::kDinaCompact, Align::Center);
+                c.label(x, y + 25, w, name.substr(split + (space != name.npos)), ink, GfxFont::kDinaCompact, Align::Center);
         } else {
             c.label(x, y + 22, w, std::to_string(key.lane() + 1), card.muted ? p.red : p.muted,
                     GfxFont::kDinaCompact, Align::Center);
@@ -1455,7 +1459,6 @@ void draw_tracks(IGfx& gfx, const TrackView& v, bool dark) {
         else piano(c, v.seq);
     } else if (v.body_ready && v.screen == Screen::Pat) patterns(c, v);
     else if (v.body_ready && v.screen == Screen::Auto) automation(c, v);
-    else if (v.body_ready && v.screen == Screen::Play) live_keys(c, v.keyboard);
     else if (v.tracks.visible) tracks_screen(c, v);
     else if (v.mixer.visible) mixer_screen(c, v);
     else if (v.song_matrix.visible) song_screen(c, v);
@@ -1471,7 +1474,10 @@ void draw_tracks(IGfx& gfx, const TrackView& v, bool dark) {
     else if (v.engine.categories.total) control_chooser(c, v.engine.categories);
     else if (v.auto_chooser.total) control_chooser(c, v.auto_chooser);
     else if (v.fx.choice >= 0) fx_browser(c, v.fx);
-    else hud(c, v, top);
+    else {
+        if (v.play_drawer && !overlay) play_panel(c, v.keyboard);
+        hud(c, v, top);
+    }
     softkeys(c, v, top);
 }
 }

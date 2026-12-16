@@ -20,12 +20,17 @@ app::InputContext TrackViewModel::input_context() {
 }
 
 void TrackViewModel::show(Screen screen) {
-    if (page_ == Screen::Files && screen != Screen::Files) app_.wav_audition().stop();
-    if (page_ == Screen::TimeDrawer) {
-        page_ = time_underlay_;
-        if (screen == Screen::TimeDrawer || screen == page_) return;
-    } else if (screen == Screen::TimeDrawer) {
-        time_underlay_ = page_;
+    if (body_screen() == Screen::Files && screen != Screen::Files) app_.wav_audition().stop();
+    if (panel_open()) {
+        if (screen == page_) {
+            page_ = panel_underlay_;
+            return;
+        }
+        page_ = panel_underlay_;
+        if (screen == page_) return;
+    }
+    if (screen == Screen::TimeDrawer || screen == Screen::Play) {
+        panel_underlay_ = page_;
         page_ = screen;
         time_field_ = 0;
         time_mode_blocked_ = false;
@@ -1344,8 +1349,16 @@ void TrackViewModel::play_softkey(int key) {
     if (key <= 5 && seq_view_mode() == SeqViewMode::Drum) return;
     play_control_ = key;
     switch (key) {
-        case 4: play_scale_ = static_cast<PlayScale>((int(play_scale_) + 1) % std::size(play_scales)); break;
-        case 5: play_root_ = (play_root_ + 1) % pitch_names.size(); break;
+        case 4:
+        case 5:
+            app_.with_polyphonic([key](auto& s) {
+                auto& keyboard = s.tracks->keyboard;
+                if (key == 4) keyboard.scale = static_cast<PlayScale>((int(keyboard.scale) + 1) % std::size(play_scales));
+                else keyboard.root = (keyboard.root + 1) % pitch_names.size();
+                s.history.describe(key == 4 ? "Change keyboard scale" : "Change keyboard key");
+                ++s.seq.revision;
+            });
+            break;
         case 6:
             if (play_latch_) release_play_keys(true);
             else play_latch_ = true;
@@ -1359,6 +1372,17 @@ void TrackViewModel::play_softkey(int key) {
         }
         case 8: play_meters_ = !play_meters_; break;
     }
+}
+
+void TrackViewModel::change_octave(int delta) {
+    app_.with_polyphonic([delta](auto& s) {
+        auto& octave = s.tracks->keyboard.octave;
+        const int next = std::clamp(octave + delta, 0, KeyboardSettings::max_octave);
+        if (next == octave) return;
+        octave = next;
+        s.history.describe("Change keyboard octave");
+        ++s.seq.revision;
+    });
 }
 
 void TrackViewModel::music_softkey(int key) {
@@ -1382,7 +1406,7 @@ void TrackViewModel::music(int key, bool shifted) {
     }
     if (key == 'x') accent_ = !accent_;
     else if (key == 'n') chord_stack_ = !chord_stack_;
-    else if (key == 'v' || key == 'b') octave_ = std::clamp(octave_ + (key == 'v' ? -1 : 1), 0, 8);
+    else if (key == 'v' || key == 'b') change_octave(key == 'v' ? -1 : 1);
     else if (key == 'z' || key == 'c' || key == '\b') {
         app_.with_polyphonic([&](auto& s) {
             const auto* part = s.tracks->find(selected_);
@@ -1423,15 +1447,14 @@ void TrackViewModel::music(int key, bool shifted) {
 }
 
 void TrackViewModel::input(app::InputCommand command) {
-    const auto body = [this] { return page_ == Screen::TimeDrawer ? time_underlay_ : page_; };
-    const auto eng_owner = body() == Screen::Eng ? selected_ : TrackId{};
-    const bool was_play = body() == Screen::Play;
+    const auto eng_owner = body_screen() == Screen::Eng ? selected_ : TrackId{};
+    const bool was_play = page_ == Screen::Play;
     dispatch_input(command);
-    if (was_play && body() != Screen::Play) {
+    if (was_play && page_ != Screen::Play) {
         release_play_keys(false);
         play_controls_ = false;
     }
-    if (eng_owner && (body() != Screen::Eng || selected_ != eng_owner))
+    if (eng_owner && (body_screen() != Screen::Eng || selected_ != eng_owner))
         app_.with_polyphonic([&](auto& session) { session.leave_eng(eng_owner); });
 }
 
@@ -1490,7 +1513,7 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
         case InputAction::Reset: release_all(); break;
         case InputAction::Panic:
             app_.wav_audition().stop();
-            if (page_ == Screen::TimeDrawer) show(time_underlay_);
+            if (page_ == Screen::TimeDrawer) show(panel_underlay_);
             held_ = {};
             play_latch_ = false;
             dialog_ = {};
@@ -1510,8 +1533,7 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
         case InputAction::Unwind:
             if (browsing()) browser_ = Browser::None;
             else if (help_) help_ = false;
-            else if (page_ == Screen::TimeDrawer) show(time_underlay_);
-            else if (page_ == Screen::Play) show(Screen::Seq);
+            else if (panel_open()) show(panel_underlay_);
             else if (ribbon_selection_ >= 0) ribbon_selection_ = -1;
             else if (second_pane_) second_pane_ = false;
             else show(page_ == Screen::Seq ? Screen::Tracks : page_ == Screen::Tracks ? Screen::Tracks : Screen::Seq);
@@ -1525,14 +1547,14 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
                 auto_from_engine();
                 break;
             }
-            if (page_ != Screen::TimeDrawer || command.screen != time_underlay_) {
+            if (!panel_open() || command.screen != panel_underlay_) {
                 if (command.screen == Screen::Eng) second_pane_ = false;
                 if (command.screen == Screen::RouteFx) fx_page_ = 0;
             }
             show(command.screen);
             break;
         case InputAction::PreviousScreen:
-            show(page_ == Screen::TimeDrawer ? time_underlay_ : previous_screen_);
+            show(panel_open() ? panel_underlay_ : previous_screen_);
             break;
         case InputAction::Go:
             select_pattern(key, command.pattern, !key);
@@ -1543,7 +1565,7 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
         case InputAction::TrackStep: action(key < 0 ? "prev_track" : "next_track"); break;
         case InputAction::PageStep:
             if (page_ == Screen::Play) {
-                if (seq_view_mode() != SeqViewMode::Drum) octave_ = std::clamp(octave_ + key, 0, 8);
+                if (seq_view_mode() != SeqViewMode::Drum) change_octave(key);
             }
             else if (page_ == Screen::Seq || page_ == Screen::Auto) action("s", key < 0);
             else if (page_ == Screen::Pat && !second_pane_) page_pattern_bank(key);
@@ -1557,7 +1579,7 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
             else if (page_ == Screen::Tracks || page_ == Screen::Mixer) action(key < 0 ? "prev_bank" : "next_bank");
             break;
         case InputAction::Softkey:
-            if (page_ == Screen::TimeDrawer) softkey(key);
+            if (panel_open()) softkey(key);
             else {
                 if (ribbon_selection_ >= 0) show(static_cast<Screen>(key - 4));
                 else softkey(key);

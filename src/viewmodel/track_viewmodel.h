@@ -116,6 +116,7 @@ private:
     void music_softkey(int key);
     void music(int key, bool shifted);
     void play_view(TrackView&, const model::PolyphonicSession&, int slot) const;
+    void change_octave(int delta);
     void play_softkey(int key);
     void release_play_keys(bool only_latched);
     void release_key(model::PolyphonicSession&, int key_slot);
@@ -219,7 +220,9 @@ private:
     std::string engine_notice_;
 
     model::Screen page_ = model::Screen::Seq, previous_screen_ = model::Screen::Tracks;
-    model::Screen time_underlay_ = model::Screen::Seq;
+    model::Screen panel_underlay_ = model::Screen::Seq;
+    bool panel_open() const { return page_ == model::Screen::TimeDrawer || page_ == model::Screen::Play; }
+    model::Screen body_screen() const { return panel_open() ? panel_underlay_ : page_; }
     model::PropTarget prop_target_ = model::PropTarget::Gate, mixer_prop_ = model::PropTarget::Level;
     model::LaunchQuantize launch_quantize_ = model::LaunchQuantize::Bar;
     model::LaunchQuantize last_quantized_ = model::LaunchQuantize::Bar;
@@ -247,9 +250,8 @@ private:
     std::shared_ptr<const model::PerformanceState> performance_snapshot_;
     int step_ = 0, chain_ = 0, section_ = 0, parameter_ = 0, lane_ = 0, field_ = 0;
     int pattern_bank_ = -1, ribbon_selection_ = -1;
-    int octave_ = 3, velocity_ = 95, length_ = LAB_STEP;
-    model::PlayScale play_scale_ = model::PlayScale::Chromatic;
-    int play_root_ = 0, play_control_ = 4;
+    int velocity_ = 95, length_ = LAB_STEP;
+    int play_control_ = 4;
     bool play_latch_ = false, play_controls_ = false, play_meters_ = true;
     bool help_ = false, confirmed_ = false, new_quantized_ = false;
     unsigned take_serial_ = 0;

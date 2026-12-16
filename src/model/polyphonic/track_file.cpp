@@ -12,7 +12,8 @@
 
 namespace model {
 namespace {
-constexpr char header[] = "ZEROACID TRACKS 12\n";
+constexpr char header[] = "ZEROACID TRACKS 13\n";
+constexpr char transpose_header[] = "ZEROACID TRACKS 12\n";
 constexpr char drum_out_header[] = "ZEROACID TRACKS 11\n";
 constexpr char macro_header[] = "ZEROACID TRACKS 10\n";
 constexpr char fx_header[] = "ZEROACID TRACKS 9\n";
@@ -121,12 +122,19 @@ bool read_fx(Reader& r, TrackPart& part, size_t& asset_bytes, bool macro_cc) {
     return true;
 }
 
-bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool legacy, bool expressive, bool fx, bool macro_cc, bool drum_out, bool transpose_field) {
+bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool legacy, bool expressive,
+                bool fx, bool macro_cc, bool drum_out, bool transpose_field, bool keyboard_field) {
     Reader r(file);
     int song, loop;
     if (!r.row("timeline") || !r.fields(p.next_pattern, song, loop) || song < 0 || song > 1 || loop < 0 || loop > 1) return false;
     p.song = song;
     p.loop = loop;
+    if (keyboard_field) {
+        int scale;
+        if (!r.row("keyboard") || !r.fields(p.keyboard.root, scale, p.keyboard.octave)) return false;
+        p.keyboard.scale = static_cast<PlayScale>(scale);
+        if (!p.keyboard.valid()) return false;
+    }
     size_t content = 0, asset_bytes = 0;
     for (int index = 0; index < settings.track_count; ++index) {
         const int t = settings.order[index];
@@ -242,6 +250,8 @@ bool write_parts(FILE* file, const LabProject& settings, const TrackProject& p) 
         return true;
     };
     out << "timeline " << p.next_pattern << ' ' << p.song << ' ' << p.loop << '\n';
+    if (!(p.keyboard == KeyboardSettings{}))
+        out << "keyboard " << p.keyboard.root << ' ' << int(p.keyboard.scale) << ' ' << p.keyboard.octave << '\n';
     for (int i = 0; i < settings.track_count; ++i) {
         const auto& part = p.parts[settings.order[i]];
         out << "part " << part.owner << ' ' << int(part.engine.type) << ' ' << int(part.voice) << ' '
@@ -310,13 +320,15 @@ const char* track_file_load(const std::filesystem::path& path, LabProject& setti
     TrackProject timeline;
     if (!std::fgets(first, sizeof first, file.get())) return "Empty track project";
     const bool legacy = !std::strcmp(first, legacy_header);
-    const bool transpose_field = !std::strcmp(first, header);
+    const bool keyboard_field = !std::strcmp(first, header);
+    const bool transpose_field = keyboard_field || !std::strcmp(first, transpose_header);
     const bool drum_out = transpose_field || !std::strcmp(first, drum_out_header);
     const bool macro_cc = drum_out || !std::strcmp(first, macro_header);
     const bool fx = macro_cc || !std::strcmp(first, fx_header);
     const bool expressive = fx || !std::strcmp(first, expressive_header);
-    if (!legacy && !expressive && std::strcmp(first, lv2_header)) return "Expected a v6 through v12 track project";
-    if (!lab_read_track_settings(file.get(), &candidate) || !read_parts(file.get(), candidate, timeline, legacy, expressive, fx, macro_cc, drum_out, transpose_field) ||
+    if (!legacy && !expressive && std::strcmp(first, lv2_header)) return "Expected a v6 through v13 track project";
+    if (!lab_read_track_settings(file.get(), &candidate) ||
+        !read_parts(file.get(), candidate, timeline, legacy, expressive, fx, macro_cc, drum_out, transpose_field, keyboard_field) ||
         !timeline.valid(candidate)) return "Invalid track project";
     timeline.prepare();
     if (!lab_project_copy(&settings, &candidate)) return "Out of memory";
@@ -331,7 +343,8 @@ const char* track_file_save(const std::filesystem::path& path, const LabProject&
     const int fd = mkstemp(temp.data());
     if (fd < 0) return "Cannot create track save";
     FILE* file = fdopen(fd, "w");
-    bool ok = file && std::fputs(header, file) >= 0 && lab_write_track_settings(file, &settings) &&
+    const auto* file_header = p.keyboard == KeyboardSettings{} ? transpose_header : header;
+    bool ok = file && std::fputs(file_header, file) >= 0 && lab_write_track_settings(file, &settings) &&
         write_parts(file, settings, p) && !std::fflush(file) && !fsync(fd);
     if (file ? std::fclose(file) : close(fd)) ok = false;
     const char* error = nullptr;

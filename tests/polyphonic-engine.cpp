@@ -1113,9 +1113,41 @@ static void verify_track_transpose() {
     // Stored DUB note MUST have untransposed pitch 55!
     const auto& stored = session.tracks->parts[0].find(session.tracks->parts[0].launch)->notes;
     assert(std::any_of(stored.begin(), stored.end(), [](const auto& n) {
-        return n.pitch == 55 && n.velocity == 111;
+        return n.pitch == 55 && n.velocity == 111 && n.duration == LAB_STEP;
     }));
     session.set_dub(false);
+
+    // PLAY captures each key's duration and original track, including when latch keeps a note sounding.
+    session.toggle_transport();
+    session.set_dub(true);
+    session.set_dub_length(4 * LAB_STEP);
+    session.toggle_transport();
+    session.keys_for_track(bass_id, 54, 108, 0, true);
+    render_blocks(8);
+    session.keys_for_track(bass_id, 57, 109, 1, true);
+    render_blocks(8);
+    session.select_encoder_track(1);
+    session.set_dub(false);
+    session.release_keyboard_capture(bass_id, 57, 1);
+    render_blocks(16);
+    session.keys_for_track(bass_id, 54, 0, 0);
+    session.keys_for_track(bass_id, 57, 0, 1);
+    render_blocks(4);
+    session.prepare_realtime();
+    const auto duration = [&](int pitch, int velocity) {
+        const auto note = std::find_if(stored.begin(), stored.end(), [&](const auto& n) {
+            return n.pitch == pitch && n.velocity == velocity;
+        });
+        assert(note != stored.end());
+        return note->duration;
+    };
+    const auto short_gate = duration(57, 109);
+    const auto long_gate = duration(54, 108);
+    assert(short_gate > 0 && short_gate < LAB_STEP && long_gate > LAB_STEP && long_gate < 4 * LAB_STEP);
+    assert(std::count_if(stored.begin(), stored.end(), [](const auto& n) {
+        return n.pitch == 57 && n.velocity == 109;
+    }) == 1);
+    session.select_encoder_track(0);
 
     // 4. Live Undo of transpose while playing preserves held-note release ownership!
     session.history.describe("Track transpose");

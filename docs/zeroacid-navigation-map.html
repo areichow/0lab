@@ -195,7 +195,7 @@
           <div>
             <h2 class="text-base font-semibold tracking-tight">
               Axis A · Frequency-Ordered Track Ribbon
-              <span class="ml-2 text-xs font-mono font-normal text-[var(--muted-foreground)]">PAT [P] ↔ SEQ [Q] ↔ AUTO [A] ↔ ENG [E] ↔ FX [R] ↔ PLAY [L]</span>
+              <span class="ml-2 text-xs font-mono font-normal text-[var(--muted-foreground)]">PAT [P] ↔ SEQ [Q] ↔ AUTO [A] ↔ ENG [E] ↔ FX [R] · PLAY popover [L]</span>
             </h2>
             <p class="text-xs text-[var(--muted-foreground)]">
               Ctrl+R shows a red REC badge in Row 1 while the master WAV is recording. Row 1 always displays compact <strong>Ribbon Pips</strong> (<span class="font-mono text-[var(--foreground)]">·[Q]····</span>) for orientation, expanding full labels (<span class="font-mono text-[var(--foreground)]">P:PAT · Q:SEQ · A:AUTO · E:ENG · R:FX · L:PLAY</span>) in Row 2 when <span class="font-mono text-[var(--foreground)]">G</span> or <span class="font-mono text-[var(--foreground)]">Tab</span>-to-ribbon is active. PAT &amp; AUTO flank SEQ in 1 step; bare 1-key letters jump directly from anywhere except PLAY.
@@ -432,14 +432,14 @@
         details: '1-key jump [R] (Route/FX). 3-page signal-path hub: <3/9> switches 4-Slot FX, 8-Macro Map, and MIDI I/O; Tab hops Slots ↔ FX Params.'
       },
       {
-        id: 'play', axis: 'A', keyBadge: 'L', name: 'PLAY', subtitle: 'Live Keys & 16-Pad Matrix', bootHome: false,
+        id: 'play', axis: 'A', keyBadge: 'L', name: 'PLAY', subtitle: 'Live Keys & 16-Pad Popover', bootHome: false,
         pager: '<3 OCT 4 9>', tabTarget: 'Keys ↔ Scale/Chord Strip',
         softkeys: ['4 SCL', '5 ROT', '6 HLD', '7 VEL', '8 MCR'],
         chain: [
           { label: 'SCALE / CHROMATIC KEYS', dashed: true, note: 'Scale degrees ascend A–L, then Q–P. Chromatic keeps naturals below sharps and moves the gaps with the root.' },
           { label: '16-PAD DRUM MATRIX', dashed: true, note: 'A..K pads 1–8, Q..I pads 9–16' }
         ],
-        details: 'Press L to enter PLAY. The Shift tiles show the C Chromatic map. 5 ROT moves the root and gaps. The sounding pitch/octave is the primary label and the letter is secondary. Every displayed key matching the root pitch class is marked in mint. Drum PLAY has no octave paging. Esc returns to SEQ. Tap 0 for live overdub.'
+        details: 'Press L to open the cyan PLAY popover, then Esc to return to the same screen and focus. The Shift tiles show the default C Chromatic map. 5 ROT moves the root and gaps. The project stores key, scale and octave. The sounding pitch/octave is the primary label and the letter is secondary. Mint marks the root pitch class. Drum PLAY has no octave paging. Tap 0 for DUB or hold 0 for TAKE. Melodic PLAY capture measures the time the key is held.'
       },
       // Axis B: Global Views + Time Drawer
       {

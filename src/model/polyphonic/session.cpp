@@ -542,6 +542,7 @@ bool PolyphonicSession::restore_live_project(const LabProject& saved, TrackProje
             track_overrides_[slot].set.reset();
         if (output_changed || old.voice != next.voice) {
             track_transport.silence(*tracks, slot);
+            finish_play_dubs(old.owner);
             track_transport.release_track_source(*tracks, slot, TrackTransport::Keyboard);
             refresh_gates.set(slot);
         }
@@ -1340,11 +1341,13 @@ void PolyphonicSession::publish_overdub() {
     for (unsigned i = 0; i < dub_note_count_; ++i) {
         const auto& captured = dub_notes_[i];
         auto* pattern = tracks->parts[captured.slot].find(captured.pattern);
-        if (!pattern || pattern->notes.size() == track_notes_max || !room) {
+        if (!pattern || captured.note.start >= pattern->duration() || pattern->notes.size() == track_notes_max || !room) {
             parameter_status_ = "Overdub note could not be stored";
             continue;
         }
-        pattern->notes.push_back(captured.note);
+        auto note = captured.note;
+        note.duration = std::min(note.duration, pattern->duration() - note.start);
+        pattern->notes.push_back(note);
         --room;
         mark(pattern, captured.slot);
         overdubbed = true;
@@ -1402,6 +1405,40 @@ void PolyphonicSession::record_dub_note(int slot, int pitch, int velocity) {
     const auto duration = seq.project.tracks[slot].kind == TRACK_DRUM ? 1u : dub_length_;
     dub_notes_[dub_note_count_++] = {slot, cursor.active,
         {tick, std::min(duration, cursor.pattern->duration() - tick), uint8_t(pitch), uint8_t(velocity)}};
+}
+
+void PolyphonicSession::start_play_dub(int slot, int pitch, int velocity, int key_slot) {
+    if (!dubbing(slot)) return;
+    auto& held = play_dubs_[key_slot];
+    const auto& cursor = track_transport.cursor(slot);
+    const int swing = cursor.pattern->straight_time ? 50 : cursor.swing;
+    held = {tracks->parts[slot].owner,
+        {slot, cursor.active, {track_transport.capture_tick(slot), 0, uint8_t(pitch), uint8_t(velocity)}},
+        swing, phrase_unwarp(track_transport.position(), swing)};
+}
+
+void PolyphonicSession::finish_play_dub(PlayDub& held) {
+    if (!held.owner) return;
+    const auto capture = std::exchange(held, {});
+    if (dub_note_count_ == dub_notes_.size()) return;
+    auto note = capture.captured;
+    const auto& part = tracks->parts[note.slot];
+    const auto* pattern = part.owner == capture.owner ? part.find(note.pattern) : nullptr;
+    if (!pattern || note.note.start >= pattern->duration()) return;
+    const auto elapsed = std::llround(phrase_unwarp(track_transport.position(), capture.swing) - capture.down_tick);
+    note.note.duration = uint32_t(std::clamp<int64_t>(elapsed, 1, pattern->duration() - note.note.start));
+    dub_notes_[dub_note_count_++] = note;
+}
+
+void PolyphonicSession::finish_play_dubs(TrackId owner) {
+    for (auto& held : play_dubs_)
+        if (!owner || held.owner == owner) finish_play_dub(held);
+}
+
+bool PolyphonicSession::arm_track_take(int slot, PatternId id, unsigned count_in_ticks) {
+    if (!track_transport.arm(*tracks, slot, id, count_in_ticks)) return false;
+    if (track_transport.taking()) finish_play_dubs(tracks->parts[slot].owner);
+    return true;
 }
 
 bool PolyphonicSession::set_control(int t, int index, float value, bool engine_gesture) {
@@ -1807,6 +1844,7 @@ void PolyphonicSession::toggle_transport() {
         return;
     }
     const bool preroll = track_transport.preroll();
+    finish_play_dubs();
     track_transport.stop(*tracks);
     seq.playing = false;
     seq.entry = -1;
@@ -1841,6 +1879,7 @@ int PolyphonicSession::add_track(EngineId engine, const char* name, int source) 
 void PolyphonicSession::panic() {
     dub_ = false;
     dub_note_count_ = 0;
+    play_dubs_ = {};
     restart_monitor_clock();
     if (tracks) {
         track_transport.stop(*tracks);
@@ -1932,15 +1971,16 @@ void PolyphonicSession::change_channel(int track, int channel) {
 }
 
 void PolyphonicSession::release_engine_auditions(int slot) {
+    const auto owner = seq.project.tracks[slot].id;
+    finish_play_dubs(owner);
     track_transport.release_track_source(*tracks, slot, TrackTransport::Keyboard);
     track_transport.release_track_source(*tracks, slot, TrackTransport::Midi);
-    const auto owner = seq.project.tracks[slot].id;
     // Keep queued MIDI bytes in order for the parser and the other tracks.
     const auto excluded = is_plugin(slot) ? uint32_t{1} << slot : 0;
     if (parser_.count || midi_explicit_status_) midi_excluded_tracks_ |= excluded;
     for (auto i = read_; i != write_; ++i) {
         auto& event = events_[i % events_.size()];
-        if (event.kind == Event::Key && event.track == owner) event.track = 0;
+        if ((event.kind == Event::Key || event.kind == Event::KeyCaptureRelease) && event.track == owner) event.track = 0;
         if (event.kind == Event::Byte) event.excluded_tracks |= excluded;
     }
 }
@@ -1949,8 +1989,12 @@ void PolyphonicSession::keys(int track, int note, int velocity) {
     keys_for_track(seq.project.tracks[track].id, note, velocity);
 }
 
-void PolyphonicSession::keys_for_track(uint32_t id, int note, int velocity, int key_slot) {
-    if (id) queue({Event::Key, id, note, velocity, 0, key_slot});
+void PolyphonicSession::keys_for_track(uint32_t id, int note, int velocity, int key_slot, bool play_key) {
+    if (id) queue({Event::Key, id, note, velocity, 0, key_slot, false, play_key});
+}
+
+void PolyphonicSession::release_keyboard_capture(TrackId id, int pitch, int key_slot) {
+    if (id) queue({Event::KeyCaptureRelease, id, pitch, 0, 0, key_slot});
 }
 
 void PolyphonicSession::release_keyboard() { queue({Event::KeyboardLost, 0, 0, 0}); }
@@ -2036,7 +2080,11 @@ void PolyphonicSession::track_midi_byte(uint8_t byte, uint32_t excluded_tracks, 
 
 void PolyphonicSession::consume() {
     if (recover_) {
-        if (tracks) { track_disconnect(); track_transport.release(*tracks, TrackTransport::Keyboard); }
+        if (tracks) {
+            track_disconnect();
+            finish_play_dubs();
+            track_transport.release(*tracks, TrackTransport::Keyboard);
+        }
         seq.armed = seq.recording = -1;
         lab_midi_disconnect(&seq, &parser_);
         for (int t = 0; t < LAB_TRACKS; ++t) lab_release_source(&seq, t, LAB_KEYBOARD);
@@ -2048,13 +2096,29 @@ void PolyphonicSession::consume() {
             switch (event.kind) {
                 case Event::Byte: track_midi_byte(event.value, event.excluded_tracks, event.pre_count); break;
                 case Event::MidiLost: track_disconnect(); break;
-                case Event::KeyboardLost: track_transport.release(*tracks, TrackTransport::Keyboard); break;
+                case Event::KeyboardLost:
+                    finish_play_dubs();
+                    track_transport.release(*tracks, TrackTransport::Keyboard);
+                    break;
+                case Event::KeyCaptureRelease:
                 case Event::Key: {
                     const int slot = lab_track_find(&seq.project, event.track);
-                    if (slot >= 0) {
+                    if (slot < 0) break;
+                    const bool key_slot = unsigned(event.key_slot) < play_dubs_.size();
+                    if (key_slot && !event.value) {
+                        auto& held = play_dubs_[event.key_slot];
+                        if (held.owner == event.track && held.captured.note.pitch == event.pitch) finish_play_dub(held);
+                    }
+                    if (event.kind == Event::KeyCaptureRelease) {
+                        track_transport.release_keyboard_capture(*tracks, slot, event.pitch, event.key_slot);
+                    } else {
                         track_transport.live(*tracks, slot, TrackTransport::Keyboard, event.pitch, event.value,
-                                             true, true, event.key_slot, event.pre_count);
-                        if (!event.pre_count) record_dub_note(slot, event.pitch, event.value);
+                                             true, true, event.key_slot, event.pre_count, event.play_key);
+                        if (event.value && !event.pre_count) {
+                            if (event.play_key && key_slot && seq.project.tracks[slot].kind != TRACK_DRUM)
+                                start_play_dub(slot, event.pitch, event.value, event.key_slot);
+                            else record_dub_note(slot, event.pitch, event.value);
+                        }
                     }
                     break;
                 }
@@ -2069,6 +2133,7 @@ void PolyphonicSession::consume() {
                 break;
             }
             case Event::MidiLost: lab_midi_disconnect(&seq, &parser_); break;
+            case Event::KeyCaptureRelease: break;
             case Event::KeyboardLost:
                 for (int t = 0; t < LAB_TRACKS; ++t) lab_release_source(&seq, t, LAB_KEYBOARD);
                 break;
@@ -2155,6 +2220,7 @@ bool PolyphonicSession::change_output(int t, const char* port, int channel, bool
         if (tracks) {
             track_transport.silence(*tracks, t);
             track_transport.release_track_source(*tracks, t, TrackTransport::Midi);
+            finish_play_dubs(track.id);
             track_transport.release_track_source(*tracks, t, TrackTransport::Keyboard);
         }
         lab_panic_track(&seq, t);
@@ -2518,6 +2584,7 @@ bool PolyphonicSession::render(int16_t* output, size_t frames, unsigned channels
                         transport_output(this, true, seq.entry);
                     }
                     if (ended) {
+                        finish_play_dubs();
                         seq.playing = false;
                         seq.song_finished = true;
                         transport_output(this, false, -1);

@@ -63,8 +63,13 @@ def play(trial, midi, port, lv2_index):
 
     with trial.launch("play"):
         assert "0lab boot: SEQ [Q]" in trial.log.read_text()
-        keys("ctrl+o", "4", *"playtest", "return", "l")
+        keys("ctrl+o", "4", *"playtest", "return")
         trial.wait(lambda: "Tracks Opened PLAYTEST" in trial.log.read_text(), "open PLAY fixture")
+        keys("e", "tab")
+        engine = shot("engine-before-play")
+        keys("l", "q", "r", "i", "escape")
+        assert engine == shot("engine-after-play")
+        keys("l")
         chromatic = shot("chromatic")
         keys("q", "r", "i")
         assert chromatic == shot("silent-gaps")
@@ -134,7 +139,7 @@ def play(trial, midi, port, lv2_index):
         wire(0x93, 62, 112)
         keys("escape")
         wire(0x83, 62, 0)
-        shot("esc-seq")
+        shot("esc-engine")
         keys("e")
         event(0x400000e1, 0, 1)
         event("e", 0, 1)
@@ -162,18 +167,49 @@ def play(trial, midi, port, lv2_index):
         time.sleep(.48)
         event("0", 1)
         keys("space")
+        keys("6")  # Latch sustains audition after keyup, but the take ends the note on keyup.
         event("e", 0)
         time.sleep(.22)
         event("e", 1)
+        time.sleep(.3)
+        keys("6")
         time.sleep(4.2)
         keys("space")
         take = save()
         notes = [tuple(map(int, row.split()[1:])) for row in take.splitlines() if row.endswith("81 112")]
         assert len(notes) == 1 and 24000 < notes[0][1] < 120000, notes
-        keys("space", "a", "space")
+        keys("space")
+        event("a", 0)
+        time.sleep(.15)
+        event("a", 1)
+        event("s", 0)
+        time.sleep(.40)
+        event("s", 1)
+        keys("space")
         overdub = save()
-        assert any(row.startswith("note ") and row.endswith("24000 62 112") for row in overdub.splitlines())
-        keys("0", "1", "1", "escape", "e", "4", *(["x"] * 64), "return")
+        recorded = {}
+        for line in overdub.splitlines():
+            if line.startswith("note "):
+                _, _, duration, pitch, _ = line.split()
+                recorded[int(pitch)] = int(duration)
+        assert 30000 < recorded[62] < 75000, recorded
+        assert 75000 < recorded[64] < 145000, recorded
+        keys("9")
+        saved = save()
+        assert saved.startswith("ZEROACID TRACKS 13\n") and "\nkeyboard 2 1 5\n" in saved
+        count = trial.log.read_text().count("Tracks Opened PLAYTEST")
+        keys("ctrl+o", "4", *"playtest", "return")
+        trial.wait(lambda: trial.log.read_text().count("Tracks Opened PLAYTEST") > count, "reopen PLAYTEST")
+        keys("2", "2", "l")
+        event("a", 0)
+        wire(0x93, 74, 112)
+        event("a", 1)
+        wire(0x83, 74, 0)
+        event("e", 0)
+        wire(0x93, 93, 112)  # E is a chromatic gap in D and a note in D Minor.
+        event("e", 1)
+        wire(0x83, 93, 0)
+        keys("1", "1", "escape", "e", "4", *(["x"] * 64), "return")
         keys(*(["x"] * lv2_index), "return", "return")
         time.sleep(.6)
         keys("l")

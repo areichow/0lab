@@ -52,6 +52,21 @@ inline constexpr ScaleDefinition play_scales[]{
 };
 inline constexpr std::array pitch_names{"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 
+struct KeyboardSettings {
+    static constexpr int max_octave = 8;
+    int root = 0;
+    PlayScale scale = PlayScale::Chromatic;
+    int octave = 3;
+
+    constexpr bool valid() const {
+        return unsigned(root) < pitch_names.size() && unsigned(scale) < std::size(play_scales) &&
+            unsigned(octave) <= max_octave;
+    }
+    constexpr bool operator==(const KeyboardSettings& other) const {
+        return root == other.root && scale == other.scale && octave == other.octave;
+    }
+};
+
 constexpr bool black_key(int semitone) {
     return scale_degrees<1, 3, 6, 8, 10> & (1u << (semitone % 12));
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "project.h"
+#include "musical_keys.h"
 #include "track_screen.h"
 #include "../../instrument/track_fx.h"
 #include <array>
@@ -153,6 +154,7 @@ struct SongSection {
 struct TrackProject {
     PatternId next_pattern = 1;
     bool song = false, loop = false;
+    KeyboardSettings keyboard;
     std::array<TrackPart, LAB_TRACKS> parts;
     std::vector<SongSection> sections;
     TrackPart* find(TrackId);

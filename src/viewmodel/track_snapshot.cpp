@@ -15,19 +15,16 @@ std::string pitch_name(int pitch) {
 
 void TrackViewModel::play_view(TrackView& view, const PolyphonicSession& s, int slot) const {
     auto& play = view.keyboard;
+    const auto& keyboard = s.tracks->keyboard;
     const auto& descriptor = s.descriptor(slot);
     play.drums = descriptor.kind == TRACK_DRUM;
     play.velocity = musical_velocity();
     play.latch = play_latch_;
     play.meters = play_meters_;
     play.focus = play_controls_ ? std::max(play_control_, play.drums ? 6 : 4) : -1;
-    play.scale = play.drums ? descriptor.name : play_scales[int(play_scale_)].name;
-    if (!play.drums) {
-        play.root = pitch_names[play_root_];
-        view.pager = "OCT " + std::to_string(octave_);
-        view.page_back = octave_ > 0;
-        view.page_forward = octave_ < 8;
-    }
+    play.scale = play.drums ? descriptor.name : play_scales[int(keyboard.scale)].name;
+    play.root = pitch_names[keyboard.root];
+    play.octave = keyboard.octave;
     if (play.meters) for (int i = 0; i < int(play.levels.size()); ++i) {
         const int index = s.macro_control(slot, i);
         play.levels[i] = s.control_available(slot, index) ?
@@ -47,11 +44,11 @@ void TrackViewModel::play_view(TrackView& view, const PolyphonicSession& s, int 
             card.muted = lane >= 0 && (s.seq.project.tracks[slot].lane_mutes & (1u << lane));
             card.available = true;
         } else {
-            const int raw_pitch = musical_pitch(key, octave_, play_scale_, play_root_);
+            const int raw_pitch = musical_pitch(key, keyboard.octave, keyboard.scale, keyboard.root);
             const int pitch = raw_pitch >= 0 ? transposed_pitch(raw_pitch, transpose) : -1;
             card.available = pitch >= 0;
-            card.root = card.available && raw_pitch % 12 == play_root_;
-            card.gap = play_scale_ == PlayScale::Chromatic && chromatic_semitone(key, play_root_) < 0;
+            card.root = card.available && raw_pitch % 12 == keyboard.root;
+            card.gap = keyboard.scale == PlayScale::Chromatic && chromatic_semitone(key, keyboard.root) < 0;
             if (card.available) card.label = pitch_name(pitch);
         }
     }
@@ -63,7 +60,7 @@ void TrackViewModel::play_view(TrackView& view, const PolyphonicSession& s, int 
         card.active = !card.muted;
         if (!play.drums) {
             card.label = pitch_name(sounded);
-            card.root = held.pitch % 12 == play_root_;
+            card.root = held.pitch % 12 == keyboard.root;
             sounding.set(sounded);
         }
     }

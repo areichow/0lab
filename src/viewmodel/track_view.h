@@ -114,7 +114,7 @@ struct PlayView {
     std::array<Key, model::musical_keys.size()> keys;
     std::array<float, LAB_ENCODERS> levels{};
     std::string scale, root, chord;
-    int velocity = 95, focus = -1;
+    int velocity = 95, focus = -1, octave = 3;
     bool drums = false, latch = false, meters = true;
 };
 
@@ -298,7 +298,7 @@ struct TrackView {
     std::array<std::string, 6> time_fields;
     model::LaunchQuantize launch_quantize = model::LaunchQuantize::Bar;
     int octave = 3, velocity = 95, mute_bank = 0;
-    bool kit_macros = false, time_drawer = false, accent = false, chord_stack = false;
+    bool kit_macros = false, time_drawer = false, play_drawer = false, accent = false, chord_stack = false;
     bool time_mode_blocked = false;
     int ribbon_selection = -1;
     model::Screen screen = model::Screen::Seq;

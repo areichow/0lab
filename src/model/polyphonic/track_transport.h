@@ -45,7 +45,8 @@ public:
     void rebind(const TrackProject& previous, const TrackProject&, const LabProject&,
                 const std::bitset<LAB_TRACKS>& refresh_gates);
     void live(const TrackProject&, int slot, Source, int pitch, int velocity, bool monitor = true,
-              bool mirror_drums = true, int key_slot = -1, bool pre_count = false);
+              bool mirror_drums = true, int key_slot = -1, bool pre_count = false, bool play_key = false);
+    void release_keyboard_capture(const TrackProject&, int slot, int pitch, int key_slot);
     void record_cc(int slot, int cc, int value);
     bool record_point(int slot, int parameter, float value, std::optional<uint32_t> tick = {});
     bool recording_points(int slot) const { return take_slot_ == slot && !take_armed_ && playing_; }
@@ -120,6 +121,8 @@ private:
     struct KeyboardGate {
         int track = -1, pitch = -1, sounding = -1, take_note = -1, velocity = 0;
         uint64_t order = 0;
+        bool play_key = false;
+        double take_down = 0;
     };
     std::array<KeyboardGate, musical_keys.size()> keyboard_{};
     void* context_;

@@ -293,6 +293,12 @@ int main() {
         f.key('2'); f.expect(A::TrackStep, 1);
         f.key('4'); f.expect(A::Softkey, 4);
         f.key(' '); f.expect(A::Transport);
+        f.key('g'); f.expect(A::NoteDown, 'g');
+        f.key('g', 10, true); f.expect(A::NoteUp, 'g');
+        f.key('t'); f.expect(A::NoteDown, 't');
+        f.key('t', 11, true); f.expect(A::NoteUp, 't');
+        f.key(27, 100); f.tick(900); f.idle();
+        f.key(27, 901, true); f.expect(A::Unwind);
         f.idle();
     }
     for (bool play : {false, true}) for (bool drums : {false, true}) {

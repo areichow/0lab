@@ -735,6 +735,25 @@ int main(int argc, char** argv) {
         }
         assert(!track_file_load(v11_path, reloaded_s, reloaded_p));
         assert(reloaded_p.parts[0].transpose == 0 && reloaded_p.parts[1].transpose == 0);
+        assert(reloaded_p.keyboard == KeyboardSettings{});
+
+        tp.keyboard = {8, PlayScale::Dorian, 5};
+        const auto v13_path = std::filesystem::path(argv[1]) / "keyboard-v13.0tr";
+        assert(!track_file_save(v13_path, ts, tp, false));
+        assert(!track_file_load(v13_path, reloaded_s, reloaded_p));
+        assert(reloaded_p.keyboard == tp.keyboard && reloaded_p.parts[0].transpose == -17);
+
+        const auto invalid_path = std::filesystem::path(argv[1]) / "invalid-keyboard.0tr";
+        {
+            std::ifstream in(v13_path);
+            std::ofstream out(invalid_path);
+            for (std::string line; std::getline(in, line);)
+                out << (line.rfind("keyboard ", 0) == 0 ? "keyboard 8 4 9" : line) << '\n';
+        }
+        assert(track_file_load(invalid_path, reloaded_s, reloaded_p));
+        assert(reloaded_p.keyboard == tp.keyboard && reloaded_p.parts[0].transpose == -17);
+        assert(!track_file_load(v12_path, reloaded_s, reloaded_p));
+        assert(reloaded_p.keyboard == KeyboardSettings{});
     }
 
     // WP 5.5: silent-Continue warning detection, polyrhythmic multi-section phase continuity & .0tr round-trip.

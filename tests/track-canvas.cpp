@@ -448,14 +448,15 @@ static void routing_cards(bool dark) {
 
 static void play_keys(bool dark) {
     const auto background = dark ? 0x0f131au : 0xffffffu;
+    const auto panel = dark ? 0x171d27u : 0xf1f5f9u;
     const auto border = dark ? 0x2e384bu : 0xcbd5e1u;
     const auto cyan_focus = dark ? 0x199eb2u : 0x016395u;
     const auto peach = dark ? 0xf4a27eu : 0xc2410cu;
     const auto cyan = dark ? 0x22d3eeu : 0x0284c7u;
     viewmodel::TrackView view;
-    view.screen = model::Screen::Play;
+    view.screen = model::Screen::Seq;
     view.body_ready = true;
-    view.pager = "OCT 3";
+    view.play_drawer = true;
     auto& play = view.keyboard;
     play.scale = "Chromatic";
     play.root = "C";
@@ -468,28 +469,29 @@ static void play_keys(bool dark) {
     play.focus = 5;
     Framebuffer frame;
     screen::draw_tracks(frame, view, dark);
-    assert(frame.at(10, 49) == peach && frame.at(24, 49) == background);
-    assert(frame.at(6 + 7 * 39, 37) == border);
-    assert(frame.at(6 + 3 * 31, 64) == background && frame.at(6 + 9 * 31, 64) == border);
-    assert(frame.at(6 + 2 * 31, 108) == peach && frame.at(6 + 8 * 31 + 28, 148) == border);
-    assert(frame.at(4, 20) == cyan_focus && frame.at(78, 156) == cyan_focus && frame.at(135, 156) == cyan);
-    assert(frame.at(2, 62) == border);
+    assert(frame.at(2, 34) == cyan && frame.at(317, 152) == cyan);
+    assert(frame.at(10, 65) == peach && frame.at(24, 65) == background);
+    assert(frame.at(6 + 7 * 39, 53) == border);
+    assert(frame.at(6 + 3 * 31, 77) == panel && frame.at(6 + 9 * 31, 77) == border);
+    assert(frame.at(6 + 2 * 31, 114) == peach && frame.at(6 + 8 * 31 + 28, 148) == border);
+    assert(frame.at(43, 37) == cyan_focus && frame.at(78, 156) == cyan_focus && frame.at(135, 156) == cyan);
+    assert(frame.at(4, 75) == border);
     play.focus = -1;
     screen::draw_tracks(frame, view, dark);
-    assert(frame.at(4, 20) == border && frame.at(2, 62) == cyan_focus);
+    assert(frame.at(43, 37) == border && frame.at(4, 75) == cyan_focus);
     play.scale = "Minor";
     play.keys[model::musical_key('r')] = {"G4", false, true};
     screen::draw_tracks(frame, view, dark);
-    assert(frame.at(6 + 3 * 31, 64) == border);
+    assert(frame.at(6 + 3 * 31, 77) == border);
 
     play.drums = true;
     play.meters = false;
     play.keys = {};
     play.keys[model::musical_key('a')] = {"Closed Hat", true, true};
     screen::draw_tracks(frame, view, dark);
-    assert(frame.at(6, 37) == background);
-    assert(frame.at(4, 146) == peach && frame.at(4 + 7 * 39 + 36, 102) == border);
-    assert(frame.at(4 + 8 * 39, 64) == background);
+    assert(frame.at(6, 53) == panel);
+    assert(frame.at(6, 146) == peach && frame.at(6 + 7 * 39 + 34, 111) == border);
+    assert(frame.at(314, 77) == panel);
 }
 
 static void tracks_overview_and_start_cues(bool dark) {

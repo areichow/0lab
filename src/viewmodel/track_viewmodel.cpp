@@ -245,7 +245,7 @@ void TrackViewModel::run_with_loading(const std::string& title, const std::strin
     loading_.status = initial_status;
     loading_.hint = "Please wait...";
     loading_.progress = 0.05f;
-    loading_.screen = page_ == Screen::TimeDrawer ? time_underlay_ : page_;
+    loading_.screen = body_screen();
     app_.inspect_polyphonic([&](const auto& s) {
         if (!s.tracks) return;
         const auto& settings = s.seq.project;
@@ -309,6 +309,7 @@ bool TrackViewModel::install(LabProject& settings, TrackProject p, std::string n
     page_ = Screen::Seq;
     previous_screen_ = Screen::Tracks;
     overdub_ = second_pane_ = false;
+    play_controls_ = false;
     app_.with_polyphonic([this](auto& s) { s.set_dub(false); s.set_dub_length(length_); });
     pattern_bank_ = ribbon_selection_ = -1;
     performance_snapshot_.reset();
@@ -688,6 +689,10 @@ void TrackViewModel::action(std::string_view key, bool shift) {
         if (!app_.start_polyphonic_entry(section_)) status_ = "Stop and enable Song mode";
         return;
     }
+    if (page_ == Screen::Seq && (key == "3" || key == "4")) {
+        change_octave(key == "3" ? -1 : 1);
+        return;
+    }
     app_.with_polyphonic([&](auto& s) {
         auto& settings = s.seq.project;
         auto& p = *s.tracks;
@@ -850,7 +855,6 @@ void TrackViewModel::action(std::string_view key, bool shift) {
                 return;
             }
             if (page_ == Screen::Seq) {
-                if (key == "3" || key == "4") { octave_ = lab_clamp(octave_ + (key == "3" ? -1 : 1), 0, 8); return; }
                 if (key == "f") { field_ = (field_ + 1) % 2; return; }
                 if (delta) {
                     if (field_) {
@@ -1176,7 +1180,7 @@ void TrackViewModel::action(std::string_view key, bool shift) {
 void TrackViewModel::arm_take(PolyphonicSession& session, TrackId owner, PatternId id) {
     const int slot = lab_track_find(&session.seq.project, owner);
     if (slot < 0 || !session.tracks->parts[slot].find(id)) { status_ = "Pattern no longer exists"; return; }
-    if (session.track_transport.arm(*session.tracks, slot, id, count_in_bars_ * unsigned(LAB_BAR))) {
+    if (session.arm_track_take(slot, id, count_in_bars_ * unsigned(LAB_BAR))) {
         status_ = session.track_transport.taking() ?
             (count_in_bars_ ? "TAKE armed with count-in" : "TAKE armed") : "Take cancelled";
     }
@@ -1190,8 +1194,9 @@ void TrackViewModel::note(int token, int key_index) {
         if (slot < 0) return;
         const auto& d = s.descriptor(slot);
         if (d.kind == TRACK_DRUM && unsigned(key.lane()) >= d.voice_count) return;
+        const auto& keyboard = s.tracks->keyboard;
         const int pitch = d.kind == TRACK_DRUM ? d.voices[key.lane()].note :
-            musical_pitch(key, octave_, play_scale_, play_root_);
+            musical_pitch(key, keyboard.octave, keyboard.scale, keyboard.root);
         if (pitch < 0) return;
         const int velocity = musical_velocity();
         auto& part = s.tracks->parts[slot];
@@ -1200,9 +1205,9 @@ void TrackViewModel::note(int token, int key_index) {
         const auto& cursor = s.track_transport.cursor(slot);
         const bool active = cursor.active == pattern.id;
         const bool live_dub = transport && overdub_ && active;
-        const auto body = page_ == Screen::TimeDrawer ? time_underlay_ : page_;
+        const auto body = body_screen();
         const bool engine_audition = body == Screen::Eng && part.engine.type != TrackType::Midi;
-        const bool play = body == Screen::Play;
+        const bool play = page_ == Screen::Play;
         if (play || engine_audition || !transport || active) {
             auto h = std::find_if(held_.begin(), held_.end(), [token](const auto& held) { return held.token == token; });
             if (h != held_.end() && h->down) return;
@@ -1212,9 +1217,9 @@ void TrackViewModel::note(int token, int key_index) {
             const int key_slot = int(h - held_.begin());
             if (h->token) release_key(s, key_slot);
             *h = {token, pitch, key_index, selected_, play, true};
-            s.keys_for_track(selected_, pitch, velocity, key_slot);
+            s.keys_for_track(selected_, pitch, velocity, key_slot, play);
         }
-        if (live_dub || body != Screen::Seq || s.sample_pending() || s.track_transport.protects(pattern.id)) return;
+        if (play || live_dub || body != Screen::Seq || s.sample_pending() || s.track_transport.protects(pattern.id)) return;
         if (!s.tracks->content_room()) { status_ = "Project content capacity reached"; return; }
         cursor_pitch_ = pitch;
         if (d.kind == TRACK_DRUM) lane_ = key.lane();
@@ -1239,7 +1244,10 @@ void TrackViewModel::release(int token) {
     for (int key_slot = 0; key_slot < int(held_.size()); ++key_slot) {
         auto& held = held_[key_slot];
         if (held.token != token || !held.down) continue;
-        if (held.play && play_latch_) held.down = false;
+        if (held.play && play_latch_) {
+            held.down = false;
+            app_.with_polyphonic([&](auto& s) { s.release_keyboard_capture(held.track, held.pitch, key_slot); });
+        }
         else app_.with_polyphonic([&](auto& s) { release_key(s, key_slot); });
         return;
     }
@@ -1289,7 +1297,7 @@ void TrackViewModel::refresh() {
             take_serial_ = s.take_serial;
             status_ = "Recorded take";
         }
-        const auto body = page_ == Screen::TimeDrawer ? time_underlay_ : page_;
+        const auto body = body_screen();
         if (body != Screen::Seq && body != Screen::Auto) return;
         const auto& settings = s.seq.project;
         const int selected = lab_track_find(&settings, selected_);
@@ -1411,12 +1419,12 @@ TrackView TrackViewModel::snapshot() {
         return v;
     }
     v.recording_master = app_.recording_master();
-    if (!help_ && (page_ == Screen::Files || (page_ == Screen::TimeDrawer && time_underlay_ == Screen::Files)))
+    if (!help_ && body_screen() == Screen::Files)
         files_view(v);
     v.input_overlay = browsing() || help_ || fx_destination_ >= 0 || plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_;
     v.time_drawer = page_ == Screen::TimeDrawer;
-    v.screen = v.time_drawer ? time_underlay_ : page_;
-    v.octave = octave_;
+    v.play_drawer = page_ == Screen::Play;
+    v.screen = body_screen();
     v.velocity = velocity_;
     v.accent = accent_;
     v.chord_stack = chord_stack_;
@@ -1462,6 +1470,7 @@ TrackView TrackViewModel::snapshot() {
     app_.inspect_polyphonic([&](const auto& s) {
         if (!s.tracks) return;
         const auto& p = *s.tracks;
+        v.octave = p.keyboard.octave;
         const auto& settings = s.seq.project;
         const int chosen = lab_track_find(&settings, selected_);
         const int slot = chosen < 0 ? settings.order[0] : chosen;
@@ -1480,6 +1489,7 @@ TrackView TrackViewModel::snapshot() {
         v.type = part.engine.type;
         v.mode = v.type == TrackType::Drums ? SeqViewMode::Drum :
             part.voice == VoiceMode::Mono ? SeqViewMode::Mono : SeqViewMode::Poly;
+        if (v.play_drawer) play_view(v, s, slot);
         const auto pattern_tag = [&](PatternId id) -> std::string {
             for (size_t i = 0; i < part.patterns.size(); ++i) if (part.patterns[i].id == id)
                 return std::string(1, char('A' + i / 8)) + std::to_string(i % 8 + 1);
@@ -1601,10 +1611,6 @@ TrackView TrackViewModel::snapshot() {
                 }
                 v.rows[5] = "F/X section  Z/C track  3/9 bank  Tab header";
                 v.rows[6] = "4 +SCT  5 ASN  6 MOD  7 LOP  8 WAV";
-                break;
-            case Screen::Play:
-                v.body_ready = true;
-                play_view(v, s, slot);
                 break;
             case Screen::Setup:
                 setup_view(v);

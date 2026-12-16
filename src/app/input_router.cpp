@@ -355,7 +355,8 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
     if (key == esc) {
         if (!event.repeat && !esc_down_ms_ && !event.ctrl && !event.meta) {
             esc_down_ms_ = event.timestamp_ms;
-            esc_can_quit_ = !event.alt && !event.shift && !alt_pressed_ && !context.control_chooser;
+            esc_can_quit_ = !event.alt && !event.shift && !alt_pressed_ &&
+                !context.control_chooser && !context.playing_keys;
             esc_quit_fired_ = false;
             esc_dismissed_shift_ = shift_active() && alt_mode_ == AltMode::Off && !context.overlay;
             if (context.wav_audition) {
@@ -418,6 +419,16 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
                 emit(InputAction::MusicSoftkey, key - '0');
             return;
         }
+    }
+    if (context.playing_keys) {
+        if (key == '1' || key == '2') emit(InputAction::TrackStep, key == '1' ? -1 : 1);
+        else if (key == '3' || key == '9' || key == kKeyPageUp || key == kKeyPageDown)
+            emit(InputAction::PageStep, key == '3' || key == kKeyPageUp ? -1 : 1);
+        else if (key == kKeyLeft || key == kKeyRight)
+            emit(InputAction::Steer, key == kKeyLeft ? 'z' : 'c');
+        else if (!event.repeat && key >= '4' && key <= '8') emit(InputAction::Softkey, key - '0');
+        else if (!event.repeat && (key == kKeyTab || key == kKeyBackTab)) emit(InputAction::Pane);
+        return;
     }
     if (go_active_) {
         if (!event.repeat) leader_key(key, event.timestamp_ms);
