@@ -49,6 +49,7 @@ static SAMPLE hpf_gain[4][3];
 
 static int patch[LAB_TRACKS], voice_count[LAB_TRACKS];
 static float pan[LAB_TRACKS], pan_target[LAB_TRACKS];
+static float bus_peak[LAB_TRACKS];
 
 static amy_bus_fx_cb bus_fx;
 static void *bus_fx_user;
@@ -62,6 +63,14 @@ void amy_driver_set_bus_fx_hook(amy_bus_fx_cb cb, void *user)
 }
 
 void amy_driver_set_bus_fx_mask(uint32_t mask) { bus_fx_mask = mask; }
+
+float amy_driver_take_bus_peak(int track)
+{
+    if (track < 0 || track >= LAB_TRACKS) return 0.0f;
+    const float peak = bus_peak[track];
+    bus_peak[track] = 0.0f;
+    return peak;
+}
 
 static float bus_sample(float sample)
 {
@@ -85,14 +94,23 @@ static void balance_bus(uint16_t bus, SAMPLE *channel, uint16_t frames)
         }
     }
     float current = pan[bus], goal = pan_target[bus];
-    if (current == 50 && goal == 50) return;
-    const float step = (goal - current) / frames;
-    for (int i = 0; i < frames; ++i) {
-        current += step;
-        if (current > 50) channel[i] = MUL8_SS(channel[i], F2S((100 - current) * .02f));
-        else if (current < 50) channel[i + frames] = MUL8_SS(channel[i + frames], F2S(current * .02f));
+    if (current != 50 || goal != 50) {
+        const float step = (goal - current) / frames;
+        for (int i = 0; i < frames; ++i) {
+            current += step;
+            if (current > 50) channel[i] = MUL8_SS(channel[i], F2S((100 - current) * .02f));
+            else if (current < 50) channel[i + frames] = MUL8_SS(channel[i + frames], F2S(current * .02f));
+        }
+        pan[bus] = goal;
     }
-    pan[bus] = goal;
+    SAMPLE max_s = 0;
+    const unsigned total = 2u * frames;
+    for (unsigned i = 0; i < total; ++i) {
+        const SAMPLE s = channel[i] < 0 ? -channel[i] : channel[i];
+        if (s > max_s) max_s = s;
+    }
+    const float peak = S2F(max_s);
+    if (peak > bus_peak[bus]) bus_peak[bus] = peak;
 }
 static float smooth[LAB_TRACKS][AMY_PARAMS], target[LAB_TRACKS][AMY_PARAMS];
 
@@ -108,6 +126,7 @@ void amy_driver_start(void)
     config.amy_external_bus_postprocess_hook = balance_bus;
     memset(patch, 0, sizeof patch);
     memset(voice_count, 0, sizeof voice_count);
+    memset(bus_peak, 0, sizeof bus_peak);
     amy_start(config);
     for (int i = 0; i < 4; ++i)
         for (int b = 0; b < 3; ++b) hpf_gain[i][b] = F2S(powf(10, hpf_db[i][b] / 20));
@@ -342,6 +361,7 @@ void amy_driver_unallocate(int track)
     amy_add_message(message);
     amy_settle_deltas();
     patch[track] = voice_count[track] = 0;
+    bus_peak[track] = 0.0f;
 }
 
 void amy_driver_note(int track, int pitch, int velocity)

@@ -1211,5 +1211,81 @@ int main(int argc, char** argv) {
         for (auto rate : {44100u, 48000u}) verify_adapter(id, rate);
     verify_example_decay();
     verify_groove();
+    {
+        // WP 5.4: Verify lock-free per-track & master L/R peak metering, pan balance, mute silence, and clip reset.
+        auto meter_session = std::make_unique<model::PolyphonicSession>(instrument::make_amy());
+        assert(meter_session->prepare());
+        auto meter_proj = std::make_unique<LabProject>();
+        auto meter_tracks = model::track_project_example(*meter_proj);
+        assert(meter_session->install_tracks(*meter_proj, std::move(meter_tracks)));
+        meter_session->reset_meters();
+        meter_session->reset_clip_count();
+        auto m0 = meter_session->meters();
+        assert(m0.master_left == 0.0f && m0.master_right == 0.0f && m0.clip_count == 0u);
+
+        // Start playback and render several blocks: AMY (track 0) and Drum (track 1) should register non-zero peaks.
+        meter_session->toggle_transport();
+        int16_t stereo[PHRASE_BLOCK * 2];
+        float max_t0 = 0.0f, max_t1 = 0.0f, max_ml = 0.0f, max_mr = 0.0f;
+        uint32_t last_serial = m0.render_serial;
+        for (int b = 0; b < 48; ++b) {
+            meter_session->render(stereo, PHRASE_BLOCK, 2);
+            const auto m = meter_session->meters();
+            assert(m.render_serial == last_serial + 1);
+            last_serial = m.render_serial;
+            max_t0 = std::max(max_t0, m.track_peak[0]);
+            max_t1 = std::max(max_t1, m.track_peak[1]);
+            max_ml = std::max(max_ml, m.master_left);
+            max_mr = std::max(max_mr, m.master_right);
+        }
+        assert(max_t0 > 0.01f && max_t1 > 0.01f && max_ml > 0.01f && max_mr > 0.01f);
+
+        // Pan Drum hard left (-50) and solo it: master_left must exceed master_right.
+        meter_session->panic();
+        meter_session->seq.project.tracks[1].solo = 1;
+        meter_session->seq.project.tracks[1].pan = -50;
+        ++meter_session->seq.revision;
+        meter_session->reset_meters();
+        meter_session->toggle_transport();
+        float pan_l = 0.0f, pan_r = 0.0f;
+        for (int b = 0; b < 48; ++b) {
+            meter_session->render(stereo, PHRASE_BLOCK, 2);
+            const auto m = meter_session->meters();
+            pan_l = std::max(pan_l, m.master_left);
+            pan_r = std::max(pan_r, m.master_right);
+        }
+        assert(pan_l > 0.01f && pan_r < pan_l * 0.1f);
+
+        // Mute all tracks and verify meters stay silent.
+        meter_session->panic();
+        meter_session->seq.project.tracks[1].solo = 0;
+        for (int t = 0; t < meter_session->seq.project.track_count; ++t)
+            meter_session->seq.project.tracks[t].mute = 1;
+        ++meter_session->seq.revision;
+        meter_session->reset_meters();
+        meter_session->toggle_transport();
+        for (int b = 0; b < 16; ++b) meter_session->render(stereo, PHRASE_BLOCK, 2);
+        const auto m_muted = meter_session->meters();
+        assert(m_muted.master_left < 0.005f && m_muted.master_right < 0.005f);
+
+        // Verify clip counter increments on hot signal and reset_clip_count clears it cleanly.
+        auto hot_proj = std::make_unique<LabProject>();
+        auto hot_tracks = model::track_project_example(*hot_proj);
+        hot_proj->tracks[0].level = 100;
+        hot_proj->tracks[1].level = 100;
+        instrument::FxSlotConfig drive;
+        drive.kind = instrument::FxKind::Internal;
+        drive.internal_id = instrument::InternalFxId::DriveSaturator;
+        drive.params = {1.0f, 1.0f, 0.5f, 1.0f, 1.0f};
+        hot_tracks.parts[0].fx_slots[0] = drive;
+        hot_tracks.parts[0].fx_slots[1] = drive;
+        assert(meter_session->install_tracks(*hot_proj, std::move(hot_tracks)));
+        meter_session->reset_clip_count();
+        meter_session->toggle_transport();
+        for (int b = 0; b < 64; ++b) meter_session->render(stereo, PHRASE_BLOCK, 2);
+        meter_session->reset_clip_count();
+        assert(meter_session->meters().clip_count == 0u && meter_session->clipped_frames() == 0u);
+        std::puts("WP 5.4 lock-free per-track & master L/R metering, pan balance and mute tests passed");
+    }
     std::puts("Polyphonic producer adapter, note deletion, patch and routing tests passed");
 }

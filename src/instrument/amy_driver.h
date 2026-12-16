@@ -8,6 +8,7 @@ extern "C" {
 typedef void (*amy_bus_fx_cb)(int track, float *left, float *right, uint16_t frames, void *user);
 void amy_driver_set_bus_fx_hook(amy_bus_fx_cb cb, void *user);
 void amy_driver_set_bus_fx_mask(uint32_t mask);
+float amy_driver_take_bus_peak(int track);
 void amy_driver_start(void);
 void amy_driver_stop(void);
 bool amy_driver_can_allocate(int track, int id, int voices);

@@ -69,6 +69,7 @@ public:
     bool external_audio_connected() const { return playback_->external_connected(); }
     bool recording_active() const { return recording_.active(); }
     bool recording_master() const { return recording_.ready(); }
+    uint32_t recording_seconds() const { return recording_.recorded_frames() / 44100u; }
     bool start_recording() { return recording_.start(polyphonic() ? 2 : 1); }
     bool capture_song();
     void stop_recording() { song_capture_pending_ = false; recording_.stop(); }

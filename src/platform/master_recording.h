@@ -22,6 +22,7 @@ public:
     void stop();
     bool active() const;
     bool ready() const { return state_.load() == State::Active; }
+    uint32_t recorded_frames() const { return active() ? write_.load(std::memory_order_relaxed) : 0; }
     uint32_t generation() const { return generation_.load(); }
     void capture(const int16_t* samples, uint32_t frames, unsigned channels); // playback callback only
     std::optional<Result> take_result();

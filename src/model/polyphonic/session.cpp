@@ -1863,6 +1863,7 @@ void PolyphonicSession::panic() {
     seq.armed = seq.recording = -1;
     lab_stop(&seq);
     lab_midi_disconnect(&seq, &parser_);
+    reset_meters();
     for (int t = 0; t < LAB_TRACKS; ++t) lab_panic_track(&seq, t);
     read_ = write_;
     drum_input_held_ = {};
@@ -2457,6 +2458,46 @@ void PolyphonicSession::mix_metronome() {
     }
 }
 
+namespace {
+constexpr float kMeterScale = 16384.0f;
+
+uint32_t encode_meter_peak(float peak) {
+    if (!(peak > 0.0f) || !std::isfinite(peak)) return 0u;
+    const float scaled = peak * kMeterScale;
+    return scaled >= 65535.0f ? 65535u : static_cast<uint32_t>(scaled);
+}
+
+float decode_meter_peak(uint32_t encoded) {
+    return static_cast<float>(encoded) / kMeterScale;
+}
+} // namespace
+
+PolyphonicSession::MeterSnapshot PolyphonicSession::meters() const {
+    MeterSnapshot snap;
+    for (int t = 0; t < LAB_TRACKS; ++t)
+        snap.track_peak[t] = decode_meter_peak(meter_track_peak_[t].load(std::memory_order_relaxed));
+    snap.master_left = decode_meter_peak(meter_master_left_.load(std::memory_order_relaxed));
+    snap.master_right = decode_meter_peak(meter_master_right_.load(std::memory_order_relaxed));
+    snap.clip_count = meter_clip_count_.load(std::memory_order_relaxed);
+    snap.render_serial = meter_render_serial_.load(std::memory_order_relaxed);
+    return snap;
+}
+
+void PolyphonicSession::reset_clip_count() {
+    clipped_frames_ = 0;
+    meter_clip_count_.store(0, std::memory_order_relaxed);
+}
+
+void PolyphonicSession::reset_meters() {
+    peak_ = 0.0f;
+    master_left_peak_ = 0.0f;
+    master_right_peak_ = 0.0f;
+    track_peak_.fill(0.0f);
+    for (auto& p : meter_track_peak_) p.store(0, std::memory_order_relaxed);
+    meter_master_left_.store(0, std::memory_order_relaxed);
+    meter_master_right_.store(0, std::memory_order_relaxed);
+}
+
 bool PolyphonicSession::render(int16_t* output, size_t frames, unsigned channels, int16_t* recording) {
     constexpr uint64_t tail_frames = ((44100 + PHRASE_BLOCK - 1) / PHRASE_BLOCK) * PHRASE_BLOCK;
     bool capture_end = false;
@@ -2507,6 +2548,11 @@ bool PolyphonicSession::render(int16_t* output, size_t frames, unsigned channels
             }
             engine_->render_stereo(synth_left_, synth_right_, PHRASE_BLOCK);
             if (fx_mask) amy_driver_set_bus_fx_hook(nullptr, nullptr);
+            std::array<float, LAB_TRACKS> block_track_peak{};
+            for (int t = 0; t < LAB_TRACKS; ++t) {
+                if (seq.project.tracks[t].id && seq.project.tracks[t].engine == ENGINE_AMY)
+                    block_track_peak[t] = amy_driver_take_bus_peak(t) * .68f;
+            }
             for (unsigned i = 0; i < PHRASE_BLOCK; ++i) {
                 synth_left_[i] *= .68f;
                 synth_right_[i] *= .68f;
@@ -2537,26 +2583,55 @@ bool PolyphonicSession::render(int16_t* output, size_t frames, unsigned channels
                 const float right = gain * std::min(1.0f, pan * .02f);
                 const float left_step = (left - mix.left) / PHRASE_BLOCK;
                 const float right_step = (right - mix.right) / PHRASE_BLOCK;
+                float t_peak = 0.0f;
                 for (unsigned i = 0; i < PHRASE_BLOCK; ++i) {
                     mix.left += left_step;
                     mix.right += right_step;
-                    synth_left_[i] += mix.left * drum_[i];
-                    synth_right_[i] += mix.right * (plugin || wet ? plugin_right_[i] : drum_[i]);
+                    const float l = mix.left * drum_[i];
+                    const float r = mix.right * (plugin || wet ? plugin_right_[i] : drum_[i]);
+                    synth_left_[i] += l;
+                    synth_right_[i] += r;
+                    const float mag = std::max(std::abs(l), std::abs(r));
+                    if (mag > t_peak) t_peak = mag;
                 }
+                block_track_peak[t] = t_peak;
                 mix.left = left;
                 mix.right = right;
             }
+            for (int t = 0; t < LAB_TRACKS; ++t) {
+                float p = std::max(track_peak_[t] * .94f, block_track_peak[t]);
+                if (p < 1e-5f) p = 0.0f;
+                track_peak_[t] = p;
+                meter_track_peak_[t].store(encode_meter_peak(p), std::memory_order_relaxed);
+            }
             peak_ *= .94f;
+            float block_left_peak = 0.0f, block_right_peak = 0.0f;
+            uint32_t block_clips = 0;
             for (unsigned i = 0; i < PHRASE_BLOCK; ++i) {
-                const float peak = std::max(std::abs(synth_left_[i]), std::abs(synth_right_[i]));
+                const float al = std::abs(synth_left_[i]);
+                const float ar = std::abs(synth_right_[i]);
+                if (al > block_left_peak) block_left_peak = al;
+                if (ar > block_right_peak) block_right_peak = ar;
+                const float peak = std::max(al, ar);
                 peak_ = std::max(peak_, peak);
-                if (peak >= 1) ++clipped_frames_;
+                if (peak >= 1.0f) {
+                    ++clipped_frames_;
+                    ++block_clips;
+                }
                 const auto pcm = [](float sample) {
                     return static_cast<int16_t>(std::lround(std::clamp(sample, -1.0f, 32767.0f/32768) * 32768));
                 };
                 block_[2*i] = pcm(synth_left_[i]);
                 block_[2*i+1] = pcm(synth_right_[i]);
             }
+            master_left_peak_ = std::max(master_left_peak_ * .94f, block_left_peak);
+            if (master_left_peak_ < 1e-5f) master_left_peak_ = 0.0f;
+            master_right_peak_ = std::max(master_right_peak_ * .94f, block_right_peak);
+            if (master_right_peak_ < 1e-5f) master_right_peak_ = 0.0f;
+            meter_master_left_.store(encode_meter_peak(master_left_peak_), std::memory_order_relaxed);
+            meter_master_right_.store(encode_meter_peak(master_right_peak_), std::memory_order_relaxed);
+            if (block_clips) meter_clip_count_.fetch_add(block_clips, std::memory_order_relaxed);
+            meter_render_serial_.fetch_add(1, std::memory_order_relaxed);
             std::copy_n(block_, 2 * PHRASE_BLOCK, recording_block_);
             mix_metronome();
             position_ = 0;

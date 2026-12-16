@@ -6,6 +6,7 @@
 #include "track_commands.h"
 #include "../../instrument/instrument.h"
 #include <array>
+#include <atomic>
 #include <bitset>
 #include <cstddef>
 
@@ -260,9 +261,19 @@ public:
     void change_channel(int track, int channel);
     void keys(int track, int note, int velocity);
     void release_keyboard();
+    struct MeterSnapshot {
+        std::array<float, LAB_TRACKS> track_peak{};
+        float master_left = 0.0f;
+        float master_right = 0.0f;
+        uint32_t clip_count = 0;
+        uint32_t render_serial = 0;
+    };
     bool recent_attack(int track) const { return frame_ < activity_until_[track]; }
     float peak() const { return peak_; }
     unsigned clipped_frames() const { return clipped_frames_; }
+    MeterSnapshot meters() const;
+    void reset_clip_count();
+    void reset_meters();
     unsigned overflows() const { return overflows_; }
     LabSequencer seq{};
 
@@ -377,6 +388,14 @@ private:
     uint64_t tail_end_ = 0;
     float peak_ = 0;
     unsigned clipped_frames_ = 0;
+    static_assert(std::atomic<uint32_t>::is_always_lock_free);
+    std::array<float, LAB_TRACKS> track_peak_{};
+    float master_left_peak_ = 0.0f, master_right_peak_ = 0.0f;
+    std::array<std::atomic<uint32_t>, LAB_TRACKS> meter_track_peak_{};
+    std::atomic<uint32_t> meter_master_left_{0};
+    std::atomic<uint32_t> meter_master_right_{0};
+    std::atomic<uint32_t> meter_clip_count_{0};
+    std::atomic<uint32_t> meter_render_serial_{0};
     std::array<uint32_t, LAB_KIT_BANKS> drum_mutes_{};
     float synth_left_[PHRASE_BLOCK]{}, synth_right_[PHRASE_BLOCK]{}, drum_[PHRASE_BLOCK]{}, plugin_right_[PHRASE_BLOCK]{};
 
