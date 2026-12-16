@@ -245,7 +245,7 @@ Execute and commit each phase sequentially per [AGENTS.md](../AGENTS.md):
 
 ### Current implementation and acceptance status
 
-**Current owner-tested baseline:** rev40 (`22a0d26`), 2026-12-15. **Phase 4 status:** COMPLETED — AR4-A, AR4-B and AR4-C passed; owner final Phase 4 sign-off recorded (physical Grove verification remains deferred, non-blocking). **Phase 5 status:** AUTHORIZED TO BEGIN — `OD-5.1`, `OD-5.4`, `OD-5.5`, `OD-5.6` and `OD-5.7` approved; `OD-5.3` retired `WP 5.9` (deferred to post-Phase-5); `OD-5.2` remains pending at `WP 5.12`; `WP 5.0` is authorized and implementation-ready.
+**Current owner-tested baseline:** rev40 (`22a0d26`), 2026-12-15. **Current candidate build:** rev41 (`8be8bae`, WP 5.0 `0lab` `0.3.0-rev41`, deployed to Zero pending owner hardware acceptance). **Phase 4 status:** COMPLETED — AR4-A, AR4-B and AR4-C passed; owner final Phase 4 sign-off recorded (physical Grove verification remains deferred, non-blocking). **Phase 5 status:** IN PROGRESS — `OD-5.1`, `OD-5.4`, `OD-5.5`, `OD-5.6` and `OD-5.7` approved; `OD-5.3` retired `WP 5.9` (deferred to post-Phase-5); `OD-5.2` remains pending at `WP 5.12`; `WP 5.0` implementation/packaging/deployment complete (`rev41`), awaiting owner hardware acceptance.
 
 This table is the authoritative record of current implementation and acceptance status. The package procedures support regression checks. Current retest obligations are listed in the table. Do not reopen accepted owner checks without new evidence or an affected contract. Owner acceptance, independent review and automated physical profiling are separate gates.
 
@@ -254,7 +254,7 @@ This table is the authoritative record of current implementation and acceptance 
 | WP                | Scope                                                                       | Implementation                               | Owner acceptance                        | Outstanding work                                                                                  |
 | ----------------- | --------------------------------------------------------------------------- | -------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | 4.1–4.10, AR4-A–C | Phase 4 (Sound, Signal Path, Performance & Native ENG)                      | Complete — rev40 (`22a0d26`), AR4-A/B/C PASS | ACCEPTED — Phase 4 final owner sign-off | Physical Grove Unit 8Encoder check deferred (non-blocking); non-blocking carryovers tracked below |
-| 5.0               | `0lab` application identity, logo, startup/loading screen & user migration  | Authorized — implementation-ready            | Pending                                 | `OD-5.1` approved; ready for Imp execution (`PROJECT_VERSION` `0.3.0`, `rev41`, `.0tr` extension, permanent migration, `Replaces`/`Conflicts: zeroacid`) |
+| 5.0               | `0lab` application identity, logo, startup/loading screen & user migration  | Complete — rev41 (`8be8bae`)                 | Pending owner hardware acceptance       | Owner physical Zero acceptance using `/home/rev/owner-tests/wp-5.0/` (APPLaunch `0lab` icon/entry, boot splash, audio startup, `SEQ [Q]`, one-way migration & `.0tr`/`.ztrack` fixtures) |
 | 5.1               | Cold LV2 project loading, off-lock sample staging & loading feedback        | Planned                                      | Pending                                 | Depends on WP 5.0; closes Phase 4 stopped-monitor sample-load carryover                           |
 | 5.2               | Shared top chrome battery status (15% warn), `SETUP [U]` & test-driver sync | Planned                                      | Pending                                 | Depends on WP 5.0; `OD-5.7` approved (non-modal low-battery warning); reconciles stale Phase 4 Python drivers |
 | 5.3               | `TRACKS [T]` overview, nondestructive track transpose & start-pattern cues  | Planned                                      | Pending                                 | Depends on WP 5.0 and WP 5.2; `OD-5.6` approved with clarification                                |
@@ -293,15 +293,18 @@ This table is the authoritative record of current implementation and acceptance 
 
 #### Current build and comparison evidence
 
-Rev40 (`22a0d26`), Debian `0.2.1-rev40`, arm64, was built with `cp0-cross-package`, passed the app-builder/package validator and was installed on the Zero. The packaged and installed executables match the cross-build. Installation preserved the device configuration (SHA-256 `f8f9d2c5ad0e799f27618f5211ba92105019ae14607085ec254cb64a5dc91751`).
+Rev41 (`8be8bae`), Debian `0lab` `0.3.0-rev41`, arm64, was built with `cp0-cross-package`, passed `validate_app_builder.cmake`, replaced `zeroacid` (`0.2.1-rev40`) via `Replaces`/`Conflicts: zeroacid` on the Zero (removing obsolete `/usr/share/APPLaunch/*/zeroacid.*` and `/etc/zeroacid.conf`), and passed an isolated disposable-HOME Zero smoke test (`ZeroAcid->0lab migration`, PulseAudio startup, `0lab boot: SEQ [Q]`, `missing_frames=0`). The installed executable matches the cross-build, and `/etc/0lab.conf` was installed (`c5315eb1d288d4d004951c5716db4171bb1493ca98a1bfe60c9be6fb08f9617c`).
 
 | Verified artifact                                               | SHA-256                                                            |
 | --------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `dist/zeroacid_0.2.1_rev40_arm64.deb`                           | `a99a286e60511dcc5eff52adb8bef43155f8ed5145dfddf5e046cfccd8cfe64f` |
-| `build/cp0-cross/Release/zeroacid` and Zero `/usr/bin/zeroacid` | `df53d6f7c750784be74bcf65523bf1af4fc039b3b502d968f57a6f573d8db3fe` |
-| `build/linux-x86-64/Debug/zeroacid`                             | `65fc9a144f4e2019c6d0551dfdaca635749dce537d03de7eecacac6513f486f0` |
+| `dist/0lab_0.3.0_rev41_arm64.deb`                               | `8afcc31c0053845aaaec77dd0688955357d7cdff3aec23d833367c520eb05cc0` |
+| `build/cp0-cross/Release/0lab` and Zero `/usr/bin/0lab`         | `06affb0eba9d6919d30a53a76cf6394648767497f68ed910310f4f89f3dfa169` |
+| `build/linux-x86-64/Debug/0lab`                                 | `df94a7cd6c5261f3456a20400da4345caf45cf41351efc1a0aa206fdc2a81a31` |
+| `dist/zeroacid_0.2.1_rev40_arm64.deb` (accepted Phase 4 baseline) | `a99a286e60511dcc5eff52adb8bef43155f8ed5145dfddf5e046cfccd8cfe64f` |
+| `build/cp0-cross/Release/zeroacid` (rev40 `22a0d26`)            | `df53d6f7c750784be74bcf65523bf1af4fc039b3b502d968f57a6f573d8db3fe` |
+| `build/linux-x86-64/Debug/zeroacid` (rev40 `22a0d26`)           | `65fc9a144f4e2019c6d0551dfdaca635749dce537d03de7eecacac6513f486f0` |
 
-Rev40 (`22a0d26`) is the owner-tested baseline. Rev36 (`5f81ad0`) is the rollback package. Its executable hash is `a754e907af68ca7481b1fdd07bf0f3030e39051bde499eeb4c6eea052142ae5c`. Rev36 deployment, package identity and targeted LV2 results are recorded in `8157ef3`. Rev31 comparison hashes are `ca7ecdfcba1b6ad00fd0b47db2b63cc51daa7102caa7d6666d9c911bc6996195` (Linux Debug) and `64c179dacc3619e14cc10b0b5459de5e4ad29d553d7ef047f854a1f58d593d2b` (AArch64 Release). The rev31 and earlier integrated candidate SDL disk runs recorded zero missed frames in the measured windows and producer maxima of 846 µs and 1,038 µs (`0da72e7`).
+Rev40 (`22a0d26`, `dist/zeroacid_0.2.1_rev40_arm64.deb`, preserved Zero config `f8f9d2c5ad0e799f27618f5211ba92105019ae14607085ec254cb64a5dc91751`) is the owner-tested Phase 4 baseline. Rev36 (`5f81ad0`) is the earlier rollback package. Its executable hash is `a754e907af68ca7481b1fdd07bf0f3030e39051bde499eeb4c6eea052142ae5c`. Rev36 deployment, package identity and targeted LV2 results are recorded in `8157ef3`. Rev31 comparison hashes are `ca7ecdfcba1b6ad00fd0b47db2b63cc51daa7102caa7d6666d9c911bc6996195` (Linux Debug) and `64c179dacc3619e14cc10b0b5459de5e4ad29d553d7ef047f854a1f58d593d2b` (AArch64 Release). The rev31 and earlier integrated candidate SDL disk runs recorded zero missed frames in the measured windows and producer maxima of 846 µs and 1,038 µs (`0da72e7`).
 
 The replacement rev38 (`bd427bc`) is preserved at `dist/zeroacid_0.2.1_rev38_arm64.deb`. See `cb2fc81` for its package and executable hashes. The first rev38 (`244eda7`) is preserved as `dist/zeroacid_0.2.1_rev38_244eda7_arm64.deb` (SHA-256 `26c9d3604ba4ccfdb7e5b917a53c52755fccbc56742cfe51ddb3d9843bff58de`). Rev37 (`e0e9db2`) remains available at `dist/zeroacid_0.2.1_rev37_arm64.deb`. See `2616459` for its artifact and installation hashes.
 
@@ -714,7 +717,7 @@ Each decision below gates the listed package(s). Imp must not assume unapproved 
 
 #### WP 5.0 — `0lab` Application Identity, Logo, Startup/Loading Screen & Migration
 
-- **Status:** **Authorized and implementation-ready** (`OD-5.1` approved with modifications).
+- **Status:** **Implemented, packaged (`rev41`, `8be8bae`) and deployed to physical Zero; pending owner hardware acceptance** (`OD-5.1` approved with modifications).
 - **Dependencies & gates:** Accepted Phase 4 rev40 (`22a0d26`) baseline; `OD-5.1` approved. Must land before any other Phase 5 feature WP.
 - **Scope & technical specification:**
   - Follow `.agents/skills/cardputerzero-template-customization/references/identity-map.md` and `docs/THEMING.md`.
@@ -739,6 +742,7 @@ Each decision below gates the listed package(s). Imp must not assume unapproved 
   - Focused `rg` audit verifies zero stale active `zeroacid` runtime config/data/package/launcher/extension references (classifying historical changelog/doc entries vs active contracts).
   - Unit/integration tests verify: fresh-user startup; permanent one-way migration of config, recordings, and `.ztrack` → `.0tr` projects with collision protection; verification-before-source-removal; non-overwrite when `0lab` targets already exist; `.0tr` save + legacy `.ztrack` read compatibility without format-version bump; and dark/light 320×170 splash rendering (`POCKET MUSIC LABORATORY`) + transition to `SEQ [Q]`.
   - Cross-build (`cp0-cross-package`), install `0lab_0.3.0_rev41_arm64.deb` on physical Zero (verifying clean replacement of `zeroacid` and removal of obsolete ZeroAcid launcher entries), verify APPLaunch `0lab` icon/entry, boot splash, audio startup, and `SEQ [Q]` home; stage fixtures (`.0tr` + legacy `.ztrack` migration/read tests) under `.local/owner-tests/wp-5.0/`.
+  - **Staged WP 5.0 owner fixtures:** Generated via `python3 tests/generate-wp50-fixtures.py` at `.local/owner-tests/wp-5.0/` (workstation) and `/home/rev/owner-tests/wp-5.0/` (physical Zero, verified by `sha256sum -c SHA256SUMS`): `fresh/`, `legacy-migrate/` (+ `legacy-migrate-copy/`), `collision/` (+ `collision-copy/`), `legacy-read/`, `README.txt`, and `SHA256SUMS`. Owner acceptance on Zero: verify APPLaunch shows `0lab` icon/entry (no `ZeroAcid`), launch each fixture's `launch.sh` in sequence to observe the 320×170 splash (`POCKET MUSIC LABORATORY`), migration status, `.0tr` save, `.ztrack` fallback open, collision non-overwrite (`SHARED_MIG1.0tr`), audio startup, and `SEQ [Q]` home.
 
 #### WP 5.1 — Cold LV2 Project Loading, Off-Lock Sample Staging & Loading Feedback
 
