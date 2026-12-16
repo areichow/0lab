@@ -109,12 +109,12 @@ std::string content(const fs::path& file) {
 std::string user_config_path(const std::string& factory, std::string& error) {
     const char* home = std::getenv("HOME");
     if (!home || !fs::path(home).is_absolute()) { error = "HOME unavailable"; return {}; }
-    const auto user = fs::path(home) / ".zeroacid.conf";
+    const auto user = fs::path(home) / ".0lab.conf";
     std::error_code ec;
     if (!fs::exists(user, ec) && !ec) {
         const char* xdg = std::getenv("XDG_CONFIG_HOME");
         const auto base = xdg && fs::path(xdg).is_absolute() ? fs::path(xdg) : fs::path(home) / ".config";
-        auto original = content(base / "zeroacid" / "zeroacid.conf");
+        auto original = content(base / "0lab" / "0lab.conf");
         if (original.empty()) original = content(factory);
         if (!replace(user, original, error)) return {};
     }

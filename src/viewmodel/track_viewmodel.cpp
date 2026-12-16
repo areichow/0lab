@@ -428,7 +428,7 @@ void TrackViewModel::save(const std::string& name, bool replace) {
     std::error_code error;
     std::filesystem::create_directories(folder_, error);
     if (error || !lab_file_name(name.c_str())) { status_ = "Invalid save name or folder"; return; }
-    if (auto problem = track_file_save(folder_ / (name + ".ztrack"), settings, project, replace)) {
+    if (auto problem = track_file_save(folder_ / (name + model::kProjectExtension), settings, project, replace)) {
         status_ = problem;
         return;
     }
@@ -445,7 +445,13 @@ void TrackViewModel::open_file(const std::string& name) {
     if (!lab_file_name(name.c_str())) { status_ = "Invalid project name"; return; }
     LabProject settings{};
     TrackProject project;
-    if (const char* error = track_file_load(folder_ / (name + ".ztrack"), settings, project)) status_ = error;
+    auto path = folder_ / (name + model::kProjectExtension);
+    std::error_code ec;
+    if (!std::filesystem::exists(path, ec)) {
+        const auto legacy = folder_ / (name + model::kLegacyProjectExtension);
+        if (std::filesystem::exists(legacy, ec)) path = legacy;
+    }
+    if (const char* error = track_file_load(path, settings, project)) status_ = error;
     else { prompt_ = Prompt::None; install(settings, std::move(project), name, true); }
 }
 void TrackViewModel::name_key(int key) {
