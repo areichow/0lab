@@ -43,7 +43,7 @@ public:
     void refresh();
 private:
     enum class Browser { None, Add, Assign, NativeEngine, NativeVoice, Fx, Macro };
-    enum class Prompt { None, Open, Save, Pattern, Duplicate, RenamePattern, RenameTrack, Synth, Drum, Midi, Sample };
+    enum class Prompt { None, Open, Save, Pattern, Duplicate, RenamePattern, RenameTrack, RenameSection, Synth, Drum, Midi, Sample };
     void install(LabProject&, model::TrackProject, std::string name, bool clean,
                  ProgressPresenter startup_progress = {});
     void example(bool dense, bool blank = false, bool mc101 = false, bool sparse_long = false,
@@ -140,6 +140,8 @@ private:
     void tracks_view(TrackView&, const model::PolyphonicSession&, int slot) const;
     bool mixer_input(app::InputCommand);
     void mixer_view(TrackView&, const model::PolyphonicSession&, int slot) const;
+    bool song_input(app::InputCommand);
+    void song_view(TrackView&, const model::PolyphonicSession&, int slot) const;
     void tracks_add_chooser_input(int key);
     std::vector<int> filtered_track_slots(const model::PolyphonicSession&) const;
     bool adjust_track_transpose(model::PolyphonicSession&, int slot, int delta);
@@ -257,6 +259,10 @@ private:
     bool tracks_reorder_ = false;
     std::optional<int> tracks_add_choice_;
     std::string tracks_notice_;
+    int song_scroll_ = 0;
+    bool song_header_focus_ = false;
+    int song_header_field_ = 0;
+    std::string song_notice_;
     std::vector<model::TrackNote> clipboard_;
     struct Held {
         int token = 0, pitch = 0, key_index = 0;

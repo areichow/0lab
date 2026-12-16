@@ -517,4 +517,111 @@ void TrackViewModel::mixer_view(TrackView& view, const PolyphonicSession& s, int
     view.pager = "BNK " + std::to_string(mv.bank + 1) + "/" + std::to_string(mv.banks);
 }
 
+void TrackViewModel::song_view(TrackView& view, const PolyphonicSession& s, int slot) const {
+    auto& sv = view.song_matrix;
+    sv.visible = true;
+    const auto& settings = s.seq.project;
+    const auto& project = *s.tracks;
+    const int position = std::max(0, lab_track_position(&settings, slot));
+    sv.bank = position / 8;
+    sv.banks = std::max(1, (settings.track_count + 7) / 8);
+    sv.focus_col = position % 8;
+    sv.song_mode = project.song;
+    sv.loop = project.loop;
+    sv.header_focus = song_header_focus_;
+    sv.header_field = song_header_field_;
+    sv.notice = song_notice_;
+    sv.playing_section = s.playing() ? s.track_transport.section() : -1;
+
+    for (int c = 0; c < 8; ++c) {
+        const int ord = sv.bank * 8 + c;
+        sv.track_numbers[c] = ord + 1;
+        sv.track_exists[c] = ord < settings.track_count;
+    }
+
+    const auto tag_of = [](const TrackPart& part, PatternId id) -> std::string {
+        for (size_t i = 0; i < part.patterns.size(); ++i)
+            if (part.patterns[i].id == id)
+                return std::string(1, char('A' + i / 8)) + std::to_string(i % 8 + 1);
+        return {};
+    };
+
+    const int total = int(project.sections.size());
+    sv.total_sections = total;
+    sv.selected_section = total > 0 ? std::clamp(section_, 0, total - 1) : 0;
+    int first = std::clamp(song_scroll_, 0, std::max(0, total - SongView::kVisibleRows));
+    if (total > 0) {
+        if (sv.selected_section < first) first = sv.selected_section;
+        if (sv.selected_section >= first + SongView::kVisibleRows)
+            first = sv.selected_section - SongView::kVisibleRows + 1;
+    }
+    sv.first_row = first;
+    sv.row_count = std::min(SongView::kVisibleRows, std::max(0, total - first));
+
+    for (int r = 0; r < sv.row_count; ++r) {
+        const int idx = first + r;
+        const auto& sec = project.sections[idx];
+        auto& row = sv.rows[r];
+        row.index = idx;
+        row.name = sec.name;
+        row.steps = sec.steps;
+        row.repeats = sec.repeats;
+        row.selected = idx == sv.selected_section;
+        row.playing = idx == sv.playing_section;
+        for (int c = 0; c < 8; ++c) {
+            auto& cell = row.cells[c];
+            const int ord = sv.bank * 8 + c;
+            if (ord >= settings.track_count) {
+                cell.exists = false;
+                continue;
+            }
+            const int t_slot = settings.order[ord];
+            const TrackId tid = settings.tracks[t_slot].id;
+            const auto& part = project.parts[t_slot];
+            cell.exists = true;
+            cell.focused = row.selected && c == sv.focus_col;
+            cell.mode = SectionMode::Stop;
+            cell.silent_continue = false;
+            cell.label = ".";
+            for (const auto& a : sec.assignments) {
+                if (a.track != tid) continue;
+                cell.mode = a.mode;
+                if (a.mode == SectionMode::Pattern) {
+                    const auto tag = tag_of(part, a.pattern);
+                    cell.label = tag.empty() ? "A1" : tag;
+                } else if (a.mode == SectionMode::Chain) {
+                    cell.label = "CH";
+                } else if (a.mode == SectionMode::Continue) {
+                    cell.silent_continue = section_continue_silent(project, size_t(idx), tid);
+                    cell.label = cell.silent_continue ? ">>!" : ">>";
+                }
+                break;
+            }
+        }
+    }
+
+    if (total == 0) {
+        view.property = "SEC:--";
+    } else if (sv.header_focus) {
+        const auto& sec = project.sections[sv.selected_section];
+        view.property = sv.header_field == 0
+            ? ("LEN:" + std::to_string(sec.steps))
+            : ("REP:" + std::to_string(sec.repeats));
+    } else {
+        const int vis_row = sv.selected_section - first;
+        if (vis_row >= 0 && vis_row < sv.row_count && sv.focus_col >= 0 && sv.focus_col < 8 &&
+            sv.rows[vis_row].cells[sv.focus_col].exists) {
+            const auto& cell = sv.rows[vis_row].cells[sv.focus_col];
+            if (cell.mode == SectionMode::Stop) view.property = "PTN:--";
+            else view.property = "PTN:" + cell.label;
+        } else {
+            view.property = "PTN:--";
+        }
+    }
+
+    view.page_back = sv.bank > 0;
+    view.page_forward = sv.bank + 1 < sv.banks;
+    view.pager = "TRK " + std::to_string(sv.bank * 8 + 1) + "-" + std::to_string(sv.bank * 8 + 8);
+}
+
 }

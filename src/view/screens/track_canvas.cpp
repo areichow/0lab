@@ -86,6 +86,15 @@ struct Canvas {
             gfx.drawLine(x + offset + 2, y + 2, x + offset, y + 4);
         }
     }
+    void empty_set(int x, int y, IGfxColor ink) const {
+        // Crisp 6x7 pixel slashed-circle glyph for silent-Continue warning (»∅).
+        gfx.fillRect(x + 1, y, 4, 1, ink);
+        gfx.fillRect(x + 1, y + 6, 4, 1, ink);
+        gfx.fillRect(x, y + 1, 1, 5, ink);
+        gfx.fillRect(x + 5, y + 1, 1, 5, ink);
+        gfx.setTextColor(ink);
+        gfx.drawLine(x, y + 6, x + 5, y);
+    }
 };
 
 Layer layer(const TrackView& v) {
@@ -110,7 +119,7 @@ constexpr Keys base_keys[] = {
     {"4 SCL","5 ROT","6 HLD","7 VEL","8 MCR"},
     {"4 +ADD","5 DUP","6 MUT","7 SLO","8 ORD"},
     {"4 MUT","5 SLO","6 PAN","7 ALL","8 WAV"},
-    {"4 SCT","5 ASN","6 MOD","7 LOP","8 WAV"},
+    {"4 +SCT","5 ASN","6 MOD","7 LOP","8 WAV"},
     {"4 TAP","5 MTR","6 CNT","7 QNT","8 MODE"},
     {"4 LOAD","5 SAVE","6 NEW","7 WAV","8 SET"},
     {"4 THM","5 AUD","6 MID","7 SAV","8 RST"}
@@ -301,6 +310,28 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
                 p.text, GfxFont::kDinaCompact, Align::Center);
         return;
     }
+    if (v.song_matrix.visible) {
+        const auto& sv = v.song_matrix;
+        c.badge(3, 20, 48, sv.song_mode ? "MOD:SNG" : "MOD:PAT",
+                sv.song_mode ? p.yellowDim : p.card,
+                sv.song_mode ? p.yellow : p.muted,
+                sv.song_mode ? p.yellow : p.border);
+        c.badge(53, 20, 46, sv.loop ? "LOP:ON" : "LOP:OFF",
+                sv.loop ? p.mintDim : p.card,
+                sv.loop ? p.mint : p.muted,
+                sv.loop ? p.mint : p.border);
+        const std::string sec_str = sv.total_sections > 0
+            ? ("SEC " + std::to_string(sv.selected_section + 1) + "/" + std::to_string(sv.total_sections))
+            : "SEC 0/0";
+        c.label(101, 21, 62, sec_str, sv.header_focus ? p.peach : p.text, GfxFont::kDinaCompact, Align::Center);
+        const bool warn_prop = !sv.header_focus && !v.property.empty() && v.property.back() == '!';
+        const auto prop_bg = sv.header_focus ? p.peachDim : warn_prop ? p.yellowDim : p.cyanDim;
+        const auto prop_ink = sv.header_focus ? p.peach : warn_prop ? p.yellow : p.cyan;
+        c.badge(165, 20, 68, v.property, prop_bg, prop_ink, focus_outline(prop_ink));
+        c.box(235, 20, 82, 12, p.card, p.border);
+        c.label(236, 21, 80, v.pager, p.text, GfxFont::kDinaCompact, Align::Center);
+        return;
+    }
     if (v.setup.visible) {
         const bool has_notice = !v.setup.notice.empty();
         c.label(6, 21, 248, has_notice ? v.setup.notice :
@@ -432,6 +463,8 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
         keys = {"4 BYP", "5 LOD", "6 MOV", "7 INT", "8 REM"};
     else if (v.tracks.visible && v.tracks.reorder_mode)
         keys = {"4 UP", "5 DN", "6 REN", "7 DEL", "8 DONE"};
+    else if (v.song_matrix.visible && v.song_matrix.header_focus)
+        keys = {"4 +SCT", "5 REN", "6 MOD", "7 LOP", "8 DEL"};
     else if (v.screen == Screen::Play && v.keyboard.drums) keys[0] = keys[1] = "";
     std::array<std::string, 5> alt_keys;
     auto fill = p.card, border = p.border, text = p.text;
@@ -1229,6 +1262,113 @@ void mixer_screen(const Canvas& c, const TrackView& v) {
     }
 }
 
+void song_screen(const Canvas& c, const TrackView& v) {
+    const auto& p = c.p;
+    const auto& sv = v.song_matrix;
+    const auto cell_outline = focus_outline(p.cyan);
+    const auto hdr_outline = focus_outline(p.peach);
+
+    // Matrix header bar (x=6..314, y=36..49)
+    c.box(6, 36, 308, 13, p.panel, p.border);
+    c.label(9, 38, 98, "SEC (LENxREP)", sv.header_focus ? p.peach : p.muted);
+    for (int col = 0; col < 8; ++col) {
+        const int cx = 112 + col * 25;
+        const bool active_col = !sv.header_focus && col == sv.focus_col && sv.track_exists[col];
+        const auto col_ink = !sv.track_exists[col] ? p.border : active_col ? p.cyan : p.muted;
+        c.label(cx, 38, 23, "T" + std::to_string(sv.track_numbers[col]), col_ink,
+                GfxFont::kDinaCompact, Align::Center);
+    }
+
+    if (sv.total_sections == 0) {
+        c.box(6, 52, 308, 93, p.card, p.border);
+        c.label(10, 91, 300, "No song sections - press 4 +SCT to add", p.muted,
+                GfxFont::kDinaCompact, Align::Center);
+    } else {
+        // Optional vertical scrollbar when > 5 sections exist
+        if (sv.total_sections > SongView::kVisibleRows) {
+            c.gfx.fillRect(2, 52, 2, 93, p.border);
+            const int thumb_h = std::max(10, 93 * sv.row_count / sv.total_sections);
+            const int max_top = std::max(1, sv.total_sections - sv.row_count);
+            const int thumb_y = 52 + (93 - thumb_h) * sv.first_row / max_top;
+            c.gfx.fillRect(2, thumb_y, 2, thumb_h, sv.header_focus ? p.peach : p.mint);
+        }
+
+        for (int r = 0; r < sv.row_count; ++r) {
+            const auto& row = sv.rows[r];
+            const int y = 52 + r * 19;
+
+            // Left Section Header box (x=6..108, w=102, h=17)
+            const bool hdr_sel = row.selected && sv.header_focus;
+            const auto hdr_fill = row.playing ? p.mintDim : hdr_sel ? p.peachDim : p.card;
+            const auto hdr_border = hdr_sel ? hdr_outline : row.playing ? p.mint :
+                row.selected ? p.borderStrong : p.border;
+            c.box(6, y, 102, 17, hdr_fill, hdr_border);
+
+            const std::string idx_str = std::to_string(row.index + 1);
+            const int idx_w = int(idx_str.size()) * 6;
+            c.label(8, y + 4, idx_w, idx_str, row.playing ? p.mint : row.selected ? p.peach : p.muted);
+            int name_x = 8 + idx_w + 2;
+            if (row.playing) {
+                c.play(name_x, y + 5, p.mint);
+                name_x += 6;
+            }
+
+            const std::string steps_str = std::to_string(row.steps);
+            const std::string rep_str = std::to_string(row.repeats);
+            const int rep_w = int(rep_str.size()) * 6;
+            const int steps_w = int(steps_str.size()) * 6;
+            const int rep_x = 106 - rep_w;
+            const int x_x = rep_x - 6;
+            const int steps_x = x_x - steps_w;
+            const int name_w = std::max(0, steps_x - name_x - 2);
+            if (name_w >= 6) {
+                c.label(name_x, y + 4, name_w, row.name,
+                        row.playing ? p.mint : row.selected ? p.text : p.text);
+            }
+            const auto len_ink = hdr_sel && sv.header_field == 0 ? p.peach :
+                row.playing ? p.mint : p.muted;
+            const auto rep_ink = hdr_sel && sv.header_field == 1 ? p.peach :
+                row.playing ? p.mint : p.muted;
+            c.label(steps_x, y + 4, steps_w, steps_str, len_ink);
+            c.label(x_x, y + 4, 6, "x", p.muted);
+            c.label(rep_x, y + 4, rep_w, rep_str, rep_ink);
+
+            // 8 Track launch cells (cx = 112 + col*25, w=23, h=17)
+            for (int col = 0; col < 8; ++col) {
+                const auto& cell = row.cells[col];
+                const int cx = 112 + col * 25;
+                if (!cell.exists) {
+                    c.box(cx, y, 23, 17, p.bg, p.border);
+                    continue;
+                }
+                const bool cur = cell.focused && !sv.header_focus;
+                const auto fill = cell.silent_continue ? p.yellowDim : cur ? p.cyanDim : p.card;
+                const auto border = cur ? (cell.silent_continue ? p.text : cell_outline) :
+                    cell.silent_continue ? p.yellow : p.border;
+                c.box(cx, y, 23, 17, fill, border);
+
+                if (cell.mode == model::SectionMode::Stop) {
+                    c.gfx.fillRect(cx + 10, y + 7, 3, 3, p.muted);
+                } else if (cell.mode == model::SectionMode::Pattern) {
+                    c.label(cx + 1, y + 4, 21, cell.label, p.cyan, GfxFont::kDinaCompact, Align::Center);
+                } else if (cell.mode == model::SectionMode::Chain) {
+                    c.label(cx + 1, y + 4, 21, "CH", p.purple, GfxFont::kDinaCompact, Align::Center);
+                } else if (cell.silent_continue) {
+                    c.queue(cx + 4, y + 6, p.yellow);
+                    c.empty_set(cx + 13, y + 5, p.yellow);
+                } else {
+                    c.queue(cx + 8, y + 6, p.mint);
+                }
+            }
+        }
+    }
+
+    if (!sv.notice.empty()) {
+        c.box(44, 138, 232, 13, p.panel, p.peach);
+        c.label(48, 140, 224, sv.notice, p.peach, GfxFont::kDinaCompact, Align::Center);
+    }
+}
+
 void setup_screen(const Canvas& c, const TrackView& v) {
     const auto& p = c.p;
     const auto& s = v.setup;
@@ -1281,6 +1421,7 @@ void draw_tracks(IGfx& gfx, const TrackView& v, bool dark) {
     else if (v.body_ready && v.screen == Screen::Play) live_keys(c, v.keyboard);
     else if (v.tracks.visible) tracks_screen(c, v);
     else if (v.mixer.visible) mixer_screen(c, v);
+    else if (v.song_matrix.visible) song_screen(c, v);
     else if (v.setup.visible) setup_screen(c, v);
     else if (v.routing.visible) routing_cards(c, v.routing);
     else if (v.engine.valid) engine_cards(c, v.engine, v.mode == model::SeqViewMode::Drum);

@@ -318,6 +318,10 @@ void TrackViewModel::install(LabProject& settings, TrackProject p, std::string n
     range_ = {};
     scope_ = app::Scope::None;
     step_ = chain_ = section_ = parameter_ = lane_ = field_ = 0;
+    song_scroll_ = 0;
+    song_header_focus_ = false;
+    song_header_field_ = 0;
+    song_notice_.clear();
     help_ = false;
     dialog_ = {};
     browser_ = Browser::None;
@@ -624,6 +628,14 @@ void TrackViewModel::name_key(int key) {
         } else if (prompt_ == Prompt::RenameTrack) {
             s.rename_track(selected_, typed_);
             s.history.describe("Rename track");
+        } else if (prompt_ == Prompt::RenameSection) {
+            if (section_ < 0 || section_ >= int(p.sections.size())) {
+                status_ = "No section selected";
+                return;
+            }
+            p.sections[section_].name = typed_;
+            s.history.describe("Rename song section");
+            song_notice_.clear();
         } else {
             const EngineId engine = prompt_ == Prompt::Drum ? ENGINE_6W6 : prompt_ == Prompt::Midi ? ENGINE_MIDI : ENGINE_AMY;
             const int added = s.add_track(engine, typed_.c_str());
@@ -691,7 +703,8 @@ void TrackViewModel::action(std::string_view key, bool shift) {
                 const int next = restored < 0 ? s.seq.project.order[0] : restored;
                 select(s.seq.project, next);
                 s.select_encoder_track(next);
-                section_ = 0;
+                section_ = s.tracks->sections.empty() ? 0 : std::clamp(section_, 0, int(s.tracks->sections.size()) - 1);
+                song_scroll_ = std::clamp(song_scroll_, 0, std::max(0, int(s.tracks->sections.size()) - SongView::kVisibleRows));
                 fx_parameter_ = 0;
             }
             if (page_ == Screen::RouteFx) fx_notice_ = status_;
@@ -1481,11 +1494,6 @@ TrackView TrackViewModel::snapshot() {
             v.page_back = (position - 1) / 8 > 0;
             v.page_forward = (position - 1) / 8 < (settings.track_count - 1) / 8;
         }
-        if (v.screen == Screen::Song && !p.sections.empty()) {
-            const int section = std::clamp(section_, 0, int(p.sections.size()) - 1);
-            v.page_back = section > 0;
-            v.page_forward = section + 1 < int(p.sections.size());
-        }
         if (v.screen == Screen::RouteFx) {
             v.page_back = fx_page_ > 0;
             v.page_forward = fx_page_ < 2;
@@ -1518,7 +1526,8 @@ TrackView TrackViewModel::snapshot() {
         }
         if (naming()) {
             v.modal.kind = ModalKind::Text;
-            v.modal.title = prompt_ == Prompt::Sample ? "Sample file path" : "Enter name";
+            v.modal.title = prompt_ == Prompt::Sample ? "Sample file path" :
+                prompt_ == Prompt::RenameSection ? "Rename section" : "Enter name";
             const auto caret = std::min(text_cursor_, typed_.size());
             v.modal.target = typed_;
             v.modal.target.insert(caret, 1, '_');
@@ -1566,6 +1575,8 @@ TrackView TrackViewModel::snapshot() {
                 tracks_view(v, s, slot);
                 break;
             case Screen::Song:
+                v.body_ready = true;
+                song_view(v, s, slot);
                 v.rows[2] = std::string(p.song ? "Song" : "Pattern") + " mode  " + (p.loop ? "Loop" : "Once") +
                             (s.track_transport.section() >= 0 ? "   Playing " + std::to_string(s.track_transport.section() + 1) : "");
                 if (!p.sections.empty()) {
@@ -1578,8 +1589,8 @@ TrackView TrackViewModel::snapshot() {
                         v.rows[4] = std::string("Track: ") + assignment_name(a.mode) +
                             (a.pattern ? " " + part.find(a.pattern)->name : "");
                 }
-                v.rows[5] = std::string("Z/C section  F/X ") + (field_ ? "repeats" : "length") + " 7/8";
-                v.rows[6] = "6 MOD  7 LOOP  8 WAV";
+                v.rows[5] = "F/X section  Z/C track  3/9 bank  Tab header";
+                v.rows[6] = "4 +SCT  5 ASN  6 MOD  7 LOP  8 WAV";
                 break;
             case Screen::Play:
                 v.body_ready = true;

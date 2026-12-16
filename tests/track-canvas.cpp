@@ -666,6 +666,105 @@ static void mixer_console(bool dark) {
     assert(saw_red);
 }
 
+static void song_matrix(bool dark) {
+    using namespace viewmodel;
+    TrackView view;
+    view.screen = model::Screen::Song;
+    view.body_ready = true;
+    view.song = true;
+    view.playing = true;
+    view.property = "PTN:CH";
+    view.pager = "TRK 1-8";
+    view.page_back = false;
+    view.page_forward = true;
+    auto& sv = view.song_matrix;
+    sv.visible = true;
+    sv.song_mode = true;
+    sv.loop = true;
+    sv.bank = 0;
+    sv.banks = 4;
+    sv.focus_col = 2;
+    sv.total_sections = 6;
+    sv.selected_section = 1;
+    sv.playing_section = 1;
+    sv.first_row = 0;
+    sv.row_count = 5;
+    for (int c = 0; c < 8; ++c) {
+        sv.track_numbers[c] = c + 1;
+        sv.track_exists[c] = true;
+    }
+    const char* names[]{"Intro", "Main", "Break", "Build", "Outro"};
+    for (int r = 0; r < 5; ++r) {
+        auto& row = sv.rows[r];
+        row.index = r;
+        row.name = names[r];
+        row.steps = r == 2 ? 65 : 64;
+        row.repeats = r == 1 ? 2 : 1;
+        row.selected = (r == 1);
+        row.playing = (r == 1);
+        for (int c = 0; c < 8; ++c) {
+            auto& cell = row.cells[c];
+            cell.exists = true;
+            cell.focused = (r == 1 && c == 2);
+            cell.mode = model::SectionMode::Stop;
+            cell.label = ".";
+        }
+    }
+    sv.rows[0].cells[0] = {model::SectionMode::Pattern, "A1", false, true, false};
+    sv.rows[1].cells[0] = {model::SectionMode::Continue, ">>", false, true, false};
+    sv.rows[1].cells[2] = {model::SectionMode::Chain, "CH", false, true, true};
+    sv.rows[2].cells[4] = {model::SectionMode::Continue, ">>!", true, true, false};
+
+    Framebuffer frame;
+    const auto mint = dark ? 0x35c99au : 0x18a058u;
+    const auto yellow = dark ? 0xfacc15u : 0xb45309u;
+    const auto yellow_dim = dark ? 0x423813u : 0xfef3c7u;
+    const auto cyan_focus = dark ? 0x199eb2u : 0x016395u;
+    const auto peach_focus = dark ? 0xb7795eu : 0x913009u;
+
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.says("MOD:SNG") && frame.says("LOP:ON") && frame.says("SEC 2/6") &&
+           frame.says("PTN:CH") && frame.says("TRK 1-8"));
+    assert(frame.says("SEC (LENxREP)") && frame.says("T1") && frame.says("T8"));
+    assert(frame.says("4 +SCT") && frame.says("5 ASN") && frame.says("6 MOD") &&
+           frame.says("7 LOP") && frame.says("8 WAV"));
+    assert(frame.says("A1") && frame.says("CH"));
+
+    // Focused Chain cell at row 1 (y = 52 + 19 = 71), col 2 (cx = 112 + 50 = 162) has cyan_focus border.
+    assert(frame.at(162, 71) == cyan_focus);
+
+    // Active Continue cell (row 1, col 0: cx = 112, y = 71) renders mint chevron (>>).
+    bool saw_mint_cont = false;
+    for (int y = 76; y < 84 && !saw_mint_cont; ++y)
+        for (int x = 116; x < 130 && !saw_mint_cont; ++x)
+            if (frame.at(x, y) == mint) saw_mint_cont = true;
+    assert(saw_mint_cont);
+
+    // Silent-Continue warning cell (row 2, col 4: cx = 112 + 100 = 212, y = 52 + 38 = 90) renders yellowDim fill + yellow border/glyph.
+    assert(frame.at(212, 90) == yellow);
+    assert(frame.at(213, 91) == yellow_dim);
+    bool saw_yellow_glyph = false;
+    for (int y = 95; y < 103 && !saw_yellow_glyph; ++y)
+        for (int x = 215; x < 232 && !saw_yellow_glyph; ++x)
+            if (frame.at(x, y) == yellow) saw_yellow_glyph = true;
+    assert(saw_yellow_glyph);
+
+    // Vertical scrollbar at x=2 lit in mint because total_sections (6) > 5.
+    assert(frame.at(2, 54) == mint);
+
+    // Tab to Section Header focus: peach header outline, LEN property, 5 REN / 8 DEL softkeys, bank 2 TRK 17-24.
+    sv.header_focus = true;
+    sv.header_field = 0;
+    sv.bank = 2;
+    view.property = "LEN:64";
+    view.pager = "TRK 17-24";
+    for (int c = 0; c < 8; ++c) sv.track_numbers[c] = 17 + c;
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.says("LEN:64") && frame.says("TRK 17-24") && frame.says("T17") && frame.says("T24"));
+    assert(frame.says("5 REN") && frame.says("8 DEL"));
+    assert(frame.at(6, 71) == peach_focus);
+}
+
 int main() {
     chrome(true);
     chrome(false);
@@ -687,5 +786,7 @@ int main() {
     tracks_overview_and_start_cues(false);
     mixer_console(true);
     mixer_console(false);
-    std::cout << "Both palettes, chrome, three sequencer grids, PAT, AUTO, ENG, FX, PLAY, TRACKS, MIXER, HUDs and all four modals passed\n";
+    song_matrix(true);
+    song_matrix(false);
+    std::cout << "Both palettes, chrome, three sequencer grids, PAT, AUTO, ENG, FX, PLAY, TRACKS, MIXER, SONG, HUDs and all four modals passed\n";
 }

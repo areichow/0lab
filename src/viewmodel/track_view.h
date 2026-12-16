@@ -225,6 +225,43 @@ struct MixerView {
     bool visible = false;
 };
 
+struct SongView {
+    struct Cell {
+        model::SectionMode mode = model::SectionMode::Stop;
+        std::string label;
+        bool silent_continue = false;
+        bool exists = false;
+        bool focused = false;
+    };
+    struct Row {
+        int index = 0;
+        std::string name;
+        int steps = 64;
+        int repeats = 1;
+        bool selected = false;
+        bool playing = false;
+        std::array<Cell, 8> cells;
+    };
+    static constexpr int kVisibleRows = 5;
+    std::array<Row, kVisibleRows> rows;
+    std::array<int, 8> track_numbers{};
+    std::array<bool, 8> track_exists{};
+    int row_count = 0;
+    int first_row = 0;
+    int total_sections = 0;
+    int selected_section = 0;
+    int playing_section = -1;
+    int bank = 0;
+    int banks = 1;
+    int focus_col = 0;
+    bool song_mode = false;
+    bool loop = false;
+    bool header_focus = false;
+    int header_field = 0;
+    bool visible = false;
+    std::string notice;
+};
+
 struct TrackView {
     SequencerView seq;
     PatternBankView bank;
@@ -237,6 +274,7 @@ struct TrackView {
     SetupView setup;
     TracksView tracks;
     MixerView mixer;
+    SongView song_matrix;
     BatteryView battery;
     struct {
         std::array<EngineView::Control, LAB_ENCODERS> cards;

@@ -54,6 +54,8 @@ void TrackViewModel::show(Screen screen) {
     tracks_filter_focus_ = false;
     tracks_add_choice_.reset();
     tracks_notice_.clear();
+    song_header_focus_ = false;
+    song_notice_.clear();
     field_ = 0;
     second_pane_ = screen == Screen::RouteFx && fx_page_ == 2;
 }
@@ -1016,6 +1018,323 @@ bool TrackViewModel::mixer_input(app::InputCommand command) {
     }
 }
 
+bool TrackViewModel::song_input(app::InputCommand command) {
+    if (page_ != Screen::Song || browsing() || confirming() || naming() || ribbon_selection_ >= 0) return false;
+    const int key = command.value;
+    const auto sync_scroll = [this](int total) {
+        if (total <= 0) {
+            section_ = 0;
+            song_scroll_ = 0;
+            return;
+        }
+        section_ = std::clamp(section_, 0, total - 1);
+        song_scroll_ = std::clamp(song_scroll_, 0, std::max(0, total - SongView::kVisibleRows));
+        if (section_ < song_scroll_) song_scroll_ = section_;
+        if (section_ >= song_scroll_ + SongView::kVisibleRows)
+            song_scroll_ = section_ - SongView::kVisibleRows + 1;
+    };
+    const auto can_edit = [](const PolyphonicSession& s) {
+        return !s.playing() && !s.track_transport.taking() && !s.track_transport.pending_take() && !s.sample_pending();
+    };
+    const auto request_delete_section = [this, &can_edit, &sync_scroll] {
+        bool editable = false;
+        int idx = -1, total = 0;
+        std::string name;
+        size_t assigned_count = 0;
+        app_.inspect_polyphonic([&](const auto& s) {
+            editable = can_edit(s);
+            total = int(s.tracks->sections.size());
+            if (!editable || total <= 0) return;
+            idx = std::clamp(section_, 0, total - 1);
+            name = s.tracks->sections[idx].name;
+            assigned_count = s.tracks->sections[idx].assignments.size();
+        });
+        if (!editable) {
+            song_notice_ = status_ = "Stop before editing song";
+            return;
+        }
+        if (idx < 0) return;
+        ask("Delete song section", name,
+            std::to_string(assigned_count) + " track assignments removed",
+            [this, idx, can_edit, sync_scroll] {
+                app_.with_polyphonic([&](auto& s) {
+                    if (!can_edit(s) || idx < 0 || idx >= int(s.tracks->sections.size())) return;
+                    s.tracks->sections.erase(s.tracks->sections.begin() + idx);
+                    sync_scroll(int(s.tracks->sections.size()));
+                    s.history.describe("Delete song section");
+                    ++s.seq.revision;
+                    song_notice_ = status_ = "Deleted section";
+                });
+            });
+        dialog_.scope_label = "Section " + std::to_string(idx + 1) + "/" + std::to_string(total);
+    };
+
+    switch (command.action) {
+        case InputAction::Steer:
+            song_notice_.clear();
+            if (key == 'f' || key == 'x') {
+                app_.inspect_polyphonic([&](const auto& s) {
+                    const int total = int(s.tracks->sections.size());
+                    if (total <= 0) { sync_scroll(0); return; }
+                    section_ = std::clamp(section_ + (key == 'x' ? 1 : -1), 0, total - 1);
+                    sync_scroll(total);
+                });
+                return true;
+            }
+            if (key == 'z' || key == 'c') {
+                if (song_header_focus_) {
+                    song_header_field_ = key == 'c' ? 1 : 0;
+                    return true;
+                }
+                app_.with_polyphonic([&](auto& s) {
+                    const auto& settings = s.seq.project;
+                    if (settings.track_count <= 0) return;
+                    const int slot = lab_track_find(&settings, selected_);
+                    if (slot < 0) return;
+                    const int cur = lab_track_position(&settings, slot);
+                    const int next = std::clamp(cur + (key == 'c' ? 1 : -1), 0, settings.track_count - 1);
+                    if (next == cur) return;
+                    const int target = settings.order[next];
+                    select(settings, target);
+                    s.select_encoder_track(target);
+                });
+                return true;
+            }
+            return false;
+        case InputAction::PageStep:
+            song_notice_.clear();
+            action(key < 0 ? "prev_bank" : "next_bank");
+            return true;
+        case InputAction::Pane:
+            song_notice_.clear();
+            song_header_focus_ = !song_header_focus_;
+            return true;
+        case InputAction::Unwind:
+            if (song_header_focus_) {
+                song_header_focus_ = false;
+                song_notice_.clear();
+                return true;
+            }
+            return false;
+        case InputAction::Property: {
+            song_notice_.clear();
+            const bool coarse = key == 'k' || key == 'n';
+            const int delta = (key == 'k' || key == 'm') ? 1 : -1;
+            app_.with_polyphonic([&](auto& s) {
+                if (!can_edit(s)) { song_notice_ = status_ = "Stop before editing song"; return; }
+                auto& p = *s.tracks;
+                if (p.sections.empty()) return;
+                sync_scroll(int(p.sections.size()));
+                auto& sec = p.sections[section_];
+                if (song_header_focus_) {
+                    if (song_header_field_ == 0) {
+                        const int next = std::clamp(sec.steps + delta * (coarse ? 16 : 1), 1, track_steps_max);
+                        if (next == sec.steps) return;
+                        sec.steps = next;
+                        s.history.describe("Edit section length", "song/len/" + std::to_string(section_));
+                        ++s.seq.revision;
+                    } else {
+                        const int next = std::clamp(sec.repeats + delta * (coarse ? 4 : 1), 1, int(LAB_REPEATS));
+                        if (next == sec.repeats) return;
+                        sec.repeats = next;
+                        s.history.describe("Edit section repeats", "song/rep/" + std::to_string(section_));
+                        ++s.seq.revision;
+                    }
+                    return;
+                }
+                const auto* part = p.find(selected_);
+                if (!part || part->patterns.empty()) return;
+                SectionMode mode = SectionMode::Stop;
+                PatternId assigned = 0;
+                for (const auto& a : sec.assignments) {
+                    if (a.track == selected_) { mode = a.mode; assigned = a.pattern; break; }
+                }
+                if (mode == SectionMode::Pattern) {
+                    int idx = 0;
+                    for (size_t i = 0; i < part->patterns.size(); ++i)
+                        if (part->patterns[i].id == assigned) { idx = int(i); break; }
+                    const int next = std::clamp(idx + delta * (coarse ? 4 : 1), 0, int(part->patterns.size()) - 1);
+                    if (next == idx) return;
+                    if (p.section_assignment(section_, {selected_, SectionMode::Pattern, part->patterns[next].id})) {
+                        s.history.describe("Set section pattern",
+                            "song/pat/" + std::to_string(section_) + "/" + std::to_string(selected_));
+                        ++s.seq.revision;
+                    }
+                } else if (mode == SectionMode::Stop) {
+                    if (p.section_assignment(section_, {selected_, SectionMode::Pattern, part->selected})) {
+                        s.history.describe("Set section pattern",
+                            "song/pat/" + std::to_string(section_) + "/" + std::to_string(selected_));
+                        ++s.seq.revision;
+                    }
+                } else {
+                    song_notice_ = "Enter cycles rule; 5 ASN sets pat";
+                }
+            });
+            return true;
+        }
+        case InputAction::Edit:
+            song_notice_.clear();
+            if (key == '\n') {
+                if (song_header_focus_) {
+                    int launch_idx = -1;
+                    std::string blocked;
+                    app_.inspect_polyphonic([&](const auto& s) {
+                        if (s.playing()) blocked = "Stop before launching section";
+                        else if (!s.tracks->song) blocked = "Enable SNG mode (6 MOD)";
+                        else if (s.tracks->sections.empty()) blocked = "Add a section first (4 +SCT)";
+                        else launch_idx = std::clamp(section_, 0, int(s.tracks->sections.size()) - 1);
+                    });
+                    if (!blocked.empty()) {
+                        song_notice_ = status_ = blocked;
+                    } else if (launch_idx >= 0 && !app_.start_polyphonic_entry(launch_idx)) {
+                        song_notice_ = status_ = "Cannot start section";
+                    }
+                    return true;
+                }
+                app_.with_polyphonic([&](auto& s) {
+                    if (!can_edit(s)) { song_notice_ = status_ = "Stop before editing song"; return; }
+                    auto& p = *s.tracks;
+                    if (p.sections.empty()) { song_notice_ = status_ = "Add a section first (4 +SCT)"; return; }
+                    sync_scroll(int(p.sections.size()));
+                    const auto* part = p.find(selected_);
+                    if (!part) return;
+                    auto mode = SectionMode::Stop;
+                    for (const auto& a : p.sections[section_].assignments)
+                        if (a.track == selected_) { mode = a.mode; break; }
+                    mode = static_cast<SectionMode>((int(mode) + 1) % 4);
+                    if (mode == SectionMode::Chain && part->chain.empty()) mode = SectionMode::Continue;
+                    const PatternId pat = mode == SectionMode::Pattern ? part->selected : 0;
+                    if (p.section_assignment(section_, {selected_, mode, pat})) {
+                        s.history.describe("Cycle section rule");
+                        ++s.seq.revision;
+                        if (mode == SectionMode::Continue && section_continue_silent(p, section_, selected_))
+                            song_notice_ = "Warn: Continue after silent cell";
+                    }
+                });
+                return true;
+            }
+            if (key == '\b' || key == 127) {
+                if (song_header_focus_) {
+                    request_delete_section();
+                    return true;
+                }
+                app_.with_polyphonic([&](auto& s) {
+                    if (!can_edit(s)) { song_notice_ = status_ = "Stop before editing song"; return; }
+                    auto& p = *s.tracks;
+                    if (p.sections.empty()) return;
+                    sync_scroll(int(p.sections.size()));
+                    SectionMode mode = SectionMode::Stop;
+                    for (const auto& a : p.sections[section_].assignments)
+                        if (a.track == selected_) { mode = a.mode; break; }
+                    if (mode == SectionMode::Stop) return;
+                    if (p.section_assignment(section_, {selected_, SectionMode::Stop, 0})) {
+                        s.history.describe("Clear section cell");
+                        ++s.seq.revision;
+                    }
+                });
+                return true;
+            }
+            if (key == 'd' && song_header_focus_) {
+                app_.with_polyphonic([&](auto& s) {
+                    if (!can_edit(s)) { song_notice_ = status_ = "Stop before editing song"; return; }
+                    auto& p = *s.tracks;
+                    if (p.sections.empty()) return;
+                    if (p.sections.size() >= LAB_ENTRIES) { song_notice_ = status_ = "Section limit reached"; return; }
+                    sync_scroll(int(p.sections.size()));
+                    SongSection copy = p.sections[section_];
+                    std::string next_name = copy.name.substr(0, 10) + " 2";
+                    if (!track_name_valid(next_name)) next_name = "Sec " + std::to_string(p.sections.size() + 1);
+                    copy.name = std::move(next_name);
+                    const int insert_pos = section_ + 1;
+                    p.sections.insert(p.sections.begin() + insert_pos, std::move(copy));
+                    section_ = insert_pos;
+                    sync_scroll(int(p.sections.size()));
+                    s.history.describe("Duplicate song section");
+                    ++s.seq.revision;
+                });
+                return true;
+            }
+            return false;
+        case InputAction::Softkey:
+            song_notice_.clear();
+            if (key == 4) {
+                app_.with_polyphonic([&](auto& s) {
+                    if (!can_edit(s)) { song_notice_ = status_ = "Stop before editing song"; return; }
+                    auto& p = *s.tracks;
+                    if (p.sections.size() >= LAB_ENTRIES) { song_notice_ = status_ = "Section limit reached"; return; }
+                    const int insert_pos = p.sections.empty() ? 0 :
+                        std::clamp(section_, 0, int(p.sections.size()) - 1) + 1;
+                    std::string name = "Section " + std::to_string(p.sections.size() + 1);
+                    if (!track_name_valid(name)) name = "Sec " + std::to_string(p.sections.size() + 1);
+                    p.sections.insert(p.sections.begin() + insert_pos, {std::move(name), 64, 1, {}});
+                    section_ = insert_pos;
+                    sync_scroll(int(p.sections.size()));
+                    s.history.describe("Add song section");
+                    ++s.seq.revision;
+                });
+                return true;
+            }
+            if (key == 5) {
+                if (song_header_focus_) {
+                    app_.inspect_polyphonic([&](const auto& s) {
+                        if (!can_edit(s)) { song_notice_ = status_ = "Stop before editing song"; return; }
+                        if (s.tracks->sections.empty()) { song_notice_ = status_ = "No section selected"; return; }
+                        const int idx = std::clamp(section_, 0, int(s.tracks->sections.size()) - 1);
+                        section_ = idx;
+                        prompt_ = Prompt::RenameSection;
+                        typed_ = s.tracks->sections[idx].name;
+                        text_cursor_ = typed_.size();
+                    });
+                    return true;
+                }
+                app_.with_polyphonic([&](auto& s) {
+                    if (!can_edit(s)) { song_notice_ = status_ = "Stop before editing song"; return; }
+                    auto& p = *s.tracks;
+                    if (p.sections.empty()) { song_notice_ = status_ = "Add a section first (4 +SCT)"; return; }
+                    sync_scroll(int(p.sections.size()));
+                    const auto* part = p.find(selected_);
+                    if (!part) return;
+                    if (p.section_assignment(section_, {selected_, SectionMode::Pattern, part->selected})) {
+                        s.history.describe("Assign section pattern");
+                        ++s.seq.revision;
+                    }
+                });
+                return true;
+            }
+            if (key == 6) {
+                app_.with_polyphonic([&](auto& s) {
+                    if (!can_edit(s)) { song_notice_ = status_ = "Stop before changing mode"; return; }
+                    s.tracks->song = !s.tracks->song;
+                    s.history.describe("Toggle song mode");
+                    ++s.seq.revision;
+                });
+                return true;
+            }
+            if (key == 7) {
+                app_.with_polyphonic([&](auto& s) {
+                    if (!can_edit(s)) { song_notice_ = status_ = "Stop before editing song"; return; }
+                    s.tracks->loop = !s.tracks->loop;
+                    s.history.describe("Toggle song loop");
+                    ++s.seq.revision;
+                });
+                return true;
+            }
+            if (key == 8) {
+                if (song_header_focus_) {
+                    request_delete_section();
+                    return true;
+                }
+                const bool was_rec = app_.recording_active();
+                input({InputAction::Project, 'r'});
+                if (!was_rec && !app_.recording_active() && !status_.empty()) song_notice_ = status_;
+                return true;
+            }
+            return false;
+        default:
+            return false;
+    }
+}
+
 void TrackViewModel::play_softkey(int key) {
     if (key <= 5 && seq_view_mode() == SeqViewMode::Drum) return;
     play_control_ = key;
@@ -1153,7 +1472,7 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
     }
     if (fx_input(command)) return;
     if (browsing() && command.action == InputAction::Project) return;
-    if (setup_input(command) || tracks_input(command) || mixer_input(command) || routing_input(command) || native_eng_input(command)) return;
+    if (setup_input(command) || tracks_input(command) || mixer_input(command) || song_input(command) || routing_input(command) || native_eng_input(command)) return;
     const int key = command.value;
     const char ch = static_cast<char>(key);
     const auto literal = std::string_view(&ch, 1);
