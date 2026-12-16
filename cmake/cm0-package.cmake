@@ -7,7 +7,7 @@
 include(GNUInstallDirs)
 
 set(APP_DISPLAY_NAME "ZeroAcid" CACHE STRING "Human-readable application name used by launchers")
-set(APP_DEBIAN_REVISION "rev39" CACHE STRING "Debian package revision/vendor suffix")
+set(APP_DEBIAN_REVISION "rev40" CACHE STRING "Debian package revision/vendor suffix")
 set(APP_DEBIAN_ARCHITECTURE "arm64" CACHE STRING "Debian package architecture")
 set(APP_MAINTAINER "Aaron Reichow <areichow@gmail.com>" CACHE STRING "Debian package maintainer")
 set(APP_PACKAGE_DESCRIPTION "Groovebox and polyphonic sequencer for CardputerZero" CACHE STRING "Debian package summary")

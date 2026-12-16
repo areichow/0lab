@@ -206,6 +206,10 @@ void TrackViewModel::property(int key) {
         if (second_pane_) action(key == 'b' || key == 'n' ? "7" : "8", coarse);
         return;
     }
+    if (page_ == Screen::Pat && !second_pane_) {
+        action(key == 'b' || key == 'n' ? "7" : "8", coarse);
+        return;
+    }
     const int delta = key == 'b' || key == 'k' ? -1 : 1;
     if (page_ != Screen::Seq && page_ != Screen::Mixer) { action(delta < 0 ? "7" : "8", coarse); return; }
     app_.with_polyphonic([&](auto& s) {

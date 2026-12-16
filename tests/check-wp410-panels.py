@@ -153,6 +153,18 @@ def main():
                 assert save() == reset
                 keys("space", "ctrl+o", "4", *"clear", "return")
                 trial.wait(lambda: "Tracks Opened CLEAR" in trial.log.read_text(), "open Clear fixture")
+                keys("p")
+                original_length = save(clear)
+                keys("k")
+                longer = save(clear)
+                before = b'pattern 6 32 3 2 "Edit Bass"\n'
+                after = b'pattern 6 48 3 2 "Edit Bass"\n'
+                assert before in original_length and longer == original_length.replace(before, after, 1)
+                keys("n")
+                assert save(clear) == original_length
+                keys("n")  # The last note would be lost at 16 steps.
+                assert save(clear) == original_length
+                keys("q")
                 keys("k", "m")
                 assert b"note 375 54000 60 90\n" in save(clear)
                 keys("n", "b")
