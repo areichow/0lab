@@ -444,7 +444,7 @@ void TrackViewModel::softkey(int key) {
         } else {
             if (key == 4) action("mute");
             if (key == 5) action("solo");
-            if (key == 6) mixer_prop_ = PropTarget::Pan;
+            if (key == 6) mixer_prop_ = mixer_prop_ == PropTarget::Pan ? PropTarget::Level : PropTarget::Pan;
             if (key == 7) performance({InputAction::UnmuteAll});
             if (key == 8) input({InputAction::Project, 'r'});
         }
@@ -929,6 +929,93 @@ bool TrackViewModel::tracks_input(app::InputCommand command) {
     }
 }
 
+bool TrackViewModel::mixer_input(app::InputCommand command) {
+    if (page_ != Screen::Mixer || browsing() || confirming() || naming() || ribbon_selection_ >= 0) return false;
+    const int key = command.value;
+    switch (command.action) {
+        case InputAction::Steer:
+            if (key == 'z' || key == 'c') {
+                if (second_pane_) return true;
+                app_.with_polyphonic([&](auto& s) {
+                    const auto& settings = s.seq.project;
+                    if (settings.track_count <= 0) return;
+                    const int slot = lab_track_find(&settings, selected_);
+                    if (slot < 0) return;
+                    const int cur = lab_track_position(&settings, slot);
+                    const int next = std::clamp(cur + (key == 'c' ? 1 : -1), 0, settings.track_count - 1);
+                    if (next == cur) return;
+                    const int target = settings.order[next];
+                    select(settings, target);
+                    s.select_encoder_track(target);
+                });
+                return true;
+            }
+            if (key == 'f' || key == 'x') {
+                if (second_pane_) {
+                    if (key == 'x') second_pane_ = false;
+                    return true;
+                }
+                mixer_prop_ = mixer_prop_ == PropTarget::Pan ? PropTarget::Level : PropTarget::Pan;
+                return true;
+            }
+            return false;
+        case InputAction::Property: {
+            if (second_pane_) return true;
+            const bool coarse = key == 'k' || key == 'n';
+            const int delta = (key == 'k' || key == 'm') ? 1 : -1;
+            const int amount = delta * (coarse ? 10 : 1);
+            app_.with_polyphonic([&](auto& s) {
+                const int slot = lab_track_find(&s.seq.project, selected_);
+                if (slot < 0) return;
+                auto& track = s.seq.project.tracks[slot];
+                if (mixer_prop_ == PropTarget::Pan) {
+                    const int next = std::clamp(track.pan + amount, -50, 50);
+                    if (next == track.pan) return;
+                    track.pan = next;
+                    ++s.seq.revision;
+                    s.history.describe("Adjust mixer pan", "mix/pan/" + std::to_string(track.id));
+                } else {
+                    const int next = std::clamp(track.level + amount, 0, 100);
+                    if (next == track.level) return;
+                    lab_level(&s.seq, slot, next);
+                    s.history.describe("Adjust mixer level", "mix/lvl/" + std::to_string(track.id));
+                }
+            });
+            return true;
+        }
+        case InputAction::PageStep:
+            action(key < 0 ? "prev_bank" : "next_bank");
+            return true;
+        case InputAction::Pane:
+            second_pane_ = !second_pane_;
+            return true;
+        case InputAction::Edit:
+            if (second_pane_ && (key == '\n' || key == '\b' || key == 127)) {
+                app_.with_polyphonic([](auto& s) { s.reset_clip_count(); });
+                status_ = "Clip counter reset";
+                return true;
+            }
+            return false;
+        case InputAction::Softkey:
+            if (key == 4) action("mute");
+            else if (key == 5) action("solo");
+            else if (key == 6) {
+                mixer_prop_ = mixer_prop_ == PropTarget::Pan ? PropTarget::Level : PropTarget::Pan;
+                second_pane_ = false;
+            } else if (key == 7) performance({InputAction::UnmuteAll});
+            else if (key == 8) input({InputAction::Project, 'r'});
+            return true;
+        case InputAction::Unwind:
+            if (second_pane_) {
+                second_pane_ = false;
+                return true;
+            }
+            return false;
+        default:
+            return false;
+    }
+}
+
 void TrackViewModel::play_softkey(int key) {
     if (key <= 5 && seq_view_mode() == SeqViewMode::Drum) return;
     play_control_ = key;
@@ -1066,7 +1153,7 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
     }
     if (fx_input(command)) return;
     if (browsing() && command.action == InputAction::Project) return;
-    if (setup_input(command) || tracks_input(command) || routing_input(command) || native_eng_input(command)) return;
+    if (setup_input(command) || tracks_input(command) || mixer_input(command) || routing_input(command) || native_eng_input(command)) return;
     const int key = command.value;
     const char ch = static_cast<char>(key);
     const auto literal = std::string_view(&ch, 1);

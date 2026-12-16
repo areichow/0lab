@@ -590,6 +590,82 @@ static void tracks_overview_and_start_cues(bool dark) {
     (void)peach;
 }
 
+static void mixer_console(bool dark) {
+    using namespace viewmodel;
+    TrackView view;
+    view.screen = model::Screen::Mixer;
+    view.body_ready = true;
+    view.property = "LVL:90";
+    view.pager = "BNK 1/4";
+    view.page_back = false;
+    view.page_forward = true;
+    auto& mv = view.mixer;
+    mv.visible = true;
+    mv.bank = 0;
+    mv.banks = 4;
+    mv.focus_strip = 2;
+    mv.pan_focus = false;
+    mv.master_focus = false;
+    mv.master_left = 0.85f;
+    mv.master_right = 0.65f;
+    mv.master_peak = 0.85f;
+    mv.clip_count = 0;
+    mv.recording_wav = true;
+    mv.wav_seconds = 84;
+    for (int i = 0; i < 6; ++i) {
+        mv.strips[i].empty = false;
+        mv.strips[i].track_number = i + 1;
+        mv.strips[i].label = "0" + std::to_string(i + 1) + " TR" + std::to_string(i + 1);
+        mv.strips[i].level = 60 + i * 5;
+        mv.strips[i].pan = (i - 2) * 15;
+        mv.strips[i].peak = 0.4f + i * 0.1f;
+        mv.strips[i].muted = (i == 3);
+        mv.strips[i].soloed = (i == 5);
+        mv.strips[i].selected = (i == 2);
+    }
+    mv.strips[6].empty = true;
+    mv.strips[6].label = "07 ---";
+    mv.strips[7].empty = true;
+    mv.strips[7].label = "08 ---";
+
+    Framebuffer frame;
+    const auto border = dark ? 0x2e384bu : 0xcbd5e1u;
+    const auto green_focus = dark ? 0x279673u : 0x127842u;
+    const auto cyan_focus = dark ? 0x199eb2u : 0x016395u;
+    const auto peach_focus = dark ? 0xb7795eu : 0x913009u;
+    const auto red = dark ? 0xef4444u : 0xd03050u;
+
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.says("[01-08]") && frame.says("CL:0") && frame.says("W01:24") && frame.says("LVL:90"));
+    assert(frame.says("1 ON") && frame.says("4 MT") && frame.says("6 SL"));
+    // Level fader focus outline on strip 2 (x = 4 + 2*39 = 82 -> fader box at x+11 = 93, y=60).
+    assert(frame.at(93, 60) == peach_focus);
+    assert(frame.at(50, 19) == border); // Master box unfocused
+    // Live peak meter bar beside strip 2 fader (x+28 = 110, y=110) is lit.
+    assert(frame.at(110, 110) != (dark ? 0x0f131au : 0xffffffu));
+
+    // Hop to PAN focus: pan box outlined in cyan_focus (x+3 = 85, y=49).
+    mv.pan_focus = true;
+    view.property = "PAN:C";
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.says("PAN:C"));
+    assert(frame.at(85, 49) == cyan_focus);
+
+    // Tab to Master / Clip-reset focus + non-zero clip count in red.
+    mv.master_focus = true;
+    mv.clip_count = 7;
+    mv.bank = 2;
+    screen::draw_tracks(frame, view, dark);
+    assert(frame.says("[17-24]") && frame.says("CL:7"));
+    assert(frame.at(50, 19) == green_focus);
+    // Clip counter uses red when > 0 (check any red pixel in clip area x=134..174, y=21..31).
+    bool saw_red = false;
+    for (int y = 21; y < 31 && !saw_red; ++y)
+        for (int x = 134; x < 174 && !saw_red; ++x)
+            if (frame.at(x, y) == red) saw_red = true;
+    assert(saw_red);
+}
+
 int main() {
     chrome(true);
     chrome(false);
@@ -609,5 +685,7 @@ int main() {
     play_keys(false);
     tracks_overview_and_start_cues(true);
     tracks_overview_and_start_cues(false);
-    std::cout << "Both palettes, chrome, three sequencer grids, PAT, AUTO, ENG, FX, PLAY, TRACKS, HUDs and all four modals passed\n";
+    mixer_console(true);
+    mixer_console(false);
+    std::cout << "Both palettes, chrome, three sequencer grids, PAT, AUTO, ENG, FX, PLAY, TRACKS, MIXER, HUDs and all four modals passed\n";
 }

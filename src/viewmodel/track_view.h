@@ -196,6 +196,35 @@ struct SetupView {
     std::string diag_encoder;
 };
 
+struct MixerView {
+    struct Strip {
+        int track_number = 0;
+        std::string label;
+        int level = 0;
+        int pan = 0;
+        float peak = 0.0f;
+        bool muted = false;
+        bool soloed = false;
+        bool selected = false;
+        bool empty = true;
+        model::TrackType type = model::TrackType::Synth;
+        model::SeqViewMode mode = model::SeqViewMode::Poly;
+    };
+    std::array<Strip, 8> strips;
+    int bank = 0;
+    int banks = 1;
+    int focus_strip = 0;
+    bool pan_focus = false;
+    bool master_focus = false;
+    float master_left = 0.0f;
+    float master_right = 0.0f;
+    float master_peak = 0.0f;
+    uint32_t clip_count = 0;
+    bool recording_wav = false;
+    uint32_t wav_seconds = 0;
+    bool visible = false;
+};
+
 struct TrackView {
     SequencerView seq;
     PatternBankView bank;
@@ -207,6 +236,7 @@ struct TrackView {
     RoutingView routing;
     SetupView setup;
     TracksView tracks;
+    MixerView mixer;
     BatteryView battery;
     struct {
         std::array<EngineView::Control, LAB_ENCODERS> cards;

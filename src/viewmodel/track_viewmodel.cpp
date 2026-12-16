@@ -1550,10 +1550,12 @@ TrackView TrackViewModel::snapshot() {
                 automation_view(v, s, slot);
                 break;
             case Screen::Mixer:
+                v.body_ready = true;
+                mixer_view(v, s, slot);
                 v.rows[2] = std::string(mixer_prop_ == PropTarget::Level ? "> " : "  ") + "Level " + std::to_string(track.level);
                 v.rows[3] = std::string(mixer_prop_ == PropTarget::Pan ? "> " : "  ") + "Pan " + std::to_string(track.pan);
-                v.rows[4] = std::string(field_ == 2 ? "> " : "  ") + "Swing " + std::to_string(track.swing ? track.swing : settings.swing);
-                v.rows[5] = "F/X PAN/LVL  4 Mute  5 Solo";
+                v.rows[4] = "Bank " + std::to_string(v.mixer.bank + 1) + "/" + std::to_string(v.mixer.banks);
+                v.rows[5] = "Z/C strip  F/X PAN/LVL  Tab Master";
                 break;
             case Screen::Pat:
                 v.body_ready = true;

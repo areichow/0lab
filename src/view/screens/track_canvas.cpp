@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <string_view>
 
 namespace screen {
@@ -243,6 +244,63 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
         }
         return;
     }
+    if (v.mixer.visible) {
+        const auto& mv = v.mixer;
+        const auto outline = focus_outline(p.mint);
+        static constexpr std::string_view bank_labels[]{"[01-08]", "[09-16]", "[17-24]", "[25-32]"};
+        const auto bank_text = bank_labels[std::clamp(mv.bank, 0, 3)];
+        c.badge(3, 20, 45, bank_text, p.mintDim, p.mint);
+
+        c.box(50, 19, 126, 14, mv.master_focus ? p.mintDim : p.card, mv.master_focus ? outline : p.border);
+        char db_buf[16];
+        if (mv.master_peak > 1e-4f) {
+            const float db = std::clamp(20.0f * std::log10(mv.master_peak), -60.0f, 12.0f);
+            std::snprintf(db_buf, sizeof db_buf, "MST %+.1f", double(db));
+        } else {
+            std::snprintf(db_buf, sizeof db_buf, "MST -inf");
+        }
+        const auto db_ink = mv.master_peak >= 0.98f ? p.red : (mv.master_focus ? p.mint : p.text);
+        c.label(53, 21, 54, db_buf, db_ink);
+
+        const auto draw_mini_meter = [&](int y, float peak) {
+            c.gfx.fillRect(108, y, 24, 3, p.bg);
+            const float norm = peak <= 0.0f ? 0.0f : std::clamp(std::sqrt(peak), 0.0f, 1.0f);
+            const int w = int(std::lround(24.0f * norm));
+            if (w > 0) {
+                const auto col = peak >= 0.98f ? p.red : peak >= 0.7f ? p.yellow : p.mint;
+                c.gfx.fillRect(108, y, w, 3, col);
+            }
+        };
+        draw_mini_meter(22, mv.master_left);
+        draw_mini_meter(27, mv.master_right);
+
+        const std::string clip_str = "CL:" + std::to_string(mv.clip_count);
+        const auto clip_ink = mv.clip_count > 0 ? p.red : (mv.master_focus ? p.mint : p.muted);
+        c.label(134, 21, 40, clip_str, clip_ink, GfxFont::kDinaCompact, Align::Right);
+
+        if (mv.recording_wav) {
+            char wav_buf[16];
+            const unsigned mins = mv.wav_seconds / 60u;
+            const unsigned secs = mv.wav_seconds % 60u;
+            std::snprintf(wav_buf, sizeof wav_buf, "W%02u:%02u", mins % 100u, secs);
+            c.box(178, 20, 50, 12, p.redDim, p.red);
+            c.gfx.fillRect(181, 24, 4, 4, p.red);
+            c.label(187, 21, 40, wav_buf, p.red);
+        } else {
+            c.box(178, 20, 50, 12, p.card, p.border);
+            c.label(179, 21, 48, "WAV --", p.muted, GfxFont::kDinaCompact, Align::Center);
+        }
+
+        const auto prop_bg = mv.pan_focus ? p.cyanDim : p.peachDim;
+        const auto prop_ink = mv.pan_focus ? p.cyan : p.peach;
+        c.badge(230, 20, 48, v.property, prop_bg, prop_ink,
+                !mv.master_focus ? focus_outline(prop_ink) : prop_ink);
+
+        c.box(280, 20, 37, 12, p.card, p.border);
+        c.label(281, 21, 35, "B" + std::to_string(mv.bank + 1) + "/" + std::to_string(mv.banks),
+                p.text, GfxFont::kDinaCompact, Align::Center);
+        return;
+    }
     if (v.setup.visible) {
         const bool has_notice = !v.setup.notice.empty();
         c.label(6, 21, 248, has_notice ? v.setup.notice :
@@ -413,7 +471,9 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
     for (int i = 0; i < 5; ++i) {
         const int x = 21 + i * 57;
         const bool play = v.screen == Screen::Play && top == Layer::Normal;
-        const bool active = (keys[i] == "7 FLW" && v.follow) ||
+        const bool mixer_active = v.mixer.visible && top == Layer::Normal &&
+            ((i == 2 && v.mixer.pan_focus) || (i == 4 && v.mixer.recording_wav));
+        const bool active = (keys[i] == "7 FLW" && v.follow) || mixer_active ||
             (play && ((i == 2 && v.keyboard.latch) || (i == 4 && !v.keyboard.meters)));
         const bool focused = play && i + 4 == v.keyboard.focus;
         c.box(x, 156, 55, 12, active ? p.cyanDim : fill, focused ? focus_outline(p.cyan) : active ? p.cyan : border);
@@ -1111,6 +1171,64 @@ void tracks_screen(const Canvas& c, const TrackView& v) {
     }
 }
 
+void mixer_screen(const Canvas& c, const TrackView& v) {
+    const auto& p = c.p;
+    const auto& mv = v.mixer;
+    const auto pan_outline = focus_outline(p.cyan);
+    const auto lvl_outline = focus_outline(p.peach);
+    for (int i = 0; i < 8; ++i) {
+        const auto& strip = mv.strips[i];
+        const int x = 4 + i * 39;
+        if (strip.empty) {
+            c.box(x, 37, 37, 113, p.bg, p.border);
+            c.label(x + 1, 40, 35, strip.label, p.muted, GfxFont::kDinaCompact, Align::Center);
+            continue;
+        }
+        const bool sel = strip.selected;
+        const bool active = sel && !mv.master_focus;
+        const auto strip_col = strip.muted ? p.muted : strip.soloed ? p.cyan :
+            strip.type == model::TrackType::Plugin ? p.mint :
+            strip.type == model::TrackType::Midi ? p.purple :
+            (strip.type == model::TrackType::Drums || strip.mode == model::SeqViewMode::Mono) ? p.peach : p.cyan;
+        c.box(x, 37, 37, 113, p.card, active ? focus_outline(p.text) : sel ? p.borderStrong : p.border);
+        c.label(x + 1, 40, 35, strip.label, sel ? p.peach : p.muted, GfxFont::kDinaCompact, Align::Center);
+
+        // Top Pan bar (x+5..x+32, y=51..57)
+        if (active && mv.pan_focus) c.box(x + 3, 49, 31, 10, p.cyanDim, pan_outline);
+        c.gfx.fillRect(x + 5, 52, 27, 4, p.bg);
+        c.gfx.fillRect(x + 18, 51, 1, 6, p.border);
+        const int pan_px = x + 5 + int(std::lround(23.0 * double(strip.pan + 50) / 100.0));
+        c.gfx.fillRect(pan_px, 51, 4, 6, active && mv.pan_focus ? pan_outline : p.cyan);
+
+        // Vertical Level fader (x+13..x+24, y=61..119)
+        if (active && !mv.pan_focus) c.box(x + 11, 60, 15, 60, p.bg, lvl_outline);
+        else c.gfx.fillRect(x + 13, 61, 11, 58, p.bg);
+        const int fh = int(std::lround(56.0 * double(strip.level) / 100.0));
+        if (fh > 0) c.gfx.fillRect(x + 14, 118 - fh, 9, fh, strip_col);
+        c.gfx.fillRect(x + 14, std::max(61, 118 - fh - 2), 9, 2, p.text);
+
+        // Live peak meter bar beside fader (x+27..x+31, y=61..119)
+        c.gfx.fillRect(x + 27, 61, 4, 58, p.bg);
+        const float norm = strip.peak <= 0.0f ? 0.0f : std::clamp(std::sqrt(strip.peak), 0.0f, 1.0f);
+        const int mh = int(std::lround(56.0f * norm));
+        if (mh > 0) {
+            const auto mcol = strip.peak >= 0.98f ? p.red : strip.peak >= 0.7f ? p.yellow : p.mint;
+            c.gfx.fillRect(x + 28, 118 - mh, 2, mh, mcol);
+            c.gfx.fillRect(x + 27, std::max(61, 118 - mh - 1), 4, 2, p.text);
+        }
+
+        // Numeric level 0-100
+        c.label(x + 1, 122, 35, std::to_string(strip.level), sel ? p.text : p.muted, GfxFont::kDinaCompact, Align::Center);
+
+        // Bottom status button: 1 ON / 4 MT / 6 SL
+        const char* st = strip.muted ? "MT" : strip.soloed ? "SL" : "ON";
+        const auto st_col = strip.muted ? p.red : strip.soloed ? p.cyan : p.mint;
+        const auto st_bg = strip.muted ? p.redDim : strip.soloed ? p.cyanDim : p.mintDim;
+        c.box(x + 4, 134, 29, 12, st_bg, st_col);
+        c.label(x + 4, 135, 29, std::to_string(i + 1) + " " + st, st_col, GfxFont::kDinaCompact, Align::Center);
+    }
+}
+
 void setup_screen(const Canvas& c, const TrackView& v) {
     const auto& p = c.p;
     const auto& s = v.setup;
@@ -1162,6 +1280,7 @@ void draw_tracks(IGfx& gfx, const TrackView& v, bool dark) {
     else if (v.body_ready && v.screen == Screen::Auto) automation(c, v);
     else if (v.body_ready && v.screen == Screen::Play) live_keys(c, v.keyboard);
     else if (v.tracks.visible) tracks_screen(c, v);
+    else if (v.mixer.visible) mixer_screen(c, v);
     else if (v.setup.visible) setup_screen(c, v);
     else if (v.routing.visible) routing_cards(c, v.routing);
     else if (v.engine.valid) engine_cards(c, v.engine, v.mode == model::SeqViewMode::Drum);

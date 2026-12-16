@@ -440,4 +440,81 @@ void TrackViewModel::tracks_view(TrackView& view, const PolyphonicSession& s, in
     }
 }
 
+void TrackViewModel::mixer_view(TrackView& view, const PolyphonicSession& s, int slot) const {
+    auto& mv = view.mixer;
+    mv.visible = true;
+    const auto& settings = s.seq.project;
+    const auto& project = *s.tracks;
+    const int position = std::max(0, lab_track_position(&settings, slot));
+    mv.bank = position / 8;
+    mv.banks = std::max(1, (settings.track_count + 7) / 8);
+    mv.focus_strip = position % 8;
+    mv.pan_focus = mixer_prop_ == PropTarget::Pan;
+    mv.master_focus = second_pane_;
+
+    const auto meters = s.meters();
+    mv.master_left = meters.master_left;
+    mv.master_right = meters.master_right;
+    mv.master_peak = std::max(meters.master_left, meters.master_right);
+    mv.clip_count = meters.clip_count;
+    mv.recording_wav = app_.recording_master();
+    mv.wav_seconds = app_.recording_seconds();
+
+    const auto short_tag = [](const char* name) -> std::string {
+        std::string out;
+        for (const char* p = name; p && *p && out.size() < 3; ++p) {
+            const unsigned char ch = static_cast<unsigned char>(*p);
+            if (ch == ' ' || ch == '_' || ch == '-') continue;
+            out.push_back(static_cast<char>(ch >= 'a' && ch <= 'z' ? ch - 'a' + 'A' : ch));
+        }
+        while (out.size() < 3) out.push_back('-');
+        return out;
+    };
+
+    for (int i = 0; i < 8; ++i) {
+        auto& strip = mv.strips[i];
+        const int ord = mv.bank * 8 + i;
+        strip.track_number = ord + 1;
+        char num[4];
+        std::snprintf(num, sizeof num, "%02d", ord + 1);
+        if (ord < settings.track_count) {
+            const int t_slot = settings.order[ord];
+            const auto& t = settings.tracks[t_slot];
+            const auto& part = project.parts[t_slot];
+            strip.empty = false;
+            strip.label = std::string(num) + " " + short_tag(t.name);
+            strip.level = t.level;
+            strip.pan = t.pan;
+            strip.peak = meters.track_peak[t_slot];
+            strip.muted = t.mute != 0;
+            strip.soloed = t.solo != 0;
+            strip.selected = (t_slot == slot);
+            strip.type = part.engine.type;
+            strip.mode = part.engine.type == TrackType::Drums ? SeqViewMode::Drum :
+                part.voice == VoiceMode::Mono ? SeqViewMode::Mono : SeqViewMode::Poly;
+        } else {
+            strip.empty = true;
+            strip.label = std::string(num) + " ---";
+            strip.level = 0;
+            strip.pan = 0;
+            strip.peak = 0.0f;
+            strip.muted = false;
+            strip.soloed = false;
+            strip.selected = false;
+        }
+    }
+
+    const auto& focused = settings.tracks[slot];
+    if (mv.pan_focus) {
+        if (focused.pan == 0) view.property = "PAN:C";
+        else if (focused.pan < 0) view.property = "PAN:L" + std::to_string(-focused.pan);
+        else view.property = "PAN:R" + std::to_string(focused.pan);
+    } else {
+        view.property = "LVL:" + std::to_string(focused.level);
+    }
+    view.page_back = mv.bank > 0;
+    view.page_forward = mv.bank + 1 < mv.banks;
+    view.pager = "BNK " + std::to_string(mv.bank + 1) + "/" + std::to_string(mv.banks);
+}
+
 }

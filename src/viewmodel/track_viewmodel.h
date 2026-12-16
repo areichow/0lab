@@ -138,6 +138,8 @@ private:
     void setup_sync_draft();
     bool tracks_input(app::InputCommand);
     void tracks_view(TrackView&, const model::PolyphonicSession&, int slot) const;
+    bool mixer_input(app::InputCommand);
+    void mixer_view(TrackView&, const model::PolyphonicSession&, int slot) const;
     void tracks_add_chooser_input(int key);
     std::vector<int> filtered_track_slots(const model::PolyphonicSession&) const;
     bool adjust_track_transpose(model::PolyphonicSession&, int slot, int delta);
