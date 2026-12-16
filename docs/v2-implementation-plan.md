@@ -258,7 +258,7 @@ This table is the authoritative record of current implementation and acceptance 
 | 5.1               | Cold LV2 project loading, off-lock sample staging & loading feedback        | Complete — rev42 (`39a160b`)                 | ACCEPTED — rev42 (`39a160b`), 2026-12-15 | None — owner hardware acceptance passed all WP 5.1 tests; Phase 4 stopped-monitor sample-load carryover closed |
 | 5.2               | Shared top chrome battery status (15% warn), `SETUP [U]` & test-driver sync | Complete — rev43 (`601e0a7`)                 | ACCEPTED — rev43 (`601e0a7`), 2026-12-16 | None — owner hardware acceptance passed all WP 5.2 tests; Phase 4 stale Python test-driver carryover closed |
 | 5.3               | `TRACKS [T]` overview, nondestructive track transpose & start-pattern cues  | Complete — rev44 (`48418a5`)                 | Pending (test candidate deployed)       | Owner physical Zero acceptance on rev44 (`/home/rev/owner-tests/wp-5.3/launch.sh`)                |
-| 5.4               | `MIXER [I]` 8-channel console & live metering                               | Ready for execution                          | Pending                                 | Authorized by owner (`WP 5.0` and `WP 5.2` gates passed)                                          |
+| 5.4               | `MIXER [I]` 8-channel console & live metering                               | Complete — rev45 (`5341f2b`)                 | Pending (test candidate deployed)       | Owner physical Zero acceptance on rev45 (`/home/rev/owner-tests/wp-5.4/launch.sh`)                |
 | 5.5               | `SONG [S]` polyrhythmic arrangement matrix                                  | Planned                                      | Pending                                 | Depends on WP 5.0 and WP 5.3; `OD-5.5` approved                                                   |
 | 5.6               | `FILES [O]` full project, template & WAV audition workflow                  | Planned                                      | Pending                                 | Depends on WP 5.0, WP 5.1 and WP 5.2                                                              |
 | AR5-A             | Independent review — identity, runtime loading & canonical global views     | Pending                                      | —                                       | Depends on WP 5.0–5.6 (`OD-5.1`, `OD-5.5`, `OD-5.6`, `OD-5.7` closed)                             |
@@ -293,10 +293,13 @@ This table is the authoritative record of current implementation and acceptance 
 
 #### Current build and comparison evidence
 
-Rev44 (`48418a5`, commits `ec17b22`, `046553f`, `48418a5`), Debian `0lab` `0.3.0-rev44`, arm64, was built with `cp0-cross-package`, passed `validate_app_builder.cmake`, upgraded `0lab` (`0.3.0-rev43` -> `0.3.0-rev44`) on the physical Zero without disturbing owner data or sessions, and matched `/usr/bin/0lab` SHA-256 identically (`/etc/0lab.conf` preserved at `c5315eb1d288d4d004951c5716db4171bb1493ca98a1bfe60c9be6fb08f9617c`). Rev43 (`601e0a7`) remains the accepted WP 5.2 owner-tested baseline until WP 5.3 owner hardware acceptance completes.
+Rev45 (`5341f2b`, commits `c8df787`, `5341f2b`, plus packaging/fixture/doc commit), Debian `0lab` `0.3.0-rev45`, arm64, was built with `cp0-cross-package`, passed `validate_app_builder.cmake`, upgraded `0lab` (`0.3.0-rev44` -> `0.3.0-rev45`) on the physical Zero without disturbing owner data or sessions, and matched `/usr/bin/0lab` SHA-256 identically. Physical Zero audio probe on `0.3.0-rev45` (`44.1 kHz / 256-frame = 5.805 ms` quantum) recorded `render_mean_us=724.39`, `render_max_us=978.17`, `callback_max_us=7.08`, `missing_frames=0`, `pulse_underflows=0`. Rev43 (`601e0a7`) remains the accepted WP 5.2 owner-tested baseline until WP 5.3 and WP 5.4 owner hardware acceptance completes.
 
 | Verified artifact                                               | SHA-256                                                            |
 | --------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `dist/0lab_0.3.0_rev45_arm64.deb` (WP 5.4 test candidate)       | `0d8e51bc44d8b89e2f29ab50c0c968caffd882e742bea4cef669f4176d4d50c3` |
+| `build/cp0-cross/Release/0lab` and Zero `/usr/bin/0lab` (rev45) | `9eb4ec8aa41b2d48c181c85dc975a395d62f0f900aa3893a0042831730da39bb` |
+| `build/linux-x86-64/Debug/0lab` (rev45)                         | `59e6c65370c5b29e8394c033f487d2bd001165afaeae3eecc1acabd0887d7fdd` |
 | `dist/0lab_0.3.0_rev44_arm64.deb` (WP 5.3 test candidate)       | `123234b0aa7754db6c02ad4000d4adcf10cb9d3eac604be37d7b6718e1b09edf` |
 | `build/cp0-cross/Release/0lab` and Zero `/usr/bin/0lab` (rev44) | `e7a7074eaea6435abe213456e1f7145950891bdbc2a8321bb7d7be0ed9ac7519` |
 | `build/linux-x86-64/Debug/0lab` (rev44)                         | `453ab6c369e1876a85fcbf6d82674edcb4d009c28251e7981e445a511334b8b7` |
@@ -836,7 +839,9 @@ Each decision below gates the listed package(s). Imp must not assume unapproved 
 
 #### WP 5.4 — `MIXER [I]` 8-Channel Console & Live Metering
 
-- **Status:** **Ready for execution** (authorized by owner; `WP 5.0` and `WP 5.2` gates passed).
+- **Status:** **Implemented, verified on desktop & physical Zero probe, packaged & deployed as `0lab` `0.3.0-rev45` — awaiting owner physical Zero acceptance** (commits `c8df787`, `5341f2b`, plus rev45 packaging/fixture/doc commit).
+- **Staged WP 5.4 owner fixtures:** Generated via `python3 tests/generate-wp54-fixtures.py` at `.local/owner-tests/wp-5.4/` (workstation) and `/home/rev/owner-tests/wp-5.4/` (physical Zero, verified by `sha256sum -c SHA256SUMS`): `data/0lab/tracks/WP54MIX.0tr` (26-track 4-bank console fixture spanning `01-08`..`25-32` with AMY Juno/DX-7, 6W6 Drums, `synthv1` LV2, and External MIDI), `WP54MIX_COPY.0tr` (disposable copy for save/reopen checks), `WP54CLIP.0tr` (high-gain 4-track Drive Saturator fixture for clip counter `CL:N` and `Tab -> Enter` reset verification), `home/.0lab.conf`, `launch.sh` (`--light` option for light palette), `README.txt`, and `SHA256SUMS`.
+- **Automated & Zero probe verification (rev45):** Passed `check-track-canvas.sh`, `check-polyphonic-engine.sh`, `check-track-timeline.sh`, `check-track-fx.sh`, `check-input-router.sh`, `check-wp54-workflow.py` (both palettes), `check-wp53-workflow.py` (both palettes), `check-track-workflow.py`, `check-time-workflow.py`, `validate_app_builder.cmake` on `dist/0lab_0.3.0_rev45_arm64.deb`, and physical Zero audio probe (`render_mean_us=724.39`, `render_max_us=978.17`, `missing_frames=0`, `pulse_underflows=0`).
 - **Dependencies & gates:** `WP 5.0`, `WP 5.2` (PASSED).
 - **Scope & technical specification:**
   - Replace `MIXER [I]` placeholder with canonical `drawMixer` (`docs/zeroacid-screen-layouts.html`):
