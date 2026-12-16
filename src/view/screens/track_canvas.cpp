@@ -1031,7 +1031,7 @@ void hud(const Canvas& c, const TrackView& v, Layer top) {
     if (top == Layer::Time) {
         c.box(2, 74, 316, 79, p.panel, p.cyan);
         c.label(8, 78, 224, v.time_mode_blocked ? "STOP TO CHANGE MODE" :
-            "TIME & TRANSPORT DRAWER [W]", v.time_mode_blocked ? p.peach : p.cyan, GfxFont::kDinaBold);
+            "TIME & TRANSPORT", v.time_mode_blocked ? p.peach : p.cyan, GfxFont::kDinaBold);
         c.label(235, 78, 77, "ESC CLOSE", p.muted, GfxFont::kDinaCompact, Align::Right);
         constexpr std::string_view labels[]{"BPM","SNG SWG","TRK SWG","METRO","CNT-IN","LAUNCH Q"};
         for (int i = 0; i < 6; ++i) {
