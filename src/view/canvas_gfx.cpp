@@ -2,7 +2,7 @@
 #include "canvas_gfx.h"
 
 #include "fonts/Adafruit5x7.h"
-#include "dina_bitmap.h"
+#include "font_roles.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -11,11 +11,11 @@
 namespace view {
 namespace {
 
-const dina::Face* dina_face(GfxFont font) {
+const fonts::Face* role_face(GfxFont font) {
     switch (font) {
-        case GfxFont::kDinaCompact: return &dina::compact;
-        case GfxFont::kDinaRegular: return &dina::regular;
-        case GfxFont::kDinaBold: return &dina::bold;
+        case GfxFont::kDinaCompact: return &fonts::compact;
+        case GfxFont::kDinaRegular: return &fonts::regular;
+        case GfxFont::kDinaBold: return &fonts::bold;
         default: return nullptr;
     }
 }
@@ -137,7 +137,7 @@ void CanvasGfx::drawImage(int x, int y, const uint16_t* pixels, int w, int h) {
 }
 
 void CanvasGfx::drawText(int x, int y, const char* text) {
-    if (const auto* face = dina_face(font_)) {
+    if (const auto* face = role_face(font_)) {
         const int height = face->ascent + face->descent;
         const uint32_t ink = 0xff000000u | text_color_.color24();
         int cursor = x;
@@ -188,7 +188,7 @@ void CanvasGfx::drawText(int x, int y, const char* text) {
 }
 
 int CanvasGfx::textWidth(const char* text) const {
-    const auto* face = dina_face(font_);
+    const auto* face = role_face(font_);
     const int advance = face ? face->advance : adafruit_5x7::kFont5x7GlyphWidth;
     int widest = 0;
     int line = 0;
@@ -204,7 +204,7 @@ int CanvasGfx::textWidth(const char* text) const {
 }
 
 int CanvasGfx::fontHeight() const {
-    if (const auto* face = dina_face(font_)) return face->ascent + face->descent;
+    if (const auto* face = role_face(font_)) return face->ascent + face->descent;
     return adafruit_5x7::kFont5x7GlyphHeight;
 }
 
