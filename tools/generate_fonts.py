@@ -10,7 +10,8 @@ src/view/font_active.h while preserving the existing role cell geometry.
 A single font argument scans its directory for family variants (such as
 Greybeard-11px.ttf / Greybeard-13px.ttf / Greybeard-13px-Bold.ttf) and picks
 the best-fitting face and native pixel size for each role. Use --compact,
---regular or --bold to override a role explicitly.
+--regular or --bold to override a role explicitly, or --dina ROLE to keep a
+role on the original Dina bitmap face while other roles use TTF/OTF sources.
 """
 
 from __future__ import annotations
@@ -339,6 +340,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
             "Examples:\n"
             "  ./tools/generate-fonts.sh /path/to/font.ttf\n"
             "  ./tools/generate-fonts.sh --compact /path/to/small.ttf /path/to/regular.ttf\n"
+            "  ./tools/generate-fonts.sh --dina compact /path/to/font.ttf\n"
             "  ./tools/generate-fonts.sh --restore\n"
         ),
     )
@@ -346,6 +348,14 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--compact", type=Path, help="override compact-role font")
     parser.add_argument("--regular", type=Path, help="override regular-role font")
     parser.add_argument("--bold", type=Path, help="override bold-role font")
+    parser.add_argument(
+        "--dina",
+        action="append",
+        choices=ROLE_ORDER,
+        default=[],
+        metavar="ROLE",
+        help="keep ROLE on the original Dina bitmap face (repeatable)",
+    )
     parser.add_argument(
         "--restore",
         action="store_true",
@@ -361,15 +371,22 @@ def main(argv: list[str]) -> int:
         "regular": args.regular,
         "bold": args.bold,
     }
+    dina_roles = set(args.dina)
     if args.restore:
-        if args.font or any(overrides.values()):
-            sys.exit("--restore cannot be combined with font paths")
+        if args.font or any(overrides.values()) or dina_roles:
+            sys.exit("--restore cannot be combined with font paths or --dina")
         write_restore()
         print(f"restored Dina active font roles: {OUTPUT.relative_to(ROOT)}")
         return 0
 
+    for role in dina_roles:
+        if overrides[role] is not None:
+            sys.exit(f"--dina {role} cannot be combined with --{role}")
+    if not (set(ROLE_ORDER) - dina_roles):
+        sys.exit("all roles are Dina; use --restore")
+
     if not args.font and not any(overrides.values()):
-        sys.exit("provide a TTF/OTF font path or --restore (try --help)")
+        sys.exit("provide a TTF/OTF font path for at least one non-Dina role (try --help)")
 
     base = args.font or next(path for path in overrides.values() if path)
     if not base.is_file():
@@ -383,11 +400,15 @@ def main(argv: list[str]) -> int:
             sys.exit(f"unsupported {role} font type (expected .ttf or .otf): {path}")
 
     candidates = family_candidates(base)
-    role_results: dict[str, tuple[list[int], list[str], str]] = {}
+    role_results: dict[str, tuple[list[int], list[str], str] | None] = {}
     role_sources: dict[str, str] = {}
     warnings: list[str] = []
 
     for role in ROLE_ORDER:
+        if role in dina_roles:
+            role_results[role] = None
+            role_sources[role] = "Dina 2.93 bitmap (dina_bitmap.h)"
+            continue
         try:
             source, warning = choose_role_source(role, candidates, overrides[role])
             if warning:
@@ -407,20 +428,29 @@ def main(argv: list[str]) -> int:
         lines.append(f"//   {role}: {role_sources[role]}")
     lines.append("// Clip checks (baseline aligned to preserved role ascent):")
     for role in ROLE_ORDER:
-        lines.append(f"//   {role}: {role_results[role][2]}")
-    lines.extend(
-        [
-            "#pragma once",
-            "",
-            '#include "font_face.h"',
-            "",
-            "namespace view::fonts::active {",
-            "",
-        ]
-    )
+        result = role_results[role]
+        lines.append(f"//   {role}: {'n/a (Dina bitmap)' if result is None else result[2]}")
+    includes = ['#include "font_face.h"']
+    if dina_roles:
+        includes.insert(0, '#include "dina_bitmap.h"')
+    lines.extend(["#pragma once", "", *includes, "", "namespace view::fonts::active {", ""])
 
     for role in ROLE_ORDER:
-        rows, _, _ = role_results[role]
+        result = role_results[role]
+        if result is None:
+            prefix = f"inline constexpr Face {role}{{"
+            indent = " " * len(prefix)
+            lines.extend(
+                [
+                    f"{prefix}::view::dina::{role}.advance,",
+                    f"{indent}::view::dina::{role}.ascent,",
+                    f"{indent}::view::dina::{role}.descent,",
+                    f"{indent}::view::dina::{role}.rows}};",
+                    "",
+                ]
+            )
+            continue
+        rows, _, _ = result
         advance, ascent, descent = ROLES[role]
         height = ascent + descent
         lines.append(f"inline constexpr uint8_t {role}_rows[] = {{")
@@ -440,8 +470,12 @@ def main(argv: list[str]) -> int:
             print(f"  {warning}")
     print("Font role mapping:")
     for role in ROLE_ORDER:
-        rows, clipped, _ = role_results[role]
+        result = role_results[role]
         print(f"  {role}: {role_sources[role]}")
+        if result is None:
+            print("    clipped: n/a (Dina bitmap)")
+            continue
+        rows, clipped, _ = result
         print(f"    glyph cells: {len(rows)} rows ({ASCII_LAST - ASCII_FIRST + 1} glyphs)")
         if clipped:
             print(f"    clipped: {'; '.join(clipped)}")
