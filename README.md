@@ -1,59 +1,19 @@
 # 0lab
 
-0lab (formerly ZeroAcid) is a pocket music laboratory and keyboard groovebox for CardputerZero and Linux desktop. It opens directly into **SEQ `[Q]`** on an independent-track project (32 tracks for up to 16 internal AMY / Schwung / LV2 instruments and 16 external MIDI tracks), with a per-track 4-slot insert FX chain, pattern bank & chain arranging, parameter/CC automation, and stereo WAV recording.
+0lab is a pocket music laboratory and keyboard-operated groovebox for CardputerZero, with a Linux desktop simulator. It combines a multitrack sequencer, instruments, effects, MIDI routing, and stereo WAV recording in a 320×170 interface. The current test build is **0.3.0-rev48**. [Implementation and verification status](docs/v2-implementation-plan.md)
 
-- **Canonical Controls & Navigation:** [docs/zeroacid-navigation-map.html](docs/zeroacid-navigation-map.html) and [HOTKEYS.md](HOTKEYS.md)
-- **Canonical 320×170 Screen Specs:** [docs/zeroacid-screen-layouts.html](docs/zeroacid-screen-layouts.html)
-- **Workspace Architecture & Formats:** [docs/track-workspace.md](docs/track-workspace.md) and [docs/v2-implementation-plan.md](docs/v2-implementation-plan.md)
+## What you can do
 
-## Quick Control Overview (v2)
+- **Sequence and arrange.** Use polyphonic, monophonic, or drum editing in SEQ, build independent patterns and chains in PAT, and arrange them into polyrhythmic sections in SONG. TRACKS shows track order, nondestructive transpose, and start patterns. MIXER gives you level, pan, mutes, solos, and stereo metering.
+- **Build sounds.** Use AMY Juno and DX-7 instruments, Schwung and built-in drum kits, installed LV2 instruments, and external MIDI across up to 32 tracks. Each audio track has four insert slots for built-in effects or installed LV2 effects. AUTO edits parameter and MIDI CC automation. ROUTE/FX also handles macros, MIDI routing, and Grove 8Encoder bindings.
+- **Play and record.** Press `L` for the cyan PLAY keyboard or drum pads. Melodic PLAY captures held-note lengths in DUB and TAKE. The project remembers the keyboard key, scale, and octave. Shift opens the step-entry keyboard, Alt opens performance controls, and `W` opens the tempo, metronome, and count-in panel.
+- **Manage projects and audio.** FILES opens and saves `.0tr` projects, reads legacy `.ztrack` files, loads templates, and auditions WAV recordings. Record the stereo master with `Ctrl+R`. SETUP manages audio, MIDI, and the display palette.
 
-Every screen fits a fixed 320×170 layout (`18 px` Header with Ribbon Pips · `16 px` Context/Soft-Ribbon Bar · `120 px` Workspace · `16 px` `57 px`-aligned Softkeys `<3 [4..8] 9>`) driven by two thumb zones and non-overlapping modifier layers:
+## Getting started
 
-| Zone / Key | Role |
-| --- | --- |
-| `1 / 2` | Select previous / next track (`T-01..32`, preserves active ribbon screen) |
-| `<3 / 9>` | Horizontal paging: bars, 8-track banks, or parameter pages |
-| `4, 5, 6, 7, 8` | Five softkeys aligned directly above physical keys `4–8` (`6:PROP` cycles active `[PROP]` on `SEQ`) |
-| `F / Z / X / C` | Left-thumb D-pad (`▲ ◀ ▼ ▶`) moves cursor without editing data |
-| `K / B N M` | Right-thumb M8 value pad (`B/M` `±1` fine, `K/N` `±10`/oct/bar coarse) edits active `[PROP]` |
-| `P Q A E R L` | 1-key Track Ribbon jumps: **PAT `[P]` ↔ SEQ `[Q]` ↔ AUTO `[A]` ↔ ENG `[E]` ↔ FX/ROUTE `[R]` ↔ PLAY `[L]`** |
-| `T I S W O U` | 1-key Global / Overlay jumps: **TRACKS `[T]`**, **MIXER `[I]`**, **SONG `[S]`**, **TIME `[W]`**, **FILES `[O]`**, **SETUP `[U]`** |
-| `G` | Go-To leader (`G 12`, `G 3p1`, `G 12r`, `G p4 ↵`, `G G` previous screen) |
-| `V` + `F/Z/X/C` | Scope selection (`V` Beat → `VV` Bar → `VVV` Pattern) + plain arrows |
-| `Shift` (Purple) | Music only (`[🎹 KEYB]`): `A..K` / `Q..I` 16 notes or drum pads, `Z/C` step, `X` accent, `V/B` oct, `N` chord, `M` tie |
-| `Alt` (Mint) | Live console (`[🎛 PERF]`): `1–8` mutes, 8 vertical Macros (`Q/A..I/K`) or 16 Drum Mutes, BPM/Tap, Snap (`Alt+↵` / `Alt+⌫`) |
-| `0` · `Space` | `0`: MPC Rec (`●DUB` tap / `●TAKE` hold) · `Space`: instant Play / Stop |
-| `Esc` · `Ctrl+Esc` | `Esc`: back/cancel (**Hold ≥700 ms**: Quit to Home) · `Ctrl+Esc`: MIDI & Audio Panic |
-| `Fn+A/S/D/U/I` | Reserved hardware audio mute, volume, and screen brightness |
+On **CardputerZero**, install the ARM64 Debian package and launch **0lab** from APPLaunch. The project build and packaging commands are documented in [BUILDING.md](BUILDING.md).
 
-## AMY Lab
-
-[AMY Lab on the Zero](experiments/amy-zero-live/README.md) is a separate two-track polyphonic sequencer with a step editor, AMY instruments, USB MIDI recording, and named projects.
-
-## Instrument Display
-
-The 320×170 editor uses the official [Dina 2.93 BDF strikes](https://www.donationcoder.com/forum/topic/36049/) by Joergen Ibsen. The original assets and MIT notice are in `assets/fonts/dina`. Regenerate the compiled glyph rows with `python3 tests/generate-dina.py`. The desktop and device builds use the same glyph rows.
-
-| Face | Advance | Ascent + descent | Uses |
-| --- | ---: | ---: | --- |
-| 6 pt regular | 6 px | 8 + 2 px | Ribbon pips, headers, softkeys, timeline ruler, labels |
-| 8 pt regular | 7 px | 10 + 3 px | Track title, notes, control values, dialogs |
-| 8 pt bold | 7 px | 10 + 3 px | Active screen title, focused `[PROP]` / faders |
-
-Set `ZEROACID_DRAW_TIMING=1` to log mean and p95 canvas draw times while playing. The existing missing-frame log is printed when playback stops.
-
-## Audio, Per-Track FX, and Editor Access
-
-Track projects run at 44,100 Hz stereo in 256-frame render quanta (`5.805 ms`). Keyboard edits, drawing, and waveform/meter reads run on the UI thread under the engine lock while the audio producer renders stereo master blocks into a lock-free ring queue consumed by the device audio callback (SDL on desktop, miniaudio/PulseAudio on the Zero). Master WAV recording (`Ctrl+R`) captures the pre-conversion 44,100 Hz stereo S16 stream to `~/.local/share/0lab/recordings/0lab-<timestamp>.wav` (honoring `$XDG_DATA_HOME`).
-
-Each track supports an AMY synth voice pool (Juno / DX7 patches within the shared 32-voice / 208-oscillator project budget), a Schwung/built-in drum kit (6W6, 8W8, 9W9, 808, 909, 606, 808 Early, CR-78), a hosted LV2 instrument, or external MIDI, followed by a 4-slot insert FX chain supporting zero-allocation built-in DSP effects and hosted LV2 audio effect plugins (`calf-plugins`, `dragonfly-reverb-lv2`, `dpf-plugins-lv2`). Bypassed slots are skipped with zero CPU cost, and idle effect tails auto-gate at `-84 dBFS`.
-
-See [docs/track-workspace.md](docs/track-workspace.md) for pattern capacities, `.0tr` persistence (and legacy `.ztrack` read compatibility), undo history (32 states / 128 MiB budget), and embedded LV2 asset rules.
-
-## Build and Package
-
-On Linux, install CMake 3.31 or newer, Ninja, GCC, and the SDL2, FreeType, libpng, libjpeg, zlib, fmt, Lilv and LV2 development packages. Build and run the desktop simulator:
+On a **Linux desktop**, install the dependencies listed in the build guide, then run:
 
 ```sh
 cmake --preset linux-x86-64
@@ -61,41 +21,58 @@ cmake --build --preset linux-x86-64-dbg
 ./build/linux-x86-64/Debug/0lab
 ```
 
-Use `linux-x86-64-rel` for Release builds. See [BUILDING.md](BUILDING.md) for macOS/Windows presets, CardputerZero cross-compilation (`cmake --workflow --preset cp0-cross-package`), and `docs/rev12-build.md` for dependency version pins.
+0lab opens in **SEQ**. Press `O` then `6 TMP` to browse templates and load **Groove** with Enter. Press Space to play or stop, `1/2` to change tracks, and `3/9` to page. Use `F/Z/X/C` to move around the grid. Press `L` to play the selected instrument, then Esc to return to the same screen. Press `Ctrl+S` to save your project.
 
-## Tests, WAV Export, and Profiling
+The user manual will be available soon. For controls and screen layouts, open or download the canonical HTML guides and view them in a browser. [Navigation map](docs/zeroacid-navigation-map.html) · [Screen layouts](docs/zeroacid-screen-layouts.html) · [Hotkey reference](HOTKEYS.md)
+
+## Screenshots
+
+| Polyphonic SEQ | ENG synth |
+| --- | --- |
+| ![Polyphonic sequencer showing note pitches and gates](screenshot/current/dark/seq-poly.png) | ![AMY synth engine showing oscillator controls](screenshot/current/dark/eng-synth.png) |
+| **SONG matrix** | **MIXER** |
+| ![Song arrangement with two sections and track assignments](screenshot/current/dark/song.png) | ![Mixer with track and master strips](screenshot/current/dark/mixer.png) |
+| **PLAY keyboard** | **TIME & TRANSPORT** |
+| ![Cyan PLAY popover with a chromatic keyboard](screenshot/current/light/play-keys.png) | ![Time and Transport popover with tempo, swing, metronome and count-in controls](screenshot/current/light/time-transport.png) |
+
+Browse the full [dark](screenshot/current/dark) and [light](screenshot/current/light) galleries for the other screens, routing pages, and popovers. To refresh the gallery, build the Linux desktop simulator, then run:
+
+```sh
+python3 scripts/generate-screenshots.py
+```
+
+Pass a different simulator binary as a positional argument or use `--output PATH` to write to another directory. The script uses the bundled Groove template in an isolated temporary project directory.
+
+## Development
+
+- [Build and packaging](BUILDING.md), [track workspace and project formats](docs/track-workspace.md), and [performance verification](docs/performance-baseline.md)
+- [External audio, MIDI and Grove](docs/external-io.md), [LV2 inventory](docs/zero-lv2-inventory.md), and [drum models](docs/drum-models.md)
+- [AMY Lab](experiments/amy-zero-live/README.md), a separate two-track AMY sequencer for the Zero
+- The display uses the [Dina 2.93 BDF fonts](https://www.donationcoder.com/forum/topic/36049/) by Joergen Ibsen. Sources and license are in [assets/fonts/dina](assets/fonts/dina).
+
+After building the desktop simulator, run these checks from the repository root:
 
 ```sh
 bash tests/check-track-timeline.sh
 bash tests/check-polyphonic-engine.sh
-bash tests/check-external-core.sh
-./build/linux-x86-64/Debug/0lab --export-wav pattern.wav
+bash tests/check-input-router.sh
+bash tests/check-track-canvas.sh
 ```
-
-Additional regression scripts live under `tests/` (`check-ajr.sh`, `check-drum-recording-stress.sh`, `check-lv2-workflow.py`, `check-expressive-workflow.py`, `compare-rates.sh`, `check-scenes.sh`). See [docs/performance-baseline.md](docs/performance-baseline.md) for physical Zero profiling methodology.
-
-## External MIDI, Audio, LV2, and Grove
-
-Press **`U`** (`SETUP`) or **`R` → Pg 3** (`ROUTE / FX`) for device endpoints, MIDI channels, sync, and Grove Unit 8Encoder bindings. See:
-
-- [docs/external-io.md](docs/external-io.md) — MIDI implementation, USB gadget/host tests, Grove 8Encoder (`0x41` on `/dev/i2c-1`)
-- [docs/zero-lv2-inventory.md](docs/zero-lv2-inventory.md) — Installed LV2 instrument and FX bundles and host isolation rules
-- [docs/drum-models.md](docs/drum-models.md) — Drum kit mappings, CR-78 lanes, and DSP calibration notes
 
 ## Attribution and Licenses
 
-ZeroAcid uses CardputerZero Template and the miniacid editor, engine and default scene by Hector Urtubia. The vendored sources, revision and applicable license notices are included in the repository, with notices in the package. [miniacid source and notices](third_party/miniacid/README.md)
+0lab uses CardputerZero Template and the miniacid editor, engine and default scene by Hector Urtubia. The vendored sources, revision and applicable license notices are included in the repository, with notices in the package. [miniacid source and notices](third_party/miniacid/README.md)
 
 The combined executable includes GPL-3.0-only code and is distributed under GPL-3.0-only, with the additional attribution and modified-port terms in [the 6W6 notice](third_party/schwung-6w6/NOTICE), [the 8W8 notice](third_party/schwung-8w8/NOTICE), and [the 9W9 notice](third_party/schwung-9w9/NOTICE). Other components retain their own licenses.
 
 6W6 by A Thousand Details — https://github.com/athousanddetails/schwung-6W6
 
-ZeroAcid's 6W6 integration is a modified port and is not endorsed by A Thousand Details.
+0lab's 6W6 integration is a modified port and is not endorsed by A Thousand Details.
 
 8W8 by A Thousand Details — https://github.com/athousanddetails/schwung-8W8
 
-ZeroAcid's 8W8 integration is a modified port and is not endorsed by A Thousand Details.
+0lab's 8W8 integration is a modified port and is not endorsed by A Thousand Details.
 
 9W9 by A Thousand Details — https://github.com/athousanddetails/schwung-9W9
 
-ZeroAcid's 9W9 integration is a modified port and is not endorsed by A Thousand Details. Its sampled-metal voices use Aaron Reichow's original CC0 recordings, converted to 44.1 kHz for the upstream player; see the [9W9 sample provenance](third_party/schwung-9w9/samples/README.md). The samples intentionally change the sound of those voices from upstream 9W9.
+0lab's 9W9 integration is a modified port and is not endorsed by A Thousand Details. Its sampled-metal voices use Aaron Reichow's original CC0 recordings, converted to 44.1 kHz for the upstream player; see the [9W9 sample provenance](third_party/schwung-9w9/samples/README.md). The samples intentionally change the sound of those voices from upstream 9W9.

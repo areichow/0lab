@@ -78,6 +78,7 @@ The owner should be able to begin hardware acceptance immediately without manual
 
 ## Canonical documentation
 
+- Update `README.md` in the same change when major user-facing features, navigation, setup, or project status change. Refresh affected screenshots with `scripts/generate-screenshots.py` and keep README links aligned with the canonical HTML guides.
 - `docs/v2-implementation-plan.md` is the authoritative source for implementation scope, work-package sequencing, owner decisions, findings, acceptance criteria and progress.
 - The canonical navigation map and screen layouts define the intended UI and physical control behavior.
 - AGENTS.md defines standing contributor procedures.
