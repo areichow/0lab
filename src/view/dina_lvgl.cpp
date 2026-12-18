@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
 #include "dina_lvgl.h"
 
-#include "dina_bitmap.h"
+#include "font_roles.h"
 
 namespace view {
 namespace {
 
 bool describe(const lv_font_t*, lv_font_glyph_dsc_t* glyph, uint32_t code, uint32_t) {
     if (code < 32 || code > 126) return false;
-    const auto& face = dina::regular;
+    const auto& face = fonts::regular;
     glyph->adv_w = face.advance;
     glyph->box_w = code == ' ' ? 0 : face.advance;
     glyph->box_h = code == ' ' ? 0 : face.ascent + face.descent;
@@ -21,7 +21,7 @@ bool describe(const lv_font_t*, lv_font_glyph_dsc_t* glyph, uint32_t code, uint3
 }
 
 const void* bitmap(lv_font_glyph_dsc_t* glyph, lv_draw_buf_t* output) {
-    const auto& face = dina::regular;
+    const auto& face = fonts::regular;
     const auto* rows = face.rows + glyph->gid.index * (face.ascent + face.descent);
     if (glyph->req_raw_bitmap) return rows;
     if (!output || !glyph->box_w) return nullptr;
@@ -41,8 +41,8 @@ const lv_font_t* dina_notice_font() {
         lv_font_t value{};
         value.get_glyph_dsc = describe;
         value.get_glyph_bitmap = bitmap;
-        value.line_height = dina::regular.ascent + dina::regular.descent;
-        value.base_line = dina::regular.descent;
+        value.line_height = fonts::regular.ascent + fonts::regular.descent;
+        value.base_line = fonts::regular.descent;
         return value;
     }();
     return &font;
