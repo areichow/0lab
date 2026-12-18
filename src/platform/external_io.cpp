@@ -388,6 +388,7 @@ void ExternalIo::run() {
     auto encoder_wake = scan;
     bool seeded = false;
     bool polyphonic = false;
+    short input_events = 0;
     std::array<int32_t,8> counters{};
     std::array<std::array<uint8_t,3>,8> colors{};
     std::array<int,2> sounding{-1,-1};
@@ -415,6 +416,7 @@ void ExternalIo::run() {
     };
     const auto disconnect = [&] {
         input.close();
+        input_events = 0;
         state.input_name.clear();
         parser = {};
         pattern_.with_active([&](MiniAcid& engine) {
@@ -493,10 +495,9 @@ void ExternalIo::run() {
             }
             scan = now + 1s;
         }
-        if (input.value >= 0) {
+        if (input_events) {
             uint8_t bytes[128];
             const auto received = ::read(input.value, bytes, sizeof(bytes));
-            if (received == 0 || (received < 0 && errno != EAGAIN && errno != EINTR)) disconnect();
             if (received > 0) pattern_.with_active([&](MiniAcid& engine) {
                 if (polyphonic) return;
                 for (ssize_t i = 0; i < received; ++i)
@@ -504,6 +505,8 @@ void ExternalIo::run() {
             }, [&](model::PolyphonicSession& session) {
                 if (polyphonic) session.midi(bytes, received, state.input_name.c_str());
             });
+            else if (received == 0 || (errno != EAGAIN && errno != EINTR) ||
+                     (input_events & (POLLERR | POLLHUP | POLLNVAL))) disconnect();
         }
         if (!pattern_.midi.playing.load() || pattern_.midi.overflow.exchange(false)) release();
         model::MidiStep step;
@@ -569,7 +572,10 @@ void ExternalIo::run() {
             std::lock_guard lock(mutex_);
             status_ = state;
         }
-        std::this_thread::sleep_for(state.groove_outputs.empty() ? 5ms : 2ms);
+        // Read ready MIDI on the next pass, after applying any settings or
+        // mode changes. Keep the existing timer for output, scanning and I2C.
+        pollfd ready{input.value, POLLIN, 0};
+        input_events = poll(&ready, 1, state.groove_outputs.empty() ? 5 : 2) > 0 ? ready.revents : 0;
     }
     release();
     groove.shutdown();
