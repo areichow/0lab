@@ -6,7 +6,7 @@
 
 namespace model {
 
-Pattern::Pattern(SceneStorage* storage) : storage_(storage) {}
+Pattern::Pattern(SceneStorage* storage, bool device_wake) : audio_wake(device_wake), storage_(storage) {}
 
 void Pattern::prepare_legacy() {
     if (engine_) return;

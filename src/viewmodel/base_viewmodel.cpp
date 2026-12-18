@@ -80,6 +80,7 @@ bool BaseViewModel::install_track_project(const LabProject& settings, model::Tra
                                           const std::atomic<bool>* cancel,
                                           std::function<void()> before_commit) {
     wav_audition().stop();
+    prepare_audio_transition();
     auto prepared = model::PolyphonicSession::prepare_tracks(settings, std::move(tracks), std::move(progress), cancel);
     if (!prepared) return false;
     if (before_commit) before_commit();

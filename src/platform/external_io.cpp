@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "external_io.h"
+#include "audio_thread_priority.h"
 #include "midi_input.h"
 #include "pattern.h"
 #include <chrono>
@@ -432,11 +433,13 @@ bool poll_encoder(int fd, model::Pattern& pattern, bool& seeded,
 }
 
 void ExternalIo::run() {
+    Fd input, output, encoder;
+    DeviceDiscovery discovery;
+    AudioThreadPriority priority;
+    if (pattern_.polyphonic()) priority.raise("External I/O", 4);
 #ifdef ZEROACID_PERF_TRACE
     performance_trace::scheduling("external_io");
 #endif
-    Fd input, output, encoder;
-    DeviceDiscovery discovery;
     unsigned devices = 0;
     GrooveOutputs groove(pattern_);
     std::vector<Port> ports;

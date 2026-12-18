@@ -3,6 +3,7 @@
 
 #include "pattern.h"
 #include "audio_queue_depth.h"
+#include "audio_thread_priority.h"
 #include "master_recording.h"
 #include "performance_trace.h"
 
@@ -411,10 +412,7 @@ std::vector<std::string> PatternPlayback::available_sinks() {
 
 void PatternPlayback::run() {
     constexpr uint32_t block_frames = AUDIO_BUFFER_SAMPLES;
-#if defined(ZEROACID_PERF_TRACE) && defined(__linux__)
-    performance_trace::scheduling("audio_producer");
-#endif
-
+    AudioThreadPriority priority;
     std::unique_lock lock(mutex_);
     while (!quitting_) {
         changed_.wait(lock, [this] { return quitting_ || requested_; });
@@ -504,7 +502,10 @@ void PatternPlayback::run() {
                 if (!pattern_.try_render(block.data(), block_frames, &capture_end, queue.channels, recording, &transport_playing)) {
                     if (trace) ++window_busy;
                     retry = true;
-                    if (adaptive) depth.late(Clock::now());
+                    // One missed lock with two blocks still queued has time
+                    // to retry. Grow when the device is approaching starvation.
+                    if (adaptive && queue.queued_for_producer() < 2 * block_frames)
+                        depth.late(Clock::now());
                     break;
                 }
 #if defined(ZEROACID_PERF_TRACE) && defined(__linux__)
@@ -548,14 +549,20 @@ void PatternPlayback::run() {
             routed_ = routed;
             route_applied_version_ = version;
             if (opened) {
+                if (measure) priority.raise("Audio producer", 6);
+#if defined(ZEROACID_PERF_TRACE) && defined(__linux__)
+                performance_trace::scheduling("audio_producer");
+#endif
                 state_ = PlaybackState::Playing;
                 changed_.notify_all();
                 while (!quitting_ && requested_ && route_version_ == version) {
                     lock.unlock();
                     if (!output->started() && routed) {
+                        priority.restore();
                         output = std::make_unique<Output>();
                         routed = false;
                         opened = output->start(queue, "");
+                        if (opened && measure) priority.raise("Audio producer", 6);
                     }
                     if (opened && output->started()) fill();
                     else if (!routed) opened = false;
@@ -570,6 +577,7 @@ void PatternPlayback::run() {
                     } else if (!event_driven) changed_.wait_for(lock, std::chrono::milliseconds(3),
                                       [this,version] { return quitting_ || !requested_ || route_version_ != version; });
                 }
+                priority.restore();
                 state_ = PlaybackState::Stopping;
             }
             if (!opened) requested_ = false;

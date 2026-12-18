@@ -23,11 +23,21 @@ echo 'Trace quantiles, truncation and full-stream extrema passed'
 
 cat > "$scratch/depth.cpp" <<'CPP'
 #include "src/platform/audio_queue_depth.h"
+#include "src/platform/audio_wake.h"
 #include "src/model/midi_timeline.h"
 #include <cassert>
 #include <chrono>
 
 int main() {
+#ifdef __linux__
+    platform::AudioWake wake(true);
+    assert(wake.available() && !wake.wait(0));
+    wake.signal();
+    wake.signal();
+    assert(wake.wait(0) && !wake.wait(0));
+    platform::AudioWake disabled(false);
+    assert(!disabled.available());
+#endif
     using platform::AudioQueueDepth;
     using namespace std::chrono_literals;
     const auto start = AudioQueueDepth::Clock::time_point{};
@@ -64,4 +74,4 @@ int main() {
 CPP
 "${CXX:-c++}" -std=c++17 -O2 -pthread -I"$root" "$scratch/depth.cpp" -o "$scratch/depth"
 "$scratch/depth"
-echo 'Adaptive queue growth, decay and timeline alignment passed'
+echo 'Audio wake, queue growth, decay and timeline alignment passed'

@@ -15,7 +15,7 @@ namespace model {
 
 class Pattern {
 public:
-    explicit Pattern(SceneStorage* storage = nullptr);
+    explicit Pattern(SceneStorage* storage = nullptr, bool device_wake = false);
     void start();
     void stop();
     void render(int16_t* samples, size_t frames);

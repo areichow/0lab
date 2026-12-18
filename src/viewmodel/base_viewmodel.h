@@ -72,6 +72,7 @@ public:
     bool recording_active() const { return recording_.active(); }
     bool recording_master() const { return recording_.ready(); }
     uint32_t recording_seconds() const { return recording_.recorded_frames() / 44100u; }
+    void prepare_audio_transition() { pattern_.prepare_audio_transition(); }
     bool start_recording() {
         if (!recording_.start(polyphonic() ? 2 : 1)) return false;
         pattern_.prepare_audio_transition();
@@ -92,7 +93,7 @@ private:
     reactive::BoolSubject quit_requested_subject_{false};
     platform::PlaybackState last_status_ = platform::PlaybackState::Stopped;
     model::SceneSession scenes_;
-    model::Pattern pattern_{&scenes_};
+    model::Pattern pattern_{&scenes_, !USE_DESKTOP};
     platform::MasterRecording recording_;
     bool song_capture_pending_ = false;
     model::ExternalSettings external_settings_;

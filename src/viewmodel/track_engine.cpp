@@ -291,6 +291,7 @@ void TrackViewModel::adjust_engine_control(PolyphonicSession& s, int slot, int i
 
 void TrackViewModel::replace_native(TrackId owner, EngineId previous, int old_patch,
                                     const std::string& previous_uri, EngineId engine, int patch) {
+    app_.prepare_audio_transition();
     app_.with_polyphonic([&](auto& s) {
         const int slot = lab_track_find(&s.seq.project, owner);
         if (owner != selected_ || slot < 0 || !s.tracks ||

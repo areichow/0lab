@@ -431,6 +431,7 @@ void TrackViewModel::browser_action(std::string_view key, bool discard) {
     if (key != "enter") return;
     const auto& choice = list[plugin_index_];
     if (!choice.unavailable.empty()) { status_ = choice.unavailable; return; }
+    app_.prepare_audio_transition();
     app_.with_polyphonic([&](auto& s) {
         std::string error;
         int slot = lab_track_find(&s.seq.project, selected_);
