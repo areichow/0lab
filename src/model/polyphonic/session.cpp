@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "session.h"
+#include "../../platform/performance_trace.h"
 #include "../../instrument/amy_driver.h"
 #include <algorithm>
 #include <atomic>
@@ -1925,7 +1926,7 @@ void PolyphonicSession::queue(Event event) {
     events_[write_++ % events_.size()] = event;
 }
 
-void PolyphonicSession::midi(const uint8_t* bytes, size_t count, const char* source) {
+void PolyphonicSession::midi(const uint8_t* bytes, size_t count, const char* source, [[maybe_unused]] uint64_t read_us) {
     if (!seq.project.midi) return;
     if (std::strncmp(source, midi_input_port_.data(), midi_input_port_.size())) {
         if (tracks) track_disconnect(); else lab_midi_disconnect(&seq, &parser_);
@@ -1933,7 +1934,13 @@ void PolyphonicSession::midi(const uint8_t* bytes, size_t count, const char* sou
         for (int t = 0; t < LAB_TRACKS; ++t)
             if (seq.project.tracks[t].engine == ENGINE_MIDI) refresh_midi_monitor(t);
     }
-    for (size_t i = 0; i < count; ++i) queue({Event::Byte, 0, 0, bytes[i]});
+    for (size_t i = 0; i < count; ++i) {
+        Event event{Event::Byte, 0, 0, bytes[i]};
+#ifdef ZEROACID_PERF_TRACE
+        event.read_us = read_us;
+#endif
+        queue(event);
+    }
 }
 
 void PolyphonicSession::disconnect_midi() { queue({Event::MidiLost, 0, 0, 0}); }
@@ -2007,7 +2014,8 @@ void PolyphonicSession::track_disconnect() {
     midi_explicit_status_ = midi_pre_count_ = false;
 }
 
-void PolyphonicSession::track_midi_byte(uint8_t byte, uint32_t excluded_tracks, bool pre_count) {
+void PolyphonicSession::track_midi_byte(uint8_t byte, uint32_t excluded_tracks, bool pre_count,
+                                      [[maybe_unused]] uint64_t read_us) {
     if (!seq.project.midi || byte >= 0xf8) return;
     // An explicit status starts a message. Running status survives completion,
     // but the exclusions belong only to the message that carried them.
@@ -2026,6 +2034,9 @@ void PolyphonicSession::track_midi_byte(uint8_t byte, uint32_t excluded_tracks, 
     midi_explicit_status_ = false;
     const int channel = (message.status & 15) + 1;
     const int kind = message.status & 0xf0;
+#ifdef ZEROACID_PERF_TRACE
+    if (kind == 0x90 && message.second) performance_trace::note_on(read_us);
+#endif
     if ((!pre_count || track_transport.counting_in()) && kind == 0xb0 && message.first < 120 && message.first != 64)
         apply_midi_cc(channel, message.first, message.second, excluded_tracks);
     for (int t = 0; t < LAB_TRACKS; ++t) {
@@ -2094,7 +2105,13 @@ void PolyphonicSession::consume() {
         auto event = events_[read_++ % events_.size()];
         if (tracks) {
             switch (event.kind) {
-                case Event::Byte: track_midi_byte(event.value, event.excluded_tracks, event.pre_count); break;
+                case Event::Byte:
+                    track_midi_byte(event.value, event.excluded_tracks, event.pre_count
+#ifdef ZEROACID_PERF_TRACE
+                                    , event.read_us
+#endif
+                    );
+                    break;
                 case Event::MidiLost: track_disconnect(); break;
                 case Event::KeyboardLost:
                     finish_play_dubs();

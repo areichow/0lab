@@ -73,6 +73,18 @@ public:
             capture_frame_.store(write + count, std::memory_order_relaxed);
             capture_generation_.store(recording_.generation(), std::memory_order_release);
         }
+#ifdef ZEROACID_PERF_TRACE
+        const auto& notes = performance_trace::midi_notes;
+        auto& stamp = midi_notes_[index / AUDIO_BUFFER_SAMPLES];
+        stamp.count = notes.count;
+        if (notes.count) {
+            const auto pushed = performance_trace::now_us();
+            for (size_t i = 0; i < notes.count; ++i) {
+                stamp.read_us[i] = notes.read_us[i];
+                performance_trace::value(performance_trace::MidiToPush, pushed - notes.read_us[i]);
+            }
+        }
+#endif
         write_.store(write + count, std::memory_order_release);
     }
 
@@ -94,6 +106,13 @@ public:
             trace.last_missing_callback = trace.callbacks;
         }
         performance_trace::value(performance_trace::MissingFrames, missing);
+        constexpr uint32_t block = AUDIO_BUFFER_SAMPLES;
+        const auto popped = performance_trace::now_us();
+        for (uint32_t offset = (block - read % block) % block; offset < count; offset += block) {
+            const auto& stamp = midi_notes_[((read + offset) % kCapacity) / block];
+            for (size_t i = 0; i < stamp.count; ++i)
+                performance_trace::value(performance_trace::MidiToCallback, popped - stamp.read_us[i]);
+        }
 #endif
         const auto index = read % kCapacity;
         const auto first = std::min(count, kCapacity - index);
@@ -129,7 +148,7 @@ public:
 
     uint32_t missing_frames() const { return missing_frames_.load(std::memory_order_relaxed); }
     bool pulse_monitored = false;
-    unsigned pulse_underflows = 0;
+    std::atomic<unsigned> pulse_underflows{0};
     unsigned callbacks() const { return callbacks_; }
     double callback_peak_us() const { return std::chrono::duration<double, std::micro>(callback_peak_).count(); }
 
@@ -145,6 +164,9 @@ private:
     std::atomic<uint32_t> capture_frame_{0}, capture_generation_{0};
     std::atomic<uint32_t> write_{0};
     std::atomic<uint32_t> missing_frames_{0};
+#ifdef ZEROACID_PERF_TRACE
+    std::array<performance_trace::MidiNotes, kCapacity / AUDIO_BUFFER_SAMPLES> midi_notes_{};
+#endif
     const bool measure_;
     unsigned callbacks_ = 0;
     Clock::duration callback_peak_{};
@@ -380,6 +402,9 @@ std::vector<std::string> PatternPlayback::available_sinks() {
 
 void PatternPlayback::run() {
     constexpr uint32_t block_frames = AUDIO_BUFFER_SAMPLES;
+#if defined(ZEROACID_PERF_TRACE) && defined(__linux__)
+    performance_trace::scheduling("audio_producer");
+#endif
 
     std::unique_lock lock(mutex_);
     while (!quitting_) {
@@ -398,21 +423,24 @@ void PatternPlayback::run() {
         auto window = trace ? Clock::now() : Clock::time_point{};
         Clock::duration window_peak{};
         unsigned window_renders = 0, window_busy = 0;
-        uint32_t reported_misses = 0;
+        uint32_t reported_misses = 0, reported_underflows = 0;
         const auto report_window = [&](bool last = false) {
             if (!trace) return;
             const auto now = Clock::now();
             if (!last && now - window < std::chrono::milliseconds(50)) return;
             const auto us = [](auto value) { return std::chrono::duration_cast<std::chrono::microseconds>(value).count(); };
             const auto misses = queue.missing_frames();
-            std::fprintf(stderr, "Audio window start_us=%lld end_us=%lld renders=%u busy=%u peak_us=%lld missed=%u\n",
+            const auto underflows = queue.pulse_underflows.load(std::memory_order_relaxed);
+            std::fprintf(stderr, "Audio window start_us=%lld end_us=%lld renders=%u busy=%u peak_us=%lld missed=%u pulse_underflows=%u target=%u\n",
                          static_cast<long long>(us(window.time_since_epoch())),
                          static_cast<long long>(us(now.time_since_epoch())),
-                         window_renders, window_busy, static_cast<long long>(us(window_peak)), misses - reported_misses);
+                         window_renders, window_busy, static_cast<long long>(us(window_peak)), misses - reported_misses,
+                         underflows - reported_underflows, kQueueTargetFrames);
             window = now;
             window_renders = window_busy = 0;
             window_peak = {};
             reported_misses = misses;
+            reported_underflows = underflows;
         };
         std::array<int16_t, 2 * block_frames> block{};
         std::array<int16_t, 2 * block_frames> master{};
@@ -426,10 +454,19 @@ void PatternPlayback::run() {
                 bool capture_end = false;
                 auto* recording = measure ? master.data() : nullptr;
                 bool transport_playing = false;
+#ifdef ZEROACID_PERF_TRACE
+                performance_trace::midi_notes.count = 0;
+#if defined(__linux__)
+                const auto cpu_start = performance_trace::thread_cpu_us();
+#endif
+#endif
                 if (!pattern_.try_render(block.data(), block_frames, &capture_end, queue.channels, recording, &transport_playing)) {
                     if (trace) ++window_busy;
                     break;
                 }
+#if defined(ZEROACID_PERF_TRACE) && defined(__linux__)
+                performance_trace::value(performance_trace::RenderCpu, performance_trace::thread_cpu_us() - cpu_start);
+#endif
                 if (transport_playing && audition_.active()) audition_.stop();
                 queue.push(block.data(), recording, block_frames, capture_end);
                 if (measure) {

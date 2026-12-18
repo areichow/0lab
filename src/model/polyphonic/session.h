@@ -219,7 +219,7 @@ public:
     void set_dub(bool enabled) { dub_ = enabled; last_engine_write_.reset(); }
     void set_dub_length(unsigned ticks) { dub_length_ = ticks; }
     bool recording_control(int slot, int index) const;
-    void midi(const uint8_t*, size_t, const char* source = "");
+    void midi(const uint8_t*, size_t, const char* source = "", uint64_t read_us = 0);
     void align_midi_output(uint32_t rendered);
     bool pop_midi_output(uint32_t presented, GrooveMidiPacket&);
     void reset_midi_output(const char* port);
@@ -355,7 +355,7 @@ private:
     LabControlBank& editable_bank(int track);
     void clear_live();
     static void track_output(void*, LabSound, int, int, int);
-    void track_midi_byte(uint8_t, uint32_t excluded_tracks, bool pre_count);
+    void track_midi_byte(uint8_t, uint32_t excluded_tracks, bool pre_count, uint64_t read_us = 0);
     void track_disconnect();
     void release_engine_auditions(int slot);
     static void output(void*, LabSound, int, int, int);
@@ -367,6 +367,9 @@ private:
         int key_slot = -1;
         bool pre_count = false;
         bool play_key = false;
+#ifdef ZEROACID_PERF_TRACE
+        uint64_t read_us = 0;
+#endif
     };
     void queue(Event);
     void consume();

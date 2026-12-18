@@ -375,6 +375,9 @@ bool poll_encoder(int fd, model::Pattern& pattern, bool& seeded,
 }
 
 void ExternalIo::run() {
+#ifdef ZEROACID_PERF_TRACE
+    performance_trace::scheduling("external_io");
+#endif
     Fd input, output, encoder;
     GrooveOutputs groove(pattern_);
     std::vector<Port> ports;
@@ -498,12 +501,17 @@ void ExternalIo::run() {
         if (input_events) {
             uint8_t bytes[128];
             const auto received = ::read(input.value, bytes, sizeof(bytes));
+#ifdef ZEROACID_PERF_TRACE
+            const auto read_us = received > 0 ? performance_trace::now_us() : 0;
+#else
+            constexpr uint64_t read_us = 0;
+#endif
             if (received > 0) pattern_.with_active([&](MiniAcid& engine) {
                 if (polyphonic) return;
                 for (ssize_t i = 0; i < received; ++i)
                     parser.byte(bytes[i], [&](auto message) { router.receive(engine, settings, message); });
             }, [&](model::PolyphonicSession& session) {
-                if (polyphonic) session.midi(bytes, received, state.input_name.c_str());
+                if (polyphonic) session.midi(bytes, received, state.input_name.c_str(), read_us);
             });
             else if (received == 0 || (errno != EAGAIN && errno != EINTR) ||
                      (input_events & (POLLERR | POLLHUP | POLLNVAL))) disconnect();
