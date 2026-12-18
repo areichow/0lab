@@ -262,7 +262,7 @@ This table is the authoritative record of current implementation and acceptance 
 | 5.5               | `SONG [S]` polyrhythmic arrangement matrix                                  | Complete — rev46 (`97e341d`)                 | Pending (to be tested shortly)          | Owner physical Zero acceptance to be performed shortly on rev46 (`/home/rev/owner-tests/wp-5.5/launch.sh`) |
 | 5.6               | `FILES [O]` full project, template & WAV audition workflow                  | Complete — rev47 (`6b013c4`), desktop and Zero verified | Pending                              | Owner physical Zero acceptance on rev47 (`/home/rev/owner-tests/wp-5.6/launch.sh`) |
 | PLAY correction   | Project keyboard settings, cyan popover and held-note recording             | Complete — rev48 (`5093453`), desktop verified | Pending                                 | Owner deploys rev48 manually and verifies on the physical Zero |
-| 5.6a              | Live audio and MIDI latency optimization                                   | Planned (owner-authorized)                   | Pending                                 | Matched Zero verification, candidate deployment, practical owner test, and targeted independent review |
+| 5.6a              | Live audio and MIDI latency optimization                                    | Rev49 deployed (`29e40ea`), desktop verified | Pending | Busy-playback continuity gate open, owner MIDI acceptance and targeted independent review pending |
 | AR5-A             | Independent review — identity, runtime loading & canonical global views     | Pending                                      | —                                       | Depends on WP 5.0–5.6 (`OD-5.1`, `OD-5.5`, `OD-5.6`, `OD-5.7` closed) and WP 5.6a implementation and verification                             |
 | 5.7               | `POLY SEQ` zoom, destructive pattern transpose & `PLAY` scale picker        | Planned                                      | Pending                                 | Depends on AR5-A, WP 5.3, and WP 5.6a owner acceptance and targeted review PASS |
 | 5.8               | Optional live input quantization                                            | Planned                                      | Pending                                 | Depends on AR5-A and WP 5.3                                                                       |
@@ -291,7 +291,7 @@ This table is the authoritative record of current implementation and acceptance 
 
 **Status:** Planner/Analyst source review complete. The owner authorized the scoped follow-up in [WP 5.6a](#wp-56a--live-audio-and-midi-latency-optimization). The owner reports significant delay between external MIDI key presses and headphone output when playing Bark EP LV2. No runtime end-to-end latency or physical loopback measurement has been made; the values below are source-derived or from the existing traced baseline, not a measured trigger-to-analog budget.
 
-**Source-verified path and contributors:**
+**Source-verified rev48 path and contributors:**
 
 - **Audio producer prefill / device periods (`src/platform/pattern_playback.cpp`):** 0lab renders 256-frame blocks and prefills a 4 × 512 = **2,048-frame** target (46.44 ms at 44.1 kHz), with the fill loop stopping once queued depth exceeds 1,536 frames (34.83 ms) and the producer waking at a 3 ms cadence. The callback drains 512-frame periods. Desktop SDL requests 512-frame periods with `allowed_changes=0`; Zero miniaudio requests 512 frames × 3 periods (1,536 frames). The stock Zero trace in `docs/performance-baseline.md` observed 1,536–2,048 pre-callback queued frames (p50/p95/p99 2,048) with zero missing frames. Newly rendered audio can therefore wait behind roughly 1,024–1,536 frames plus fill-phase wait before reaching the device; SDL/Pulse/ALSA buffering is additional and unmeasured.
 - **External MIDI polling (`src/platform/external_io.cpp`):** The worker performs a nonblocking read once per loop and sleeps 5 ms (2 ms when Grove outputs are active). This adds 0–5 ms before queued MIDI bytes reach `PolyphonicSession`; USB/ALSA transport latency is unmeasured.
@@ -306,6 +306,8 @@ This table is the authoritative record of current implementation and acceptance 
 - **Design priority.** Favor rapid musical editing, predictable focus and reliable undo. Favor immediate, undoable unscoped step deletion. WP 4.9 records the accepted rev36 gesture and WP 4.10 specifies its replacement. Retain explicit loss disclosure and confirmation for larger or structural destructive operations unless separately approved.
 
 #### Current build and comparison evidence
+
+Rev49 (`29e40ea`), Debian `0lab` `0.3.0-rev49`, arm64, is the current installed Zero test candidate. The artifact, hashes and open busy-playback gate are recorded in [WP 5.6a](#wp-56a--live-audio-and-midi-latency-optimization).
 
 Rev48 (`5093453`), Debian `0lab` `0.3.0-rev48`, arm64, was built with `cp0-cross-package`. The package passed manifest, control metadata, contents, AArch64 ELF and executable identity checks. Installation and physical verification are pending manual owner deployment. The owner reported that the Zero was unavailable and directed Imp to skip the connection.
 
@@ -944,6 +946,67 @@ Each decision below gates the listed package(s). Imp must not assume unapproved 
 - **Authorized scope.** Reduce producer queue depth and audio device period sizes. Evaluate producer wakeup scheduling if needed. Replace unnecessary sleep-based MIDI input polling with event-driven handling while preserving MIDI ordering, note and release handling, and shared I/O behavior. Keep the 256-frame render block initially and preserve real-time callback constraints, including bounded work and no blocking I/O or avoidable allocations.
 - **Verification.** Reuse the [performance baseline](performance-baseline.md), existing audio counters and traces, and existing workloads. Establish a pre-change baseline on the Zero and repeat the matched test with the candidate, using the same route, project, input, and measurement windows. Cover steady-state live MIDI and representative busy playback. Record build identities, observed queue depths and device periods, missed engine frames, and backend underruns where available. Account for startup and intentional stream transitions separately. Select the lowest reliable configuration primarily from the Zero results. Require substantially reduced buffering, zero missed engine frames in the steady-state windows, and no regressions in audio continuity or musical timing. Use the workstation for build verification and targeted audio and external MIDI regression tests. Run the performance comparison on the Zero.
 - **Delivery and owner acceptance.** Follow Phase 5 packaging and deployment procedures and record candidate identity and verification in this plan. Stage and verify a representative `.0tr` project with a native and an LV2 instrument and any required assets under `.local/owner-tests/wp-5.6a/` and `/home/rev/owner-tests/wp-5.6a/`. The owner plays both instruments from external MIDI on the candidate, checking for a clearly quicker response and clean note releases, then plays the representative project to check timing and continuity.
+- **Build delivery.** Source `29e40ea` includes the MIDI change in `877b951`. The ARM64 `0lab 0.3.0-rev49` package passed `cp0-cross-package`, `validate_app_builder.cmake`, control and contents inspection, AArch64 ELF inspection and executable comparison. The transferred package hash matched, and the Zero was upgraded from rev47 with `dpkg -i --force-confold`. The installed version, executable hash and unchanged hashes of `/etc/0lab.conf` and `/home/rev/.0lab.conf` were verified. The installed executable opened `LATENCY` and the physical `MC101:0` input port.
+
+  | Verified artifact | SHA-256 |
+  | --- | --- |
+  | `dist/0lab_0.3.0_rev49_arm64.deb` | `e644a3e2a9743349e897c74e3031fe4d9efd4d72b73a08f757e264d43c12e9d7` |
+  | `build/cp0-cross/Release/0lab` and packaged `/usr/bin/0lab` | `5ef6193389262262b6aeca1e3a530f958044dcb8296e7d0e57960770cea05118` |
+
+- **Configuration on the Zero.** Both builds rendered 256-frame blocks at 44.1 kHz and used the 3 ms producer wait, three requested device periods and built-in stereo through PipeWire's PulseAudio server (`alsa_output.platform-sound.stereo-fallback`). The hardware was at 48 kHz with a 1,024-frame ALSA period. MIDI reads now wake on descriptor readiness. The 5 ms regular and 2 ms Groove output timeouts continue to service the shared worker.
+
+  | Setting or observation | rev48 | rev49 candidate |
+  | --- | ---: | ---: |
+  | Producer target and observed pre-callback p50/p95/p99, engine frames | 2,048 (46.44 ms) | 1,792 (40.63 ms) |
+  | Requested device period and miniaudio app callback, engine frames | 512 | 256 |
+  | Negotiated PulseAudio period, stream frames | 384 | 256 |
+  | PulseAudio `tlength` / `prebuf` / `minreq`, bytes (stereo S32) | 3,072 / 2,056 / 1,024 | 1,968 / 1,032 / 944 |
+
+  The observed queue median fell by 5.80 ms. The negotiated PulseAudio `tlength` fell by 3.13 ms. The layers were measured separately. Trigger-to-headphone latency remains part of owner acceptance.
+- **Matched method.** Reused the WP 4.8 PTY MIDI and virtual keyboard driver, `ZEROACID_PERF_TRACE`, the 50 ms audio windows and master WAV capture. `LATLIVE` uses single notes and a chord on AMY channel 1 and Bark EP channel 5. `LATENCY` plays the matched project with a Bark EP chord held for the first 15 seconds. Each timed window was 30 seconds after warm-up, with identical route and inputs. The Zero had rev47 installed during profiling. The rev48 code trace had SHA-256 `d2ba890c312b858364459cd7c7715b00ce5d369a3247c1a134d16eb25af47cc0`. The intermediate 1,536-frame trace had SHA-256 `dd2b1c39bd35a003f4a51024c4219a8ebb454c4825afdbbfe9c7c3f9f4bee066`. The final 1,792-frame trace build has SHA-256 `f7114bd22a82eef5435b0c84d62dc1b344166f67a0483f562a3d9c038cf089da`.
+- **Initial runs.** Rev48 missed 256 live and 768 busy engine frames. With a 1,024-frame queue and 256-frame callback, the first candidate missed 1,024 in each window, so that setting was rejected. The 1,536-frame initial run missed 768 live frames at the first Bark EP trigger and 3,328 busy frames during the MC-101 USB enumeration and driver errors. The first Bark EP trigger took around 40–45 ms across all three builds. The rev48 and 1,024-frame WAVs captured all eight live attacks, with held audio on each channel and silence after each release. In the confirmation with the MC-101 attached throughout and a Bark EP warm-up note, the 1,536-frame setting missed 0 live and 256 busy frames. Rev48 missed 512 live and 0 busy. The 37.50 ms busy render peak justified adding one 256-frame block of headroom. Initial and confirmation traces are in `first-runs/` and `steady-runs/` under `/var/tmp/wp56a-evidence.lRRIKR/` on the Zero.
+- **Final matched result.** The final 1,792-frame build repeated both 30-second windows with the same Bark EP warm-up, built-in route and attached MC-101 as the rev48 confirmation.
+
+  | 30-second workload | rev48 missed engine frames | rev49 missed engine frames | PulseAudio underflows across the full project stream, rev48 / rev49 |
+  | --- | ---: | ---: | ---: |
+  | Live MIDI over empty transport patterns | 512 | 0 | 15 / 13 |
+  | Busy playback with held and released Bark EP chord | 0 | 256 | 10 / 10 |
+
+  Rev49 also missed 256 engine frames at each project-stream startup, outside both timed windows. PulseAudio underflow counts span startup, warm-up and the timed window. Rev49 WAVs captured all eight live attacks and returned to silence after every release. The busy WAV envelope repeated at the expected 2.00 s period at 120 BPM. Both captures had zero clipped samples and the logs showed zero MIDI/LV2 overflows. The remaining busy miss coincided with a 39.64 ms render near the chord release. The lower buffering and live MIDI verification passed. **The zero-miss busy-playback gate remains open.** Further queue tuning was stopped after the single extra block failed to close that gate. Preserve this as a blocking WP 5.6a finding for any progression decision. Final logs and captures are in `/var/tmp/wp56a-evidence.lRRIKR/final-runs/` on the Zero.
+- **Desktop verification.** Linux Debug build, `check-external-core.sh`, `check-track-timeline.sh`, `check-polyphonic-engine.sh`, `check-drum-recording-stress.sh`, and `check-performance-trace.sh` passed. The complete `check-external-midi.py` workflow passed in both palettes using the documented WP 5.5 Song key sequence in an isolated run. The repository driver still times out at its previously documented Song step.
+
+- **Owner fixtures.** `LATLIVE.0tr` isolates live input and releases. `LATENCY.0tr` plays the representative sequence. Both use AMY Bass on MIDI channel 1 and Bark EP on channel 5. Bark EP (`https://github.com/areichow/bark-ep#lv2`) is installed on the Zero and these projects require no WAV assets. The workstation copy is under `.local/owner-tests/wp-5.6a/`. The Zero copy passed `sha256sum -c SHA256SUMS`. Start an isolated session with `/home/rev/owner-tests/wp-5.6a/launch.sh`, open `LATLIVE` with Ctrl+O, and play single notes and chords on each channel with transport stopped. Compare the response with your previous session and listen for clean releases. Open `LATENCY`, press Space, and check timing and continuity with and without live input.
+- **Fixture regeneration.** Generate the WP 5.1 fixtures first with `python3 tests/generate-wp51-fixtures.py` if they are absent. From the repository root, run the following once into a fresh directory.
+
+  ```sh
+  set -eu
+  fixture=.local/owner-tests/wp-5.6a
+  seed=.local/owner-tests/wp-5.1
+  mkdir "$fixture"
+  mkdir -p "$fixture/data/0lab/tracks" "$fixture/home"
+  python3 - "$seed/data/0lab/tracks/MATCHED.0tr" "$fixture/data/0lab/tracks" <<'PY'
+  import re
+  import sys
+  from pathlib import Path
+
+  source, tracks = map(Path, sys.argv[1:])
+  project = source.read_bytes()
+  project = project.replace(b'http://samplv1.sourceforge.net/lv2"', b'https://github.com/areichow/bark-ep#lv2"', 1)
+  project = project.replace(b'0 5 0 0 Sampler\n', b'0 5 0 0 Bark EP\n', 1)
+  project = re.sub(rb'(?ms)^plugin 0 0 1 1\n.*?^fx 2 0 "[^"]+" 0 0 0 0\n',
+                   b'plugin 0 0 0 0\nfx 0 0 "" 0 0 0 0\n', project, count=1)
+  project = project.replace(b'pattern 5 16 1 0 "Sample"', b'pattern 5 16 1 0 "Bark EP"')
+  assert b'sample-0.wav' not in project and b'MaBitcrush' not in project
+  (tracks / 'LATENCY.0tr').write_bytes(project)
+  live = re.sub(rb'(?m)^note [^\n]*\n', b'', project)
+  live = re.sub(rb'(?m)^(pattern \d+ \d+) \d+', rb'\1 0', live)
+  (tracks / 'LATLIVE.0tr').write_bytes(live)
+  PY
+  install -m 755 "$seed/launch.sh" "$fixture/launch.sh"
+  install -m 644 "$seed/home/.0lab.conf" "$fixture/home/.0lab.conf"
+  (cd "$fixture" && sha256sum launch.sh home/.0lab.conf data/0lab/tracks/*.0tr > SHA256SUMS)
+  ```
+
 - **Sequencing.** Complete implementation and verification before AR5-A. Before WP 5.7, require owner acceptance and a separate targeted independent review of the changed code and verification evidence for real-time safety, continuity, timing, and MIDI correctness. AR5-A retains its existing review scope.
 - **Deferred.** Physical loopback instrumentation, plugin delay compensation, LV2 event timestamp redesign, Bark EP changes, and new user-facing performance settings.
 
