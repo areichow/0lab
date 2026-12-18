@@ -433,7 +433,10 @@ void PatternPlayback::run() {
         bool was_playing = false;
         bool retry = false;
         const auto block_budget = std::chrono::microseconds(block_frames * 1000000u / SAMPLE_RATE);
-        const auto target_frames = [&] { return adaptive ? depth.blocks() * block_frames : kQueueTargetFrames; };
+        uint32_t opening_floor = 0;
+        const auto target_frames = [&] {
+            return adaptive ? std::max(depth.blocks(), opening_floor) * block_frames : kQueueTargetFrames;
+        };
         Clock::duration render_total{}, render_peak{};
         unsigned rendered = 0;
         const bool trace = measure && std::getenv("ZEROACID_TRACE_AUDIO");
@@ -537,7 +540,18 @@ void PatternPlayback::run() {
                         Clock::now().time_since_epoch()).count()), last_target, queue.queued_for_producer());
             }
         };
-        fill();
+        if (adaptive) {
+            // Device start can request audio before the producer resumes.
+            // Prime one extra block and let short project-lock holds clear
+            // before starting the device clock.
+            opening_floor = AudioQueueDepth::floor + 1;
+            const auto deadline = Clock::now() + std::chrono::milliseconds(25);
+            do {
+                fill();
+                if (queue.queued_for_producer() >= opening_floor * block_frames) break;
+                pattern_.audio_wake.wait(1);
+            } while (Clock::now() < deadline);
+        } else fill();
 
         bool opened;
         {
@@ -545,6 +559,7 @@ void PatternPlayback::run() {
             bool routed = !sink.empty() && output->start(queue, sink);
             if (!routed) output = std::make_unique<Output>();
             opened = routed || output->start(queue, "");
+            opening_floor = 0;
             lock.lock();
             routed_ = routed;
             route_applied_version_ = version;
