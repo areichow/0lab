@@ -33,7 +33,15 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
+#if USE_DESKTOP
 constexpr unsigned kPeriodFrames = 512;
+constexpr uint32_t kQueueTargetFrames = 4 * kPeriodFrames;
+#else
+// Use a one-block callback on Zero, with extra queue headroom for bursts
+// of backend requests and slower renders.
+constexpr unsigned kPeriodFrames = 256;
+constexpr uint32_t kQueueTargetFrames = 7 * kPeriodFrames;
+#endif
 
 // One producer owns writes, and the device callback owns reads. Publish complete
 // blocks with release/acquire before handing their slots to the other side.
@@ -371,7 +379,6 @@ std::vector<std::string> PatternPlayback::available_sinks() {
 }
 
 void PatternPlayback::run() {
-    constexpr uint32_t target_frames = 4 * kPeriodFrames;
     constexpr uint32_t block_frames = AUDIO_BUFFER_SAMPLES;
 
     std::unique_lock lock(mutex_);
@@ -413,8 +420,8 @@ void PatternPlayback::run() {
 #ifdef ZEROACID_PERF_TRACE
             performance_trace::Scope fill_time(performance_trace::QueueFill);
 #endif
-            for (uint32_t i = 0; i < target_frames / block_frames; ++i) {
-                if (queue.queued_for_producer() > target_frames - block_frames) break;
+            for (uint32_t i = 0; i < kQueueTargetFrames / block_frames; ++i) {
+                if (queue.queued_for_producer() > kQueueTargetFrames - block_frames) break;
                 const auto start = measure ? Clock::now() : Clock::time_point{};
                 bool capture_end = false;
                 auto* recording = measure ? master.data() : nullptr;
