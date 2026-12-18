@@ -5,6 +5,7 @@
 #include "midi_timeline.h"
 #include "polyphonic/session.h"
 #include <atomic>
+#include "../platform/audio_wake.h"
 #include "../platform/performance_trace.h"
 
 #include <mutex>
@@ -67,6 +68,12 @@ public:
         else if (engine_) legacy(*engine_);
     }
     MidiTimeline midi;
+    platform::AudioWake audio_wake;
+    void prepare_audio_transition() {
+        audio_transition_.fetch_add(1, std::memory_order_relaxed);
+        audio_wake.signal();
+    }
+    uint32_t audio_transition() const { return audio_transition_.load(std::memory_order_relaxed); }
     bool try_render(int16_t* samples, size_t frames, bool* capture_end, unsigned channels,
                     int16_t* recording = nullptr, bool* transport_playing = nullptr);
 
@@ -77,6 +84,7 @@ private:
     std::unique_ptr<MiniAcid> engine_;
     std::unique_ptr<PolyphonicSession> poly_;
     std::atomic<bool> poly_active_{false};
+    std::atomic<uint32_t> audio_transition_{0};
 };
 
 } // namespace model

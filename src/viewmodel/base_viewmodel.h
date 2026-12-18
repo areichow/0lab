@@ -72,7 +72,11 @@ public:
     bool recording_active() const { return recording_.active(); }
     bool recording_master() const { return recording_.ready(); }
     uint32_t recording_seconds() const { return recording_.recorded_frames() / 44100u; }
-    bool start_recording() { return recording_.start(polyphonic() ? 2 : 1); }
+    bool start_recording() {
+        if (!recording_.start(polyphonic() ? 2 : 1)) return false;
+        pattern_.prepare_audio_transition();
+        return true;
+    }
     bool capture_song();
     void stop_recording() { song_capture_pending_ = false; recording_.stop(); }
     std::optional<platform::MasterRecording::Result> recording_result() { return recording_.take_result(); }

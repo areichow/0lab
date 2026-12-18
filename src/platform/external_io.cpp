@@ -511,7 +511,10 @@ void ExternalIo::run() {
                 for (ssize_t i = 0; i < received; ++i)
                     parser.byte(bytes[i], [&](auto message) { router.receive(engine, settings, message); });
             }, [&](model::PolyphonicSession& session) {
-                if (polyphonic) session.midi(bytes, received, state.input_name.c_str(), read_us);
+                if (polyphonic) {
+                    session.midi(bytes, received, state.input_name.c_str(), read_us);
+                    pattern_.audio_wake.signal();
+                }
             });
             else if (received == 0 || (errno != EAGAIN && errno != EINTR) ||
                      (input_events & (POLLERR | POLLHUP | POLLNVAL))) disconnect();

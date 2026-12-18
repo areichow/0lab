@@ -2,6 +2,7 @@
 #include "pattern_playback.h"
 
 #include "pattern.h"
+#include "audio_queue_depth.h"
 #include "master_recording.h"
 #include "performance_trace.h"
 
@@ -49,9 +50,9 @@ class AudioQueue {
 public:
     static constexpr uint32_t kCapacity = 4096;
     AudioQueue(platform::MasterRecording& recording, model::MidiTimeline& timeline, bool polyphonic,
-               platform::WavAudition& audition)
+               platform::WavAudition& audition, const platform::AudioWake& wake)
         : channels(polyphonic ? 2 : 1), recording_(recording), timeline_(timeline), audition_(audition),
-          first_(timeline.rendered.load()), measure_(polyphonic) {}
+          wake_(wake), first_(timeline.rendered.load()), measure_(polyphonic) {}
 
     const unsigned channels;
 
@@ -140,6 +141,7 @@ public:
         }
         audition_.mix(samples, frames, channels);
         read_.store(read + count, std::memory_order_release);
+        wake_.signal();
         if (measure_) {
             callback_peak_ = std::max(callback_peak_, Clock::now() - start);
             ++callbacks_;
@@ -157,6 +159,7 @@ private:
     platform::MasterRecording& recording_;
     model::MidiTimeline& timeline_;
     platform::WavAudition& audition_;
+    const platform::AudioWake& wake_;
     const uint32_t first_;
     std::array<int16_t, 2 * kCapacity> data_{};
     std::array<int16_t, 2 * kCapacity> master_{};
@@ -308,6 +311,7 @@ PatternPlayback::~PatternPlayback() {
         quitting_ = true;
     }
     changed_.notify_one();
+    pattern_.audio_wake.signal();
     worker_.join();
 }
 
@@ -318,12 +322,14 @@ void PatternPlayback::set_playing(bool playing) {
         requested_ = playing;
     }
     changed_.notify_one();
+    pattern_.audio_wake.signal();
 }
 
 void PatternPlayback::suspend() {
     std::unique_lock lock(mutex_);
     requested_ = false;
     changed_.notify_one();
+    pattern_.audio_wake.signal();
     changed_.wait(lock, [this] {
         return state_ == PlaybackState::Stopped || state_ == PlaybackState::Error;
     });
@@ -340,6 +346,7 @@ void PatternPlayback::set_external_sink(std::string sink) {
     sink_ = std::move(sink);
     ++route_version_;
     changed_.notify_one();
+    pattern_.audio_wake.signal();
 }
 
 bool PatternPlayback::reconfigure_external_sink(std::string sink, std::string& error) {
@@ -355,6 +362,7 @@ bool PatternPlayback::reconfigure_external_sink(std::string sink, std::string& e
     sink_ = sink;
     const unsigned target = ++route_version_;
     changed_.notify_one();
+    pattern_.audio_wake.signal();
     if (!requested_) {
         // Stream is stopped; validate against known devices if any.
         lock.unlock();
@@ -374,6 +382,7 @@ bool PatternPlayback::reconfigure_external_sink(std::string sink, std::string& e
         sink_ = previous;
         ++route_version_;
         changed_.notify_one();
+        pattern_.audio_wake.signal();
         error = "Audio sink unavailable - rolled back";
         return false;
     }
@@ -416,7 +425,17 @@ void PatternPlayback::run() {
         const auto sink = sink_;
         lock.unlock();
         const bool measure = pattern_.polyphonic();
-        AudioQueue queue(recording_, pattern_.midi, measure, audition_);
+        const bool event_driven = pattern_.audio_wake.available();
+        const bool adaptive = measure && event_driven;
+        AudioQueue queue(recording_, pattern_.midi, measure, audition_, pattern_.audio_wake);
+        AudioQueueDepth depth(Clock::now());
+        auto transition = pattern_.audio_transition();
+        uint32_t observed_misses = 0;
+        uint32_t last_target = 0;
+        bool was_playing = false;
+        bool retry = false;
+        const auto block_budget = std::chrono::microseconds(block_frames * 1000000u / SAMPLE_RATE);
+        const auto target_frames = [&] { return adaptive ? depth.blocks() * block_frames : kQueueTargetFrames; };
         Clock::duration render_total{}, render_peak{};
         unsigned rendered = 0;
         const bool trace = measure && std::getenv("ZEROACID_TRACE_AUDIO");
@@ -435,7 +454,7 @@ void PatternPlayback::run() {
                          static_cast<long long>(us(window.time_since_epoch())),
                          static_cast<long long>(us(now.time_since_epoch())),
                          window_renders, window_busy, static_cast<long long>(us(window_peak)), misses - reported_misses,
-                         underflows - reported_underflows, kQueueTargetFrames);
+                         underflows - reported_underflows, target_frames());
             window = now;
             window_renders = window_busy = 0;
             window_peak = {};
@@ -448,8 +467,20 @@ void PatternPlayback::run() {
 #ifdef ZEROACID_PERF_TRACE
             performance_trace::Scope fill_time(performance_trace::QueueFill);
 #endif
-            for (uint32_t i = 0; i < kQueueTargetFrames / block_frames; ++i) {
-                if (queue.queued_for_producer() > kQueueTargetFrames - block_frames) break;
+            retry = false;
+            if (adaptive) {
+                const auto now = Clock::now();
+                const auto current = pattern_.audio_transition();
+                const auto misses = queue.missing_frames();
+                if (current != transition) depth.transition(now);
+                else if (misses != observed_misses) depth.late(now, AudioQueueDepth::steady_limit);
+                else depth.update(now);
+                transition = current;
+                observed_misses = misses;
+            }
+            constexpr auto max_blocks = std::max(AudioQueueDepth::ceiling, kQueueTargetFrames / block_frames);
+            for (uint32_t i = 0; i < max_blocks; ++i) {
+                if (queue.queued_for_producer() > target_frames() - block_frames) break;
                 const auto start = measure ? Clock::now() : Clock::time_point{};
                 bool capture_end = false;
                 auto* recording = measure ? master.data() : nullptr;
@@ -462,6 +493,8 @@ void PatternPlayback::run() {
 #endif
                 if (!pattern_.try_render(block.data(), block_frames, &capture_end, queue.channels, recording, &transport_playing)) {
                     if (trace) ++window_busy;
+                    retry = true;
+                    if (adaptive) depth.late(Clock::now());
                     break;
                 }
 #if defined(ZEROACID_PERF_TRACE) && defined(__linux__)
@@ -470,7 +503,13 @@ void PatternPlayback::run() {
                 if (transport_playing && audition_.active()) audition_.stop();
                 queue.push(block.data(), recording, block_frames, capture_end);
                 if (measure) {
-                    const auto elapsed = Clock::now() - start;
+                    const auto now = Clock::now();
+                    const auto elapsed = now - start;
+                    if (adaptive) {
+                        if (transport_playing && !was_playing) depth.transition(now);
+                        else if (elapsed > block_budget) depth.late(now, elapsed / block_budget);
+                        was_playing = transport_playing;
+                    }
                     render_peak = std::max(render_peak, elapsed);
                     render_total += elapsed;
                     ++rendered;
@@ -479,6 +518,12 @@ void PatternPlayback::run() {
                         window_peak = std::max(window_peak, elapsed);
                     }
                 }
+            }
+            if (trace && last_target != target_frames()) {
+                last_target = target_frames();
+                std::fprintf(stderr, "Audio depth time_us=%lld target=%u queued=%u\n",
+                    static_cast<long long>(std::chrono::duration_cast<std::chrono::microseconds>(
+                        Clock::now().time_since_epoch()).count()), last_target, queue.queued_for_producer());
             }
         };
         fill();
@@ -508,7 +553,11 @@ void PatternPlayback::run() {
                     lock.lock();
                     routed_ = routed;
                     if (!opened) break;
-                    changed_.wait_for(lock, std::chrono::milliseconds(3),
+                    if (event_driven && !quitting_ && requested_ && route_version_ == version) {
+                        lock.unlock();
+                        pattern_.audio_wake.wait(retry ? 1 : 12);
+                        lock.lock();
+                    } else if (!event_driven) changed_.wait_for(lock, std::chrono::milliseconds(3),
                                       [this,version] { return quitting_ || !requested_ || route_version_ != version; });
                 }
                 state_ = PlaybackState::Stopping;

@@ -20,3 +20,48 @@ CPP
 grep -Eq 'metric=queue_depth_frames count=100 stored=100 min=0 p50=49 p95=94 p99=98 max=99 lock_misses=1' "$scratch/small"
 grep -Eq 'metric=queue_depth_frames count=40000 stored=32768 min=0 .* max=39999 lock_misses=1' "$scratch/large"
 echo 'Trace quantiles, truncation and full-stream extrema passed'
+
+cat > "$scratch/depth.cpp" <<'CPP'
+#include "src/platform/audio_queue_depth.h"
+#include "src/model/midi_timeline.h"
+#include <cassert>
+#include <chrono>
+
+int main() {
+    using platform::AudioQueueDepth;
+    using namespace std::chrono_literals;
+    const auto start = AudioQueueDepth::Clock::time_point{};
+    AudioQueueDepth depth(start);
+    model::MidiTimeline timeline;
+    constexpr uint32_t block = 256;
+    const auto fill = [&] {
+        while (timeline.rendered - timeline.presented < depth.blocks() * block)
+            timeline.rendered += block;
+    };
+    fill();
+    assert(timeline.rendered == AudioQueueDepth::floor * block);
+    depth.late(start, 100);
+    assert(depth.blocks() == AudioQueueDepth::steady_limit);
+    depth.transition(start);
+    fill();
+    const auto rendered = timeline.rendered.load();
+    assert(rendered == AudioQueueDepth::ceiling * block);
+    depth.update(start + 999ms);
+    assert(depth.blocks() == AudioQueueDepth::ceiling);
+    depth.update(start + 1s);
+    assert(depth.blocks() == AudioQueueDepth::steady_limit);
+    timeline.presented += block;
+    fill();
+    assert(timeline.rendered == rendered);
+    timeline.presented += block;
+    fill();
+    assert(timeline.rendered == rendered + block);
+    assert(timeline.rendered - timeline.presented == depth.blocks() * block);
+    for (unsigned i = 2; i <= AudioQueueDepth::ceiling + 1; ++i)
+        depth.update(start + i * 1s);
+    assert(depth.blocks() == AudioQueueDepth::floor);
+}
+CPP
+"${CXX:-c++}" -std=c++17 -O2 -pthread -I"$root" "$scratch/depth.cpp" -o "$scratch/depth"
+"$scratch/depth"
+echo 'Adaptive queue growth, decay and timeline alignment passed'
