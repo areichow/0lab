@@ -1173,6 +1173,28 @@ static void verify_track_transpose() {
     std::puts("WP 5.3 session transpose (AMY, MIDI, DUB, out-of-range skip, live undo & release ownership) passed");
 }
 
+static void verify_polyphonic_conversion_default() {
+    auto session = std::make_unique<model::PolyphonicSession>(instrument::make_amy());
+    assert(session->prepare());
+    auto settings = std::make_unique<LabProject>();
+    lab_project_init(settings.get());
+    const int poly = lab_track_add(settings.get(), ENGINE_MIDI, "Poly ext", -1);
+    const int mono = lab_track_add(settings.get(), ENGINE_MIDI, "Mono ext", -1);
+    assert(poly >= 0 && mono >= 0);
+    auto project = model::track_project_blank(*settings);
+    project.parts[mono].voice = model::VoiceMode::Mono;
+    assert(session->install_tracks(*settings, std::move(project)));
+    assert(session->change_track_type(poly, ENGINE_AMY, true));
+    assert(session->seq.project.tracks[poly].voices == 4);
+    assert(session->change_track_type(mono, ENGINE_AMY, true));
+    assert(session->seq.project.tracks[mono].voices == 1);
+    assert(lab_change_voices(&session->seq, poly, 2));
+    *settings = session->seq.project;
+    assert(session->install_tracks(*settings, *session->tracks));
+    assert(session->seq.project.tracks[poly].voices == 2);
+    std::puts("AMY conversion defaults and explicit allocation retained");
+}
+
 static void verify_live_midi_ring(model::PolyphonicSession& session) {
     model::MidiInputRing queue;
     auto& held = session.seq.playback[0].held[LAB_MIDI];
@@ -1231,6 +1253,7 @@ static void verify_live_midi_ring(model::PolyphonicSession& session) {
 int main(int argc, char** argv) {
     track_history_and_clipboard();
     verify_track_transpose();
+    verify_polyphonic_conversion_default();
     patch_releases_held_eng_notes();
     if (std::getenv("ZEROACID_TEST_LV2_AUDITIONS")) lv2_releases_held_eng_notes(argv[1]);
     for (const auto* name : {"large-groove", "external-16", "mixed-32"}) {

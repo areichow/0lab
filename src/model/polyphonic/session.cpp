@@ -1798,6 +1798,9 @@ bool PolyphonicSession::change_track_type(int slot, EngineId engine, bool discar
         if (plugin_error && !discard) *plugin_error = "Shift+Enter discards incompatible edits";
         return false;
     }
+    if (engine == ENGINE_AMY && changed.parts[slot].voice == VoiceMode::Poly &&
+        lab_resources_fit(settings.get(), slot, t.patch, LAB_VOICES))
+        t.voices = LAB_VOICES;
     return install_tracks(*settings, std::move(changed), true, uri.empty() ? -1 : slot, false, plugin_error);
 }
 
