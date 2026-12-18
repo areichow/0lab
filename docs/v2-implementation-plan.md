@@ -307,7 +307,14 @@ This table is the authoritative record of current implementation and acceptance 
 
 #### Current build and comparison evidence
 
-Rev49 (`29e40ea`), Debian `0lab` `0.3.0-rev49`, arm64, is the current installed Zero test candidate. The artifact, hashes and open busy-playback gate are recorded in [WP 5.6a](#wp-56a--live-audio-and-midi-latency-optimization).
+Rev50 (`387c541`, packaging `4fb1ef3`), Debian `0lab` `0.3.0-rev50`, arm64, is the current installed Zero test candidate for the experimental typeface merge recorded below. It retains the rev49 DSP behavior. The rev49 artifact, hashes and open busy-playback gate remain recorded in [WP 5.6a](#wp-56a--live-audio-and-midi-latency-optimization).
+
+**Experimental typeface merge · rev50.** Merged `experiment/font-selection` (`387c541`) into `master` and bumped packaging revision (`4fb1ef3`). Active bitmap roles use Proggy Tiny 10px for compact (6×10 cell, metrics 8+2=10) and Greybeard 12px regular/bold for the 7×13 roles (metrics 9+3=12); package generation lists no clipped glyphs. `tools/generate-fonts.sh` converts TTF/OTF families into `src/view/font_active.h`; `--restore` returns all roles to Dina and repeatable `--dina ROLE` preserves individual Dina roles. `src/view/font_roles.h` centralizes the role aliases and preserves screen geometry. `tests/check-wp410-panels.py` (`f76fef7`) retains behavioral, save-state, undo/redo and palette checks without pixel-identical assertions; desktop verification passed both palettes. `cp0-cross-package`, `validate_app_builder.cmake`, package control/contents inspection, AArch64 ELF inspection and executable identity checks passed. The package was installed on the physical Zero over rev49 with no active 0lab process; installed `/usr/bin/0lab` matched the packaged executable, and `/etc/0lab.conf` and `/home/rev/.0lab.conf` hashes were unchanged. No owner physical acceptance of the typeface change is recorded.
+
+| Verified artifact | SHA-256 |
+| --- | --- |
+| `dist/0lab_0.3.0_rev50_arm64.deb` (experimental typeface merge) | `0feca55816e6538758268df4bb068b5f6e86c9ebaa4e80545156cdc8d8c24d1c` |
+| `build/cp0-cross/Release/0lab`, packaged executable and Zero `/usr/bin/0lab` (rev50) | `9e7f0a1bbbf266e0eb179ea6261bd6f5ce946947f4d5bcff2af33f5098131147` |
 
 Rev48 (`5093453`), Debian `0lab` `0.3.0-rev48`, arm64, was built with `cp0-cross-package`. The package passed manifest, control metadata, contents, AArch64 ELF and executable identity checks. Installation and physical verification are pending manual owner deployment. The owner reported that the Zero was unavailable and directed Imp to skip the connection.
 
