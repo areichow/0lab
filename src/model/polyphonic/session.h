@@ -360,18 +360,20 @@ private:
     void release_engine_auditions(int slot);
     static void output(void*, LabSound, int, int, int);
     struct Event {
-        enum Kind { Byte, Key, KeyCaptureRelease, MidiLost, KeyboardLost } kind;
+        enum Kind { Byte, Key, KeyCaptureRelease, MidiLost, MidiSource, KeyboardLost } kind;
         uint32_t track;
         int pitch, value;
         uint32_t excluded_tracks = 0;
         int key_slot = -1;
         bool pre_count = false;
         bool play_key = false;
+        std::array<char, LAB_MIDI_PORT> source{};
 #ifdef ZEROACID_PERF_TRACE
         uint64_t read_us = 0;
 #endif
     };
     void queue(Event);
+    void change_midi_source(const std::array<char, LAB_MIDI_PORT>& source);
     void consume();
     void parameters(int track, int step);
     bool prepare_kit(int instance, EngineId);
@@ -420,11 +422,11 @@ private:
     uint32_t midi_excluded_tracks_ = 0;
     bool midi_explicit_status_ = false, midi_pre_count_ = false;
     std::array<Event, 512> events_{};
-    unsigned read_ = 0, write_ = 0, overflows_ = 0;
+    unsigned read_ = 0, write_ = 0, midi_written_ = 0, overflows_ = 0;
     bool recover_ = false;
     uint64_t frame_ = 0, next_clock_ = 0;
     uint32_t midi_frame_base_ = 0;
-    std::array<char, LAB_MIDI_PORT> midi_input_port_{};
+    std::array<char, LAB_MIDI_PORT> midi_input_port_{}, staged_midi_port_{};
     std::array<GrooveMidiPacket, 2048> midi_output_queue_{};
     unsigned midi_output_read_ = 0, midi_output_write_ = 0, midi_output_overflows_ = 0;
     std::array<std::bitset<128>, LAB_TRACKS> output_notes_{};

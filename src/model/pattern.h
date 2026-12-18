@@ -3,6 +3,7 @@
 
 #include "miniacid_engine.h"
 #include "midi_timeline.h"
+#include "midi_input_ring.h"
 #include "polyphonic/session.h"
 #include <atomic>
 #include "../platform/audio_wake.h"
@@ -49,6 +50,7 @@ public:
         {
             std::lock_guard lock(mutex_);
             if (poly_) {
+                stage_external_midi();
                 poly_->prepare_realtime(true);
                 action(*poly_);
                 poly_->prepare_realtime(true);
@@ -67,7 +69,16 @@ public:
         if (poly_) polyphonic(*poly_);
         else if (engine_) legacy(*engine_);
     }
+    template <typename Action>
+    bool try_midi_output(Action action) {
+        std::unique_lock lock(mutex_, std::try_to_lock);
+        if (!lock.owns_lock() || !poly_) return false;
+        action(*poly_);
+        return true;
+    }
+
     MidiTimeline midi;
+    MidiInputRing external_midi;
     platform::AudioWake audio_wake;
     void prepare_audio_transition() {
         audio_transition_.fetch_add(1, std::memory_order_relaxed);
@@ -80,6 +91,7 @@ public:
 private:
     std::mutex mutex_;
     void prepare_legacy();
+    void stage_external_midi();
     SceneStorage* storage_;
     std::unique_ptr<MiniAcid> engine_;
     std::unique_ptr<PolyphonicSession> poly_;

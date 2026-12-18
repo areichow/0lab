@@ -42,6 +42,7 @@ bool Pattern::activate_polyphonic(bool active) {
         poly_.reset();
         prepare_legacy();
     }
+    external_midi.drain([](const auto&) {}, [] {});
     poly_active_ = active;
     return true;
 }
@@ -69,6 +70,18 @@ void Pattern::render(int16_t* samples, size_t frames) {
     engine_->generateAudioBuffer(samples, frames);
 }
 
+void Pattern::stage_external_midi() {
+    external_midi.drain([this](const MidiInputRing::Packet& packet) {
+        if (packet.size) {
+            poly_->midi(packet.bytes.data(), packet.size, packet.source.data()
+#ifdef ZEROACID_PERF_TRACE
+                       , packet.read_us
+#endif
+            );
+        } else poly_->disconnect_midi();
+    }, [this] { poly_->disconnect_midi(); });
+}
+
 bool Pattern::try_render(int16_t* samples, size_t frames, bool* capture_end, unsigned channels, int16_t* recording, bool* transport_playing) {
     std::unique_lock lock(mutex_, std::try_to_lock);
     if (!lock.owns_lock()) {
@@ -84,6 +97,7 @@ bool Pattern::try_render(int16_t* samples, size_t frames, bool* capture_end, uns
 #endif
     if (capture_end) *capture_end = false;
     if (poly_) {
+        stage_external_midi();
         poly_->align_midi_output(midi.rendered.load(std::memory_order_relaxed));
         const bool end = poly_->render(samples, frames, channels, recording);
         if (capture_end) *capture_end = end;

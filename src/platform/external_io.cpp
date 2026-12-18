@@ -3,6 +3,7 @@
 #include "midi_input.h"
 #include "pattern.h"
 #include <chrono>
+#include <condition_variable>
 
 #if defined(__linux__)
 #include <cerrno>
@@ -123,6 +124,62 @@ int open_port(const std::vector<Port>& ports, const std::string& id, int mode) {
     return port == ports.end() ? -1 : ::open(port->path.c_str(), mode | O_NONBLOCK | O_CLOEXEC);
 }
 
+// Filesystem enumeration can block. Publish a cached snapshot independently
+// of descriptor polling, including on explicit rescans.
+class DeviceDiscovery {
+public:
+    DeviceDiscovery() : worker_(&DeviceDiscovery::run, this) {}
+    ~DeviceDiscovery() {
+        {
+            std::lock_guard lock(mutex_);
+            quitting_ = true;
+        }
+        changed_.notify_one();
+        worker_.join();
+    }
+
+    void refresh() {
+        {
+            std::lock_guard lock(mutex_);
+            refresh_ = true;
+        }
+        changed_.notify_one();
+    }
+
+    bool read(unsigned& revision, std::vector<Port>& ports, std::vector<std::string>& sinks) {
+        std::unique_lock lock(mutex_, std::try_to_lock);
+        if (!lock.owns_lock() || revision == revision_) return false;
+        revision = revision_;
+        ports = ports_;
+        sinks = sinks_;
+        return true;
+    }
+
+private:
+    void run() {
+        std::unique_lock lock(mutex_);
+        while (!quitting_) {
+            refresh_ = false;
+            lock.unlock();
+            auto ports = midi_ports();
+            auto sinks = alsa_sinks();
+            lock.lock();
+            ports_ = std::move(ports);
+            sinks_ = std::move(sinks);
+            ++revision_;
+            changed_.wait_for(lock, 1s, [this] { return quitting_ || refresh_; });
+        }
+    }
+
+    std::mutex mutex_;
+    std::condition_variable changed_;
+    std::vector<Port> ports_;
+    std::vector<std::string> sinks_;
+    unsigned revision_ = 0;
+    bool quitting_ = false, refresh_ = false;
+    std::thread worker_;
+};
+
 class GrooveOutputs {
 public:
     explicit GrooveOutputs(model::Pattern& pattern) : pattern_(pattern) {}
@@ -132,14 +189,14 @@ public:
         std::array<model::GrooveMidiPacket, 128> packets;
         unsigned count = 0, overflows = overflows_;
         const auto frame = pattern_.midi.audible_frame();
-        pattern_.with_polyphonic([&](auto& session) {
+        if (!pattern_.try_midi_output([&](auto& session) {
             const auto& p = session.seq.project;
             for (int t = 0; t < LAB_TRACKS; ++t)
                 std::strncpy(active[t].data(), session.midi_destination(t), LAB_MIDI_PORT - 1);
             if (p.sync_mode) std::copy_n(p.sync_output, LAB_MIDI_PORT, active.back().begin());
             overflows = session.midi_output_overflows();
             while (count < packets.size() && session.pop_midi_output(frame, packets[count])) ++count;
-        });
+        })) return;
         const auto now = Clock::now();
         for (auto& [name, route] : routes_) route.wanted = false;
         for (const auto& name : active) {
@@ -379,6 +436,8 @@ void ExternalIo::run() {
     performance_trace::scheduling("external_io");
 #endif
     Fd input, output, encoder;
+    DeviceDiscovery discovery;
+    unsigned devices = 0;
     GrooveOutputs groove(pattern_);
     std::vector<Port> ports;
     model::MidiInput router;
@@ -391,7 +450,6 @@ void ExternalIo::run() {
     auto encoder_wake = scan;
     bool seeded = false;
     bool polyphonic = false;
-    short input_events = 0;
     std::array<int32_t,8> counters{};
     std::array<std::array<uint8_t,3>,8> colors{};
     std::array<int,2> sounding{-1,-1};
@@ -419,13 +477,15 @@ void ExternalIo::run() {
     };
     const auto disconnect = [&] {
         input.close();
-        input_events = 0;
         state.input_name.clear();
         parser = {};
-        pattern_.with_active([&](MiniAcid& engine) {
+        if (polyphonic) {
+            pattern_.external_midi.push(nullptr, 0, {});
+            pattern_.audio_wake.signal();
+        } else pattern_.with_active([&](MiniAcid& engine) {
             router.panic(engine);
             engine.setExternalMonitor(false);
-        }, [](model::PolyphonicSession& session) { session.disconnect_midi(); });
+        }, [](model::PolyphonicSession&) {});
     };
     while (!quitting_) {
         decltype(pending_cc_) controls;
@@ -441,14 +501,15 @@ void ExternalIo::run() {
             }
             if (rescan_revision != rescan_revision_) {
                 rescan_revision = rescan_revision_;
+                discovery.refresh();
                 scan = {};
             }
         }
         const bool active_polyphonic = pattern_.polyphonic();
         if (active_polyphonic != polyphonic) {
-            polyphonic = active_polyphonic;
             release();
             disconnect();
+            polyphonic = active_polyphonic;
             output.close();
             groove.shutdown();
             encoder.close();
@@ -466,10 +527,9 @@ void ExternalIo::run() {
             scan = {};
         }
         const auto now = std::chrono::steady_clock::now();
-        if (now >= scan) {
-            ports = midi_ports();
+        const bool devices_changed = discovery.read(devices, ports, state.audio_sinks);
+        if (devices_changed || now >= scan) {
             state.midi_ports.clear();
-            state.audio_sinks = alsa_sinks();
             for (const auto& port : ports) state.midi_ports.push_back(port.id);
             if (settings.destination.rfind("/dev/pts/", 0) == 0)
                 state.midi_ports.insert(state.midi_ports.begin(), settings.destination);
@@ -479,7 +539,7 @@ void ExternalIo::run() {
                     state.input_name = settings.source.empty() ?
                         (ports.empty() ? "MIDI" : ports.front().id) : settings.source;
                     if (polyphonic) std::fprintf(stderr, "Polyphonic MIDI input opened: %s\n", state.input_name.c_str());
-                    pattern_.with_active([](MiniAcid& e) { e.setExternalMonitor(true); },
+                    else pattern_.with_active([](MiniAcid& e) { e.setExternalMonitor(true); },
                                          [](model::PolyphonicSession&) {});
                 }
             }
@@ -497,27 +557,6 @@ void ExternalIo::run() {
                 }
             }
             scan = now + 1s;
-        }
-        if (input_events) {
-            uint8_t bytes[128];
-            const auto received = ::read(input.value, bytes, sizeof(bytes));
-#ifdef ZEROACID_PERF_TRACE
-            const auto read_us = received > 0 ? performance_trace::now_us() : 0;
-#else
-            constexpr uint64_t read_us = 0;
-#endif
-            if (received > 0) pattern_.with_active([&](MiniAcid& engine) {
-                if (polyphonic) return;
-                for (ssize_t i = 0; i < received; ++i)
-                    parser.byte(bytes[i], [&](auto message) { router.receive(engine, settings, message); });
-            }, [&](model::PolyphonicSession& session) {
-                if (polyphonic) {
-                    session.midi(bytes, received, state.input_name.c_str(), read_us);
-                    pattern_.audio_wake.signal();
-                }
-            });
-            else if (received == 0 || (errno != EAGAIN && errno != EINTR) ||
-                     (input_events & (POLLERR | POLLHUP | POLLNVAL))) disconnect();
         }
         if (!pattern_.midi.playing.load() || pattern_.midi.overflow.exchange(false)) release();
         model::MidiStep step;
@@ -583,10 +622,26 @@ void ExternalIo::run() {
             std::lock_guard lock(mutex_);
             status_ = state;
         }
-        // Read ready MIDI on the next pass, after applying any settings or
-        // mode changes. Keep the existing timer for output, scanning and I2C.
         pollfd ready{input.value, POLLIN, 0};
-        input_events = poll(&ready, 1, state.groove_outputs.empty() ? 5 : 2) > 0 ? ready.revents : 0;
+        if (poll(&ready, 1, state.groove_outputs.empty() ? 5 : 2) <= 0) continue;
+
+        uint8_t bytes[128];
+        const auto received = ::read(input.value, bytes, polyphonic ? model::MidiInputRing::packet_size : sizeof(bytes));
+        if (received > 0) {
+            if (polyphonic) {
+#ifdef ZEROACID_PERF_TRACE
+                const auto read_us = performance_trace::now_us();
+#else
+                constexpr uint64_t read_us = 0;
+#endif
+                pattern_.external_midi.push(bytes, received, state.input_name, read_us);
+                pattern_.audio_wake.signal();
+            } else pattern_.with_active([&](MiniAcid& engine) {
+                for (ssize_t i = 0; i < received; ++i)
+                    parser.byte(bytes[i], [&](auto message) { router.receive(engine, settings, message); });
+            }, [](model::PolyphonicSession&) {});
+        } else if (received == 0 || (errno != EAGAIN && errno != EINTR) ||
+                   (ready.revents & (POLLERR | POLLHUP | POLLNVAL))) disconnect();
     }
     release();
     groove.shutdown();

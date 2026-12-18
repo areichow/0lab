@@ -442,24 +442,34 @@ void PatternPlayback::run() {
         auto window = trace ? Clock::now() : Clock::time_point{};
         Clock::duration window_peak{};
         unsigned window_renders = 0, window_busy = 0;
-        uint32_t reported_misses = 0, reported_underflows = 0;
+        uint32_t reported_misses = 0;
+#ifdef ZEROACID_PERF_TRACE
+        uint32_t reported_underflows = 0;
+        auto reported_midi_lost = pattern_.external_midi.overflows();
+#endif
         const auto report_window = [&](bool last = false) {
             if (!trace) return;
             const auto now = Clock::now();
             if (!last && now - window < std::chrono::milliseconds(50)) return;
             const auto us = [](auto value) { return std::chrono::duration_cast<std::chrono::microseconds>(value).count(); };
             const auto misses = queue.missing_frames();
-            const auto underflows = queue.pulse_underflows.load(std::memory_order_relaxed);
-            std::fprintf(stderr, "Audio window start_us=%lld end_us=%lld renders=%u busy=%u peak_us=%lld missed=%u pulse_underflows=%u target=%u\n",
+            std::fprintf(stderr, "Audio window start_us=%lld end_us=%lld renders=%u busy=%u peak_us=%lld missed=%u\n",
                          static_cast<long long>(us(window.time_since_epoch())),
                          static_cast<long long>(us(now.time_since_epoch())),
-                         window_renders, window_busy, static_cast<long long>(us(window_peak)), misses - reported_misses,
-                         underflows - reported_underflows, target_frames());
+                         window_renders, window_busy, static_cast<long long>(us(window_peak)), misses - reported_misses);
+#ifdef ZEROACID_PERF_TRACE
+            const auto underflows = queue.pulse_underflows.load(std::memory_order_relaxed);
+            const auto midi_lost = pattern_.external_midi.overflows();
+            std::fprintf(stderr, "Audio health end_us=%lld pulse_underflows=%u target=%u midi_ring_overflows=%u\n",
+                         static_cast<long long>(us(now.time_since_epoch())), underflows - reported_underflows,
+                         target_frames(), midi_lost - reported_midi_lost);
+            reported_underflows = underflows;
+            reported_midi_lost = midi_lost;
+#endif
             window = now;
             window_renders = window_busy = 0;
             window_peak = {};
             reported_misses = misses;
-            reported_underflows = underflows;
         };
         std::array<int16_t, 2 * block_frames> block{};
         std::array<int16_t, 2 * block_frames> master{};

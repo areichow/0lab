@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "polyphonic/session.h"
+#include "midi_input_ring.h"
 #include "polyphonic/project_file.h"
 #include "wav_pcm.h"
 
@@ -1172,6 +1173,61 @@ static void verify_track_transpose() {
     std::puts("WP 5.3 session transpose (AMY, MIDI, DUB, out-of-range skip, live undo & release ownership) passed");
 }
 
+static void verify_live_midi_ring(model::PolyphonicSession& session) {
+    model::MidiInputRing queue;
+    auto& held = session.seq.playback[0].held[LAB_MIDI];
+    const auto render = [&] {
+        queue.drain([&](const auto& packet) {
+            if (packet.size) session.midi(packet.bytes.data(), packet.size, packet.source.data());
+            else session.disconnect_midi();
+        }, [&] { session.disconnect_midi(); });
+        int16_t block[PHRASE_BLOCK];
+        session.render(block, PHRASE_BLOCK);
+    };
+    session.panic();
+    session.change_channel(0, 1);
+    const uint8_t first[]{0x90, 60, 100};
+    const uint8_t running[]{61, 100};
+    // Advance both ring cursors so a burst after a stalled render wraps.
+    for (unsigned i = 0; i < queue.capacity - 1; ++i) {
+        queue.push(nullptr, 0, {});
+        render();
+    }
+    queue.push(first, sizeof first, "first");
+    std::array<uint8_t, 60> repeated{};
+    for (unsigned i = 0; i < repeated.size(); i += 2) {
+        repeated[i] = 60;
+        repeated[i + 1] = 100;
+    }
+    queue.push(repeated.data(), repeated.size(), "first");
+    queue.push(running, sizeof running, "first");
+    assert(!held[60] && !held[61]);
+    render();
+    assert(held[60] && held[61]); // The last packet exceeded the old 48-byte limit.
+    queue.push(running, sizeof running, "second");
+    render();
+    assert(!held[60] && !held[61]); // Running status is local to a source.
+    queue.push(first, sizeof first, "second");
+    queue.push(nullptr, 0, {});
+    queue.push(running, sizeof running, "second");
+    render();
+    assert(!held[60] && !held[61]); // Same port reopening still resets ownership.
+    queue.push(first, sizeof first, "second");
+    render();
+    assert(held[60]);
+    for (unsigned i = 0; i <= queue.capacity; ++i) queue.push(running, sizeof running, "second");
+    assert(queue.overflows() == 1);
+    render();
+    assert(!held[60] && !held[61]); // Incomplete overflow backlog is discarded.
+    queue.push(first, sizeof first, "second");
+    render();
+    assert(held[60]);
+    queue.push(nullptr, 0, {});
+    render();
+    assert(!held[60]);
+    std::puts("Live MIDI input wrap, burst, source change, running status, overflow and release passed");
+}
+
 int main(int argc, char** argv) {
     track_history_and_clipboard();
     verify_track_transpose();
@@ -1238,6 +1294,7 @@ int main(int argc, char** argv) {
     assert(lab_change_engine(&session.seq, LAB_DRUM, ENGINE_9W9));
     assert(session.playing() && probe->events.size() == last);
     assert(session.seq.playback[0].held[LAB_MIDI][63] && session.seq.playback[1].held[LAB_MIDI][66]);
+    verify_live_midi_ring(session);
     verify_automation();
     for (auto id : {ENGINE_6W6, ENGINE_8W8, ENGINE_9W9})
         for (auto rate : {44100u, 48000u}) verify_adapter(id, rate);

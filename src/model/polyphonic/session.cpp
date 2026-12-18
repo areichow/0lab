@@ -1906,6 +1906,7 @@ void PolyphonicSession::panic() {
     reset_meters();
     for (int t = 0; t < LAB_TRACKS; ++t) lab_panic_track(&seq, t);
     read_ = write_;
+    staged_midi_port_ = midi_input_port_;
     drum_input_held_ = {};
     midi_excluded_tracks_ = 0;
     midi_explicit_status_ = midi_pre_count_ = false;
@@ -1926,13 +1927,20 @@ void PolyphonicSession::queue(Event event) {
     events_[write_++ % events_.size()] = event;
 }
 
+void PolyphonicSession::change_midi_source(const std::array<char, LAB_MIDI_PORT>& source) {
+    if (tracks) track_disconnect(); else lab_midi_disconnect(&seq, &parser_);
+    midi_input_port_ = source;
+    for (int t = 0; t < LAB_TRACKS; ++t)
+        if (seq.project.tracks[t].engine == ENGINE_MIDI) refresh_midi_monitor(t);
+}
+
 void PolyphonicSession::midi(const uint8_t* bytes, size_t count, const char* source, [[maybe_unused]] uint64_t read_us) {
     if (!seq.project.midi) return;
-    if (std::strncmp(source, midi_input_port_.data(), midi_input_port_.size())) {
-        if (tracks) track_disconnect(); else lab_midi_disconnect(&seq, &parser_);
-        std::snprintf(midi_input_port_.data(), midi_input_port_.size(), "%s", source);
-        for (int t = 0; t < LAB_TRACKS; ++t)
-            if (seq.project.tracks[t].engine == ENGINE_MIDI) refresh_midi_monitor(t);
+    if (!recover_ && std::strncmp(source, staged_midi_port_.data(), staged_midi_port_.size())) {
+        Event change{Event::MidiSource, 0, 0, 0};
+        std::strncpy(change.source.data(), source, change.source.size() - 1);
+        queue(change);
+        if (!recover_) staged_midi_port_ = change.source;
     }
     for (size_t i = 0; i < count; ++i) {
         Event event{Event::Byte, 0, 0, bytes[i]};
@@ -1941,9 +1949,13 @@ void PolyphonicSession::midi(const uint8_t* bytes, size_t count, const char* sou
 #endif
         queue(event);
     }
+    midi_written_ = write_;
 }
 
-void PolyphonicSession::disconnect_midi() { queue({Event::MidiLost, 0, 0, 0}); }
+void PolyphonicSession::disconnect_midi() {
+    queue({Event::MidiLost, 0, 0, 0});
+    midi_written_ = write_;
+}
 
 void PolyphonicSession::enable_midi() {
     if (seq.project.midi) {
@@ -2099,10 +2111,16 @@ void PolyphonicSession::consume() {
         seq.armed = seq.recording = -1;
         lab_midi_disconnect(&seq, &parser_);
         for (int t = 0; t < LAB_TRACKS; ++t) lab_release_source(&seq, t, LAB_KEYBOARD);
+        staged_midi_port_ = midi_input_port_;
         recover_ = false;
     }
-    for (int i = 0; i < 48 && read_ != write_; ++i) {
-        auto event = events_[read_++ % events_.size()];
+    // Keep the shared FIFO order with keyboard edits/releases. Process the
+    // bounded MIDI snapshot in this block even when it exceeds the key budget.
+    const auto pending = write_ - read_;
+    const auto midi_pending = midi_written_ - read_;
+    const auto budget = midi_pending <= pending ? std::max(48u, midi_pending) : 48u;
+    for (unsigned i = 0; i < budget && read_ != write_; ++i) {
+        const auto event = events_[read_++ % events_.size()];
         if (tracks) {
             switch (event.kind) {
                 case Event::Byte:
@@ -2113,6 +2131,7 @@ void PolyphonicSession::consume() {
                     );
                     break;
                 case Event::MidiLost: track_disconnect(); break;
+                case Event::MidiSource: change_midi_source(event.source); break;
                 case Event::KeyboardLost:
                     finish_play_dubs();
                     track_transport.release(*tracks, TrackTransport::Keyboard);
@@ -2150,6 +2169,7 @@ void PolyphonicSession::consume() {
                 break;
             }
             case Event::MidiLost: lab_midi_disconnect(&seq, &parser_); break;
+            case Event::MidiSource: change_midi_source(event.source); break;
             case Event::KeyCaptureRelease: break;
             case Event::KeyboardLost:
                 for (int t = 0; t < LAB_TRACKS; ++t) lab_release_source(&seq, t, LAB_KEYBOARD);
