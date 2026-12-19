@@ -4,6 +4,7 @@
 #include "pattern.h"
 #include "audio_queue_depth.h"
 #include "audio_thread_priority.h"
+#include "audio_trace_log.h"
 #include "master_recording.h"
 #include "performance_trace.h"
 
@@ -14,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <memory>
 
 #if USE_DESKTOP
@@ -439,8 +441,21 @@ void PatternPlayback::run() {
         };
         Clock::duration render_total{}, render_peak{};
         unsigned rendered = 0;
-        const bool trace = measure && std::getenv("ZEROACID_TRACE_AUDIO");
+        std::unique_ptr<AudioTraceLog> trace;
+        if (measure && std::getenv("ZEROACID_TRACE_AUDIO")) {
+            try {
+                trace = std::make_unique<AudioTraceLog>();
+            } catch (const std::exception& error) {
+                std::fprintf(stderr, "Audio trace unavailable: %s\n", error.what());
+            }
+        }
         auto window = trace ? Clock::now() : Clock::time_point{};
+        const auto time_us = [](auto duration) {
+            return std::chrono::duration_cast<std::chrono::microseconds>(duration).count();
+        };
+#if defined(ZEROACID_PERF_TRACE) && defined(__linux__)
+        performance_trace::Scheduling producer_scheduling;
+#endif
         Clock::duration window_peak{};
         unsigned window_renders = 0, window_busy = 0;
         uint32_t reported_misses = 0;
@@ -452,21 +467,19 @@ void PatternPlayback::run() {
             if (!trace) return;
             const auto now = Clock::now();
             if (!last && now - window < std::chrono::milliseconds(50)) return;
-            const auto us = [](auto value) { return std::chrono::duration_cast<std::chrono::microseconds>(value).count(); };
             const auto misses = queue.missing_frames();
-            std::fprintf(stderr, "Audio window start_us=%lld end_us=%lld renders=%u busy=%u peak_us=%lld missed=%u\n",
-                         static_cast<long long>(us(window.time_since_epoch())),
-                         static_cast<long long>(us(now.time_since_epoch())),
-                         window_renders, window_busy, static_cast<long long>(us(window_peak)), misses - reported_misses);
+            AudioTraceLog::Window entry{time_us(window.time_since_epoch()), time_us(now.time_since_epoch()),
+                                        time_us(window_peak), window_renders, window_busy, misses - reported_misses};
 #ifdef ZEROACID_PERF_TRACE
             const auto underflows = queue.pulse_underflows.load(std::memory_order_relaxed);
             const auto midi_lost = pattern_.external_midi.overflows();
-            std::fprintf(stderr, "Audio health end_us=%lld pulse_underflows=%u target=%u midi_ring_overflows=%u\n",
-                         static_cast<long long>(us(now.time_since_epoch())), underflows - reported_underflows,
-                         target_frames(), midi_lost - reported_midi_lost);
+            entry.pulse_underflows = underflows - reported_underflows;
+            entry.target = target_frames();
+            entry.midi_ring_overflows = midi_lost - reported_midi_lost;
             reported_underflows = underflows;
             reported_midi_lost = midi_lost;
 #endif
+            trace->push(entry);
             window = now;
             window_renders = window_busy = 0;
             window_peak = {};
@@ -512,7 +525,12 @@ void PatternPlayback::run() {
                     break;
                 }
 #if defined(ZEROACID_PERF_TRACE) && defined(__linux__)
-                performance_trace::value(performance_trace::RenderCpu, performance_trace::thread_cpu_us() - cpu_start);
+                const auto cpu_us = performance_trace::thread_cpu_us() - cpu_start;
+                performance_trace::value(performance_trace::RenderCpu, cpu_us);
+                if (measure) {
+                    const auto wall_us = static_cast<uint64_t>(time_us(Clock::now() - start));
+                    performance_trace::value(performance_trace::RenderOffCpu, wall_us > cpu_us ? wall_us - cpu_us : 0);
+                }
 #endif
                 if (transport_playing && audition_.active()) audition_.stop();
                 queue.push(block.data(), recording, block_frames, capture_end);
@@ -535,9 +553,8 @@ void PatternPlayback::run() {
             }
             if (trace && last_target != target_frames()) {
                 last_target = target_frames();
-                std::fprintf(stderr, "Audio depth time_us=%lld target=%u queued=%u\n",
-                    static_cast<long long>(std::chrono::duration_cast<std::chrono::microseconds>(
-                        Clock::now().time_since_epoch()).count()), last_target, queue.queued_for_producer());
+                trace->push(AudioTraceLog::Depth{time_us(Clock::now().time_since_epoch()),
+                                                last_target, queue.queued_for_producer()});
             }
         };
         if (adaptive) {
@@ -566,7 +583,7 @@ void PatternPlayback::run() {
             if (opened) {
                 if (measure) priority.raise("Audio producer", 6);
 #if defined(ZEROACID_PERF_TRACE) && defined(__linux__)
-                performance_trace::scheduling("audio_producer");
+                producer_scheduling = performance_trace::current_scheduling();
 #endif
                 state_ = PlaybackState::Playing;
                 changed_.notify_all();
@@ -578,6 +595,9 @@ void PatternPlayback::run() {
                         routed = false;
                         opened = output->start(queue, "");
                         if (opened && measure) priority.raise("Audio producer", 6);
+#if defined(ZEROACID_PERF_TRACE) && defined(__linux__)
+                        producer_scheduling = performance_trace::current_scheduling();
+#endif
                     }
                     if (opened && output->started()) fill();
                     else if (!routed) opened = false;
@@ -600,6 +620,10 @@ void PatternPlayback::run() {
             lock.unlock();
         }
         report_window(true);
+        trace.reset();
+#if defined(ZEROACID_PERF_TRACE) && defined(__linux__)
+        if (producer_scheduling.thread) producer_scheduling.report("audio_producer");
+#endif
         if (opened) std::fprintf(stderr, "Audio queue missed %u engine frames\n", queue.missing_frames());
         if (measure && rendered) {
             const auto us = [](auto value) { return std::chrono::duration<double, std::micro>(value).count(); };

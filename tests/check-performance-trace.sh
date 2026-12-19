@@ -75,3 +75,23 @@ CPP
 "${CXX:-c++}" -std=c++17 -O2 -pthread -I"$root" "$scratch/depth.cpp" -o "$scratch/depth"
 "$scratch/depth"
 echo 'Audio wake, queue growth, decay and timeline alignment passed'
+
+cat > "$scratch/log.cpp" <<'CPP'
+#define ZEROACID_PERF_TRACE
+#include "src/platform/audio_trace_log.h"
+
+int main() {
+    platform::AudioTraceLog log;
+    log.push(platform::AudioTraceLog::Depth{100, 768, 512});
+    log.push(platform::AudioTraceLog::Window{50, 150, 45, 8, 1, 256, 2, 768, 0});
+}
+CPP
+"${CXX:-c++}" -std=c++17 -O2 -pthread -I"$root" "$scratch/log.cpp" -o "$scratch/log"
+"$scratch/log" 2>"$scratch/log-output"
+cat > "$scratch/log-expected" <<'EXPECTED'
+Audio depth time_us=100 target=768 queued=512
+Audio window start_us=50 end_us=150 renders=8 busy=1 peak_us=45 missed=256
+Audio health end_us=150 pulse_underflows=2 target=768 midi_ring_overflows=0
+EXPECTED
+diff -u "$scratch/log-expected" "$scratch/log-output"
+echo 'Audio trace worker drains ordered diagnostics at shutdown'

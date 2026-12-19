@@ -438,7 +438,7 @@ void ExternalIo::run() {
     AudioThreadPriority priority;
     if (pattern_.polyphonic()) priority.raise("External I/O", 4);
 #ifdef ZEROACID_PERF_TRACE
-    performance_trace::scheduling("external_io");
+    const auto scheduling = performance_trace::current_scheduling();
 #endif
     unsigned devices = 0;
     GrooveOutputs groove(pattern_);
@@ -646,6 +646,10 @@ void ExternalIo::run() {
         } else if (received == 0 || (errno != EAGAIN && errno != EINTR) ||
                    (ready.revents & (POLLERR | POLLHUP | POLLNVAL))) disconnect();
     }
+    priority.restore();
+#ifdef ZEROACID_PERF_TRACE
+    scheduling.report("external_io");
+#endif
     release();
     groove.shutdown();
     disconnect();

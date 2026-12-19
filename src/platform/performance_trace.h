@@ -20,7 +20,7 @@
 
 namespace performance_trace {
 using Clock = std::chrono::steady_clock;
-enum Metric { LockWait, LockHold, Render, QueueFill, QueueDepth, Callback, RecorderDepth, UiDraw, MissingFrames, MidiToConsume, MidiToPush, MidiToCallback, RenderCpu, Count };
+enum Metric { LockWait, LockHold, Render, QueueFill, QueueDepth, Callback, RecorderDepth, UiDraw, MissingFrames, MidiToConsume, MidiToPush, MidiToCallback, RenderCpu, RenderOffCpu, Count };
 struct Series {
     std::array<uint32_t, 32768> values{};
     uint32_t stored = 0;
@@ -43,7 +43,7 @@ struct ThreadSamples {
     uint64_t last_missing_callback = 0;
     uint64_t recorder_overflows = 0;
     ~ThreadSamples() {
-        constexpr const char* names[] = {"lock_wait_us", "lock_hold_us", "render_us", "fill_us", "queue_depth_frames", "callback_us", "recorder_depth_frames", "ui_draw_us", "missing_frames", "midi_to_consume_us", "midi_to_push_us", "midi_to_callback_us", "render_cpu_us"};
+        constexpr const char* names[] = {"lock_wait_us", "lock_hold_us", "render_us", "fill_us", "queue_depth_frames", "callback_us", "recorder_depth_frames", "ui_draw_us", "missing_frames", "midi_to_consume_us", "midi_to_push_us", "midi_to_callback_us", "render_cpu_us", "render_off_cpu_us"};
 #if defined(__linux__)
         const auto thread_id = static_cast<size_t>(syscall(SYS_gettid));
 #else
@@ -96,12 +96,21 @@ inline uint64_t thread_cpu_us() {
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &time);
     return uint64_t(time.tv_sec) * 1000000 + time.tv_nsec / 1000;
 }
-inline void scheduling(const char* name) {
+struct Scheduling {
+    long thread = 0;
+    int policy = 0, priority = 0, cpu = -1;
+
+    void report(const char* name) const {
+        std::fprintf(stderr, "PERF %s tid=%ld policy=%d priority=%d cpu=%d\n",
+                     name, thread, policy, priority, cpu);
+    }
+};
+
+inline Scheduling current_scheduling() {
     int policy = 0;
     sched_param params{};
     pthread_getschedparam(pthread_self(), &policy, &params);
-    std::fprintf(stderr, "PERF %s tid=%ld policy=%d priority=%d cpu=%d\n", name,
-                 syscall(SYS_gettid), policy, params.sched_priority, sched_getcpu());
+    return {syscall(SYS_gettid), policy, params.sched_priority, sched_getcpu()};
 }
 #endif
 
