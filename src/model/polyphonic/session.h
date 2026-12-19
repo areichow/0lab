@@ -409,6 +409,7 @@ private:
     static_assert(std::atomic<uint32_t>::is_always_lock_free);
     std::array<float, LAB_TRACKS> track_peak_{};
     float master_left_peak_ = 0.0f, master_right_peak_ = 0.0f;
+    MasterLimiter master_limiter_{};
     std::array<std::atomic<uint32_t>, LAB_TRACKS> meter_track_peak_{};
     std::atomic<uint32_t> meter_master_left_{0};
     std::atomic<uint32_t> meter_master_right_{0};

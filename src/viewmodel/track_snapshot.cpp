@@ -448,6 +448,7 @@ void TrackViewModel::mixer_view(TrackView& view, const PolyphonicSession& s, int
     mv.focus_strip = position % 8;
     mv.pan_focus = mixer_prop_ == PropTarget::Pan;
     mv.master_focus = second_pane_;
+    mv.master_level = project.master_level;
 
     const auto meters = s.meters();
     mv.master_left = meters.master_left;

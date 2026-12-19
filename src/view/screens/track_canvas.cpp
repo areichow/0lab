@@ -250,20 +250,22 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
         char db_buf[16];
         if (mv.master_peak > 1e-4f) {
             const float db = std::clamp(20.0f * std::log10(mv.master_peak), -60.0f, 12.0f);
-            std::snprintf(db_buf, sizeof db_buf, "MST %+.1f", double(db));
+            std::snprintf(db_buf, sizeof db_buf, "P%+.1f", double(db));
         } else {
-            std::snprintf(db_buf, sizeof db_buf, "MST -inf");
+            std::snprintf(db_buf, sizeof db_buf, "P-inf");
         }
+        char master_buf[24];
+        std::snprintf(master_buf, sizeof master_buf, "%+ddB %s", mv.master_level, db_buf);
         const auto db_ink = mv.master_peak >= 0.98f ? p.red : (mv.master_focus ? p.mint : p.text);
-        c.label(53, 21, 54, db_buf, db_ink);
+        c.label(52, 21, 72, master_buf, db_ink);
 
         const auto draw_mini_meter = [&](int y, float peak) {
-            c.gfx.fillRect(108, y, 24, 3, p.bg);
+            c.gfx.fillRect(125, y, 10, 3, p.bg);
             const float norm = peak <= 0.0f ? 0.0f : std::clamp(std::sqrt(peak), 0.0f, 1.0f);
-            const int w = int(std::lround(24.0f * norm));
+            const int w = int(std::lround(10.0f * norm));
             if (w > 0) {
                 const auto col = peak >= 0.98f ? p.red : peak >= 0.7f ? p.yellow : p.mint;
-                c.gfx.fillRect(108, y, w, 3, col);
+                c.gfx.fillRect(125, y, w, 3, col);
             }
         };
         draw_mini_meter(22, mv.master_left);
@@ -271,7 +273,7 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
 
         const std::string clip_str = "CL:" + std::to_string(mv.clip_count);
         const auto clip_ink = mv.clip_count > 0 ? p.red : (mv.master_focus ? p.mint : p.muted);
-        c.label(134, 21, 40, clip_str, clip_ink, GfxFont::kDinaCompact, Align::Right);
+        c.label(137, 21, 38, clip_str, clip_ink, GfxFont::kDinaCompact, Align::Right);
 
         if (mv.recording_wav) {
             char wav_buf[16];

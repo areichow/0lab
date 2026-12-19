@@ -196,7 +196,7 @@ def play(trial, midi, port, lv2_index):
         assert 75000 < recorded[64] < 145000, recorded
         keys("9")
         saved = save()
-        assert saved.startswith("ZEROACID TRACKS 13\n") and "\nkeyboard 2 1 5\n" in saved
+        assert saved.startswith("ZEROACID TRACKS 14\n") and "\nkeyboard 2 1 5\nmaster 0\n" in saved
         count = trial.log.read_text().count("Tracks Opened PLAYTEST")
         keys("ctrl+o", "4", *"playtest", "return")
         trial.wait(lambda: trial.log.read_text().count("Tracks Opened PLAYTEST") > count, "reopen PLAYTEST")

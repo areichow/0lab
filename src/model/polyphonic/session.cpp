@@ -1810,6 +1810,7 @@ bool PolyphonicSession::start_entry(int entry) {
         !track_transport.start(*tracks, seq.project, entry, dub_ ? count_in_ticks_.value_or(0) : 0,
                                count_in_ticks_)) return false;
     clear_live();
+    master_limiter_.reset();
     seq.position = seq.anchor = track_transport.position();
     seq.anchor_frame = frame_;
     seq.playing = true;
@@ -1824,6 +1825,7 @@ bool PolyphonicSession::start_track_at(int t, PatternId pattern, int step) {
     if (!tracks || seq.song_finished || seq.project.sync_mode || !track_transport.start_at(*tracks, seq.project, t, pattern, step))
         return false;
     clear_live();
+    master_limiter_.reset();
     seq.position = seq.anchor = track_transport.position();
     seq.anchor_frame = frame_;
     seq.playing = true;
@@ -2556,11 +2558,14 @@ void PolyphonicSession::mix_metronome() {
         const float phase = float((length - click_left_) % click_period_) / click_period_;
         const float envelope = float(click_left_--) / length;
         const float click = .20f * (1.f - 4.f * std::abs(phase - .5f)) * envelope * envelope;
-        const auto monitor_sample = [click](int16_t sample) {
-            return int16_t(std::clamp(std::lround(sample + click * 32768), -32768l, 32767l));
-        };
-        block_[2*i] = monitor_sample(block_[2*i]);
-        block_[2*i+1] = monitor_sample(block_[2*i+1]);
+        const int left = block_[2*i], right = block_[2*i+1];
+        // Both channels share the available click headroom so the program
+        // stereo difference and the recording tap stay intact.
+        const int offset = std::clamp(int(std::lround(click * 32768)),
+            -master_ceiling_pcm - std::min(left, right),
+             master_ceiling_pcm - std::max(left, right));
+        block_[2*i] = int16_t(left + offset);
+        block_[2*i+1] = int16_t(right + offset);
     }
 }
 
@@ -2598,6 +2603,7 @@ void PolyphonicSession::reset_meters() {
     peak_ = 0.0f;
     master_left_peak_ = 0.0f;
     master_right_peak_ = 0.0f;
+    master_limiter_.reset();
     track_peak_.fill(0.0f);
     for (auto& p : meter_track_peak_) p.store(0, std::memory_order_relaxed);
     meter_master_left_.store(0, std::memory_order_relaxed);
@@ -2714,17 +2720,22 @@ bool PolyphonicSession::render(int16_t* output, size_t frames, unsigned channels
             peak_ *= .94f;
             float block_left_peak = 0.0f, block_right_peak = 0.0f;
             uint32_t block_clips = 0;
+            const float master_gain = master_trim_gain * master_level_gain(tracks ? tracks->master_level : 0);
             for (unsigned i = 0; i < PHRASE_BLOCK; ++i) {
+                synth_left_[i] *= master_gain;
+                synth_right_[i] *= master_gain;
+                if (std::abs(synth_left_[i]) < 1e-30f) synth_left_[i] = 0.0f;
+                if (std::abs(synth_right_[i]) < 1e-30f) synth_right_[i] = 0.0f;
+                const float pre_limiter_peak = master_limiter_.process(synth_left_[i], synth_right_[i]);
+                if (pre_limiter_peak > master_ceiling) {
+                    ++clipped_frames_;
+                    ++block_clips;
+                }
                 const float al = std::abs(synth_left_[i]);
                 const float ar = std::abs(synth_right_[i]);
                 if (al > block_left_peak) block_left_peak = al;
                 if (ar > block_right_peak) block_right_peak = ar;
-                const float peak = std::max(al, ar);
-                peak_ = std::max(peak_, peak);
-                if (peak >= 1.0f) {
-                    ++clipped_frames_;
-                    ++block_clips;
-                }
+                peak_ = std::max(peak_, std::max(al, ar));
                 const auto pcm = [](float sample) {
                     return static_cast<int16_t>(std::lround(std::clamp(sample, -1.0f, 32767.0f/32768) * 32768));
                 };

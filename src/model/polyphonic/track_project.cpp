@@ -377,7 +377,8 @@ bool valid_fx_slot(const instrument::FxSlotConfig& fx, size_t& asset_total) {
 }
 
 bool TrackProject::valid(const LabProject& settings) const {
-    if (!lab_project_valid(&settings) || !next_pattern || !keyboard.valid() || sections.size() > LAB_ENTRIES) return false;
+    if (!lab_project_valid(&settings) || !next_pattern || !keyboard.valid() || sections.size() > LAB_ENTRIES ||
+        master_level < track_master_level_min || master_level > track_master_level_max) return false;
     std::array<std::bitset<128>, 17> used_cc{};
     for (int t = 0; t < LAB_TRACKS; ++t) {
         const auto& track = settings.tracks[t];

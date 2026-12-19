@@ -609,11 +609,12 @@
         pagerBase: 'BNK', pagerCur: 1, pagerMax: 4,
         props: ['LVL:90', 'PAN:C'],
         softkeys: ['4 MUT', '5 SLO', '6 PAN', '7 ALL', '8 WAV'],
-        desc: '8-channel vertical console with integrated Pan indicator above each fader (F/X hops PAN ↔ LVL!), Master meter, clip counter, and WAV capture timer.',
-        regions: 'Row 2 shows [01-08] 09-16 17-24 25-32 + MST -1.2dB · CLIP:0 · ●WAV 01:24. Strips show Pan bar at top, level fader + peak tick, numeric value, and 1 ON / 4 MT / 6 SL.',
+        desc: '8-channel vertical console with integrated Pan indicator above each fader (F/X hops PAN ↔ LVL!), Master level, stereo peak meter, overload counter, and WAV capture timer.',
+        regions: 'Row 2 shows the bank, master level, post-limiter peak (P), CL:N overload frames above −1 dBFS before limiting, and the WAV timer. Master WAV captures the limited mix with the metronome excluded. Strips show Pan bar at top, level fader + peak tick, numeric value, and 1 ON / 4 MT / 6 SL.',
         controls: [
           '<strong>Z / C</strong>: Select strip 1..8; <strong>F / X</strong>: Hop strip Pan ↔ Level.',
           '<strong>K / N</strong>: ±10; <strong>B / M</strong>: ±1 on active [PAN] or [LVL].',
+          '<strong>Tab</strong>: Focus the master strip. B/M changes master level by −/+1 dB and K/N by +/−5 dB. Range −24…+6 dB, default 0 dB. Ctrl+Z undoes edits and Enter clears CL:N.',
           '<strong>Alt + 1..8</strong>: Direct mutes; <strong>&lt;3 / 9&gt;</strong>: Flip 8-track bank.'
         ],
         softkeyHelp: [
@@ -1036,7 +1037,7 @@
         rRect(ctx, 214, 20, 44, 12, p.cyanDim, true, p.cyan);
         txt(ctx, 'TRN+3', 236, 22, p.cyan, 7, true, 'center');
       } else if (scr.id === 'mixer') {
-        txt(ctx, '[01-08] MST:-1.2dB CL:0 ●WAV 01:24', 6, 22, p.mint, 7, true);
+        txt(ctx, '[01-08] +0dB P-1.2 CL:0 ●WAV 01:24', 6, 22, p.mint, 7, true);
       } else if (scr.id === 'song') {
         txt(ctx, 'MODE:SNG · LOOP:OFF · SEC 2/5', 6, 22, p.yellow, 7, true);
       } else if (scr.id === 'files') {

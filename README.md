@@ -4,7 +4,7 @@
 
 ## What you can do
 
-- **Sequence and arrange.** Use polyphonic, monophonic, or drum editing in SEQ, build independent patterns and chains in PAT, and arrange them into polyrhythmic sections in SONG. TRACKS shows track order, nondestructive transpose, and start patterns. MIXER gives you level, pan, mutes, solos, and stereo metering.
+- **Sequence and arrange.** Use polyphonic, monophonic, or drum editing in SEQ, build independent patterns and chains in PAT, and arrange them into polyrhythmic sections in SONG. TRACKS shows track order, nondestructive transpose, and start patterns. MIXER gives you level, pan, mutes, solos, and stereo metering. Press Tab in MIXER to adjust the saved master level. The stereo limiter protects playback and master WAV captures.
 - **Build sounds.** Use AMY Juno and DX-7 instruments, Schwung and built-in drum kits, installed LV2 instruments, and external MIDI across up to 32 tracks. Each audio track has four insert slots for built-in effects or installed LV2 effects. AUTO edits parameter and MIDI CC automation. ROUTE/FX also handles macros, MIDI routing, and Grove 8Encoder bindings.
 - **Play and record.** Press `L` for the cyan PLAY keyboard or drum pads. Melodic PLAY captures held-note lengths in DUB and TAKE. The project remembers the keyboard key, scale, and octave. Shift opens the step-entry keyboard, Alt opens performance controls, and `W` opens the tempo, metronome, and count-in panel.
 - **Manage projects and audio.** FILES opens and saves `.0tr` projects, reads legacy `.ztrack` files, loads templates, and auditions WAV recordings. Record the stereo master with `Ctrl+R`. SETUP manages audio, MIDI, and the display palette.

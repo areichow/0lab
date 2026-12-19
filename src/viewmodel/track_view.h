@@ -216,6 +216,7 @@ struct MixerView {
     int focus_strip = 0;
     bool pan_focus = false;
     bool master_focus = false;
+    int master_level = 0;
     float master_left = 0.0f;
     float master_right = 0.0f;
     float master_peak = 0.0f;

@@ -24,6 +24,10 @@ def exercise(root, binary, dark):
     tracks = fixture / "data/0lab/tracks"
     wavs = fixture / "data/0lab/recordings"
     groove = (tracks / "01GROOVE.0tr").read_bytes()
+    saved_groove = groove.replace(b"ZEROACID TRACKS 12\n", b"ZEROACID TRACKS 14\n", 1)
+    timeline = b"timeline 5 1 0\n"
+    assert saved_groove.count(timeline) == 1
+    saved_groove = saved_groove.replace(timeline, timeline + b"keyboard 0 0 3\nmaster 0\n")
     legacy = (tracks / "02LEGACY.ztrack").read_bytes()
     overwrite = (tracks / "05OVERWRITE.0tr").read_bytes()
 
@@ -55,7 +59,7 @@ def exercise(root, binary, dark):
             logged("Tracks Opened 01GROOVE")
             keys("ctrl+s")
             logged("Tracks Saved 01GROOVE")
-            assert (tracks / "01GROOVE.0tr").read_bytes() == groove
+            assert (tracks / "01GROOVE.0tr").read_bytes() == saved_groove
 
             # Dirty cancel keeps the modified pattern and leaves the target alone.
             keys("i", "b")
@@ -65,12 +69,12 @@ def exercise(root, binary, dark):
             keys("escape", "ctrl+s")
             logged("Tracks Saved 01GROOVE", 2)
             edited = (tracks / "01GROOVE.0tr").read_bytes()
-            assert edited != groove
+            assert edited != saved_groove
             keys("i", "b", "o", "return", "return")
             logged("Tracks Opened 02LEGACY")
             keys("ctrl+s")
             logged("Tracks Saved 02LEGACY")
-            assert (tracks / "02LEGACY.0tr").read_bytes() == groove
+            assert (tracks / "02LEGACY.0tr").read_bytes() == saved_groove
             assert (tracks / "02LEGACY.ztrack").read_bytes() == legacy
 
             # Corrupt candidate during playback preserves the previous project and transport.
@@ -80,7 +84,7 @@ def exercise(root, binary, dark):
             assert render("corrupt").size == (320, 170)
             keys("space", "ctrl+s")
             logged("Tracks Saved 02LEGACY", 2)
-            assert (tracks / "02LEGACY.0tr").read_bytes() == groove
+            assert (tracks / "02LEGACY.0tr").read_bytes() == saved_groove
             assert trial.log.read_text().count("Tracks Opened ") == 2
 
             save_as("05OVERWRITE")
@@ -89,15 +93,15 @@ def exercise(root, binary, dark):
             save_as("05OVERWRITE")
             keys("return")
             logged("Tracks Saved 05OVERWRITE")
-            assert (tracks / "05OVERWRITE.0tr").read_bytes() == groove
+            assert (tracks / "05OVERWRITE.0tr").read_bytes() == saved_groove
             save_as("06006")
             logged("Tracks Saved 06006")
-            assert (tracks / "06006.0tr").read_bytes() == groove
+            assert (tracks / "06006.0tr").read_bytes() == saved_groove
 
             # Rename and delete a disposable project, checking cancel and collision.
             keys(*(["f"] * 8), *(['x'] * 4), "d", *(['backspace'] * 8), *"06006", "return")
             assert (tracks / "04DELETE.0tr").exists()
-            assert (tracks / "06006.0tr").read_bytes() == groove
+            assert (tracks / "06006.0tr").read_bytes() == saved_groove
             keys(*(['backspace'] * 5), *"renamed", "return")
             assert not (tracks / "04DELETE.0tr").exists()
             assert (tracks / "renamed.0tr").read_bytes() == groove

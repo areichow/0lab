@@ -7,6 +7,12 @@ build="${1:-build/linux-x86-64/Debug}"
 scratch="$(mktemp -d)"
 trap 'rm -rf -- "$scratch"' EXIT
 read -r -a lv2_libs <<< "$(pkg-config --libs lilv-0)"
+mkdir "$scratch/lv2"
+cp -r tests/fixtures/lv2-effect.lv2 "$scratch/lv2/"
+read -r -a lv2_cflags <<< "$(pkg-config --cflags lv2)"
+"${CC:-cc}" -std=c11 -Wall -Wextra -Werror -fPIC -shared "${lv2_cflags[@]}" \
+    tests/lv2-effect-fixture.c -o "$scratch/lv2/lv2-effect.lv2/fixture.so"
+export LV2_PATH="$scratch/lv2${LV2_PATH:+:$LV2_PATH}"
 export ZEROACID_9W9_ASSETS="$root/third_party/schwung-9w9"
 "${CXX:-c++}" -std=c++17 -O2 -Wall -Wextra -Isrc/model -Ithird_party/miniacid/src/dsp -Ithird_party/miniacid \
     -Ithird_party/schwung-6w6/src/dsp -Ithird_party/schwung-8w8/src/dsp -Ithird_party/schwung-9w9/src/dsp \

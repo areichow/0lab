@@ -710,49 +710,50 @@ int main(int argc, char** argv) {
         assert(info.active_pattern == pat1 && info.queued_pattern == pat2);
         tr.stop(tp);
 
-        // 6. ZEROACID TRACKS 12 save/reload round-trip + v11 backwards-compat defaulting transpose to 0!
+        // 6. ZEROACID TRACKS 14 save/reload round-trip + v11 backwards-compat defaulting transpose/master to 0!
         tp.parts[0].transpose = -17;
         tp.parts[1].transpose = 24;
-        const auto v12_path = std::filesystem::path(argv[1]) / "transpose-v12.0tr";
-        assert(!track_file_save(v12_path, ts, tp, false));
+        const auto v14_path = std::filesystem::path(argv[1]) / "transpose-v14.0tr";
+        assert(!track_file_save(v14_path, ts, tp, false));
         LabProject reloaded_s{};
         TrackProject reloaded_p;
-        assert(!track_file_load(v12_path, reloaded_s, reloaded_p));
+        assert(!track_file_load(v14_path, reloaded_s, reloaded_p));
         assert(reloaded_p.parts[0].transpose == -17 && reloaded_p.parts[1].transpose == 24 &&
                reloaded_p.parts[LAB_DRUM].transpose == 0);
-        // Downgrade v12 -> v11 by stripping "transpose " rows and changing header to 11.
+        // Downgrade v14 -> v11 by stripping master/keyboard/transpose rows and changing header to 11.
         const auto v11_path = std::filesystem::path(argv[1]) / "compat-v11.ztrack";
         {
-            std::ifstream in(v12_path);
+            std::ifstream in(v14_path);
             std::ofstream out(v11_path);
             std::string line;
-            assert(std::getline(in, line) && line == "ZEROACID TRACKS 12");
+            assert(std::getline(in, line) && line == "ZEROACID TRACKS 14");
             out << "ZEROACID TRACKS 11\n";
             while (std::getline(in, line)) {
-                if (line.rfind("transpose ", 0) == 0) continue;
+                if (line.rfind("master ", 0) == 0 || line.rfind("keyboard ", 0) == 0 ||
+                    line.rfind("transpose ", 0) == 0) continue;
                 out << line << '\n';
             }
         }
         assert(!track_file_load(v11_path, reloaded_s, reloaded_p));
         assert(reloaded_p.parts[0].transpose == 0 && reloaded_p.parts[1].transpose == 0);
-        assert(reloaded_p.keyboard == KeyboardSettings{});
+        assert(reloaded_p.keyboard == KeyboardSettings{} && reloaded_p.master_level == 0);
 
         tp.keyboard = {8, PlayScale::Dorian, 5};
-        const auto v13_path = std::filesystem::path(argv[1]) / "keyboard-v13.0tr";
-        assert(!track_file_save(v13_path, ts, tp, false));
-        assert(!track_file_load(v13_path, reloaded_s, reloaded_p));
+        const auto keyboard_path = std::filesystem::path(argv[1]) / "keyboard-v14.0tr";
+        assert(!track_file_save(keyboard_path, ts, tp, false));
+        assert(!track_file_load(keyboard_path, reloaded_s, reloaded_p));
         assert(reloaded_p.keyboard == tp.keyboard && reloaded_p.parts[0].transpose == -17);
 
         const auto invalid_path = std::filesystem::path(argv[1]) / "invalid-keyboard.0tr";
         {
-            std::ifstream in(v13_path);
+            std::ifstream in(keyboard_path);
             std::ofstream out(invalid_path);
             for (std::string line; std::getline(in, line);)
                 out << (line.rfind("keyboard ", 0) == 0 ? "keyboard 8 4 9" : line) << '\n';
         }
         assert(track_file_load(invalid_path, reloaded_s, reloaded_p));
         assert(reloaded_p.keyboard == tp.keyboard && reloaded_p.parts[0].transpose == -17);
-        assert(!track_file_load(v12_path, reloaded_s, reloaded_p));
+        assert(!track_file_load(v14_path, reloaded_s, reloaded_p));
         assert(reloaded_p.keyboard == KeyboardSettings{});
     }
 

@@ -176,9 +176,11 @@ static void persistence(const std::filesystem::path& dir) {
             std::ifstream in(legacy_source);
             std::ofstream out(legacy_path);
             std::string line;
-            assert(std::getline(in, line) && line == "ZEROACID TRACKS 12");
+            assert(std::getline(in, line) && line == "ZEROACID TRACKS 14");
             out << "ZEROACID TRACKS " << version << '\n';
             while (std::getline(in, line)) {
+                if (version < 14 && line.rfind("master ", 0) == 0) continue;
+                if (version < 13 && line.rfind("keyboard ", 0) == 0) continue;
                 if (version < 12 && line.rfind("transpose ", 0) == 0) continue;
                 if (version < 11 && (line.rfind("drum_port ", 0) == 0 || line.rfind("drum_output ", 0) == 0)) continue;
                 if (version < 10 && line.rfind("fx_cc ", 0) == 0) continue;
@@ -199,7 +201,7 @@ static void persistence(const std::filesystem::path& dir) {
         assert(loaded.parts[0].macros == (std::array<MacroBinding, LAB_ENCODERS>{}));
         assert(loaded.parts[0].patterns.front().points == legacy_pattern.points);
         assert(!loaded.parts[LAB_DRUM].drum_route.port[0] && loaded.parts[LAB_DRUM].drum_route.channel == 1);
-        assert(loaded.parts[0].transpose == 0);
+        assert(loaded.parts[0].transpose == 0 && loaded.master_level == 0);
     }
 }
 

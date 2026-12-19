@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 #include "polyphonic/session.h"
 #include "midi_input_ring.h"
+#include "polyphonic/master_limiter.h"
 #include "polyphonic/project_file.h"
+#include "polyphonic/track_file.h"
 #include "wav_pcm.h"
 
 #include "schwung_606.h"
@@ -31,14 +33,24 @@ public:
     void release(int track) override { events.emplace_back(block, track, -2, 0); }
     void render(float* mono, unsigned frames) override {
         ++block;
-        std::fill_n(mono, frames, silent ? 0.f : block / (.68f * 32768));
+        if (constant)
+            std::fill_n(mono, frames, constant_left);
+        else
+            std::fill_n(mono, frames, silent ? 0.f : block / (.68f * model::master_trim_gain * 32768));
     }
     void render_stereo(float* left, float* right, unsigned frames) override {
+        if (constant) {
+            ++block;
+            std::fill_n(left, frames, constant_left);
+            std::fill_n(right, frames, constant_right);
+            return;
+        }
         render(left, frames);
         std::transform(left, left + frames, right,
                        [this](float value) { return stereo ? -value : value; });
     }
-    bool stereo = false, silent = false;
+    bool stereo = false, silent = false, constant = false;
+    float constant_left = 0.f, constant_right = 0.f;
     unsigned block = 0;
     std::vector<Event> events;
 };
@@ -198,6 +210,682 @@ static void verify_example_decay() {
     const double long_hat = energy(127);
     assert(long_hat > 2 * short_hat && short_hat > 0);
     std::printf("Example long open hat has %.1fx short-hit tail energy (46–93 ms)\n", long_hat/short_hat);
+}
+
+static uint32_t float_bits(float value) {
+    uint32_t bits = 0;
+    std::memcpy(&bits, &value, sizeof bits);
+    return bits;
+}
+
+static void verify_master_limiter() {
+    using namespace model;
+    assert(master_trim_db == 10.0f);
+    assert(std::fabs(master_trim_gain - std::pow(10.0f, 10.0f / 20.0f)) < 1e-5f);
+    assert(std::fabs(master_knee - std::pow(10.0f, -3.0f / 20.0f)) < 1e-5f);
+    assert(std::fabs(master_ceiling - std::pow(10.0f, -1.0f / 20.0f)) < 1e-5f);
+    assert(master_ceiling_pcm == std::lround(master_ceiling * 32768.0f));
+    assert(track_master_level_min == -24 && track_master_level_max == 6);
+    assert(master_level_gain(0) == 1.0f);
+    assert(std::fabs(master_level_gain(6) - 1.9952623f) < 1e-5f);
+    assert(std::fabs(master_level_gain(-24) - 0.06309573f) < 1e-6f);
+
+    MasterLimiter limiter;
+    const float below[] = {0.0f, -0.0f, 0.1f, -0.25f, master_knee, -master_knee};
+    for (float left : below) {
+        for (float right : below) {
+            if (std::max(std::abs(left), std::abs(right)) > master_knee) continue;
+            limiter.reset();
+            float l = left, r = right;
+            const float peak = limiter.process(l, r);
+            assert(peak == std::max(std::abs(left), std::abs(right)));
+            assert(float_bits(l) == float_bits(left));
+            assert(float_bits(r) == float_bits(right));
+        }
+    }
+    // Unity preserves tiny inputs without entering the active path.
+    limiter.reset();
+    float tiny_l = 1e-35f, tiny_r = -1e-35f;
+    limiter.process(tiny_l, tiny_r);
+    assert(float_bits(tiny_l) == float_bits(1e-35f));
+    assert(float_bits(tiny_r) == float_bits(-1e-35f));
+
+    // The soft-knee transfer is monotonic and bounded by the ceiling.
+    const float positive_peaks[] = {
+        master_knee, master_knee + 1e-5f, 0.75f, 0.85f, 0.9f, 1.0f, 2.0f, 10.0f, 1000.0f
+    };
+    float previous = 0.0f;
+    for (float peak : positive_peaks) {
+        limiter.reset();
+        float l = peak, r = -peak * 0.25f;
+        const float observed = limiter.process(l, r);
+        assert(observed == peak);
+        const float max_out = std::max(std::abs(l), std::abs(r));
+        assert(std::isfinite(l) && std::isfinite(r));
+        assert(max_out <= master_ceiling + 1e-6f);
+        if (peak > master_knee) {
+            assert(l > 0.0f && r < 0.0f);
+            assert(l >= previous - 1e-5f);
+            assert(std::fabs(l / peak - r / (-peak * 0.25f)) < 1e-4f);
+            if (peak >= 1000.0f) assert(l > master_ceiling - 1e-3f);
+        }
+        previous = l;
+    }
+
+    // A hot peak engages the shared envelope. The following quiet sample
+    // still passes through bit for bit and the next hot peak sees the release.
+    limiter.reset();
+    float hot_l = 2.0f, hot_r = -0.5f;
+    limiter.process(hot_l, hot_r);
+    assert(hot_l <= master_ceiling && std::abs(hot_l / 2.0f - hot_r / -0.5f) < 1e-6f);
+    float quiet_l = 0.25f, quiet_r = -0.25f;
+    limiter.process(quiet_l, quiet_r);
+    assert(float_bits(quiet_l) == float_bits(0.25f));
+    assert(float_bits(quiet_r) == float_bits(-0.25f));
+    float held_l = 1.0f, held_r = 0.5f;
+    limiter.process(held_l, held_r);
+    float released_l = 1.0f, released_r = 0.5f;
+    limiter.process(released_l, released_r);
+    assert(held_l < released_l && released_l <= master_ceiling);
+    limiter.reset();
+    float reset_peak_l = 1.0f, reset_peak_r = 0.5f;
+    limiter.process(reset_peak_l, reset_peak_r);
+    assert(released_l < reset_peak_l && reset_peak_l <= master_ceiling);
+
+    limiter.reset();
+    float huge_l = 1e9f, huge_r = -1e9f;
+    limiter.process(huge_l, huge_r);
+    assert(std::isfinite(huge_l) && std::isfinite(huge_r));
+    assert(huge_l <= master_ceiling && huge_l > master_ceiling - 1e-3f);
+    assert(huge_r >= -master_ceiling && huge_r < -master_ceiling + 1e-3f);
+
+    limiter.reset();
+    float reset_l = 0.25f, reset_r = -0.25f;
+    limiter.process(reset_l, reset_r);
+    assert(float_bits(reset_l) == float_bits(0.25f) && float_bits(reset_r) == float_bits(-0.25f));
+
+    // Sustained full-scale stereo sine stays bounded, finite and DC-free.
+    limiter.reset();
+    double sum_l = 0.0, sum_r = 0.0;
+    float max_seen = 0.0f;
+    constexpr unsigned total = 44100;
+    for (unsigned i = 0; i < total; ++i) {
+        const float phase = float(i) * 2.0f * 3.14159265358979323846f * 1000.0f / 44100.0f;
+        float l = 4.0f * std::sin(phase);
+        float r = 3.0f * std::sin(phase + 0.4f);
+        limiter.process(l, r);
+        assert(std::isfinite(l) && std::isfinite(r));
+        assert(std::abs(l) <= master_ceiling + 1e-5f);
+        assert(std::abs(r) <= master_ceiling + 1e-5f);
+        max_seen = std::max(max_seen, std::max(std::abs(l), std::abs(r)));
+        sum_l += double(l);
+        sum_r += double(r);
+    }
+    assert(max_seen > 0.5f && max_seen <= master_ceiling + 1e-5f);
+    assert(std::fabs(sum_l / total) < 1e-3 && std::fabs(sum_r / total) < 1e-3);
+    std::puts("Master limiter unity, soft-knee ceiling, stereo link, release and reset tests passed");
+}
+
+struct CaptureStats {
+    double peak = 0.0;
+    double sum_sq = 0.0;
+    uint64_t samples = 0;
+    uint32_t clips = 0;
+    unsigned clip_frames = 0;
+    double rms() const { return samples ? std::sqrt(sum_sq / double(samples)) : 0.0; }
+    void add(const int16_t* pcm, unsigned frames, unsigned channels = 2) {
+        for (unsigned i = 0; i < frames * channels; ++i) {
+            const double value = double(pcm[i]) / 32768.0;
+            peak = std::max(peak, std::abs(value));
+            sum_sq += value * value;
+            ++samples;
+        }
+    }
+};
+
+static CaptureStats render_capture(model::PolyphonicSession& session, unsigned blocks, unsigned skip_blocks = 0) {
+    CaptureStats stats;
+    std::vector<int16_t> pcm(2 * PHRASE_BLOCK);
+    for (unsigned block = 0; block < blocks + skip_blocks; ++block) {
+        session.render(pcm.data(), PHRASE_BLOCK, 2);
+        if (block >= skip_blocks) stats.add(pcm.data(), PHRASE_BLOCK, 2);
+    }
+    stats.clips = session.meters().clip_count;
+    stats.clip_frames = session.clipped_frames();
+    return stats;
+}
+
+static std::unique_ptr<model::PolyphonicSession> make_constant_session(Probe** probe_out, int master_level,
+                                                                       float left, float right) {
+    auto settings = std::make_unique<LabProject>();
+    lab_project_init(settings.get());
+    auto engine = std::make_unique<Probe>();
+    engine->constant = true;
+    engine->constant_left = left;
+    engine->constant_right = right;
+    if (probe_out) *probe_out = engine.get();
+    auto session = std::make_unique<model::PolyphonicSession>(std::move(engine));
+    assert(session->prepare());
+    auto tracks = model::track_project_blank(*settings);
+    tracks.master_level = master_level;
+    assert(session->install_tracks(*settings, std::move(tracks)));
+    return session;
+}
+
+static int16_t expected_constant_pcm(float input, int master_level) {
+    float value = input * .68f;
+    const float master_gain = model::master_trim_gain * model::master_level_gain(master_level);
+    value *= master_gain;
+    value = std::clamp(value, -1.0f, 32767.0f / 32768.0f);
+    return static_cast<int16_t>(std::lround(value * 32768.0f));
+}
+
+static void verify_master_session() {
+    using namespace model;
+    constexpr int16_t ceiling_pcm = master_ceiling_pcm;
+    Probe* probe = nullptr;
+    int16_t stereo[2 * PHRASE_BLOCK]{};
+    int16_t recording[2 * PHRASE_BLOCK]{};
+
+    // Default 0 dB level: +10 dB master trim with unity limiter below -3 dBFS knee.
+    auto session = make_constant_session(&probe, 0, 0.1f, 0.1f);
+    session->render(stereo, PHRASE_BLOCK, 2);
+    const int16_t expected_zero = expected_constant_pcm(0.1f, 0);
+    assert(std::abs(int(stereo[0]) - expected_zero) <= 1);
+    assert(stereo[0] == stereo[1]);
+    for (unsigned i = 0; i < 2 * PHRASE_BLOCK; ++i) assert(stereo[i] == stereo[0]);
+    auto meters = session->meters();
+    assert(meters.clip_count == 0 && session->clipped_frames() == 0);
+    assert(meters.master_left > 0.21f && meters.master_left < 0.22f && meters.master_right > 0.21f);
+
+    // Per-project master level scales by dB: +6 dB and -24 dB extremes.
+    auto plus = make_constant_session(&probe, 6, 0.1f, 0.1f);
+    plus->render(stereo, PHRASE_BLOCK, 2);
+    const int16_t plus_sample = stereo[0];
+    assert(std::fabs(double(plus_sample) / double(expected_zero) - 1.9952623) < 0.01);
+    assert(plus->meters().clip_count == 0);
+    auto minus = make_constant_session(&probe, -24, 0.1f, 0.1f);
+    minus->render(stereo, PHRASE_BLOCK, 2);
+    assert(std::fabs(double(stereo[0]) / double(expected_zero) - 0.0630957) < 0.003);
+    assert(std::abs(int(stereo[0]) - int(expected_constant_pcm(0.1f, -24))) <= 1);
+    assert(minus->meters().clip_count == 0);
+
+    // Hot program at 0 dB hits the limiter and records one clip event per pre-limiter overload frame.
+    auto hot = make_constant_session(&probe, 0, 0.5f, 0.5f);
+    hot->render(stereo, PHRASE_BLOCK, 2);
+    for (int16_t sample : stereo) assert(std::abs(int(sample)) <= ceiling_pcm);
+    assert(hot->clipped_frames() == PHRASE_BLOCK);
+    assert(hot->meters().clip_count == PHRASE_BLOCK);
+    assert(hot->meters().master_left <= double(ceiling_pcm) / 32768.0);
+    assert(hot->meters().master_left > 0.7);
+    assert(std::any_of(std::begin(stereo), std::end(stereo), [&](int16_t sample) {
+        return std::abs(int(sample)) > 20000;
+    }));
+    hot->render(stereo, PHRASE_BLOCK, 2);
+    assert(hot->clipped_frames() == 2 * PHRASE_BLOCK);
+    assert(hot->meters().clip_count == 2 * PHRASE_BLOCK);
+    hot->reset_clip_count();
+    assert(hot->clipped_frames() == 0 && hot->meters().clip_count == 0);
+    hot->render(stereo, PHRASE_BLOCK, 2);
+    assert(hot->clipped_frames() == PHRASE_BLOCK && hot->meters().clip_count == PHRASE_BLOCK);
+
+    // Hot program at -24 dB stays below the knee with zero clip events.
+    auto quiet_hot = make_constant_session(&probe, -24, 0.5f, 0.5f);
+    quiet_hot->render(stereo, PHRASE_BLOCK, 2);
+    assert(quiet_hot->clipped_frames() == 0 && quiet_hot->meters().clip_count == 0);
+    assert(std::abs(int(stereo[0]) - int(expected_constant_pcm(0.5f, -24))) <= 1);
+    assert(std::abs(int(stereo[0])) < 3000);
+
+    // Clip boundary: pre-limiter peak just below/above the ceiling.
+    const float threshold = master_ceiling / (.68f * master_trim_gain);
+    auto below = make_constant_session(&probe, 0, threshold * 0.999f, threshold * 0.999f);
+    below->render(stereo, PHRASE_BLOCK, 2);
+    assert(below->clipped_frames() == 0 && below->meters().clip_count == 0);
+    for (int16_t sample : stereo) assert(std::abs(int(sample)) <= ceiling_pcm);
+    auto above = make_constant_session(&probe, 0, threshold * 1.001f, threshold * 1.001f);
+    above->render(stereo, PHRASE_BLOCK, 2);
+    assert(above->clipped_frames() == PHRASE_BLOCK && above->meters().clip_count == PHRASE_BLOCK);
+    for (int16_t sample : stereo) assert(std::abs(int(sample)) <= ceiling_pcm);
+
+    // Stereo linking preserves the left/right image while limiting.
+    auto linked = make_constant_session(&probe, 6, 0.4f, 0.2f);
+    linked->render(stereo, PHRASE_BLOCK, 2);
+    const double ratio = double(stereo[0]) / double(stereo[1] ? stereo[1] : 1);
+    assert(std::abs(stereo[0]) <= ceiling_pcm && std::abs(stereo[1]) <= ceiling_pcm);
+    assert(stereo[0] > 0 && stereo[1] > 0);
+    assert(std::fabs(ratio - 2.0) < 0.02);
+
+    // reset_meters resets the limiter state but keeps the clip count until cleared.
+    auto reset = make_constant_session(&probe, 0, 0.5f, 0.5f);
+    reset->render(stereo, PHRASE_BLOCK, 2);
+    assert(reset->meters().clip_count == PHRASE_BLOCK);
+    probe->constant_left = probe->constant_right = 0.05f;
+    reset->reset_meters();
+    assert(reset->meters().master_left == 0.0f && reset->meters().master_right == 0.0f);
+    assert(reset->meters().clip_count == PHRASE_BLOCK);
+    reset->render(stereo, PHRASE_BLOCK, 2);
+    const int16_t expected_quiet = expected_constant_pcm(0.05f, 0);
+    for (unsigned i = 0; i < 2 * PHRASE_BLOCK; ++i) {
+        assert(std::abs(int(stereo[i]) - int(expected_quiet)) <= 1);
+    }
+    reset->reset_clip_count();
+    assert(reset->meters().clip_count == 0 && reset->clipped_frames() == 0);
+
+    // panic() resets limiter attenuation and meters.
+    auto panicked = make_constant_session(&probe, 0, 0.5f, 0.5f);
+    panicked->render(stereo, PHRASE_BLOCK, 2);
+    probe->constant_left = probe->constant_right = 0.05f;
+    panicked->panic();
+    assert(panicked->meters().master_left == 0.0f && panicked->meters().master_right == 0.0f);
+    panicked->render(stereo, PHRASE_BLOCK, 2);
+    for (unsigned i = 0; i < 2 * PHRASE_BLOCK; ++i) {
+        assert(std::abs(int(stereo[i]) - int(expected_quiet)) <= 1);
+    }
+
+    // Reinstalling a project/engine resets limiter state and picks up the new level.
+    auto replaced = make_constant_session(&probe, 0, 0.5f, 0.5f);
+    replaced->render(stereo, PHRASE_BLOCK, 2);
+    probe->constant_left = probe->constant_right = 0.05f;
+    LabProject next_settings{};
+    lab_project_init(&next_settings);
+    auto next_tracks = track_project_blank(next_settings);
+    next_tracks.master_level = 0;
+    assert(replaced->install_tracks(next_settings, std::move(next_tracks)));
+    replaced->render(stereo, PHRASE_BLOCK, 2);
+    for (unsigned i = 0; i < 2 * PHRASE_BLOCK; ++i) {
+        assert(std::abs(int(stereo[i]) - int(expected_quiet)) <= 1);
+    }
+
+    // Starting transport resets the limiter state.
+    auto restarted = make_constant_session(&probe, 0, 0.5f, 0.5f);
+    restarted->toggle_transport();
+    restarted->render(stereo, PHRASE_BLOCK, 2);
+    probe->constant_left = probe->constant_right = 0.05f;
+    restarted->toggle_transport(); // stop
+    restarted->toggle_transport(); // start_entry resets the limiter
+    restarted->render(stereo, PHRASE_BLOCK, 2);
+    for (unsigned i = 0; i < 2 * PHRASE_BLOCK; ++i) {
+        assert(std::abs(int(stereo[i]) - int(expected_quiet)) <= 1);
+    }
+
+    // Metronome mixes after the limiter: recording excludes the click, output stays bounded.
+    auto clicky = make_constant_session(&probe, 0, 0.5f, 0.5f);
+    clicky->set_metronome(MetronomeMode::Always);
+    clicky->render(stereo, PHRASE_BLOCK, 2, recording);
+    MasterLimiter reference;
+    float ref_l = 0.5f, ref_r = 0.5f;
+    ref_l *= .68f; ref_r *= .68f;
+    const float ref_gain = master_trim_gain * master_level_gain(0);
+    ref_l *= ref_gain; ref_r *= ref_gain;
+    reference.process(ref_l, ref_r);
+    const int16_t expected_hot = static_cast<int16_t>(std::lround(
+        std::clamp(ref_l, -1.0f, 32767.0f / 32768.0f) * 32768.0f));
+    assert(std::abs(int(recording[0]) - int(expected_hot)) <= 1);
+    assert(recording[0] > 20000 && recording[0] < ceiling_pcm);
+    for (unsigned i = 0; i < PHRASE_BLOCK; ++i) {
+        assert(recording[2 * i] == recording[0] && recording[2 * i + 1] == recording[0]);
+        assert(std::abs(int(stereo[2 * i])) <= ceiling_pcm);
+        assert(std::abs(int(stereo[2 * i + 1])) <= ceiling_pcm);
+    }
+    assert(std::any_of(std::begin(stereo), std::end(stereo), [&](int16_t sample) {
+        return std::abs(int(sample)) == ceiling_pcm;
+    }));
+    assert(clicky->meters().clip_count == PHRASE_BLOCK);
+
+    // Block continuity across a hot->quiet boundary matches per-sample limiter state.
+    auto boundary = make_constant_session(&probe, 0, 0.5f, 0.5f);
+    int16_t first_block[2 * PHRASE_BLOCK]{}, second_block[2 * PHRASE_BLOCK]{};
+    boundary->render(first_block, PHRASE_BLOCK, 2);
+    probe->constant_left = probe->constant_right = 0.05f;
+    MasterLimiter reference_state;
+    float pre_hot = 0.5f, pre_hot_r = 0.5f;
+    pre_hot *= .68f; pre_hot_r *= .68f;
+    pre_hot *= ref_gain; pre_hot_r *= ref_gain;
+    for (unsigned i = 0; i < PHRASE_BLOCK; ++i) reference_state.process(pre_hot, pre_hot_r);
+    float pre_quiet = 0.05f, pre_quiet_r = 0.05f;
+    pre_quiet *= .68f; pre_quiet_r *= .68f;
+    pre_quiet *= ref_gain; pre_quiet_r *= ref_gain;
+    int16_t expected_second[2 * PHRASE_BLOCK]{};
+    for (unsigned i = 0; i < PHRASE_BLOCK; ++i) {
+        reference_state.process(pre_quiet, pre_quiet_r);
+        const int16_t value = static_cast<int16_t>(std::lround(
+            std::clamp(pre_quiet, -1.0f, 32767.0f / 32768.0f) * 32768.0f));
+        expected_second[2 * i] = value;
+        expected_second[2 * i + 1] = value;
+    }
+    boundary->render(second_block, PHRASE_BLOCK, 2);
+    for (unsigned i = 0; i < 2 * PHRASE_BLOCK; ++i) assert(second_block[i] == expected_second[i]);
+    assert(boundary->meters().clip_count == PHRASE_BLOCK);
+
+    // Chunked rendering is equivalent to single-call rendering over block boundaries.
+    auto full = make_constant_session(&probe, 0, 0.5f, 0.5f);
+    auto chunked = make_constant_session(&probe, 0, 0.5f, 0.5f);
+    std::vector<int16_t> full_out(2 * 512), chunk_out(2 * 512);
+    full->render(full_out.data(), 512, 2);
+    unsigned offset = 0;
+    const unsigned chunks[] = {1, 7, 19, 64, 165, 256};
+    for (unsigned size : chunks) {
+        chunked->render(chunk_out.data() + 2 * offset, size, 2);
+        offset += size;
+    }
+    assert(offset == 512);
+    assert(full_out == chunk_out);
+    assert(full->meters().clip_count == chunked->meters().clip_count);
+    std::puts("Master session trim/level, stereo link, clip counter, metronome protection, reset and block continuity passed");
+}
+
+static void verify_master_serialization(const std::filesystem::path& scratch) {
+    using namespace model;
+    LabProject settings{};
+    lab_project_init(&settings);
+    auto tracks = track_project_blank(settings);
+    tracks.master_level = -17;
+    const auto path = scratch / "master-nonzero.0tr";
+    assert(!track_file_save(path, settings, tracks, true));
+    std::ifstream input(path);
+    std::string text((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    assert(text.rfind("ZEROACID TRACKS 14\n", 0) == 0);
+    const auto timeline_pos = text.find("\ntimeline ");
+    const auto keyboard_pos = text.find("\nkeyboard ");
+    const auto master_pos = text.find("\nmaster -17\n");
+    assert(timeline_pos != std::string::npos && keyboard_pos != std::string::npos &&
+           master_pos != std::string::npos);
+    assert(timeline_pos < keyboard_pos && keyboard_pos < master_pos);
+
+    LabProject loaded{};
+    TrackProject loaded_tracks;
+    assert(!track_file_load(path, loaded, loaded_tracks));
+    assert(loaded_tracks.master_level == -17);
+    assert(loaded_tracks.valid(loaded));
+
+    tracks.master_level = -25;
+    assert(!tracks.valid(settings));
+    assert(track_file_save(scratch / "master-low.0tr", settings, tracks, true) != nullptr);
+    tracks.master_level = 7;
+    assert(!tracks.valid(settings));
+    assert(track_file_save(scratch / "master-high.0tr", settings, tracks, true) != nullptr);
+
+    const auto bad_range = scratch / "master-invalid-range.0tr";
+    {
+        std::ofstream out(bad_range);
+        out << text;
+    }
+    auto range_text = text;
+    const auto pos = range_text.find("master -17\n");
+    assert(pos != std::string::npos);
+    range_text.replace(pos, std::strlen("master -17\n"), "master 7\n");
+    {
+        std::ofstream out(bad_range);
+        out << range_text;
+    }
+    LabProject rejected{};
+    TrackProject rejected_tracks;
+    const char* error = track_file_load(bad_range, rejected, rejected_tracks);
+    assert(error && std::string_view(error) == "Invalid track project");
+
+    const auto bad_text_path = scratch / "master-invalid-text.0tr";
+    auto text_bad = text;
+    text_bad.replace(pos, std::strlen("master -17\n"), "master nope\n");
+    {
+        std::ofstream out(bad_text_path);
+        out << text_bad;
+    }
+    error = track_file_load(bad_text_path, rejected, rejected_tracks);
+    assert(error && std::string_view(error) == "Invalid track project");
+
+    // Older track formats load with master level 0; new saves always write v14 with both rows.
+    const auto v13_path = scratch / "master-v13.0tr";
+    auto v13_text = text;
+    v13_text.replace(0, std::strlen("ZEROACID TRACKS 14\n"), "ZEROACID TRACKS 13\n");
+    const auto master_line = v13_text.find("master -17\n");
+    v13_text.erase(master_line, std::strlen("master -17\n"));
+    {
+        std::ofstream out(v13_path);
+        out << v13_text;
+    }
+    LabProject v13{};
+    TrackProject v13_tracks;
+    assert(!track_file_load(v13_path, v13, v13_tracks));
+    assert(v13_tracks.master_level == 0);
+
+    const auto v12_path = scratch / "master-v12.0tr";
+    auto v12_text = v13_text;
+    v12_text.replace(0, std::strlen("ZEROACID TRACKS 13\n"), "ZEROACID TRACKS 12\n");
+    const auto keyboard_line = v12_text.find("keyboard ");
+    assert(keyboard_line != std::string::npos);
+    const auto keyboard_end = v12_text.find('\n', keyboard_line);
+    v12_text.erase(keyboard_line, keyboard_end - keyboard_line + 1);
+    {
+        std::ofstream out(v12_path);
+        out << v12_text;
+    }
+    LabProject v12{};
+    TrackProject v12_tracks;
+    assert(!track_file_load(v12_path, v12, v12_tracks));
+    assert(v12_tracks.master_level == 0);
+    const auto resaved = scratch / "master-v12-resaved.0tr";
+    assert(!track_file_save(resaved, v12, v12_tracks, true));
+    std::ifstream resaved_in(resaved);
+    std::string resaved_text((std::istreambuf_iterator<char>(resaved_in)), std::istreambuf_iterator<char>());
+    assert(resaved_text.rfind("ZEROACID TRACKS 14\n", 0) == 0);
+    assert(resaved_text.find("\nkeyboard ") != std::string::npos);
+    assert(resaved_text.find("\nmaster 0\n") != std::string::npos);
+
+    // Existing v12 template defaults to 0 dB.
+    LabProject template_settings{};
+    TrackProject template_tracks;
+    assert(!track_file_load("assets/projects/templates/32-Mixed.0tr", template_settings, template_tracks));
+    assert(template_tracks.master_level == 0);
+    std::puts("Master level v14 serialization, validation, legacy defaults and v12 template passed");
+}
+
+static void verify_master_history() {
+    using namespace model;
+    auto settings = std::make_unique<LabProject>();
+    lab_project_init(settings.get());
+    auto engine = std::make_unique<Probe>();
+    auto session = std::make_unique<PolyphonicSession>(std::move(engine));
+    assert(session->prepare());
+    assert(session->install_tracks(*settings, track_project_blank(*settings)));
+    session->history.reset(*session, true);
+    auto adjust = [&](int delta, bool collect = true) {
+        session->tracks->master_level += delta;
+        ++session->seq.revision;
+        session->history.describe("Adjust master level", "master/lvl");
+        if (collect) session->prepare_realtime();
+    };
+    adjust(1);
+    adjust(1); // coalesces within 450 ms and the same gesture
+    assert(session->tracks->master_level == 2);
+    assert(session->history.label(false) == "Adjust master level");
+    std::string message;
+    assert(session->history.restore(*session, false, message));
+    assert(session->tracks->master_level == 0);
+    assert(session->history.restore(*session, true, message));
+    assert(session->tracks->master_level == 2);
+    // A distinct gesture remains a separate undo step.
+    adjust(-1);
+    session->prepare_realtime();
+    assert(session->tracks->master_level == 1);
+    assert(session->history.restore(*session, false, message));
+    assert(session->tracks->master_level == 2);
+    assert(session->history.restore(*session, false, message));
+    assert(session->tracks->master_level == 0);
+    assert(!session->history.restore(*session, false, message));
+    assert(session->history.restore(*session, true, message));
+    assert(session->history.restore(*session, true, message));
+    assert(session->tracks->master_level == 1);
+    std::puts("Master level history coalescing, undo and redo passed");
+}
+
+struct GainRow {
+    std::string source;
+    double pre_master_peak = 0.0, pre_master_rms = 0.0;
+    double pre_limiter_peak = 0.0, pre_limiter_rms = 0.0;
+    double post_peak = 0.0, post_rms = 0.0;
+    uint32_t clips = 0;
+};
+
+static GainRow gain_row(const std::string& source, const CaptureStats& low, const CaptureStats& high) {
+    using namespace model;
+    assert(low.clips == 0 && low.clip_frames == 0);
+    assert(low.peak <= double(master_knee) + 0.5 / 32768.0);
+    assert(high.peak <= double(master_ceiling_pcm) / 32768.0 + 1e-6);
+    const double low_scale = double(master_trim_gain) * double(master_level_gain(track_master_level_min));
+    GainRow row;
+    row.source = source;
+    row.pre_master_peak = low.peak / low_scale;
+    row.pre_master_rms = low.rms() / low_scale;
+    row.pre_limiter_peak = row.pre_master_peak * double(master_trim_gain);
+    row.pre_limiter_rms = row.pre_master_rms * double(master_trim_gain);
+    row.post_peak = high.peak;
+    row.post_rms = high.rms();
+    row.clips = high.clips;
+    assert(row.pre_master_peak > 1e-4 && row.pre_master_rms > 1e-5);
+    assert(row.pre_limiter_peak > 0.0);
+    assert(std::isfinite(row.pre_master_rms) && std::isfinite(row.post_rms));
+    std::printf("GAIN %-22s preM %7.4f/%7.4f  preL %7.4f/%7.4f  post %7.4f/%7.4f  CL:%u\n",
+                row.source.c_str(), row.pre_master_peak, row.pre_master_rms,
+                row.pre_limiter_peak, row.pre_limiter_rms, row.post_peak, row.post_rms, row.clips);
+    return row;
+}
+
+static CaptureStats measure_amy_isolated(int patch, const std::vector<int>& notes, int master_level,
+                                         unsigned blocks) {
+    using namespace model;
+    LabProject settings{};
+    lab_project_init(&settings);
+    assert(lab_track_delete(&settings, 2));
+    assert(lab_track_delete(&settings, 1));
+    settings.tracks[0].patch = patch;
+    settings.tracks[0].voices = 4;
+    settings.tracks[0].level = 100;
+    settings.tracks[0].pan = 0;
+    auto tracks = track_project_blank(settings);
+    auto& part = tracks.parts[0];
+    auto* pattern = part.find(part.selected);
+    assert(pattern);
+    pattern->notes.clear();
+    pattern->points.clear();
+    pattern->steps = 16;
+    for (int pitch : notes)
+        pattern->notes.push_back({0, pattern->duration(), uint8_t(pitch), 127});
+    pattern->prepare();
+    tracks.master_level = master_level;
+    auto session = std::make_unique<PolyphonicSession>(instrument::make_amy());
+    assert(session->prepare());
+    assert(session->install_tracks(settings, std::move(tracks)));
+    session->reset_clip_count();
+    session->reset_meters();
+    session->toggle_transport();
+    auto stats = render_capture(*session, blocks);
+    session->panic();
+    return stats;
+}
+
+static CaptureStats measure_drum_hit(EngineId kit, int pitch, int master_level) {
+    using namespace model;
+    LabProject settings{};
+    lab_project_init(&settings);
+    assert(lab_track_delete(&settings, 1));
+    assert(lab_track_delete(&settings, 0));
+    auto& drum = settings.tracks[LAB_DRUM];
+    drum.engine = kit;
+    drum.kit_slot = 0;
+    drum.level = 100;
+    drum.pan = 0;
+    auto tracks = track_project_blank(settings);
+    tracks.master_level = master_level;
+    auto& part = tracks.parts[LAB_DRUM];
+    auto* pattern = part.find(part.selected);
+    assert(pattern);
+    pattern->notes = {{0, 1, uint8_t(pitch), 127}};
+    pattern->points.clear();
+    pattern->prepare();
+    auto session = std::make_unique<PolyphonicSession>(instrument::make_amy());
+    assert(session->prepare());
+    assert(session->install_tracks(settings, std::move(tracks)));
+    session->toggle_transport();
+    return render_capture(*session, 64);
+}
+
+static CaptureStats measure_lv2_fixture(int master_level) {
+    using namespace model;
+    LabProject settings{};
+    lab_project_init(&settings);
+    assert(lab_track_delete(&settings, 2));
+    assert(lab_track_delete(&settings, 1));
+    settings.tracks[0].mute = 1;
+    auto tracks = track_project_blank(settings);
+    tracks.master_level = master_level;
+    auto session = std::make_unique<PolyphonicSession>(instrument::make_amy());
+    assert(session->prepare());
+    assert(session->install_tracks(settings, std::move(tracks)));
+    std::string error;
+    const int slot = session->add_plugin("urn:zeroacid:test:instrument", error);
+    assert(slot >= 0 && error.empty());
+    session->seq.project.tracks[slot].level = 100;
+    session->seq.project.tracks[slot].pan = 0;
+    session->reset_clip_count();
+    session->reset_meters();
+    return render_capture(*session, 16, 1); // skip gain-ramp warmup block
+}
+
+static CaptureStats measure_busy_template(int master_level) {
+    using namespace model;
+    LabProject settings{};
+    TrackProject tracks;
+    assert(!track_file_load("assets/projects/templates/32-Mixed.0tr", settings, tracks));
+    assert(tracks.master_level == 0);
+    tracks.master_level = master_level;
+    auto session = std::make_unique<PolyphonicSession>(instrument::make_amy());
+    assert(session->prepare());
+    assert(session->install_tracks(settings, std::move(tracks)));
+    session->reset_clip_count();
+    session->reset_meters();
+    session->toggle_transport();
+    auto stats = render_capture(*session, 128);
+    session->panic();
+    return stats;
+}
+
+static void verify_master_gain_staging() {
+    using namespace model;
+    const int patches[] = {31, 18, 4, 14, 129, 135};
+    for (int patch : patches) {
+        const auto label = std::string(lab_patch(patch)->name);
+        const auto single_low = measure_amy_isolated(patch, {60}, track_master_level_min, 64);
+        const auto single_high = measure_amy_isolated(patch, {60}, 0, 64);
+        gain_row("AMY " + std::to_string(patch) + " " + label + " 1note", single_low, single_high);
+        const auto chord_low = measure_amy_isolated(patch, {48, 52, 55, 60}, track_master_level_min, 64);
+        const auto chord_high = measure_amy_isolated(patch, {48, 52, 55, 60}, 0, 64);
+        const auto chord = gain_row("AMY " + std::to_string(patch) + " " + label + " chord", chord_low, chord_high);
+        assert(std::fabs(chord.pre_master_peak / chord.pre_master_rms - 1.0) < 50.0);
+    }
+    struct DrumProbe {
+        EngineId kit;
+        int pitch;
+        const char* name;
+    };
+    for (const auto& drum : {DrumProbe{ENGINE_6W6, 36, "6W6 Kick"},
+                             DrumProbe{ENGINE_8W8, 37, "8W8 Rim"},
+                             DrumProbe{ENGINE_9W9, 36, "9W9 Kick"}}) {
+        const auto low = measure_drum_hit(drum.kit, drum.pitch, track_master_level_min);
+        const auto high = measure_drum_hit(drum.kit, drum.pitch, 0);
+        const auto row = gain_row(drum.name, low, high);
+        assert(row.pre_master_peak > 0.001 && row.pre_limiter_peak > 0.01);
+    }
+    const auto lv2_low = measure_lv2_fixture(track_master_level_min);
+    const auto lv2_high = measure_lv2_fixture(0);
+    const auto lv2 = gain_row("LV2 fixture inst", lv2_low, lv2_high);
+    assert(std::fabs(lv2.pre_master_peak - 0.04) < 0.002);
+    assert(std::fabs(lv2.post_peak - 0.04 * master_trim_gain) < 0.002);
+    assert(lv2.clips == 0);
+    const auto busy_low = measure_busy_template(track_master_level_min);
+    const auto busy_high = measure_busy_template(0);
+    const auto busy = gain_row("Busy 32-Mixed v12", busy_low, busy_high);
+    assert(busy.pre_master_peak > 0.01);
+    std::puts("WP 5.6c master gain staging and clip boundary measurements completed");
 }
 
 static void verify_groove() {
@@ -1264,6 +1952,11 @@ int main(int argc, char** argv) {
     }
     verify_large_project(argv[1]);
     assert(argc == 2);
+    verify_master_limiter();
+    verify_master_session();
+    verify_master_serialization(argv[1]);
+    verify_master_history();
+    verify_master_gain_staging();
     verify_track_collection(argv[1]);
     verify_external_scheduler(argv[1]);
     verify_drum_route();
@@ -1376,7 +2069,7 @@ int main(int argc, char** argv) {
         ++meter_session->seq.revision;
         meter_session->reset_meters();
         meter_session->toggle_transport();
-        for (int b = 0; b < 16; ++b) meter_session->render(stereo, PHRASE_BLOCK, 2);
+        for (int b = 0; b < 64; ++b) meter_session->render(stereo, PHRASE_BLOCK, 2);
         const auto m_muted = meter_session->meters();
         assert(m_muted.master_left < 0.005f && m_muted.master_right < 0.005f);
 

@@ -656,9 +656,11 @@ static void mixer_console(bool dark) {
     // Tab to Master / Clip-reset focus + non-zero clip count in red.
     mv.master_focus = true;
     mv.clip_count = 7;
+    mv.master_level = -12;
     mv.bank = 2;
     screen::draw_tracks(frame, view, dark);
     assert(frame.says("[17-24]") && frame.says("CL:7"));
+    assert(frame.says("-12dB P-1.4"));
     assert(frame.at(50, 19) == green_focus);
     // Clip counter uses red when > 0 (check any red pixel in clip area x=134..174, y=21..31).
     bool saw_red = false;

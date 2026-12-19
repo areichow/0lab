@@ -385,7 +385,7 @@ def exercise_palette(root: Path, binary: Path, dark: bool):
             trial.keys("ctrl+s")
             trial.wait(lambda: "Tracks Saved WP55SONG" in trial.log.read_text(), "save WP55SONG")
             saved_text = proj.read_text()
-            assert saved_text.startswith("ZEROACID TRACKS 12\n")
+            assert saved_text.startswith("ZEROACID TRACKS 14\n")
             song_mode, song_loop, secs = parse_sections(saved_text)
             assert song_mode == 1 and song_loop == 0, f"Expected song=1 loop=0, got {(song_mode, song_loop)}"
             assert len(secs) == 6, f"Expected 6 sections after add+delete+undo+redo, got {len(secs)}"

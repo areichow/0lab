@@ -2,12 +2,14 @@
 # SPDX-License-Identifier: MIT
 """Verify WP 5.4: MIXER [I] 8-channel console, 4-bank paging, live metering, softkeys, and WAV capture."""
 import argparse
+from array import array
 from io import BytesIO
 from pathlib import Path
 import re
 import runpy
 import tempfile
 import time
+import wave
 
 from PIL import Image
 
@@ -225,6 +227,8 @@ def exercise_palette(root, binary, dark):
         proj = trial.root / "data/0lab/tracks/WP54BANK.0tr"
         proj.parent.mkdir(parents=True, exist_ok=True)
         proj.write_text(build_26_track_v12())
+        clip_fixture = runpy.run_path(str(TESTS / "generate-wp54-fixtures.py"))["build_wp54_clip"]
+        (proj.parent / "WP54CLIP.0tr").write_bytes(clip_fixture())
 
         def shot(label):
             return Image.open(BytesIO(ROUTING["screenshot"](trial, label))).convert("RGB")
@@ -322,7 +326,12 @@ def exercise_palette(root, binary, dark):
             trial.keys("tab")
             time.sleep(0.1)
             assert shot(f"mixer-master-{palette_name}").getpixel((50, 19)) == green_focus
-            trial.keys("return")
+            trial.keys("n", "m", "b", "k", "k", "m", "m")
+            edited = shot(f"mixer-master-edited-{palette_name}").crop((52, 21, 124, 31))
+            trial.keys("ctrl+z")
+            undone = shot(f"mixer-master-undo-{palette_name}").crop((52, 21, 124, 31))
+            assert edited.tobytes() != undone.tobytes()
+            trial.keys("ctrl+y", "return")
             time.sleep(0.1)
             trial.keys("escape")
             time.sleep(0.1)
@@ -356,6 +365,18 @@ def exercise_palette(root, binary, dark):
             trial.wait(lambda: "Tracks Saved WP54BANK" in trial.log.read_text(), "save WP54BANK.0tr")
             lvl, pan = parse_track_level_pan(proj.read_text(), "Bass")
             assert (lvl, pan) == (70, 11), f"Expected Bass (70, 11), got {(lvl, pan)}"
+            assert "\nmaster 6\n" in proj.read_text()
+            trial.keys("ctrl+o", "4", *"wp54clip", "return")
+            trial.wait(lambda: "Tracks Opened WP54CLIP" in trial.log.read_text(), "open overload fixture")
+            trial.keys("i", "space", "8")
+            time.sleep(1.2)
+            assert has_color(shot(f"mixer-overload-{palette_name}"), (137, 21, 175, 31), red)
+            trial.keys("8", "space", "tab", "return")
+            assert not has_color(shot(f"mixer-reset-{palette_name}"), (137, 21, 175, 31), red)
+            (overload_wav,) = set(wavs[0].parent.glob("0lab-*.wav")) - set(wavs)
+            with wave.open(str(overload_wav), "rb") as take:
+                assert take.getsampwidth() == 2
+                assert 0 < max(map(abs, array("h", take.readframes(take.getnframes())))) <= 29205
             trial.keys("ctrl+q")
 
     print(f"WP 5.4 mixer workflow ({palette_name}) passed")

@@ -972,7 +972,22 @@ bool TrackViewModel::mixer_input(app::InputCommand command) {
             }
             return false;
         case InputAction::Property: {
-            if (second_pane_) return true;
+            if (second_pane_) {
+                if (key != 'b' && key != 'm' && key != 'k' && key != 'n') return true;
+                const bool coarse = key == 'k' || key == 'n';
+                const int delta = (key == 'k' || key == 'm') ? 1 : -1;
+                const int amount = delta * (coarse ? 5 : 1);
+                app_.with_polyphonic([&](auto& s) {
+                    if (!s.tracks) return;
+                    const int next = std::clamp(s.tracks->master_level + amount,
+                                                track_master_level_min, track_master_level_max);
+                    if (next == s.tracks->master_level) return;
+                    s.tracks->master_level = next;
+                    ++s.seq.revision;
+                    s.history.describe("Adjust master level", "master/lvl");
+                });
+                return true;
+            }
             const bool coarse = key == 'k' || key == 'n';
             const int delta = (key == 'k' || key == 'm') ? 1 : -1;
             const int amount = delta * (coarse ? 10 : 1);
