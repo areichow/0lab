@@ -28,8 +28,16 @@ public:
     void set_dark_mode(bool enabled);
     void toggle_dark_mode();
     template <typename Action>
-    decltype(auto) with_engine(Action action) {
+    decltype(auto) with_engine(Action action
+#ifdef ZEROACID_PERF_TRACE
+                              , performance_trace::LockSite site = performance_trace::LockSite::current()
+#endif
+                              ) {
+#ifdef ZEROACID_PERF_TRACE
+        return pattern_.with_engine(action, site);
+#else
         return pattern_.with_engine(action);
+#endif
     }
     bool polyphonic() const { return pattern_.polyphonic(); }
     bool activate_polyphonic(bool);
@@ -40,9 +48,29 @@ public:
                                std::function<void()> before_commit = {});
     bool is_playing() { return pattern_.is_playing(); }
     template <typename Action>
-    void with_polyphonic(Action action) { pattern_.with_polyphonic(action); }
+    void with_polyphonic(Action action
+#ifdef ZEROACID_PERF_TRACE
+                         , performance_trace::LockSite site = performance_trace::LockSite::current()
+#endif
+                         ) {
+#ifdef ZEROACID_PERF_TRACE
+        pattern_.with_polyphonic(action, site);
+#else
+        pattern_.with_polyphonic(action);
+#endif
+    }
     template <typename Action>
-    void inspect_polyphonic(Action action) { pattern_.inspect_polyphonic(action); }
+    void inspect_polyphonic(Action action
+#ifdef ZEROACID_PERF_TRACE
+                         , performance_trace::LockSite site = performance_trace::LockSite::current()
+#endif
+                         ) {
+#ifdef ZEROACID_PERF_TRACE
+        pattern_.inspect_polyphonic(action, site);
+#else
+        pattern_.inspect_polyphonic(action);
+#endif
+    }
     void toggle_playback();
     bool start_polyphonic_entry(int entry);
     void set_playing(bool playing);

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "audio_event_trace.h"
+
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -30,7 +32,12 @@ public:
 
     using Entry = std::variant<Window, Depth>;
 
+#ifdef ZEROACID_PERF_TRACE
+    explicit AudioTraceLog(performance_trace::PatternHolds& holds) : holds_(holds), worker_(&AudioTraceLog::run, this) {}
+    performance_trace::AudioEvents events;
+#else
     AudioTraceLog() : worker_(&AudioTraceLog::run, this) {}
+#endif
     ~AudioTraceLog() {
         done_.store(true, std::memory_order_release);
         worker_.join();
@@ -78,12 +85,46 @@ private:
         }
     }
 
+#ifdef ZEROACID_PERF_TRACE
+    void drain_events() {
+        using Time = unsigned long long;
+        holds_.drain([](const auto& entry) {
+            std::fprintf(stderr, "Audio hold acquired=%llu releasing=%llu tid=%ld site=%s:%u\n",
+                         Time(entry.acquired), Time(entry.releasing), entry.tid, entry.file, entry.line);
+        });
+        events.renders.drain([](const auto& entry) {
+            std::fprintf(stderr, "Audio render start=%llu end=%llu queued=%u complete=%u lock_miss=%u\n",
+                         Time(entry.start), Time(entry.end), entry.queued, entry.completed, entry.lock_miss);
+        });
+        events.wakes.drain([](const auto& entry) {
+            std::fprintf(stderr, "Audio wake waiting=%llu returned=%llu signaled=%u\n",
+                         Time(entry.waiting), Time(entry.returned), unsigned(entry.signaled));
+        });
+        events.callbacks.drain([](const auto& entry) {
+            std::fprintf(stderr, "Audio callback start=%llu signal=%llu end=%llu queued=%u requested=%u supplied=%u\n",
+                         Time(entry.start), Time(entry.signal), Time(entry.end), entry.queued, entry.requested, entry.supplied);
+        });
+        events.pulse.drain([](auto time) { std::fprintf(stderr, "Audio pulse underflow time=%llu\n", Time(time)); });
+    }
+
+    performance_trace::PatternHolds& holds_;
+#endif
+
     void run() {
         while (!done_.load(std::memory_order_acquire)) {
             drain();
+#ifdef ZEROACID_PERF_TRACE
+            drain_events();
+#endif
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
         drain();
+#ifdef ZEROACID_PERF_TRACE
+        drain_events();
+        std::fprintf(stderr, "Audio events dropped holds_total=%u renders=%u wakes=%u callbacks=%u pulse=%u ALSA poll_xruns=%u broken_pipe_writes=%u\n",
+                     holds_.dropped(), events.renders.dropped(), events.wakes.dropped(), events.callbacks.dropped(),
+                     events.pulse.dropped(), events.alsa_poll_xruns.load(), events.alsa_broken_pipe_writes.load());
+#endif
         if (dropped_) std::fprintf(stderr, "Audio trace dropped %u diagnostic records\n", dropped_);
     }
 

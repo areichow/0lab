@@ -79,9 +79,25 @@ echo 'Audio wake, queue growth, decay and timeline alignment passed'
 cat > "$scratch/log.cpp" <<'CPP'
 #define ZEROACID_PERF_TRACE
 #include "src/platform/audio_trace_log.h"
+#include <cassert>
 
 int main() {
-    platform::AudioTraceLog log;
+    performance_trace::AudioEventRing<unsigned, 2> ring;
+    ring.push(11);
+    ring.push(12);
+    ring.push(99);
+    assert(ring.dropped() == 1);
+    unsigned next = 11;
+    ring.drain([&](auto value) { assert(value == next++); });
+    ring.push(13);
+    ring.drain([&](auto value) { assert(value == next++); });
+    assert(next == 14);
+
+    performance_trace::PatternHolds holds;
+    platform::AudioTraceLog log(holds);
+    holds.push({105, 120, "model.cpp", 42, 3});
+    log.events.callbacks.push({130, 131, 132, 0, 256, 0});
+    log.events.pulse.push(140);
     log.push(platform::AudioTraceLog::Depth{100, 768, 512});
     log.push(platform::AudioTraceLog::Window{50, 150, 45, 8, 1, 256, 2, 768, 0});
 }
@@ -92,6 +108,11 @@ cat > "$scratch/log-expected" <<'EXPECTED'
 Audio depth time_us=100 target=768 queued=512
 Audio window start_us=50 end_us=150 renders=8 busy=1 peak_us=45 missed=256
 Audio health end_us=150 pulse_underflows=2 target=768 midi_ring_overflows=0
+Audio hold acquired=105 releasing=120 tid=3 site=model.cpp:42
+Audio callback start=130 signal=131 end=132 queued=0 requested=256 supplied=0
+Audio pulse underflow time=140
+Audio events dropped holds_total=0 renders=0 wakes=0 callbacks=0 pulse=0 ALSA poll_xruns=0 broken_pipe_writes=0
 EXPECTED
-diff -u "$scratch/log-expected" "$scratch/log-output"
+diff -u <(head -n 3 "$scratch/log-expected") <(grep -E '^Audio (depth|window|health)' "$scratch/log-output")
+diff -u <(tail -n +4 "$scratch/log-expected" | sort) <(grep -E '^Audio (hold|callback|pulse|events)' "$scratch/log-output" | sort)
 echo 'Audio trace worker drains ordered diagnostics at shutdown'
