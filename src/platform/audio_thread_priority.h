@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-#if defined(__linux__) && defined(USE_DESKTOP) && !USE_DESKTOP
+#if defined(__linux__) && !USE_DESKTOP
 #include <cstdio>
 #include <cstring>
 #include <pthread.h>
@@ -15,10 +15,14 @@ namespace platform {
 // for sessions that did not inherit the limit.
 class AudioThreadPriority {
 public:
-#if defined(__linux__) && defined(USE_DESKTOP) && !USE_DESKTOP
+#if defined(__linux__) && !USE_DESKTOP
     ~AudioThreadPriority() { restore(); }
 
-    void raise(const char* name, int priority) {
+    AudioThreadPriority() = default;
+    AudioThreadPriority(const AudioThreadPriority&) = delete;
+    AudioThreadPriority& operator=(const AudioThreadPriority&) = delete;
+
+    void raise(const char* name, int priority, pthread_t thread = pthread_self()) {
         if (denied_ || raised_) return;
         rlimit limit{};
         if (getrlimit(RLIMIT_RTPRIO, &limit) != 0 || limit.rlim_cur < static_cast<rlim_t>(priority)) {
@@ -28,26 +32,33 @@ public:
         }
         sched_param requested{};
         requested.sched_priority = priority;
-        int result = pthread_getschedparam(pthread_self(), &policy_, &original_);
-        if (!result) result = pthread_setschedparam(pthread_self(), SCHED_RR, &requested);
+        int result = pthread_getschedparam(thread, &policy_, &original_);
+        if (!result) result = pthread_setschedparam(thread, SCHED_RR, &requested);
         if (result) {
             std::fprintf(stderr, "%s: normal priority (%s)\n", name, std::strerror(result));
             denied_ = true;
-        } else raised_ = true;
+        } else {
+            thread_ = thread;
+            raised_ = true;
+        }
     }
+
+    bool raised() const { return raised_; }
 
     void restore() {
         if (!raised_) return;
-        pthread_setschedparam(pthread_self(), policy_, &original_);
+        pthread_setschedparam(thread_, policy_, &original_);
         raised_ = false;
     }
 
 private:
+    pthread_t thread_{};
     int policy_ = SCHED_OTHER;
     sched_param original_{};
     bool raised_ = false, denied_ = false;
 #else
     void raise(const char*, int) {}
+    bool raised() const { return false; }
     void restore() {}
 #endif
 };

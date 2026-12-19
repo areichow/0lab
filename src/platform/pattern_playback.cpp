@@ -37,6 +37,10 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
+constexpr int kProducerPriority = 6;
+constexpr int kCallbackPriority = 7;
+constexpr uint32_t kCatchupBlocks = 2;
+
 #if USE_DESKTOP
 constexpr unsigned kPeriodFrames = 512;
 constexpr uint32_t kQueueTargetFrames = 4 * kPeriodFrames;
@@ -211,6 +215,7 @@ public:
     }
 
     bool started() const { return device_ && SDL_GetAudioDeviceStatus(device_) == SDL_AUDIO_PLAYING; }
+    bool realtime_callback() const { return false; }
     ~Output() {
         if (device_) SDL_CloseAudioDevice(device_);
         if (initialized_) SDL_QuitSubSystem(SDL_INIT_AUDIO);
@@ -273,6 +278,12 @@ public:
                     queue.pulse_monitored = true;
                 }
             }
+#if defined(__linux__)
+            // PulseAudio and ALSA use miniaudio's own worker. Set its
+            // priority before start, outside both the render and callback.
+            if (queue.channels == 2 && !ma_context_is_backend_asynchronous(device_.pContext))
+                callback_priority_.raise("Audio callback", kCallbackPriority, device_.thread);
+#endif
             result = ma_device_start(&device_);
             if (result == MA_SUCCESS) {
                 const auto& format = device_.playback;
@@ -288,12 +299,17 @@ public:
     }
 
     bool started() const { return initialized_ && ma_device_is_started(&device_); }
+    bool realtime_callback() const { return callback_priority_.raised(); }
     ~Output() {
+        // Return the worker to its original policy before thread-exit
+        // instrumentation prints its samples.
+        callback_priority_.restore();
         if (initialized_) ma_device_uninit(&device_);
         if (log_initialized_) ma_log_uninit(&log_);
     }
 
 private:
+    platform::AudioThreadPriority callback_priority_;
     ma_log log_{};
     bool log_initialized_ = false;
     ma_device device_{};
@@ -487,7 +503,7 @@ void PatternPlayback::run() {
         };
         std::array<int16_t, 2 * block_frames> block{};
         std::array<int16_t, 2 * block_frames> master{};
-        const auto fill = [&] {
+        const auto fill = [&](uint32_t max_blocks) {
 #ifdef ZEROACID_PERF_TRACE
             performance_trace::Scope fill_time(performance_trace::QueueFill);
 #endif
@@ -502,7 +518,6 @@ void PatternPlayback::run() {
                 transition = current;
                 observed_misses = misses;
             }
-            constexpr auto max_blocks = std::max(AudioQueueDepth::ceiling, kQueueTargetFrames / block_frames);
             for (uint32_t i = 0; i < max_blocks; ++i) {
                 if (queue.queued_for_producer() > target_frames() - block_frames) break;
                 const auto start = measure ? Clock::now() : Clock::time_point{};
@@ -564,11 +579,11 @@ void PatternPlayback::run() {
             opening_floor = AudioQueueDepth::floor + 1;
             const auto deadline = Clock::now() + std::chrono::milliseconds(25);
             do {
-                fill();
+                fill(AudioQueueDepth::ceiling);
                 if (queue.queued_for_producer() >= opening_floor * block_frames) break;
                 pattern_.audio_wake.wait(1);
             } while (Clock::now() < deadline);
-        } else fill();
+        } else fill(kQueueTargetFrames / block_frames);
 
         bool opened;
         {
@@ -581,7 +596,7 @@ void PatternPlayback::run() {
             routed_ = routed;
             route_applied_version_ = version;
             if (opened) {
-                if (measure) priority.raise("Audio producer", 6);
+                if (output->realtime_callback()) priority.raise("Audio producer", kProducerPriority);
 #if defined(ZEROACID_PERF_TRACE) && defined(__linux__)
                 producer_scheduling = performance_trace::current_scheduling();
 #endif
@@ -594,13 +609,18 @@ void PatternPlayback::run() {
                         output = std::make_unique<Output>();
                         routed = false;
                         opened = output->start(queue, "");
-                        if (opened && measure) priority.raise("Audio producer", 6);
+                        if (opened && output->realtime_callback()) priority.raise("Audio producer", kProducerPriority);
 #if defined(ZEROACID_PERF_TRACE) && defined(__linux__)
                         producer_scheduling = performance_trace::current_scheduling();
 #endif
                     }
-                    if (opened && output->started()) fill();
-                    else if (!routed) opened = false;
+                    // Cap catch-up after each wake so one refill cannot
+                    // monopolize the CPU. Retry quickly if still below target.
+                    if (opened && output->started()) {
+                        fill(adaptive ? kCatchupBlocks : kQueueTargetFrames / block_frames);
+                        if (adaptive && queue.queued_for_producer() <= target_frames() - block_frames)
+                            retry = true;
+                    } else if (!routed) opened = false;
                     report_window();
                     lock.lock();
                     routed_ = routed;
