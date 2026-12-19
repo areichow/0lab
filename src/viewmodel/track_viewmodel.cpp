@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "track_viewmodel.h"
+#include "sequence_labels.h"
 #include "data_home.h"
 #include "polyphonic/project_file.h"
 #include <algorithm>
@@ -1468,6 +1469,7 @@ TrackView TrackViewModel::snapshot() {
         v.rows[6] = eng_picker ? "Enter select   Bksp engines   Space play/stop" : "Enter select   Esc returns";
         return v;
     }
+    std::optional<SequenceStepValues> sequence_step;
     app_.inspect_polyphonic([&](const auto& s) {
         if (!s.tracks) return;
         const auto& p = *s.tracks;
@@ -1573,7 +1575,7 @@ TrackView TrackViewModel::snapshot() {
         switch (v.screen) {
             case Screen::Seq:
                 v.body_ready = true;
-                sequence_view(v, s, slot);
+                sequence_step = sequence_view(v, s, slot);
                 break;
             case Screen::Auto:
                 v.body_ready = true;
@@ -1655,6 +1657,7 @@ TrackView TrackViewModel::snapshot() {
             }
         }
     });
+    if (sequence_step) format_sequence_step(v, *sequence_step, prop_target_);
     if (confirming()) dialog_view(v);
     return v;
 }

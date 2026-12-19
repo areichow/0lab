@@ -1,17 +1,12 @@
 // SPDX-License-Identifier: MIT
 #include "track_viewmodel.h"
+#include "sequence_labels.h"
 #include "polyphonic/session.h"
 #include <algorithm>
 #include <cstdio>
 
 namespace viewmodel {
 using namespace model;
-
-namespace {
-std::string pitch_name(int pitch) {
-    return std::string(pitch_names[pitch % 12]) + std::to_string(pitch / 12 - 1);
-}
-}
 
 void TrackViewModel::play_view(TrackView& view, const PolyphonicSession& s, int slot) const {
     auto& play = view.keyboard;
@@ -71,7 +66,7 @@ void TrackViewModel::play_view(TrackView& view, const PolyphonicSession& s, int 
     }
 }
 
-void TrackViewModel::sequence_view(TrackView& view, const PolyphonicSession& s, int slot) const {
+SequenceStepValues TrackViewModel::sequence_view(TrackView& view, const PolyphonicSession& s, int slot) const {
     auto& seq = view.seq;
     const auto& part = s.tracks->parts[slot];
     const auto& pattern = *part.find(part.selected);
@@ -125,30 +120,12 @@ void TrackViewModel::sequence_view(TrackView& view, const PolyphonicSession& s, 
     const int velocity = selected ? selected->velocity : velocity_;
     const uint32_t duration = selected ? selected->duration : length_;
     const int micro = (selected ? selected->start % LAB_STEP : unsigned(micro_)) * 100 / LAB_STEP;
-    char gate[16], offset[12];
-    std::snprintf(gate, sizeof gate, "%.1f", double(duration) / LAB_STEP);
-    std::snprintf(offset, sizeof offset, "+%d%%", micro);
-    const std::string pitch = pitch_name(seq.pitch);
-    seq.inspector = "S" + std::string(step_ < 9 ? "0" : "") + std::to_string(step_ + 1) + " " + pitch;
-    if (count > 1 && selected) seq.inspector += "(" + std::to_string(selected_index) + "/" + std::to_string(count) + ")";
-    seq.inspector += " G:" + std::string(gate) + " V:" + std::to_string(velocity);
-    seq.timing = std::string(offset) + (seq.quantized ? " (Q16)" : " (FREE)");
-
-    switch (prop_target_) {
-        case PropTarget::Velocity: view.property = "V:" + std::to_string(velocity); break;
-        case PropTarget::Pitch: view.property = "P:" + (view.mode == SeqViewMode::Drum ?
-            seq.drums[seq.lane - seq.lane_first].name.substr(0, 3) : pitch); break;
-        case PropTarget::Micro: view.property = "u:" + std::string(offset); break;
-        case PropTarget::Octave: view.property = "O:" + std::to_string(seq.pitch / 12 - 1); break;
-        case PropTarget::Slide: view.property = "SLD"; break;
-        case PropTarget::Accent: view.property = "ACC"; break;
-        default: view.property = "G:" + std::string(gate); break;
-    }
     if (view.mode == SeqViewMode::Mono) for (int i = 0; i < 4; ++i) {
         const int index = s.macro_control(slot, i);
         if (!s.control_available(slot, index)) continue;
         seq.controls[i] = {"M" + std::to_string(i + 1), s.control_normal(slot, index, s.control_value(slot, index))};
     }
+    return {duration, velocity, micro, selected_index, count};
 }
 
 void TrackViewModel::pattern_bank_view(TrackView& view, const PolyphonicSession& s, int slot) const {

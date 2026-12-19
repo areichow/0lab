@@ -11,6 +11,9 @@
 #include <unordered_map>
 
 namespace viewmodel {
+
+struct SequenceStepValues;
+
 class TrackViewModel {
 public:
     using ProgressPresenter = std::function<void(const std::string& status, float progress)>;
@@ -122,7 +125,7 @@ private:
     void release_key(model::PolyphonicSession&, int key_slot);
     int musical_velocity() const { return accent_ && velocity_ < 100 ? 100 : velocity_; }
     void toggle_step();
-    void sequence_view(TrackView&, const model::PolyphonicSession&, int slot) const;
+    SequenceStepValues sequence_view(TrackView&, const model::PolyphonicSession&, int slot) const;
     void pattern_bank_view(TrackView&, const model::PolyphonicSession&, int slot) const;
     void automation_view(TrackView&, const model::PolyphonicSession&, int slot) const;
     void page_pattern_bank(int direction);

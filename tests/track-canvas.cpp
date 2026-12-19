@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "track_canvas.h"
 #include "track_view.h"
+#include "sequence_labels.h"
 #include "display.h"
 #include "dina_bitmap.h"
 #include <algorithm>
@@ -583,11 +584,25 @@ static void tracks_overview_and_start_cues(bool dark) {
     seq.seq.track_transpose = 12;
     seq.seq.skipped_notes = 1;
     seq.seq.notes = {{0, LAB_STEP * 2, 120, 100}};
-    seq.seq.inspector = "S01 C9 G:2.0 V:100";
-    seq.seq.timing = "+0% (FREE)";
+    format_sequence_step(seq, {LAB_STEP * 2, 100, 0, 1, 1}, model::PropTarget::Gate);
     screen::draw_tracks(frame, seq, dark);
     assert(frame.says("S01 C9 G:2.0 V:100 [SKP:1]"));
     assert(frame.at(24, 36 + 5 * 17 / 2 + 1) == yellow); // skipped note bar outlined in yellow
+    seq.seq.step = 9;
+    seq.seq.pitch = 61;
+    seq.seq.quantized = true;
+    seq.seq.skipped_notes = 0;
+    format_sequence_step(seq, {LAB_STEP / 2, 87, 25, 2, 3}, model::PropTarget::Pitch);
+    assert(seq.property == "P:C#4");
+    screen::draw_tracks(frame, seq, dark);
+    assert(frame.says("S10 C#4(2/3) G:0.5 V:87"));
+    assert(frame.says("u:+25% (Q16)"));
+    format_sequence_step(seq, {LAB_STEP, 95, 0, 0, 3}, model::PropTarget::Velocity);
+    assert(seq.seq.inspector == "S10 C#4 G:1.0 V:95" && seq.property == "V:95");
+    seq.mode = model::SeqViewMode::Drum;
+    seq.seq.drums[0].name = "Kick";
+    format_sequence_step(seq, {LAB_STEP, 95, 0, 0, 0}, model::PropTarget::Pitch);
+    assert(seq.property == "P:Kic");
     (void)mint;
     (void)peach;
 }
