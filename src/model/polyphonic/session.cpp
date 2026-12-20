@@ -1939,7 +1939,7 @@ void PolyphonicSession::change_midi_source(const std::array<char, LAB_MIDI_PORT>
         if (seq.project.tracks[t].engine == ENGINE_MIDI) refresh_midi_monitor(t);
 }
 
-void PolyphonicSession::midi(const uint8_t* bytes, size_t count, const char* source, [[maybe_unused]] uint64_t read_us) {
+void PolyphonicSession::midi(const uint8_t* bytes, size_t count, const char* source, uint64_t read_us) {
     if (!seq.project.midi) return;
     if (!recover_ && std::strncmp(source, staged_midi_port_.data(), staged_midi_port_.size())) {
         Event change{Event::MidiSource, 0, 0, 0};
@@ -1949,9 +1949,7 @@ void PolyphonicSession::midi(const uint8_t* bytes, size_t count, const char* sou
     }
     for (size_t i = 0; i < count; ++i) {
         Event event{Event::Byte, 0, 0, bytes[i]};
-#ifdef ZEROACID_PERF_TRACE
         event.read_us = read_us;
-#endif
         queue(event);
     }
     midi_written_ = write_;
@@ -2032,7 +2030,7 @@ void PolyphonicSession::track_disconnect() {
 }
 
 void PolyphonicSession::track_midi_byte(uint8_t byte, uint32_t excluded_tracks, bool pre_count,
-                                      [[maybe_unused]] uint64_t read_us) {
+                                      uint64_t read_us) {
     if (!seq.project.midi || byte >= 0xf8) return;
     // An explicit status starts a message. Running status survives completion,
     // but the exclusions belong only to the message that carried them.
@@ -2051,9 +2049,7 @@ void PolyphonicSession::track_midi_byte(uint8_t byte, uint32_t excluded_tracks, 
     midi_explicit_status_ = false;
     const int channel = (message.status & 15) + 1;
     const int kind = message.status & 0xf0;
-#ifdef ZEROACID_PERF_TRACE
     if (kind == 0x90 && message.second) performance_trace::note_on(read_us);
-#endif
     if ((!pre_count || track_transport.counting_in()) && kind == 0xb0 && message.first < 120 && message.first != 64)
         apply_midi_cc(channel, message.first, message.second, excluded_tracks);
     for (int t = 0; t < LAB_TRACKS; ++t) {
@@ -2129,11 +2125,7 @@ void PolyphonicSession::consume() {
         if (tracks) {
             switch (event.kind) {
                 case Event::Byte:
-                    track_midi_byte(event.value, event.excluded_tracks, event.pre_count
-#ifdef ZEROACID_PERF_TRACE
-                                    , event.read_us
-#endif
-                    );
+                    track_midi_byte(event.value, event.excluded_tracks, event.pre_count, event.read_us);
                     break;
                 case Event::MidiLost: track_disconnect(); break;
                 case Event::MidiSource: change_midi_source(event.source); break;

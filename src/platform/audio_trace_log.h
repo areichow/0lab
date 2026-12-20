@@ -20,9 +20,8 @@ public:
     struct Window {
         int64_t start_us = 0, end_us = 0, peak_us = 0;
         unsigned renders = 0, busy = 0, missed = 0;
-#ifdef ZEROACID_PERF_TRACE
         unsigned pulse_underflows = 0, target = 0, midi_ring_overflows = 0;
-#endif
+        unsigned alsa_xruns = 0;
     };
 
     struct Depth {
@@ -55,6 +54,8 @@ public:
         write_.store(write + 1, std::memory_order_release);
     }
 
+    void midi(uint64_t ingress, uint64_t callback) { midi_.push({ingress, callback}); }
+
 private:
     static_assert(std::atomic<uint32_t>::is_always_lock_free);
     static_assert(std::atomic<bool>::is_always_lock_free);
@@ -63,11 +64,12 @@ private:
         std::fprintf(stderr, "Audio window start_us=%lld end_us=%lld renders=%u busy=%u peak_us=%lld missed=%u\n",
                      static_cast<long long>(window.start_us), static_cast<long long>(window.end_us),
                      window.renders, window.busy, static_cast<long long>(window.peak_us), window.missed);
-#ifdef ZEROACID_PERF_TRACE
         std::fprintf(stderr, "Audio health end_us=%lld pulse_underflows=%u target=%u midi_ring_overflows=%u\n",
                      static_cast<long long>(window.end_us), window.pulse_underflows, window.target,
                      window.midi_ring_overflows);
-#endif
+        if (window.alsa_xruns)
+            std::fprintf(stderr, "Audio ALSA end_us=%lld xruns=%u\n",
+                         static_cast<long long>(window.end_us), window.alsa_xruns);
     }
 
     static void print(const Depth& depth) {
@@ -83,6 +85,10 @@ private:
             read_.store(read, std::memory_order_release);
             std::visit([](const auto& value) { print(value); }, entry);
         }
+        midi_.drain([](const auto& note) {
+            std::fprintf(stderr, "Audio MIDI ingress=%llu callback=%llu\n",
+                         static_cast<unsigned long long>(note.ingress), static_cast<unsigned long long>(note.callback));
+        });
     }
 
 #ifdef ZEROACID_PERF_TRACE
@@ -126,12 +132,15 @@ private:
                      events.pulse.dropped(), events.alsa_poll_xruns.load(), events.alsa_broken_pipe_writes.load());
 #endif
         if (dropped_) std::fprintf(stderr, "Audio trace dropped %u diagnostic records\n", dropped_);
+        if (midi_.dropped()) std::fprintf(stderr, "Audio trace dropped %u MIDI timings\n", midi_.dropped());
     }
 
     std::array<Entry, 256> entries_{};
     std::atomic<uint32_t> read_{0}, write_{0};
     std::atomic<bool> done_{false};
     unsigned dropped_ = 0;
+    struct MidiTiming { uint64_t ingress, callback; };
+    performance_trace::AudioEventRing<MidiTiming, 512> midi_;
     std::thread worker_;
 };
 

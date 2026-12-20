@@ -3,6 +3,7 @@
 
 #include "pattern.h"
 #include "audio_queue_depth.h"
+#include "audio_residency.h"
 #include "audio_thread_priority.h"
 #include "audio_trace_log.h"
 #include "master_recording.h"
@@ -48,6 +49,7 @@ constexpr uint32_t kQueueTargetFrames = 4 * kPeriodFrames;
 // Use a one-block callback on Zero, with extra queue headroom for bursts
 // of backend requests and slower renders.
 constexpr unsigned kPeriodFrames = 256;
+constexpr unsigned kDevicePeriods = 3;
 constexpr uint32_t kQueueTargetFrames = 7 * kPeriodFrames;
 #endif
 
@@ -81,18 +83,17 @@ public:
             capture_frame_.store(write + count, std::memory_order_relaxed);
             capture_generation_.store(recording_.generation(), std::memory_order_release);
         }
+        if (trace_midi()) {
+            const auto& notes = performance_trace::midi_notes;
+            auto& stamp = midi_notes_[index / AUDIO_BUFFER_SAMPLES];
+            stamp.count = notes.count;
+            std::copy_n(notes.read_us.begin(), notes.count, stamp.read_us.begin());
 #ifdef ZEROACID_PERF_TRACE
-        const auto& notes = performance_trace::midi_notes;
-        auto& stamp = midi_notes_[index / AUDIO_BUFFER_SAMPLES];
-        stamp.count = notes.count;
-        if (notes.count) {
             const auto pushed = performance_trace::now_us();
-            for (size_t i = 0; i < notes.count; ++i) {
-                stamp.read_us[i] = notes.read_us[i];
+            for (size_t i = 0; i < notes.count; ++i)
                 performance_trace::value(performance_trace::MidiToPush, pushed - notes.read_us[i]);
-            }
-        }
 #endif
+        }
         write_.store(write + count, std::memory_order_release);
     }
 
@@ -106,23 +107,30 @@ public:
         const auto queued = write_.load(std::memory_order_acquire) - read;
         const auto count = std::min(frames, queued);
 #ifdef ZEROACID_PERF_TRACE
-        auto& trace = performance_trace::samples;
-        ++trace.callbacks;
+        auto& metrics = performance_trace::samples;
+        ++metrics.callbacks;
         const auto missing = frames - count;
-        trace.missing_frames += missing;
+        metrics.missing_frames += missing;
         if (missing) {
-            if (!trace.first_missing_callback) trace.first_missing_callback = trace.callbacks;
-            trace.last_missing_callback = trace.callbacks;
+            if (!metrics.first_missing_callback) metrics.first_missing_callback = metrics.callbacks;
+            metrics.last_missing_callback = metrics.callbacks;
         }
         performance_trace::value(performance_trace::MissingFrames, missing);
-        constexpr uint32_t block = AUDIO_BUFFER_SAMPLES;
-        const auto popped = performance_trace::now_us();
-        for (uint32_t offset = (block - read % block) % block; offset < count; offset += block) {
-            const auto& stamp = midi_notes_[((read + offset) % kCapacity) / block];
-            for (size_t i = 0; i < stamp.count; ++i)
-                performance_trace::value(performance_trace::MidiToCallback, popped - stamp.read_us[i]);
-        }
 #endif
+        if (trace_midi()) {
+            constexpr uint32_t block = AUDIO_BUFFER_SAMPLES;
+            for (uint32_t offset = (block - read % block) % block; offset < count; offset += block) {
+                const auto& stamp = midi_notes_[((read + offset) % kCapacity) / block];
+                if (!stamp.count) continue;
+                const auto popped = performance_trace::now_us();
+                for (size_t i = 0; i < stamp.count; ++i) {
+#ifdef ZEROACID_PERF_TRACE
+                    performance_trace::value(performance_trace::MidiToCallback, popped - stamp.read_us[i]);
+#endif
+                    if (trace) trace->midi(stamp.read_us[i], popped);
+                }
+            }
+        }
         const auto index = read % kCapacity;
         const auto first = std::min(count, kCapacity - index);
         std::copy_n(data_.data() + index * channels, first * channels, samples);
@@ -166,11 +174,21 @@ public:
     }
 
     uint32_t missing_frames() const { return missing_frames_.load(std::memory_order_relaxed); }
+    platform::AudioTraceLog* trace = nullptr;
+    bool trace_midi() const {
+#ifdef ZEROACID_PERF_TRACE
+        return true;
+#else
+        return trace != nullptr;
+#endif
+    }
 #ifdef ZEROACID_PERF_TRACE
     performance_trace::AudioEvents* events = nullptr;
 #endif
     bool pulse_monitored = false;
+    bool alsa_monitored = false;
     std::atomic<unsigned> pulse_underflows{0};
+    std::atomic<unsigned> alsa_xruns{0};
     unsigned callbacks() const { return callbacks_; }
     double callback_peak_us() const { return std::chrono::duration<double, std::micro>(callback_peak_).count(); }
 
@@ -187,9 +205,7 @@ private:
     std::atomic<uint32_t> capture_frame_{0}, capture_generation_{0};
     std::atomic<uint32_t> write_{0};
     std::atomic<uint32_t> missing_frames_{0};
-#ifdef ZEROACID_PERF_TRACE
     std::array<performance_trace::MidiNotes, kCapacity / AUDIO_BUFFER_SAMPLES> midi_notes_{};
-#endif
     const bool measure_;
     unsigned callbacks_ = 0;
     Clock::duration callback_peak_{};
@@ -240,18 +256,19 @@ private:
 };
 #else
 void log_audio(void* context, ma_uint32 level, const char* message) {
+    auto& queue = *static_cast<AudioQueue*>(context);
+    if (std::strstr(message, "EPIPE (write)")) {
+        queue.alsa_xruns.fetch_add(1, std::memory_order_relaxed);
 #ifdef ZEROACID_PERF_TRACE
-    auto* events = static_cast<AudioQueue*>(context)->events;
-    if (events && std::strstr(message, "[ALSA] POLLERR detected. status = 4")) {
-        events->alsa_poll_xruns.fetch_add(1, std::memory_order_relaxed);
+        if (queue.events) queue.events->alsa_broken_pipe_writes.fetch_add(1, std::memory_order_relaxed);
+#endif
         return;
     }
-    if (events && std::strstr(message, "EPIPE (write)")) {
-        events->alsa_broken_pipe_writes.fetch_add(1, std::memory_order_relaxed);
+#ifdef ZEROACID_PERF_TRACE
+    if (queue.events && std::strstr(message, "[ALSA] POLLERR detected. status = 4")) {
+        queue.events->alsa_poll_xruns.fetch_add(1, std::memory_order_relaxed);
         return;
     }
-#else
-    (void)context;
 #endif
     if (level <= MA_LOG_LEVEL_WARNING || std::strstr(message, "Playback actual attr:")) {
         std::fputs(message, stderr);
@@ -286,13 +303,20 @@ public:
             config.playback.pDeviceID = &device_id;
         }
         config.periodSizeInFrames = kPeriodFrames;
-        config.periods = 3;
+        config.periods = kDevicePeriods;
         config.pulse.pStreamNamePlayback = "0lab";
         config.dataCallback = render;
         config.pUserData = &queue;
         ma_result result = ma_device_init_ex(&backend, 1, &context, &config, &device_);
         if (result == MA_SUCCESS) {
             initialized_ = true;
+            if (alsa && log_initialized_) queue.alsa_monitored = true;
+            if (alsa) {
+                if (const auto* symbol = dlsym(device_.pContext->alsa.asoundSO, "snd_pcm_writei"))
+                    residency_.acquire("ALSA", symbol);
+            } else if (const auto* symbol = dlsym(device_.pContext->pulse.pulseSO, "pa_stream_write")) {
+                residency_.acquire("PulseAudio", symbol);
+            }
             if (!alsa && device_.pulse.pStreamPlayback) {
                 using Notify = void (*)(ma_pa_stream*, ma_pa_stream_notify_cb_t, void*);
                 const auto notify = reinterpret_cast<Notify>(
@@ -334,11 +358,17 @@ public:
         // Return the worker to its original policy before thread-exit
         // instrumentation prints its samples.
         callback_priority_.restore();
-        if (initialized_) ma_device_uninit(&device_);
+        if (initialized_) {
+            // Stop the worker before unlocking, and unlock before uninit unloads the library.
+            if (ma_device_is_started(&device_)) ma_device_stop(&device_);
+            residency_.reset();
+            ma_device_uninit(&device_);
+        }
         if (log_initialized_) ma_log_uninit(&log_);
     }
 
 private:
+    platform::AudioResidency residency_;
     platform::AudioThreadPriority callback_priority_;
     ma_log log_{};
     bool log_initialized_ = false;
@@ -497,6 +527,7 @@ void PatternPlayback::run() {
 #else
                 trace = std::make_unique<AudioTraceLog>();
 #endif
+                queue.trace = trace.get();
             } catch (const std::exception& error) {
                 std::fprintf(stderr, "Audio trace unavailable: %s\n", error.what());
             }
@@ -511,10 +542,9 @@ void PatternPlayback::run() {
         Clock::duration window_peak{};
         unsigned window_renders = 0, window_busy = 0;
         uint32_t reported_misses = 0;
-#ifdef ZEROACID_PERF_TRACE
         uint32_t reported_underflows = 0;
+        uint32_t reported_xruns = 0;
         auto reported_midi_lost = pattern_.external_midi.overflows();
-#endif
         const auto report_window = [&](bool last = false) {
             if (!trace) return;
             const auto now = Clock::now();
@@ -522,15 +552,16 @@ void PatternPlayback::run() {
             const auto misses = queue.missing_frames();
             AudioTraceLog::Window entry{time_us(window.time_since_epoch()), time_us(now.time_since_epoch()),
                                         time_us(window_peak), window_renders, window_busy, misses - reported_misses};
-#ifdef ZEROACID_PERF_TRACE
             const auto underflows = queue.pulse_underflows.load(std::memory_order_relaxed);
+            const auto xruns = queue.alsa_xruns.load(std::memory_order_relaxed);
             const auto midi_lost = pattern_.external_midi.overflows();
             entry.pulse_underflows = underflows - reported_underflows;
+            entry.alsa_xruns = xruns - reported_xruns;
             entry.target = target_frames();
             entry.midi_ring_overflows = midi_lost - reported_midi_lost;
             reported_underflows = underflows;
+            reported_xruns = xruns;
             reported_midi_lost = midi_lost;
-#endif
             trace->push(entry);
             window = now;
             window_renders = window_busy = 0;
@@ -561,8 +592,8 @@ void PatternPlayback::run() {
                 bool capture_end = false;
                 auto* recording = measure ? master.data() : nullptr;
                 bool transport_playing = false;
+                if (queue.trace_midi()) performance_trace::midi_notes.count = 0;
 #ifdef ZEROACID_PERF_TRACE
-                performance_trace::midi_notes.count = 0;
 #if defined(__linux__)
                 const auto cpu_start = performance_trace::thread_cpu_us();
 #endif
@@ -630,6 +661,13 @@ void PatternPlayback::run() {
             // Prime one extra block and let short project-lock holds clear
             // before starting the device clock.
             opening_floor = AudioQueueDepth::floor + 1;
+#if !USE_DESKTOP
+            // A raw PCM can request its entire device buffer during start,
+            // before the producer resumes. Leave the steady floor behind it.
+            if (sink.rfind("alsa:hw:", 0) == 0)
+                opening_floor = std::min(AudioQueueDepth::ceiling,
+                    AudioQueueDepth::floor + kDevicePeriods * kPeriodFrames / block_frames);
+#endif
             const auto deadline = Clock::now() + std::chrono::milliseconds(25);
             do {
                 fill(AudioQueueDepth::ceiling);
@@ -707,6 +745,7 @@ void PatternPlayback::run() {
         if (producer_scheduling.thread) producer_scheduling.report("audio_producer");
 #endif
         if (opened) std::fprintf(stderr, "Audio queue missed %u engine frames\n", queue.missing_frames());
+        if (queue.alsa_monitored) std::fprintf(stderr, "Audio ALSA PCM xruns=%u\n", queue.alsa_xruns.load());
         if (measure && rendered) {
             const auto us = [](auto value) { return std::chrono::duration<double, std::micro>(value).count(); };
             std::fprintf(stderr, "Polyphonic audio: renders=%u render_mean_us=%.2f render_max_us=%.2f callbacks=%u callback_max_us=%.2f missing_frames=%u pulse_underflows=%s\n",

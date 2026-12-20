@@ -368,9 +368,7 @@ private:
         bool pre_count = false;
         bool play_key = false;
         std::array<char, LAB_MIDI_PORT> source{};
-#ifdef ZEROACID_PERF_TRACE
         uint64_t read_us = 0;
-#endif
     };
     void queue(Event);
     void change_midi_source(const std::array<char, LAB_MIDI_PORT>& source);

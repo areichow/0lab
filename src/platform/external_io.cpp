@@ -5,6 +5,7 @@
 #include "pattern.h"
 #include <chrono>
 #include <condition_variable>
+#include <cstdlib>
 
 #if defined(__linux__)
 #include <cerrno>
@@ -438,7 +439,10 @@ void ExternalIo::run() {
     AudioThreadPriority priority;
     if (pattern_.polyphonic()) priority.raise("External I/O", 4);
 #ifdef ZEROACID_PERF_TRACE
+    constexpr bool trace_midi = true;
     const auto scheduling = performance_trace::current_scheduling();
+#else
+    const bool trace_midi = std::getenv("ZEROACID_TRACE_AUDIO") != nullptr;
 #endif
     unsigned devices = 0;
     GrooveOutputs groove(pattern_);
@@ -632,11 +636,7 @@ void ExternalIo::run() {
         const auto received = ::read(input.value, bytes, polyphonic ? model::MidiInputRing::packet_size : sizeof(bytes));
         if (received > 0) {
             if (polyphonic) {
-#ifdef ZEROACID_PERF_TRACE
-                const auto read_us = performance_trace::now_us();
-#else
-                constexpr uint64_t read_us = 0;
-#endif
+                const auto read_us = trace_midi ? performance_trace::now_us() : 0;
                 pattern_.external_midi.push(bytes, received, state.input_name, read_us);
                 pattern_.audio_wake.signal();
             } else pattern_.with_active([&](MiniAcid& engine) {

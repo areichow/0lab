@@ -5,6 +5,7 @@
  */
 
 #include "app.h"
+#include "audio_residency.h"
 #include "instrument/lv2_host.h"
 #include "wav_export.h"
 
@@ -25,6 +26,10 @@ int main(int argc, char** argv) {
         return 2;
     }
 
+#if !USE_DESKTOP
+    platform::AudioResidency residency;
+    residency.prepare_launch();
+#endif
     app::Application application;
     return application.run(reference_size);
 }

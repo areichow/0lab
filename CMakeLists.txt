@@ -456,6 +456,7 @@ file(GLOB_RECURSE PLATFORM_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/platform/*.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/platform/*.cpp"
 )
+list(REMOVE_ITEM PLATFORM_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/platform/audio_residency.cpp")
 
 add_library(${PROJECT_NAME}_platform 
     STATIC
@@ -509,6 +510,13 @@ else()
 endif()
 
 add_library(zeroacid_lv2 STATIC src/instrument/lv2_host.cpp)
+if(NOT USE_DESKTOP)
+    add_library(zeroacid_audio_residency STATIC src/platform/audio_residency.cpp)
+    target_include_directories(zeroacid_audio_residency SYSTEM BEFORE PRIVATE ${CM0_MULTIARCH_INCLUDE_DIRS})
+    target_link_libraries(zeroacid_audio_residency PRIVATE ${CMAKE_DL_LIBS})
+    target_link_libraries(zeroacid_lv2 PUBLIC zeroacid_audio_residency)
+    target_compile_definitions(zeroacid_lv2 PRIVATE ZEROACID_DEVICE_AUDIO_RESIDENCY)
+endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_path(LILV_INCLUDE_DIR lilv/lilv.h PATH_SUFFIXES lilv-0)
     find_path(LV2_INCLUDE_DIR lv2/core/lv2.h)

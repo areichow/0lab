@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <array>
+#include <chrono>
+#include <cstdint>
+
 // Test-only instrumentation. Define ZEROACID_PERF_TRACE for a separate build.
 // Each thread owns its samples; no allocation, output or shared lock occurs in
 // the measured path. The first 32768 observations are retained per metric.
 #ifdef ZEROACID_PERF_TRACE
 #include <algorithm>
-#include <array>
-#include <chrono>
-#include <cstdint>
 #include <cstdio>
 #include <thread>
 #if defined(__linux__)
@@ -73,8 +74,12 @@ inline void elapsed(Metric m, Clock::time_point start) {
     auto us = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count();
     value(m, static_cast<uint32_t>(std::max<int64_t>(0, us)));
 }
+}
+#endif
+namespace performance_trace {
 inline uint64_t now_us() {
-    return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now().time_since_epoch()).count();
+    return std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
 struct MidiNotes {
@@ -85,11 +90,16 @@ struct MidiNotes {
 inline thread_local MidiNotes midi_notes;
 inline void note_on(uint64_t read_us) {
     if (read_us && midi_notes.count < midi_notes.capacity) {
+#ifdef ZEROACID_PERF_TRACE
         value(MidiToConsume, now_us() - read_us);
+#endif
         midi_notes.read_us[midi_notes.count++] = read_us;
     }
 }
+}
 
+#ifdef ZEROACID_PERF_TRACE
+namespace performance_trace {
 #if defined(__linux__)
 inline uint64_t thread_cpu_us() {
     timespec time{};

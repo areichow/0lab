@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-#ifdef ZEROACID_PERF_TRACE
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -42,6 +41,7 @@ private:
     std::atomic<uint32_t> read_{0}, write_{0}, dropped_{0};
 };
 
+#ifdef ZEROACID_PERF_TRACE
 struct LockSite {
     const char* file;
     unsigned line;
@@ -74,5 +74,5 @@ struct AudioEvents {
     std::atomic<unsigned> alsa_poll_xruns{0}, alsa_broken_pipe_writes{0};
 };
 using PatternHolds = AudioEventRing<PatternHold, 2048>;
-}
 #endif
+}

@@ -21,12 +21,10 @@ public:
         std::array<uint8_t, packet_size> bytes{};
         std::array<char, LAB_MIDI_PORT> source{};
         size_t size = 0; // A zero-size packet is a disconnect, in stream order.
-#ifdef ZEROACID_PERF_TRACE
         uint64_t read_us = 0;
-#endif
     };
 
-    void push(const uint8_t* bytes, size_t size, std::string_view source, [[maybe_unused]] uint64_t read_us = 0) {
+    void push(const uint8_t* bytes, size_t size, std::string_view source, uint64_t read_us = 0) {
         const auto write = write_.load(std::memory_order_relaxed);
         if (size > packet_size || write - read_.load(std::memory_order_acquire) == capacity) {
             overflows_.fetch_add(1, std::memory_order_release);
@@ -38,9 +36,7 @@ public:
         const auto length = std::min(source.size(), packet.source.size() - 1);
         if (length) std::copy_n(source.data(), length, packet.source.data());
         packet.source[length] = 0;
-#ifdef ZEROACID_PERF_TRACE
         packet.read_us = read_us;
-#endif
         write_.store(write + 1, std::memory_order_release);
     }
 

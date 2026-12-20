@@ -82,11 +82,7 @@ void Pattern::render(int16_t* samples, size_t frames) {
 void Pattern::stage_external_midi() {
     external_midi.drain([this](const MidiInputRing::Packet& packet) {
         if (packet.size) {
-            poly_->midi(packet.bytes.data(), packet.size, packet.source.data()
-#ifdef ZEROACID_PERF_TRACE
-                       , packet.read_us
-#endif
-            );
+            poly_->midi(packet.bytes.data(), packet.size, packet.source.data(), packet.read_us);
         } else poly_->disconnect_midi();
     }, [this] { poly_->disconnect_midi(); });
 }

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 #include "lv2_host.h"
 #include "../model/polyphonic/musical_time.h"
+#ifdef ZEROACID_DEVICE_AUDIO_RESIDENCY
+#include "../platform/audio_residency.h"
+#endif
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -1470,6 +1473,9 @@ struct Lv2Instance::Impl {
     ~Impl() {
         if (worker) worker->stop();
         if (active) lilv_instance_deactivate(instance.get());
+#ifdef ZEROACID_DEVICE_AUDIO_RESIDENCY
+        residency.reset();
+#endif
         instance.reset();
         std::error_code ec;
         if (!asset_dir.empty()) std::filesystem::remove_all(asset_dir, ec);
@@ -1485,6 +1491,9 @@ struct Lv2Instance::Impl {
     SequenceReservation sequence_reservation;
     std::unique_ptr<Isolated> isolated;
     std::unique_ptr<LilvInstance, decltype(&lilv_instance_free)> instance{nullptr, lilv_instance_free};
+#ifdef ZEROACID_DEVICE_AUDIO_RESIDENCY
+    platform::AudioResidency residency;
+#endif
     std::unique_ptr<Worker> worker;
     std::vector<PortStorage> storage;
     std::vector<unsigned> controls, inputs, outputs;
@@ -1542,6 +1551,10 @@ struct Lv2Instance::Impl {
         const auto t_inst = std::chrono::steady_clock::now();
         instance.reset(world().instantiate(info.uri, rate, feature_ptrs.data()));
         if (!instance) { error = "Could not instantiate " + info.name; return false; }
+#ifdef ZEROACID_DEVICE_AUDIO_RESIDENCY
+        if (info.uri == "https://github.com/areichow/bark-ep#lv2")
+            residency.acquire("Bark EP", lilv_instance_get_descriptor(instance.get()));
+#endif
         if (timing_enabled()) {
             std::fprintf(stderr, "LV2 instantiate %s: %.2f ms\n", info.uri.c_str(), ms_since(t_inst));
         }
