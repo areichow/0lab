@@ -10,9 +10,9 @@
       "Media"
     ],
     "screenshots": [
-      "screenshot/zeroacid-amy-instrument.png",
-      "screenshot/zeroacid-synth-automation.png",
-      "screenshot/zeroacid-encoder-bank.png"
+      "screenshot/seq-poly.png",
+      "screenshot/eng-synth.png",
+      "screenshot/mixer.png"
     ],
     "icon": "assets/images/0lab.png",
     "license": "GPL-3.0-only",

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Capture the 0lab desktop simulator at 320×170 in both palettes."""
+"""Capture the 0lab desktop simulator at 320×170."""
 import argparse
 from contextlib import contextmanager
 import os
@@ -102,7 +102,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", nargs="?", type=Path,
                         default=REPO / "build/linux-x86-64/Debug/0lab")
-    parser.add_argument("--output", type=Path, default=REPO / "screenshot/current")
+    parser.add_argument("--output", type=Path, default=REPO / "screenshot")
     args = parser.parse_args()
     binary = args.binary.resolve()
     if not binary.is_file() or not os.access(binary, os.X_OK):
@@ -114,21 +114,18 @@ def main():
     with tempfile.TemporaryDirectory(prefix="0lab-screenshots-") as directory:
         scratch = Path(directory)
         os.environ["XDG_CACHE_HOME"] = str(scratch / "cache")
-        for palette in ("dark", "light"):
-            root = scratch / palette
-            root.mkdir()
-            with workflow["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyboard:
-                trial = workflow["Trial"](root, binary, keyboard, None, "")
-                config = workflow["apply_palette_config"](trial.config.read_text(), palette == "dark")
-                trial.config.write_text(config)
-                capture_gallery(trial, helpers["screenshot"])
+        root = scratch / "gallery"
+        root.mkdir()
+        with workflow["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyboard:
+            trial = workflow["Trial"](root, binary, keyboard, None, "")
+            config = workflow["apply_palette_config"](trial.config.read_text(), True)
+            trial.config.write_text(config)
+            capture_gallery(trial, helpers["screenshot"])
 
-        for palette in ("dark", "light"):
-            destination = args.output / palette
-            destination.mkdir(parents=True, exist_ok=True)
-            for image in sorted((scratch / palette).glob("*.png")):
-                shutil.copyfile(image, destination / image.name)
-    print(f"Captured both palettes in {args.output}")
+        args.output.mkdir(parents=True, exist_ok=True)
+        for image in sorted(root.glob("*.png")):
+            shutil.copyfile(image, args.output / image.name)
+    print(f"Captured screenshots in {args.output}")
 
 
 if __name__ == "__main__":

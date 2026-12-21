@@ -29,13 +29,13 @@ The user manual will be available soon. For controls and screen layouts, open or
 
 | Polyphonic SEQ | ENG synth |
 | --- | --- |
-| ![Polyphonic sequencer showing note pitches and gates](screenshot/current/dark/seq-poly.png) | ![AMY synth engine showing oscillator controls](screenshot/current/dark/eng-synth.png) |
+| ![Polyphonic sequencer showing note pitches and gates](screenshot/seq-poly.png) | ![AMY synth engine showing oscillator controls](screenshot/eng-synth.png) |
 | **SONG matrix** | **MIXER** |
-| ![Song arrangement with two sections and track assignments](screenshot/current/dark/song.png) | ![Mixer with track and master strips](screenshot/current/dark/mixer.png) |
+| ![Song arrangement with two sections and track assignments](screenshot/song.png) | ![Mixer with track and master strips](screenshot/mixer.png) |
 | **PLAY keyboard** | **TIME & TRANSPORT** |
-| ![Cyan PLAY popover with a chromatic keyboard](screenshot/current/light/play-keys.png) | ![Time and Transport popover with tempo, swing, metronome and count-in controls](screenshot/current/light/time-transport.png) |
+| ![Cyan PLAY popover with a chromatic keyboard](screenshot/play-keys.png) | ![Time and Transport popover with tempo, swing, metronome and count-in controls](screenshot/time-transport.png) |
 
-Browse the full [Default (dark)](screenshot/current/dark) and [Legacy Light User](screenshot/current/light) galleries for the other screens, routing pages, and popovers. To refresh the gallery, build the Linux desktop simulator, then run:
+Browse the [screenshot gallery](screenshot) for the other screens, routing pages, and popovers. To refresh the gallery, build the Linux desktop simulator, then run:
 
 ```sh
 python3 scripts/generate-screenshots.py
