@@ -17,19 +17,19 @@ using model::Screen;
 struct Palette {
     IGfxColor bg, panel, card, cellOff, border, borderStrong, text, muted;
     IGfxColor peach, peachDim, cyan, cyanDim, mint, mintDim, purple, purpleDim;
-    IGfxColor yellow, yellowDim, red, redDim, blackKey;
+    IGfxColor yellow, yellowDim, red, redDim, blackKey, white;
 };
 
-constexpr Palette dark_palette{
-    0x0f131a, 0x171d27, 0x1b2230, 0x171e2b, 0x2e384b, 0x64748b, 0xeef2f7, 0x8894a8,
-    0xf4a27e, 0x4a2e25, 0x22d3ee, 0x163946, 0x35c99a, 0x153b31, 0xc084fc, 0x3b2454,
-    0xfacc15, 0x423813, 0xef4444, 0x4a1b1f, 0x131822
-};
-constexpr Palette light_palette{
-    0xffffff, 0xf1f5f9, 0xf8fafc, 0xe2e8f0, 0xcbd5e1, 0x475569, 0x1f2225, 0x64748b,
-    0xc2410c, 0xffedd5, 0x0284c7, 0xe0f2fe, 0x18a058, 0xdcfce7, 0x9333ea, 0xf3e8ff,
-    0xb45309, 0xfef3c7, 0xd03050, 0xffe4e6, 0xe2e8f0
-};
+constexpr Palette make_palette(const model::ThemeColors& t) {
+    return {
+        IGfxColor(t.bg), IGfxColor(t.panel), IGfxColor(t.card), IGfxColor(t.cell_off),
+        IGfxColor(t.border), IGfxColor(t.border_strong), IGfxColor(t.text), IGfxColor(t.muted),
+        IGfxColor(t.peach), IGfxColor(t.peach_dim), IGfxColor(t.cyan), IGfxColor(t.cyan_dim),
+        IGfxColor(t.mint), IGfxColor(t.mint_dim), IGfxColor(t.purple), IGfxColor(t.purple_dim),
+        IGfxColor(t.yellow), IGfxColor(t.yellow_dim), IGfxColor(t.red), IGfxColor(t.red_dim),
+        IGfxColor(t.black_key), IGfxColor(t.white)
+    };
+}
 
 enum class Align { Left, Center, Right };
 enum class Layer { Normal, Time, Play, Shift, Alt, Go, Scope };
@@ -165,7 +165,7 @@ void header(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
         const std::string mode = v.taking ? "TAKE " : v.overdub ? "DUB " : "CNT ";
         c.badge(166, 3, 38, mode + std::to_string(v.count_beats), p.redDim, p.red);
     } else if (v.taking || v.overdub) {
-        const auto ink = v.taking ? IGfxColor::White() : p.red;
+        const auto ink = v.taking ? p.white : p.red;
         c.box(166, 3, 38, 12, v.taking ? p.red : p.redDim, p.red);
         c.gfx.fillRect(171, 7, 4, 4, ink);
         c.label(179, 4, 22, v.taking ? "TAK" : "DUB", ink);
@@ -179,7 +179,7 @@ void header(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
     if (v.recording_master) c.badge(266, 3, 21, "REC", p.redDim, p.red);
     if (v.battery.present && v.battery.percent >= 0) {
         if (v.battery.low) {
-            c.badge(288, 3, 31, std::to_string(v.battery.percent) + "%!", p.red, IGfxColor::White(), p.red);
+            c.badge(288, 3, 31, std::to_string(v.battery.percent) + "%!", p.red, p.white, p.red);
         } else if (v.battery.charging) {
             const std::string text = v.battery.percent >= 100
                 ? "100%"
@@ -1752,8 +1752,9 @@ void fallback(const Canvas& c, const TrackView& v) {
 }
 }
 
-void draw_tracks(IGfx& gfx, const TrackView& v, bool dark) {
-    const Canvas c{gfx, dark ? dark_palette : light_palette};
+void draw_tracks(IGfx& gfx, const TrackView& v, const model::ThemeColors& colors) {
+    const Palette palette = make_palette(colors);
+    const Canvas c{gfx, palette};
     const bool overlay = v.input_overlay || v.fx.choice >= 0 || v.fx.destination >= 0 || v.modal.kind != ModalKind::None;
     const auto top = overlay ? Layer::Normal : layer(v);
     const int ribbon = v.screen <= Screen::Play ? int(v.screen) : -1;
@@ -1792,5 +1793,9 @@ void draw_tracks(IGfx& gfx, const TrackView& v, bool dark) {
         hud(c, v, top);
     }
     softkeys(c, v, top);
+}
+
+void draw_tracks(IGfx& gfx, const TrackView& v, bool dark) {
+    draw_tracks(gfx, v, dark ? model::default_theme_colors() : model::legacy_light_theme_colors());
 }
 }

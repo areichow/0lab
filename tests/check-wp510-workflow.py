@@ -87,7 +87,7 @@ def exercise_palette(root: Path, binary: str, lv2_dir: Path, lv2_items: list, da
         with keyboard:
             trial = WORKFLOW["Trial"](sub, binary, keyboard, None, os.ttyname(slave))
             if not dark:
-                trial.config.write_text(trial.config.read_text().replace("dark_mode=1", "dark_mode=0"))
+                trial.config.write_text(WORKFLOW["apply_palette_config"](trial.config.read_text(), False))
 
             broken_idx = next(i for i, _, u, _ in lv2_items if u == "urn:zeroacid:test:broken-instrument")
             dx10_entry = next((e for e in lv2_items if e[2] == "http://drobilla.net/plugins/mda/DX10" and e[3] > 0), None)

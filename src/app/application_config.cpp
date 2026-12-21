@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "application_config.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <charconv>
 #include <cctype>
@@ -9,13 +10,33 @@
 #include <filesystem>
 #include <fstream>
 #include <set>
+#include <vector>
 
 namespace app {
 namespace {
 namespace fs = std::filesystem;
+
 std::string trim(const std::string& value) {
     const auto start = value.find_first_not_of(" \t\r\n");
     return start == std::string::npos ? "" : value.substr(start, value.find_last_not_of(" \t\r\n") - start + 1);
+}
+
+bool is_valid_section_name(const std::string& name) {
+    if (name.empty()) return false;
+    for (char c : name) {
+        if (c == '[' || c == ']' || c == ' ' || c == '\t') return false;
+    }
+    return true;
+}
+
+std::string strip_inline_comment(const std::string& raw) {
+    const std::string value = trim(raw);
+    for (size_t i = 1; i < value.size(); ++i) {
+        if (value[i] == '#' && (value[i - 1] == ' ' || value[i - 1] == '\t')) {
+            return trim(value.substr(0, i));
+        }
+    }
+    return value;
 }
 
 bool replace(const fs::path& path, const std::string& data, std::string& error) {
@@ -41,9 +62,9 @@ bool replace(const fs::path& path, const std::string& data, std::string& error) 
 }
 
 template<typename Field>
-void fields(ApplicationConfig& c, Field field) {
+void active_fields(ApplicationConfig& c, Field field) {
     auto& e = c.external;
-    field("application.dark_mode", c.dark_mode, 0, 1);
+    field("application.theme", c.theme, 0, 1);
     field("external.midi_in", e.midi_in, 0, 1);
     field("external.midi_out", e.midi_out, 0, 1);
     field("external.usb_audio", e.usb_audio, 0, 1);
@@ -53,6 +74,11 @@ void fields(ApplicationConfig& c, Field field) {
     field("external.destination", e.destination, 0, 0);
     field("external.audio_sink", e.audio_sink, 0, 0);
     field("external.encoder_bus", e.encoder_bus, 0, 0);
+}
+
+template<typename Field>
+void legacy_routing_fields(ApplicationConfig& c, Field field) {
+    auto& e = c.external;
     constexpr const char* channels[] = {"303a", "303b", "drums"};
     for (int i = 0; i < 3; ++i) {
         const auto prefix = std::string("routing.") + channels[i];
@@ -69,6 +95,12 @@ void fields(ApplicationConfig& c, Field field) {
     }
 }
 
+bool assign(model::ThemeSelection& target, const std::string& text, int, int) {
+    if (model::parse_theme_selection(text, target)) return true;
+    // An invalid selector overrides any prior factory value and resolves to Default.
+    target = model::ThemeSelection::Default;
+    return false;
+}
 bool assign(std::string& target, const std::string& text, int, int) {
     if (text.size() > 255) return false;
     target = text;
@@ -86,26 +118,47 @@ bool assign(int& target, const std::string& text, int min, int max) {
     target = value;
     return true;
 }
+std::string format(model::ThemeSelection value) { return model::format_theme_selection(value); }
 std::string format(const std::string& value) { return value; }
 std::string format(bool value) { return value ? "yes" : "no"; }
-std::string format(int value) { return std::to_string(value); }
+
+// Returns true when line is a section header (valid or malformed) and updates section.
+bool parse_section_header(const std::string& clean, std::string& section) {
+    if (clean.empty() || clean.front() != '[') return false;
+    if (clean.size() >= 2 && clean.back() == ']') {
+        const auto name = trim(clean.substr(1, clean.size() - 2));
+        if (is_valid_section_name(name)) {
+            section = name;
+            return true;
+        }
+    }
+    section.clear();
+    return true;
+}
 
 std::string line_key(const std::string& line, std::string& section) {
     const auto clean = trim(line);
     if (clean.empty() || clean.front() == '#' || clean.front() == ';') return {};
-    if (clean.front() == '[' && clean.back() == ']') {
-        section = trim(clean.substr(1, clean.size() - 2));
-        return {};
-    }
+    if (parse_section_header(clean, section)) return {};
+    if (section.empty()) return {};
     const auto equals = clean.find('=');
     return equals == std::string::npos ? "" : section + "." + trim(clean.substr(0, equals));
 }
 
+bool read_file_text(const fs::path& file, std::string& out) {
+    std::ifstream input(file, std::ios::binary);
+    if (!input) return false;
+    out.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+    return !input.bad();
+}
+
 std::string content(const fs::path& file) {
-    std::ifstream input(file);
-    return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+    std::string out;
+    read_file_text(file, out);
+    return out;
 }
-}
+
+} // namespace
 
 std::string user_config_path(const std::string& factory, std::string& error) {
     const char* home = std::getenv("HOME");
@@ -130,15 +183,15 @@ bool load_application_config(const std::string& path, ApplicationConfig& config,
     while (std::getline(input, line)) {
         const auto key = line_key(line, section);
         if (key.empty()) continue;
-        auto value = trim(line.substr(line.find('=') + 1));
-        const auto comment = value.find(" #");
-        if (comment != std::string::npos) value = trim(value.substr(0, comment));
-        fields(config, [&](const std::string& name, auto& target, int min, int max) {
+        const auto value = strip_inline_comment(line.substr(line.find('=') + 1));
+        auto apply_field = [&](const std::string& name, auto& target, int min, int max) {
             if (key == name && !assign(target, value, min, max)) {
                 if (!error.empty()) error += ", ";
                 error += name;
             }
-        });
+        };
+        active_fields(config, apply_field);
+        legacy_routing_fields(config, apply_field);
         if (section == "hotkeys") config.hotkeys[key.substr(8)] = value;
     }
     return error.empty();
@@ -147,13 +200,35 @@ bool load_application_config(const std::string& path, ApplicationConfig& config,
 bool save_application_config(const std::string& path, const ApplicationConfig& config, std::string& error) {
     if (path.empty()) { error = "Config path unavailable"; return false; }
     auto copy = config;
-    std::map<std::string,std::string> values;
-    fields(copy, [&](const std::string& name, auto& field, int, int) { values[name] = format(field); });
+    std::vector<std::pair<std::string, std::string>> ordered_values;
+    std::map<std::string, std::string> values;
+    active_fields(copy, [&](const std::string& name, auto& field, int, int) {
+        const auto formatted = format(field);
+        ordered_values.emplace_back(name, formatted);
+        values[name] = formatted;
+    });
+
     std::ifstream input(path);
-    std::string line, section, result;
+    std::vector<std::string> lines;
+    std::string line, section;
     std::set<std::string> rewritten;
+    std::map<std::string, size_t> section_end_line;
+
     while (std::getline(input, line)) {
-        const auto key = line_key(line, section);
+        const std::string clean = trim(line);
+        const std::string prev_section = section;
+        const bool is_header = !clean.empty() && clean.front() == '[';
+        if (is_header) {
+            if (!prev_section.empty()) section_end_line[prev_section] = lines.size();
+            parse_section_header(clean, section);
+            lines.push_back(line);
+            continue;
+        }
+        std::string key;
+        if (!clean.empty() && clean.front() != '#' && clean.front() != ';' && !section.empty()) {
+            const auto eq = clean.find('=');
+            if (eq != std::string::npos) key = section + "." + trim(clean.substr(0, eq));
+        }
         const auto value = values.find(key);
         if (value != values.end()) {
             const auto equals = line.find('=');
@@ -162,18 +237,102 @@ bool save_application_config(const std::string& path, const ApplicationConfig& c
                    (comment == std::string::npos ? "" : line.substr(comment));
             rewritten.insert(key);
         }
-        result += line + '\n';
+        lines.push_back(line);
     }
-    section.clear();
-    for (const auto& [name, value] : values) {
+    if (!section.empty()) section_end_line[section] = lines.size();
+
+    // Group unrewritten keys by section while preserving insertion order.
+    std::map<std::string, std::vector<std::string>> pending_by_section;
+    for (const auto& [name, value] : ordered_values) {
         if (rewritten.count(name)) continue;
         const auto dot = name.find('.');
-        if (section != name.substr(0, dot)) {
-            section = name.substr(0, dot);
-            result += "\n[" + section + "]\n";
+        pending_by_section[name.substr(0, dot)].push_back(name.substr(dot + 1) + "=" + value);
+    }
+
+    // Insert missing keys into existing sections (right before trailing blank lines of that section).
+    // Process in reverse index order so earlier insertion indices stay valid.
+    std::vector<std::pair<size_t, std::string>> existing_insertions;
+    for (const auto& [sec, pending] : pending_by_section) {
+        const auto it = section_end_line.find(sec);
+        if (it != section_end_line.end()) {
+            size_t pos = it->second;
+            while (pos > 0 && trim(lines[pos - 1]).empty()) --pos;
+            existing_insertions.emplace_back(pos, sec);
         }
-        result += name.substr(dot + 1) + "=" + value + '\n';
+    }
+    std::sort(existing_insertions.begin(), existing_insertions.end(),
+              [](const auto& a, const auto& b) { return a.first > b.first; });
+    for (const auto& [pos, sec] : existing_insertions) {
+        const auto& pending = pending_by_section[sec];
+        lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(pos), pending.begin(), pending.end());
+        pending_by_section.erase(sec);
+    }
+
+    std::string result;
+    for (const auto& out_line : lines) {
+        result += out_line + '\n';
+    }
+    for (const auto& [sec, pending] : pending_by_section) {
+        if (!result.empty() && result.back() == '\n') result += '\n';
+        result += "[" + sec + "]\n";
+        for (const auto& entry : pending) result += entry + '\n';
     }
     return replace(path, result, error);
 }
+
+ResolvedTheme resolve_theme_config(model::ThemeSelection requested,
+                                   const std::string& factory_path,
+                                   const std::string& user_path) {
+    ResolvedTheme out;
+    out.requested = requested;
+    out.colors = model::default_theme_colors();
+    if (requested == model::ThemeSelection::Default) {
+        return out;
+    }
+
+    std::error_code ec;
+    if (!user_path.empty() && fs::exists(user_path, ec) && !ec) {
+        std::string user_text;
+        if (!read_file_text(user_path, user_text)) {
+            out.fallback = true;
+            out.fallback_reason = "cannot read config";
+            return out;
+        }
+        const auto parsed = model::parse_theme_block(user_text);
+        if (parsed.block_present) {
+            if (parsed.valid) {
+                out.colors = parsed.colors;
+                return out;
+            }
+            out.fallback = true;
+            out.fallback_reason = parsed.reason;
+            return out;
+        }
+    }
+
+    ec.clear();
+    if (!factory_path.empty() && fs::exists(factory_path, ec) && !ec) {
+        std::string factory_text;
+        if (!read_file_text(factory_path, factory_text)) {
+            out.fallback = true;
+            out.fallback_reason = "cannot read factory config";
+            return out;
+        }
+        const auto parsed = model::parse_theme_block(factory_text);
+        if (parsed.block_present) {
+            if (parsed.valid) {
+                out.colors = parsed.colors;
+                return out;
+            }
+            out.fallback = true;
+            out.fallback_reason = parsed.reason;
+            return out;
+        }
+    }
+
+    out.fallback = true;
+    out.fallback_reason = "no [theme] block";
+    return out;
 }
+
+} // namespace app

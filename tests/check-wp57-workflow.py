@@ -78,7 +78,7 @@ def exercise_palette(root: Path, binary: str, dark: bool):
             conf = trial.home / ".0lab.conf"
             conf.write_text(
                 "[application]\n"
-                f"dark_mode={'yes' if dark else 'no'}\n"
+                f"theme={'default' if dark else 'user'}\n"
                 "[external]\n"
                 "midi_in=no\n"
                 "midi_out=yes\n"
@@ -88,6 +88,7 @@ def exercise_palette(root: Path, binary: str, dark: bool):
                 f"destination={os.ttyname(slave)}\n"
                 "audio_sink=\n"
                 "encoder_bus=/dev/i2c-1\n"
+                + WORKFLOW["theme_section"](dark)
             )
             project = trial.root / "data/0lab/tracks/WP57.0tr"
             seed_project(project, os.ttyname(slave))

@@ -1,13 +1,13 @@
 # 0lab
 
-0lab is a pocket music laboratory and keyboard-operated groovebox for CardputerZero, with a Linux desktop simulator. It combines a multitrack sequencer, instruments, effects, MIDI routing, and stereo WAV recording in a 320×170 interface. The current test build is **0.3.0-rev59**. [Implementation and verification status](docs/v2-implementation-plan.md)
+0lab is a pocket music laboratory and keyboard-operated groovebox for CardputerZero, with a Linux desktop simulator. It combines a multitrack sequencer, instruments, effects, MIDI routing, and stereo WAV recording in a 320×170 interface. The current test build is **0.3.0-rev60**. [Implementation and verification status](docs/v2-implementation-plan.md)
 
 ## What you can do
 
 - **Sequence and arrange.** Use polyphonic (with `0.25×`–`4×` zoom and destructive pattern transpose under `8:TLS`), monophonic, or drum editing in SEQ, build independent patterns and chains in PAT, and arrange them into polyrhythmic sections in SONG. TRACKS shows track order, nondestructive transpose, and start patterns. MIXER gives you level, pan, mutes, solos, and stereo metering. Press Tab in MIXER to adjust the saved master level. The stereo limiter protects playback and master WAV captures.
 - **Build sounds.** Use AMY Juno and DX-7 instruments, Schwung and built-in drum kits, installed LV2 instruments, and external MIDI across up to 32 tracks. Each audio track has four insert slots for built-in effects or installed LV2 effects. AUTO edits parameter and MIDI CC automation. ROUTE/FX also handles macros, multi-destination Track/Global MIDI Learn assignments, MIDI routing, and Grove 8Encoder bindings.
 - **Play and record.** Press `L` for the cyan PLAY keyboard or drum pads, and `Tab` then `Enter` on the scale/root strip for the two-column Scale Picker. Melodic PLAY captures held-note lengths in DUB and TAKE. The project remembers the keyboard key, scale, and octave. Shift opens the step-entry keyboard, Alt opens performance controls, and `W` opens the tempo, metronome, and count-in panel.
-- **Manage projects and audio.** FILES opens and saves `.0tr` projects, reads legacy `.ztrack` files, loads templates, and auditions WAV recordings. Record the stereo master with `Ctrl+R`. SETUP manages audio, MIDI, and the display palette.
+- **Manage projects and audio.** FILES opens and saves `.0tr` projects, reads legacy `.ztrack` files, loads templates, and auditions WAV recordings. Record the stereo master with `Ctrl+R`. SETUP manages audio, MIDI, and the configurable display theme (`Default` built-in dark or `User` `[theme]` block in `~/.0lab.conf`, including a ready-to-uncomment Legacy Light example — see [Theming](docs/THEMING.md)).
 
 ## Getting started
 
@@ -35,7 +35,7 @@ The user manual will be available soon. For controls and screen layouts, open or
 | **PLAY keyboard** | **TIME & TRANSPORT** |
 | ![Cyan PLAY popover with a chromatic keyboard](screenshot/current/light/play-keys.png) | ![Time and Transport popover with tempo, swing, metronome and count-in controls](screenshot/current/light/time-transport.png) |
 
-Browse the full [dark](screenshot/current/dark) and [light](screenshot/current/light) galleries for the other screens, routing pages, and popovers. To refresh the gallery, build the Linux desktop simulator, then run:
+Browse the full [Default (dark)](screenshot/current/dark) and [Legacy Light User](screenshot/current/light) galleries for the other screens, routing pages, and popovers. To refresh the gallery, build the Linux desktop simulator, then run:
 
 ```sh
 python3 scripts/generate-screenshots.py
@@ -45,7 +45,7 @@ Pass a different simulator binary as a positional argument or use `--output PATH
 
 ## Development
 
-- [Build and packaging](BUILDING.md), [track workspace and project formats](docs/track-workspace.md), and [performance verification](docs/performance-baseline.md)
+- [Build and packaging](BUILDING.md), [track workspace and project formats](docs/track-workspace.md), [theming and configuration](docs/THEMING.md), and [performance verification](docs/performance-baseline.md)
 - [External audio, MIDI and Grove](docs/external-io.md), [LV2 inventory](docs/zero-lv2-inventory.md), and [drum models](docs/drum-models.md)
 - [AMY Lab](experiments/amy-zero-live/README.md), a separate two-track AMY sequencer for the Zero
 - The display uses the [Dina 2.93 BDF fonts](https://www.donationcoder.com/forum/topic/36049/) by Joergen Ibsen. Sources and license are in [assets/fonts/dina](assets/fonts/dina).

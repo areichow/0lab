@@ -108,10 +108,20 @@ class TrackController {
 public:
     TrackController(viewmodel::BaseViewModel& model, screen::EditorScreen& editor,
                     lv_display_t* display, const ApplicationConfig& config, const AssetManager& assets)
-        : model_(model), editor_(editor), display_(display), tracks_(model), toast_(lv_layer_top()),
+        : model_(model), editor_(editor), display_(display), tracks_(model),
+          toast_(lv_layer_top(), model.theme_subject()),
           router_([this](InputCommand command) { dispatch(command); }) {
         tracks_.set_file_templates(assets.resolve("projects/templates"));
         toast_.build();
+        theme_redraw_observer_ = lv_subject_add_observer(
+            model_.theme_subject(),
+            [](lv_observer_t* observer, lv_subject_t*) {
+                auto* self = static_cast<TrackController*>(lv_observer_get_user_data(observer));
+                if (!self) return;
+                self->editor_.render_now();
+                if (self->display_) lv_refr_now(self->display_);
+            },
+            this);
         constexpr const char* names[] = {"global.system_mute", "global.system_volume_down",
             "global.system_volume_up", "global.system_brightness_down", "global.system_brightness_up"};
         for (size_t i = 0; i < aliases_.size(); ++i) {
@@ -138,7 +148,7 @@ public:
             view.mute_bank = router_.mute_bank();
             view.kit_macros = router_.kit_macros();
             view.pattern_queue = router_.pattern_queue();
-            screen::draw_tracks(gfx, view, model_.is_dark_mode());
+            screen::draw_tracks(gfx, view, model_.theme_colors());
         });
         tracks_.set_progress_presenter([this](const std::string&, float) {
             editor_.render_now();
@@ -164,6 +174,7 @@ public:
 
     ~TrackController() {
         platform::clear_keyboard_listener(keyboard_listener, this);
+        if (theme_redraw_observer_) lv_observer_remove(theme_redraw_observer_);
         if (timer_) lv_timer_delete(timer_);
         editor_.set_overlay({});
     }
@@ -241,6 +252,7 @@ private:
     platform::SystemControls system_controls_;
     platform::DeviceStatusMonitor device_monitor_{6000};
     platform::BatteryAlertState battery_alert_{};
+    lv_observer_t* theme_redraw_observer_ = nullptr;
     lv_timer_t* timer_ = nullptr;
 };
 
@@ -291,26 +303,34 @@ int Application::run(bool reference_size) {
     }
 
     viewmodel::BaseViewModel view_model;
-    ApplicationConfig config;
-    std::string config_error;
-    load_application_config(APP_CONFIG_FILE, config, config_error);
     const auto mig_paths = resolve_migration_paths();
     {
-        // Peek existing user preference before migration so the splash uses the user's palette.
+        // Peek existing user preference before migration so the splash uses the resolved palette.
+        std::filesystem::path peek_conf;
         std::error_code ec;
-        std::filesystem::path peek_conf = mig_paths.home / ".0lab.conf";
-        if (!std::filesystem::exists(peek_conf, ec)) {
-            peek_conf = mig_paths.home / ".zeroacid.conf";
+        const std::array<std::filesystem::path, 4> candidates = {
+            mig_paths.home / ".0lab.conf",
+            mig_paths.home / ".zeroacid.conf",
+            mig_paths.xdg_config_home.empty() ? std::filesystem::path{} : mig_paths.xdg_config_home / "zeroacid" / "zeroacid.conf",
+            mig_paths.xdg_config_home.empty() ? std::filesystem::path{} : mig_paths.xdg_config_home / "0lab" / "0lab.conf",
+        };
+        for (const auto& candidate : candidates) {
+            if (!candidate.empty() && std::filesystem::exists(candidate, ec) && !ec) {
+                peek_conf = candidate;
+                break;
+            }
+            ec.clear();
         }
-        if (!std::filesystem::exists(peek_conf, ec) && !mig_paths.xdg_config_home.empty()) {
-            peek_conf = mig_paths.xdg_config_home / "zeroacid" / "zeroacid.conf";
+        ApplicationConfig peek_config;
+        std::string peek_error;
+        load_application_config(APP_CONFIG_FILE, peek_config, peek_error);
+        if (!peek_conf.empty()) {
+            load_application_config(peek_conf.string(), peek_config, peek_error);
         }
-        if (std::filesystem::exists(peek_conf, ec)) {
-            std::string peek_error;
-            load_application_config(peek_conf.string(), config, peek_error);
-        }
+        const auto peek_theme = resolve_theme_config(peek_config.theme, APP_CONFIG_FILE, peek_conf.string());
+        view_model.apply_resolved_theme(peek_theme.requested, peek_theme.colors,
+                                        peek_theme.fallback, peek_theme.fallback_reason);
     }
-    view_model.set_dark_mode(config.dark_mode);
 
 #if USE_DESKTOP
     DesktopSimulatorFrame simulator_frame(assets);
@@ -324,20 +344,39 @@ int Application::run(bool reference_size) {
     }
 
     auto* standard_font = assets.load_standard_font(14);
-    view::apply_lvgl_theme(display,
-                           view_model.is_dark_mode(),
-                           standard_font ? standard_font : LV_FONT_DEFAULT);
+    const lv_font_t* theme_font = standard_font ? standard_font : LV_FONT_DEFAULT;
+    view::apply_lvgl_theme(display, view_model.theme_colors(), theme_font);
 
 #if USE_DESKTOP
-    simulator_frame.bind_dark_mode(view_model.dark_mode_subject());
+    simulator_frame.bind_dark_mode(view_model.theme_subject());
 #endif
 
     screen::EditorScreen editor(view_model, assets, reference_size);
     lv_screen_load(editor.root());
 
+    struct ThemeRefreshContext {
+        lv_display_t* display;
+        screen::EditorScreen* editor;
+        viewmodel::BaseViewModel* view_model;
+        const lv_font_t* font;
+    } theme_refresh_ctx{display, &editor, &view_model, theme_font};
+    auto* theme_refresh_observer = lv_subject_add_observer(
+        view_model.theme_subject(),
+        [](lv_observer_t* observer, lv_subject_t*) {
+            auto* ctx = static_cast<ThemeRefreshContext*>(lv_observer_get_user_data(observer));
+            if (!ctx || !ctx->display || !ctx->view_model) return;
+            view::apply_lvgl_theme(ctx->display, ctx->view_model->theme_colors(), ctx->font);
+            if (ctx->editor) {
+                ctx->editor->render_now();
+                if (ctx->editor->root()) lv_obj_invalidate(ctx->editor->root());
+            }
+            lv_refr_now(ctx->display);
+        },
+        &theme_refresh_ctx);
+
     screen::SplashState splash_state{};
     editor.set_overlay([&](IGfx& gfx) {
-        screen::draw_splash(gfx, splash_state, view_model.is_dark_mode());
+        screen::draw_splash(gfx, splash_state, view_model.theme_colors());
     });
     const bool capture_splash = std::getenv("OLAB_CAPTURE_SPLASH") != nullptr;
     bool captured_splash = false;
@@ -368,20 +407,38 @@ int Application::run(bool reference_size) {
     }
 
     update_splash("Loading configuration...", 0.42f);
+    ApplicationConfig config;
+    std::string config_error;
+    {
+        std::string factory_error;
+        load_application_config(APP_CONFIG_FILE, config, factory_error);
+    }
     const auto config_path = user_config_path(APP_CONFIG_FILE, config_error);
     if (!config_path.empty()) load_application_config(config_path, config, config_error);
     if (!config_error.empty()) LOG_WARN("Config settings: {}", config_error);
-    if (view_model.is_dark_mode() != config.dark_mode) {
-        view_model.set_dark_mode(config.dark_mode);
-        view::apply_lvgl_theme(display,
-                               view_model.is_dark_mode(),
-                               standard_font ? standard_font : LV_FONT_DEFAULT);
+    view_model.set_theme_resolver([config_path](model::ThemeSelection requested,
+                                                model::ThemeColors& colors,
+                                                bool& fallback,
+                                                std::string& reason) {
+        const auto resolved = resolve_theme_config(requested, APP_CONFIG_FILE, config_path);
+        colors = resolved.colors;
+        fallback = resolved.fallback;
+        reason = resolved.fallback_reason;
+        if (fallback) LOG_WARN("Theme fallback to Default: {}", reason);
+    });
+    {
+        const auto resolved = resolve_theme_config(config.theme, APP_CONFIG_FILE, config_path);
+        if (resolved.fallback) LOG_WARN("Theme fallback to Default: {}", resolved.fallback_reason);
+        view_model.apply_resolved_theme(resolved.requested, resolved.colors,
+                                        resolved.fallback, resolved.fallback_reason);
     }
     view_model.configure_external(config.external);
-    view_model.set_config_context(config.dark_mode, config.external,
-        [config_path, hotkeys = config.hotkeys](bool dark, const model::ExternalSettings& ext, std::string& err) {
+    view_model.set_config_context(config.theme, config.external,
+        [config_path, hotkeys = config.hotkeys](model::ThemeSelection theme,
+                                                const model::ExternalSettings& ext,
+                                                std::string& err) {
             ApplicationConfig next;
-            next.dark_mode = dark;
+            next.theme = theme;
             next.external = ext;
             next.hotkeys = hotkeys;
             return save_application_config(config_path, next, err);
@@ -429,6 +486,9 @@ int Application::run(bool reference_size) {
 
     if (quit_observer) {
         lv_observer_remove(quit_observer);
+    }
+    if (theme_refresh_observer) {
+        lv_observer_remove(theme_refresh_observer);
     }
 
     instrument::stop_lv2_background_warmup();

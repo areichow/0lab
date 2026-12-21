@@ -31,7 +31,7 @@ void NavBar::build() {
     lv_obj_clear_flag(core_obj_, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_flex_flow(core_obj_, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(core_obj_, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    reactive::bind_theme(core_obj_, view_model_.dark_mode_subject(), reactive::ThemeRole::Bar);
+    reactive::bind_theme(core_obj_, view_model_.theme_subject(), reactive::ThemeRole::Bar);
 
     auto* font = assets_.load_standard_font(12);
     const auto add_action = [&](const char* text, lv_event_cb_t click) {
@@ -41,7 +41,7 @@ void NavBar::build() {
         lv_obj_set_style_pad_ver(label, 5, 0);
         lv_obj_add_flag(label, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(label, click, LV_EVENT_CLICKED, &view_model_);
-        reactive::bind_theme(label, view_model_.dark_mode_subject(), reactive::ThemeRole::Text);
+        reactive::bind_theme(label, view_model_.theme_subject(), reactive::ThemeRole::Text);
         return label;
     };
 
@@ -49,7 +49,7 @@ void NavBar::build() {
         static_cast<viewmodel::BaseViewModel*>(lv_event_get_user_data(event))->toggle_playback();
     });
     theme_button_ = add_action("6  Theme", [](lv_event_t* event) {
-        static_cast<viewmodel::BaseViewModel*>(lv_event_get_user_data(event))->toggle_dark_mode();
+        static_cast<viewmodel::BaseViewModel*>(lv_event_get_user_data(event))->toggle_theme_selection();
     });
     platform::register_nav_button(2, theme_button_);
     add_action("Hold Esc / 4  Exit", [](lv_event_t* event) {

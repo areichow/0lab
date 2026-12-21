@@ -5,6 +5,8 @@
  */
 #include "base_model.h"
 
+#include <utility>
+
 namespace model {
 
 const char* BaseModel::app_title() const {
@@ -12,11 +14,37 @@ const char* BaseModel::app_title() const {
 }
 
 bool BaseModel::dark_mode() const {
-    return dark_mode_;
+    return is_dark_theme_colors(theme_colors_);
 }
 
-void BaseModel::set_dark_mode(bool enabled) {
-    dark_mode_ = enabled;
+ThemeSelection BaseModel::theme_selection() const {
+    return theme_selection_;
+}
+
+const ThemeColors& BaseModel::theme_colors() const {
+    return theme_colors_;
+}
+
+ThemeColors* BaseModel::mutable_theme_colors() {
+    return &theme_colors_;
+}
+
+bool BaseModel::theme_fallback() const {
+    return theme_fallback_;
+}
+
+const std::string& BaseModel::theme_fallback_reason() const {
+    return theme_fallback_reason_;
+}
+
+void BaseModel::set_theme(ThemeSelection selection,
+                          const ThemeColors& colors,
+                          bool fallback,
+                          std::string fallback_reason) {
+    theme_selection_ = selection;
+    theme_colors_ = colors;
+    theme_fallback_ = fallback;
+    theme_fallback_reason_ = std::move(fallback_reason);
 }
 
 } // namespace model

@@ -119,7 +119,7 @@ def main():
             root.mkdir()
             with workflow["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyboard:
                 trial = workflow["Trial"](root, binary, keyboard, None, "")
-                config = trial.config.read_text().replace("dark_mode=1", f"dark_mode={int(palette == 'dark')}")
+                config = workflow["apply_palette_config"](trial.config.read_text(), palette == "dark")
                 trial.config.write_text(config)
                 capture_gallery(trial, helpers["screenshot"])
 

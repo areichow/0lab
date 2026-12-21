@@ -344,7 +344,7 @@ def main():
             port = os.ttyname(output_end)
             with WORKFLOW["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyboard:
                 trial = WORKFLOW["Trial"](root, args.binary, keyboard, None, os.ttyname(input_end))
-                config = trial.config.read_text().replace("dark_mode=1", f"dark_mode={int(dark)}")
+                config = WORKFLOW["apply_palette_config"](trial.config.read_text(), dark)
                 trial.config.write_text(config.replace("[external]\n", f"[external]\ndestination={port}\n"))
                 run(trial, source, destination, output_end, port)
         finally:

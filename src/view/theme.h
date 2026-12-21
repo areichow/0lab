@@ -7,6 +7,7 @@
 #pragma once
 
 #include "lvgl.h"
+#include "theme_palette.h"
 
 namespace view {
 
@@ -28,9 +29,20 @@ struct ThemePalette {
     lv_color_t success;
     lv_color_t warning;
     lv_color_t error;
+    lv_color_t help_scrim;
+    lv_color_t help_shadow;
+    lv_color_t toast_panel;
+    lv_color_t toast_text;
+    lv_color_t toast_success;
+    lv_color_t toast_warning;
+    lv_color_t toast_error;
+    lv_color_t toast_neutral;
 };
 
+ThemePalette palette(const model::ThemeColors& colors);
 ThemePalette palette(bool dark_mode);
-void apply_lvgl_theme(lv_display_t* display, bool dark_mode, const lv_font_t* font = LV_FONT_DEFAULT);
+void apply_lvgl_theme(lv_display_t* display,
+                      const model::ThemeColors& colors,
+                      const lv_font_t* font = LV_FONT_DEFAULT);
 
 } // namespace view

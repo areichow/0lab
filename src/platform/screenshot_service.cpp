@@ -160,6 +160,50 @@ CaptureResult capture_active_screen() {
         return result;
     }
 
+    auto* top = lv_layer_top();
+    bool top_visible = false;
+    if (top) {
+        const uint32_t count = lv_obj_get_child_count(top);
+        for (uint32_t i = 0; i < count; ++i) {
+            if (!lv_obj_has_flag(lv_obj_get_child(top, static_cast<int32_t>(i)), LV_OBJ_FLAG_HIDDEN)) {
+                top_visible = true;
+                break;
+            }
+        }
+    }
+    if (top_visible) {
+        if (lv_draw_buf_t* overlay = lv_snapshot_take(top, LV_COLOR_FORMAT_ARGB8888)) {
+            if (overlay->data && overlay->header.cf == LV_COLOR_FORMAT_ARGB8888 &&
+                overlay->header.w == snapshot->header.w && overlay->header.h == snapshot->header.h) {
+                auto* dst_base = static_cast<uint8_t*>(snapshot->data);
+                const auto* src_base = static_cast<const uint8_t*>(overlay->data);
+                for (uint32_t y = 0; y < snapshot->header.h; ++y) {
+                    auto* dst_row = dst_base + static_cast<std::size_t>(y) * snapshot->header.stride;
+                    const auto* src_row = src_base + static_cast<std::size_t>(y) * overlay->header.stride;
+                    for (uint32_t x = 0; x < snapshot->header.w; ++x) {
+                        const auto* s = src_row + static_cast<std::size_t>(x) * 4U;
+                        const uint32_t a = s[3];
+                        if (a == 0) continue;
+                        auto* d = dst_row + static_cast<std::size_t>(x) * 4U;
+                        if (a == 255) {
+                            d[0] = s[0];
+                            d[1] = s[1];
+                            d[2] = s[2];
+                            d[3] = 255;
+                        } else {
+                            const uint32_t inv = 255U - a;
+                            d[0] = static_cast<uint8_t>((s[0] * a + d[0] * inv) / 255U);
+                            d[1] = static_cast<uint8_t>((s[1] * a + d[1] * inv) / 255U);
+                            d[2] = static_cast<uint8_t>((s[2] * a + d[2] * inv) / 255U);
+                            d[3] = 255;
+                        }
+                    }
+                }
+            }
+            lv_draw_buf_destroy(overlay);
+        }
+    }
+
     result.success = write_png(path, snapshot, result.error);
     lv_draw_buf_destroy(snapshot);
     if (result.success) {

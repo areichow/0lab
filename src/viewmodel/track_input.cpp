@@ -574,13 +574,23 @@ bool TrackViewModel::setup_input(app::InputCommand command) {
         setup_notice_ = "Saved ~/.0lab.conf";
         status_ = setup_notice_;
     };
+    const auto toggle_theme = [&] {
+        app_.toggle_theme_selection();
+        if (app_.theme_selection() == model::ThemeSelection::Default) {
+            setup_notice_ = "Theme: Default";
+        } else if (app_.theme_fallback()) {
+            setup_notice_ = "Theme fallback: " + app_.theme_fallback_reason();
+        } else {
+            setup_notice_ = "Theme: User";
+        }
+        status_ = setup_notice_;
+    };
     const auto adjust_row = [&](int delta) {
         setup_notice_.clear();
         const auto ext = app_.external_status();
         switch (setup_row_) {
             case 0:
-                app_.toggle_dark_mode();
-                setup_notice_ = app_.is_dark_mode() ? "Theme: Dark" : "Theme: Light";
+                toggle_theme();
                 break;
             case 1:
                 setup_draft_.usb_audio = !setup_draft_.usb_audio;
@@ -675,8 +685,7 @@ bool TrackViewModel::setup_input(app::InputCommand command) {
             return false;
         case InputAction::Softkey:
             if (command.value == 4) {
-                app_.toggle_dark_mode();
-                setup_notice_ = app_.is_dark_mode() ? "Theme: Dark" : "Theme: Light";
+                toggle_theme();
                 return true;
             }
             if (command.value == 5) { apply_audio(); return true; }

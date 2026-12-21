@@ -210,7 +210,7 @@ def main():
         root.mkdir()
         with workflow["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyboard:
             trial = workflow["Trial"](root, args.binary, keyboard, None, "")
-            trial.config.write_text(trial.config.read_text().replace("dark_mode=1", f"dark_mode={int(dark)}"))
+            trial.config.write_text(workflow["apply_palette_config"](trial.config.read_text(), dark))
             exercise(trial, dark)
     print(f"TIME SDL controls, stereo PCM, underlays and live performance history passed in both palettes: {results}")
 

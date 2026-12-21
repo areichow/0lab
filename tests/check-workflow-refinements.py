@@ -199,7 +199,7 @@ def main():
         root.mkdir()
         with WORKFLOW["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyboard:
             trial = WORKFLOW["Trial"](root, args.binary, keyboard, None, "")
-            trial.config.write_text(trial.config.read_text().replace("dark_mode=1", f"dark_mode={int(dark)}"))
+            trial.config.write_text(WORKFLOW["apply_palette_config"](trial.config.read_text(), dark))
             exercise(trial, dark, args.lv2_uri)
     print(f"WP 4.9 chrome, pagers, LV2 categories, musical highlights and undoable deletion passed: {results}")
 

@@ -488,9 +488,9 @@
         softkeys: ['4 LOD', '5 SAV', '6 TMP', '7 WAV', '8 DEV'],
         chain: [
           { label: 'FILES [O]', dashed: false, note: '.0tr / .ztrack · Templates · WAV audition · Tab focus · F/X select · D rename · Backspace delete' },
-          { label: 'SETUP [U]', dashed: false, note: 'Theme · Audio Sink · MIDI I/O · 8Encoder · LRN CH (Track/All) · CC MAP Manager · Diagnostics' }
+          { label: 'SETUP [U]', dashed: false, note: 'Theme (Default / User) · Audio Sink · MIDI I/O · 8Encoder · LRN CH (Track/All) · CC MAP Manager · Diagnostics' }
         ],
-        details: '1-key jump [O] (Files) or [U] (Setup). In SETUP [U]: F/X selects row (scrolls through LRN CH [Track Ch / All Ch] and CC MAP Manager), Z/C or B/M/K/N edits, Tab or Enter on CC MAP opens MIDI Learn Assignment Manager, 4 THM toggles palette, 5 AUD tests/reapplies audio sink with rollback, 6 MID rescans/applies MIDI ports with rollback, 7 SAV / Ctrl+S persists ~/.0lab.conf (including external.midi_learn_all_channels), 8 RST reverts unsaved edits. Row 1 displays right-aligned battery chrome with non-modal <=15% warning (OD-5.7). Esc cleanly returns to your workspace.'
+        details: '1-key jump [O] (Files) or [U] (Setup). In SETUP [U]: F/X selects row (scrolls through LRN CH [Track Ch / All Ch] and CC MAP Manager), Z/C or B/M/K/N edits, Tab or Enter on CC MAP opens MIDI Learn Assignment Manager, 4 THM toggles Default (built-in dark) vs User ([theme] block in ~/.0lab.conf, falling back to Default with reason on invalid/missing block), 5 AUD tests/reapplies audio sink with rollback, 6 MID rescans/applies MIDI ports with rollback, 7 SAV / Ctrl+S persists ~/.0lab.conf (including application.theme and external.midi_learn_all_channels while preserving [theme] blocks), 8 RST reverts unsaved edits and restores the saved palette. Row 1 displays right-aligned battery chrome with non-modal <=15% warning (OD-5.7). Esc cleanly returns to your workspace.'
       }
     ];
 

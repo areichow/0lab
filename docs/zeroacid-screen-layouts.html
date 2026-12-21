@@ -52,8 +52,8 @@
         <div class="flex flex-wrap items-center gap-2 text-xs">
           <div class="flex items-center rounded-lg border border-[var(--border)] bg-[var(--background)] p-0.5" id="theme-toggle">
             <button type="button" data-theme="auto" class="px-2.5 py-1 rounded font-medium">LCD: Auto</button>
-            <button type="button" data-theme="dark" class="px-2.5 py-1 rounded font-medium">Dark</button>
-            <button type="button" data-theme="light" class="px-2.5 py-1 rounded font-medium">Light</button>
+            <button type="button" data-theme="dark" class="px-2.5 py-1 rounded font-medium">Default (Dark)</button>
+            <button type="button" data-theme="light" class="px-2.5 py-1 rounded font-medium">User: Legacy Light</button>
           </div>
           <div class="flex items-center rounded-lg border border-[var(--border)] bg-[var(--background)] p-0.5" id="scale-toggle">
             <button type="button" data-scale="2" class="px-2.5 py-1 rounded font-medium">2× (640×340)</button>
@@ -221,7 +221,7 @@
           <h2 class="text-base font-semibold tracking-tight">320×170 Contact Sheet</h2>
           <p class="text-xs text-[var(--muted-foreground)]">Click any miniature view below to inspect and interact with it in the main Zero bezel simulator above.</p>
         </div>
-        <span class="text-xs font-mono text-[var(--muted-foreground)]">Native 320×170 framebuffer · Dark &amp; Light theme synced</span>
+        <span class="text-xs font-mono text-[var(--muted-foreground)]">Native 320×170 framebuffer · Default (dark) &amp; Legacy Light User example</span>
       </div>
 
       <div id="contact-sheet" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5"></div>
@@ -659,10 +659,10 @@
         props: ['32 TRK', 'USB-C2'],
         softkeys: ['4 LOD', '5 SAV', '6 TMP', '7 WAV', '8 DEV'],
         desc: 'Browse .0tr projects, project templates, and recorded master WAV takes with audition, alongside Audio/MIDI/Grove 8Encoder hardware setup.',
-        regions: 'Row 1 includes right-aligned battery chrome (98% / +85% / non-modal 15%! per OD-5.7). FILES [O] shows [.0tr] TEMPLATES · WAV AUDITION · SETUP[U]. SETUP [U] shows 11 scrollable hardware/system rows (Theme, USB Audio, Sink, MIDI In/Source, MIDI Out/Dest, 8Encoder, I2C Bus, LRN CH [Track Ch / All Ch], CC MAP Manager) on the left and live Diagnostics (Battery, CPU temp/load, Audio, MIDI, 8Encoder) on the right.',
+        regions: 'Row 1 includes right-aligned battery chrome (98% / +85% / non-modal 15%! per OD-5.7). FILES [O] shows [.0tr] TEMPLATES · WAV AUDITION · SETUP[U]. SETUP [U] shows 11 scrollable hardware/system rows (Theme [Default / User with fallback notice], USB Audio, Sink, MIDI In/Source, MIDI Out/Dest, 8Encoder, I2C Bus, LRN CH [Track Ch / All Ch], CC MAP Manager) on the left and live Diagnostics (Battery, CPU temp/load, Audio, MIDI, 8Encoder) on the right.',
         controls: [
           '<strong>FILES [O]</strong>: <strong>Tab</strong> switches focus; <strong>Z / C</strong> switches tabs; <strong>F / X</strong> selects an entry; <strong>↵ OK</strong> opens or auditions. <strong>D</strong> renames and <strong>Backspace</strong> deletes user files. <strong>Esc</strong> stops audition.',
-          '<strong>SETUP [U]</strong>: <strong>F / X</strong> selects setting row (scrolls to LRN CH &amp; CC MAP); <strong>Z / C</strong> or <strong>B / M / K / N</strong> edits; <strong>Tab</strong> or <strong>↵ OK</strong> on CC MAP opens Learn Assignment Manager; <strong>4 THM · 5 AUD · 6 MID · 7 SAV / Ctrl+S · 8 RST</strong>; <strong>Esc</strong> returns.'
+          '<strong>SETUP [U]</strong>: <strong>F / X</strong> selects setting row (scrolls to LRN CH &amp; CC MAP); <strong>Z / C</strong> or <strong>B / M / K / N</strong> edits; <strong>Tab</strong> or <strong>↵ OK</strong> on CC MAP opens Learn Assignment Manager; <strong>4 THM (Default/User) · 5 AUD · 6 MID · 7 SAV / Ctrl+S · 8 RST</strong>; <strong>Esc</strong> returns.'
         ],
         softkeyHelp: [
           ['O / U', 'Open Files or Setup directly. Both page arrows are dim.'],

@@ -47,7 +47,7 @@ def exercise_palette(root, binary, dark):
         conf = trial.home / ".0lab.conf"
         conf.write_text(
             "[application]\n"
-            f"dark_mode={'yes' if dark else 'no'}\n"
+            f"theme={'default' if dark else 'user'}\n"
             "[external]\n"
             "midi_in=no\n"
             "midi_out=no\n"
@@ -57,6 +57,7 @@ def exercise_palette(root, binary, dark):
             "destination=\n"
             "audio_sink=\n"
             "encoder_bus=/dev/i2c-1\n"
+            + WORKFLOW["theme_section"](dark)
         )
         project = trial.root / "data/0lab/tracks/WP52.0tr"
         ROUTING["old_project"](project)
@@ -146,7 +147,7 @@ def exercise_palette(root, binary, dark):
         # 6. Verify invalid audio sink & invalid MIDI port roll back safely without corrupting project.
         conf.write_text(
             "[application]\n"
-            f"dark_mode={'yes' if dark else 'no'}\n"
+            f"theme={'default' if dark else 'user'}\n"
             "[external]\n"
             "midi_in=no\n"
             "midi_out=no\n"
@@ -156,6 +157,7 @@ def exercise_palette(root, binary, dark):
             "destination=NONEXISTENT_MIDI_OUT:0\n"
             "audio_sink=alsa:hw:CARD=NONEXISTENT_WP52,DEV=0\n"
             "encoder_bus=/dev/i2c-1\n"
+            + WORKFLOW["theme_section"](dark)
         )
         with trial.launch(f"wp52-rollback-{palette_name}"):
             trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot rollback")

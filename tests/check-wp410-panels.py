@@ -43,7 +43,7 @@ def main():
                 path.with_name(f"KIT{kit[0]}.0tr").write_bytes(project)
             clear = path.with_name("CLEAR.0tr")
             shutil.copyfile(fixtures / clear.name, clear)
-            trial.config.write_text(trial.config.read_text().replace("dark_mode=1", f"dark_mode={int(dark)}"))
+            trial.config.write_text(workflow["apply_palette_config"](trial.config.read_text(), dark))
             keys = trial.keys
 
             def save(project=path):

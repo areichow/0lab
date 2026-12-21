@@ -238,7 +238,7 @@ def main():
             os.set_blocking(master, False)
             with workflow["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyboard:
                 trial = workflow["Trial"](root, args.binary, keyboard, None, "")
-                config = trial.config.read_text().replace("dark_mode=1", f"dark_mode={int(dark)}")
+                config = workflow["apply_palette_config"](trial.config.read_text(), dark)
                 trial.config.write_text(config)
                 play(trial, master, os.ttyname(slave), args.lv2_index)
         finally:

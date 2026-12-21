@@ -9,8 +9,17 @@ scratch="$(mktemp -d)"
 trap 'rm -rf -- "$scratch"' EXIT
 "${CC:-cc}" -shared -fPIC "$root/tests/host-sdl-quit-inject.c" -o "$scratch/inject.so" -ldl
 mkdir -p "$scratch/home" "$scratch/config" "$scratch/data"
+write_theme_conf() {
+  local mode="$1" dest="$2"
+  if [ "$mode" = "1" ]; then
+    printf '[application]\ntheme=default\n' >"$dest"
+  else
+    python3 -c 'import runpy, sys; m = runpy.run_path(sys.argv[1]); open(sys.argv[2], "w").write("[application]\ntheme=user\n\n" + m["extract_theme_example"]("light"))' \
+      "$root/tests/check-polyphonic.py" "$dest"
+  fi
+}
 for run in 1 2; do
-  printf '[application]\ndark_mode=%s\n' "$((run - 1))" >"$scratch/home/.0lab.conf"
+  write_theme_conf "$((run - 1))" "$scratch/home/.0lab.conf"
   (cd "$source_root" && env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
     HOME="$scratch/home" XDG_CONFIG_HOME="$scratch/config" XDG_DATA_HOME="$scratch/data" \
     ZEROACID_9W9_ASSETS="$source_root/third_party/schwung-9w9" \
@@ -28,7 +37,7 @@ printf 'dirty session: held Esc, CANCEL, Ctrl+Q, DO IT and exit status 0: pass\n
 for mode in 0 1; do
   data="$scratch/home-flow-$mode"
   mkdir -p "$data"
-  printf '[application]\ndark_mode=%s\n' "$mode" >"$scratch/home/.0lab.conf"
+  write_theme_conf "$mode" "$scratch/home/.0lab.conf"
   (cd "$source_root" && env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
     HOME="$scratch/home" XDG_CONFIG_HOME="$scratch/config" XDG_DATA_HOME="$data" \
     ZEROACID_9W9_ASSETS="$source_root/third_party/schwung-9w9" ZEROACID_TEST_HOME=1 \

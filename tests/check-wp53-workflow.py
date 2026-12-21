@@ -59,7 +59,7 @@ def exercise_palette(root, binary, dark):
         conf = trial.home / ".0lab.conf"
         conf.write_text(
             "[application]\n"
-            f"dark_mode={'yes' if dark else 'no'}\n"
+            f"theme={'default' if dark else 'user'}\n"
             "[external]\n"
             "midi_in=no\n"
             "midi_out=no\n"
@@ -69,6 +69,7 @@ def exercise_palette(root, binary, dark):
             "destination=\n"
             "audio_sink=\n"
             "encoder_bus=/dev/i2c-1\n"
+            + WORKFLOW["theme_section"](dark)
         )
         # Seed a legacy v11 project (no transpose lines) to test v11 -> v12 compatibility!
         project_v11 = trial.root / "data/0lab/tracks/WP53V11.ztrack"

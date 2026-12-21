@@ -96,6 +96,61 @@ class DeviceKeyboard:
             time.sleep(.035)
 
 
+def extract_theme_example(which="light"):
+    """Extract an uncommented [theme] example block directly from config/0lab.conf."""
+    conf_path = Path(__file__).resolve().parents[1] / "config/0lab.conf"
+    marker = "# --- Example 1:" if which == "dark" else "# --- Example 2:"
+    lines = conf_path.read_text().splitlines()
+    out = []
+    collecting = False
+    for line in lines:
+        if line.startswith(marker):
+            collecting = True
+            continue
+        if collecting:
+            if not line.strip():
+                break
+            if line.startswith("# "):
+                out.append(line[2:])
+            elif line.startswith("#"):
+                out.append(line[1:])
+            else:
+                out.append(line)
+    assert out and out[0] == "[theme]", f"Failed to extract {which} theme example from {conf_path}"
+    return "\n".join(out) + "\n"
+
+
+def theme_section(dark):
+    return "" if dark else "\n" + extract_theme_example("light")
+
+
+def apply_palette_config(text, dark):
+    lines = []
+    in_theme = False
+    replaced = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            in_theme = stripped == "[theme]"
+            if in_theme:
+                continue
+        if in_theme:
+            continue
+        if stripped.startswith("dark_mode=") or stripped.startswith("theme="):
+            if not replaced:
+                lines.append("theme=default" if dark else "theme=user")
+                replaced = True
+            continue
+        lines.append(line)
+    if not replaced:
+        lines.insert(0, "theme=default" if dark else "theme=user")
+        lines.insert(0, "[application]")
+    result = "\n".join(lines) + "\n"
+    if not dark:
+        result += "\n" + extract_theme_example("light")
+    return result
+
+
 class Trial:
     def __init__(self, root, binary, keyboard, user, midi_path, physical_midi=False):
         self.root, self.binary, self.keyboard, self.user = root, binary, keyboard, user
@@ -104,7 +159,7 @@ class Trial:
         self.home.mkdir(exist_ok=True)
         conf = self.home / ".0lab.conf"
         conf.write_text(f"""[application]
-dark_mode=1
+theme=default
 [external]
 midi_in=no
 source={midi_path}
@@ -122,10 +177,10 @@ poly_edit.step_right=Right
     @contextlib.contextmanager
     def launch(self, label):
         if label == "reopen":
-            values = self.config.read_text().replace("dark_mode=1", "dark_mode=0").splitlines()
+            values = apply_palette_config(self.config.read_text(), dark=False).splitlines()
             if self.physical_midi:
                 values = ["source=" if row.startswith("source=") else row for row in values]
-            self.config.write_text("\n".join(values) + "\nglobal.previous_subpage=Alt+Z\n")
+            self.config.write_text("\n".join(values) + "\n")
         log = self.root / (label + ".log")
         env = dict(os.environ, HOME=str(self.home), XDG_CONFIG_HOME=str(self.home / ".config"),
                    XDG_DATA_HOME=str(self.root / "data"))

@@ -21,12 +21,27 @@ class BaseViewModel {
 public:
     lv_subject_t* title_subject();
     lv_subject_t* status_subject();
-    lv_subject_t* dark_mode_subject();
+    lv_subject_t* theme_subject();
     lv_subject_t* quit_requested_subject();
 
-    bool is_dark_mode() const;
-    void set_dark_mode(bool enabled);
-    void toggle_dark_mode();
+    bool is_dark_theme() const;
+    model::ThemeSelection theme_selection() const;
+    model::ThemeSelection saved_theme_selection() const { return saved_theme_selection_; }
+    const model::ThemeColors& theme_colors() const;
+    bool theme_fallback() const;
+    const std::string& theme_fallback_reason() const;
+
+    using ThemeResolver = std::function<void(model::ThemeSelection requested,
+                                             model::ThemeColors& colors,
+                                             bool& fallback,
+                                             std::string& reason)>;
+    void set_theme_resolver(ThemeResolver resolver);
+    void apply_resolved_theme(model::ThemeSelection selection,
+                              const model::ThemeColors& colors,
+                              bool fallback,
+                              std::string reason);
+    void select_theme(model::ThemeSelection selection);
+    void toggle_theme_selection();
     template <typename Action>
     decltype(auto) with_engine(Action action
 #ifdef ZEROACID_PERF_TRACE
@@ -80,12 +95,11 @@ public:
     void publish_controls(const model::SynthControls& before, const model::SynthControls& after) {
         io_->publish_controls(before, after);
     }
-    using ConfigSaver = std::function<bool(bool dark_mode, const model::ExternalSettings&, std::string& error)>;
+    using ConfigSaver = std::function<bool(model::ThemeSelection theme, const model::ExternalSettings&, std::string& error)>;
     void configure_external(const model::ExternalSettings& settings);
-    void set_config_context(bool saved_dark_mode, const model::ExternalSettings& saved_external, ConfigSaver saver);
+    void set_config_context(model::ThemeSelection saved_theme, const model::ExternalSettings& saved_external, ConfigSaver saver);
     const model::ExternalSettings& external_settings() const { return external_settings_; }
     const model::ExternalSettings& saved_external_settings() const { return saved_external_settings_; }
-    bool saved_dark_mode() const { return saved_dark_mode_; }
     bool apply_audio_settings(bool usb_audio, const std::string& audio_sink, std::string& error);
     bool apply_midi_settings(bool midi_in, const std::string& source, bool midi_out, const std::string& destination, std::string& error);
     bool apply_encoder_settings(bool encoder, const std::string& bus, std::string& error);
@@ -118,7 +132,7 @@ private:
     model::BaseModel model_;
     reactive::StringSubject<32> title_subject_{model_.app_title()};
     reactive::StringSubject<112> status_subject_{"Stopped"};
-    reactive::BoolSubject dark_mode_subject_{model_.dark_mode()};
+    reactive::PointerSubject<model::ThemeColors> theme_subject_{model_.mutable_theme_colors()};
     reactive::BoolSubject quit_requested_subject_{false};
     platform::PlaybackState last_status_ = platform::PlaybackState::Stopped;
     model::SceneSession scenes_;
@@ -127,7 +141,8 @@ private:
     bool song_capture_pending_ = false;
     model::ExternalSettings external_settings_;
     model::ExternalSettings saved_external_settings_;
-    bool saved_dark_mode_ = false;
+    model::ThemeSelection saved_theme_selection_ = model::ThemeSelection::Default;
+    ThemeResolver theme_resolver_;
     ConfigSaver config_saver_;
     std::optional<platform::ExternalIo> io_{std::in_place, pattern_};
     std::string groove_baseline_;

@@ -276,20 +276,25 @@ bool DesktopSimulatorFrame::initialize_display() {
     return true;
 }
 
-void DesktopSimulatorFrame::bind_dark_mode(lv_subject_t* dark_mode_subject) {
-    if (!dark_mode_subject) {
+void DesktopSimulatorFrame::bind_dark_mode(lv_subject_t* theme_subject) {
+    if (!theme_subject) {
         return;
     }
     if (theme_observer_) {
         lv_observer_remove(theme_observer_);
     }
-    theme_observer_ = lv_subject_add_observer(dark_mode_subject, theme_observer, this);
+    theme_observer_ = lv_subject_add_observer(theme_subject, theme_observer, this);
 }
 
 void DesktopSimulatorFrame::theme_observer(lv_observer_t* observer, lv_subject_t* subject) {
     auto* frame = static_cast<DesktopSimulatorFrame*>(lv_observer_get_user_data(observer));
-    if (frame) {
-        frame->set_dark_mode(lv_subject_get_int(subject) != 0);
+    if (frame && subject) {
+        if (subject->type == LV_SUBJECT_TYPE_POINTER) {
+            const auto* colors = static_cast<const model::ThemeColors*>(lv_subject_get_pointer(subject));
+            frame->set_dark_mode(model::is_dark_theme_colors(colors ? *colors : model::default_theme_colors()));
+        } else {
+            frame->set_dark_mode(lv_subject_get_int(subject) != 0);
+        }
     }
 }
 

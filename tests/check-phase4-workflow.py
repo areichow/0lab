@@ -324,7 +324,7 @@ def main():
             port = os.ttyname(output_end)
             keyboard = endpoints.enter_context(WORKFLOW["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c"))
             trial = WORKFLOW["Trial"](root, args.binary, keyboard, None, os.ttyname(input_end))
-            config = trial.config.read_text().replace("dark_mode=1", f"dark_mode={int(dark)}")
+            config = WORKFLOW["apply_palette_config"](trial.config.read_text(), dark)
             trial.config.write_text(config.replace("[external]\n", f"[external]\ndestination={port}\n"))
             saved.append(exercise(trial, source, destination, port).replace(port.encode(), b"MIDI_PORT"))
     # A human-timed DUB differs in placement. All other saved rows match by palette.

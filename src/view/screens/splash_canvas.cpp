@@ -15,15 +15,13 @@ struct SplashPalette {
     IGfxColor mint, peach, cyan, yellow, purple, waveInk;
 };
 
-constexpr SplashPalette dark_palette{
-    0x0f131a, 0x171d27, 0x1b2230, 0x2e384b, 0xeef2f7, 0x8894a8,
-    0x35c99a, 0xf4a27e, 0x22d3ee, 0xfacc15, 0xc084fc, 0x000000
-};
-
-constexpr SplashPalette light_palette{
-    0xffffff, 0xf1f5f9, 0xf8fafc, 0xcbd5e1, 0x1f2225, 0x64748b,
-    0x18a058, 0xc2410c, 0x0284c7, 0xb45309, 0x9333ea, 0x000000
-};
+constexpr SplashPalette make_splash_palette(const model::ThemeColors& t) {
+    return {
+        IGfxColor(t.bg), IGfxColor(t.panel), IGfxColor(t.card), IGfxColor(t.border),
+        IGfxColor(t.text), IGfxColor(t.muted), IGfxColor(t.mint), IGfxColor(t.peach),
+        IGfxColor(t.cyan), IGfxColor(t.yellow), IGfxColor(t.purple), IGfxColor(t.splash_wave_ink)
+    };
+}
 
 constexpr std::array<std::array<const char*, 7>, 4> kWordmarkGlyphs{{
     {{"01110", "10011", "10101", "10101", "11001", "10001", "01110"}}, // '0'
@@ -230,8 +228,8 @@ void draw_clipped_text(IGfx& gfx, int x, int y, int max_width, std::string_view 
 
 } // namespace
 
-void draw_splash(IGfx& gfx, const SplashState& state, bool dark) {
-    const auto& p = dark ? dark_palette : light_palette;
+void draw_splash(IGfx& gfx, const SplashState& state, const model::ThemeColors& colors) {
+    const SplashPalette p = make_splash_palette(colors);
     const int width = gfx.width();
     const int height = gfx.height();
 
@@ -274,6 +272,10 @@ void draw_splash(IGfx& gfx, const SplashState& state, bool dark) {
     if (fill_w > 0) {
         gfx.fillRect(bar_x + 1, bar_y + 1, fill_w, 3, p.mint);
     }
+}
+
+void draw_splash(IGfx& gfx, const SplashState& state, bool dark) {
+    draw_splash(gfx, state, dark ? model::default_theme_colors() : model::legacy_light_theme_colors());
 }
 
 } // namespace screen

@@ -52,7 +52,7 @@ for dark in (True, False):
     with workflow["DesktopKeyboard"](root, Path(__file__).with_name("polyphonic-sdl-input.c")) as keyboard:
         trial = workflow["Trial"](root, args.binary, keyboard, None, os.ttyname(slave))
         if not dark:
-            trial.config.write_text(trial.config.read_text().replace("dark_mode=1", "dark_mode=0"))
+            trial.config.write_text(workflow["apply_palette_config"](trial.config.read_text(), False))
         focus_project = root / "data/0lab/tracks/ENGFOCUS.0tr"
         with trial.launch("native-focus"):
             trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")

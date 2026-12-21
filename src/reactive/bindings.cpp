@@ -46,7 +46,13 @@ void theme_observer(lv_observer_t* observer, lv_subject_t* subject) {
     }
 
     const auto role = static_cast<ThemeRole>(reinterpret_cast<uintptr_t>(lv_observer_get_user_data(observer)));
-    const auto colors = view::palette(lv_subject_get_int(subject) != 0);
+    view::ThemePalette colors;
+    if (subject && subject->type == LV_SUBJECT_TYPE_POINTER) {
+        const auto* resolved = static_cast<const model::ThemeColors*>(lv_subject_get_pointer(subject));
+        colors = view::palette(resolved ? *resolved : model::default_theme_colors());
+    } else {
+        colors = view::palette(subject ? (lv_subject_get_int(subject) != 0) : true);
+    }
 
     switch (role) {
         case ThemeRole::Screen:

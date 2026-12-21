@@ -150,7 +150,7 @@ def main():
         root.mkdir()
         with WORKFLOW["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyboard:
             trial = WORKFLOW["Trial"](root, args.binary, keyboard, None, "")
-            trial.config.write_text(trial.config.read_text().replace("dark_mode=1", f"dark_mode={int(dark)}"))
+            trial.config.write_text(WORKFLOW["apply_palette_config"](trial.config.read_text(), dark))
             exercise(trial, dark)
     print(f"WP 5.8 live input quantization SDL workflow passed in both palettes: {results}")
 

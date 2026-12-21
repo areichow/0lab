@@ -1,18 +1,30 @@
-# 0lab colors
+# 0lab themes and colors
 
-0lab (formerly ZeroAcid v2) has separate palettes for the track canvas, LVGL widgets, and the desktop simulator. The 320×170 track canvas paints its own background every frame. Changing the LVGL screen background alone leaves SEQ, PAT, AUTO, and the track overlays unchanged.
+0lab uses a single resolved set of 43 semantic RGB888 colors across the 320×170 track canvas, startup splash, LVGL widget surfaces, help popup, and toasts. **Default** is the built-in dark palette and the sole built-in theme. **User** loads a complete `[theme]` block from `~/.0lab.conf` (or `/etc/0lab.conf` if the user file has no `[theme]` block).
 
-## Current support and WP 5.13
+## Selecting and configuring a theme
 
-The current release ships `[application] dark_mode=yes`, supports Dark and Light in SETUP, and uses Light when both configuration files omit `dark_mode`. The colors below come from the renderer. WP 5.13 will make its semantic colors configurable under `[theme]`. See the [implementation plan](v2-implementation-plan.md#wp-513--theme-configuration-and-factory-config-cleanup).
+Under `[application]` in `~/.0lab.conf` (seeded from `$XDG_CONFIG_HOME/0lab/0lab.conf` or `/etc/0lab.conf` on first run):
 
-## Track canvas
+- `theme=default` (also used when omitted or invalid): built-in dark palette.
+- `theme=user`: loads the `[theme]` block from `~/.0lab.conf` if present, otherwise from the factory config (`/etc/0lab.conf` on Zero, `config/0lab.conf` on desktop).
 
-The live palette is defined in [track_canvas.cpp](../src/view/screens/track_canvas.cpp). [The screen layouts](zeroacid-screen-layouts.html) provide the design reference. Colors are RGB888 hex values.
+In **SETUP `[U]`**, the `THEME` row and softkey `4 THM` toggle between `Default` and `User` with immediate redraw across all surfaces. Selecting `User` reloads the current config files from disk. Press `7 SAV` or `Ctrl+S` to persist `theme=default` or `theme=user` atomically to `~/.0lab.conf`, or `8 RST` to discard unsaved edits and restore the saved palette.
 
-| WP 5.13 key | Default (dark) | Legacy Light | Use |
+- **Complete-block validation:** The selected file must contain exactly one `[theme]` section with exactly one occurrence of all 43 documented keys, each set to an RGB888 `#RRGGBB` hex color (optional trailing ` # comment` is allowed; spaces around `=` preserve the leading `#`).
+- **Precedence without merging:** If `~/.0lab.conf` contains a `[theme]` block (even an incomplete or malformed one), it replaces the factory `[theme]` block as a whole; partial blocks are never combined.
+- **Atomic fallback:** If `User` is requested and the `[theme]` block is absent, incomplete, malformed, duplicated, or contains unknown/invalid keys or values, 0lab falls back to the full **Default** palette, keeps the requested `User` selection (displayed as `User (Default)` in SETUP along with the failure reason), preserves the original `[theme]` text and all other valid preferences untouched on fallback or save, and re-applies the block once corrected and reloaded or re-selected.
+- **Upgrade compatibility:** The obsolete `[application] dark_mode` setting is ignored. To restore the previous Light appearance, uncomment the **Legacy Light** `[theme]` example in `~/.0lab.conf` and select `User` (or set `theme=user`).
+
+See [config/0lab.conf](../config/0lab.conf) for two ready-to-uncomment complete `[theme]` examples (Default dark and Legacy Light).
+
+## Track canvas and splash roles (23 keys)
+
+Used by [track_canvas.cpp](../src/view/screens/track_canvas.cpp) and [splash_canvas.cpp](../src/view/screens/splash_canvas.cpp), backed by [theme_palette.h](../src/model/theme_palette.h). [The screen layouts](zeroacid-screen-layouts.html) provide the design reference.
+
+| `[theme]` key | Default (dark) | Legacy Light | Use |
 |---|---|---|---|
-| `bg` | `#0F131A` | `#FFFFFF` | Canvas and sub-header |
+| `bg` | `#0F131A` | `#FFFFFF` | Canvas and sub-header background |
 | `panel` | `#171D27` | `#F1F5F9` | Header, softkeys, inspectors, chain, HUDs, modal bodies, disabled steps |
 | `card` | `#1B2230` | `#F8FAFC` | Controls, pattern cards, badges, graph, and fields |
 | `cellOff` | `#171E2B` | `#E2E8F0` | Empty drum cells and natural pitch rows |
@@ -33,18 +45,19 @@ The live palette is defined in [track_canvas.cpp](../src/view/screens/track_canv
 | `red` | `#EF4444` | `#D03050` | DUB and TAKE, automation write, muted markers, destructive confirmation |
 | `redDim` | `#4A1B1F` | `#FFE4E6` | DUB, muted performance badges, and destructive confirmation fills |
 | `blackKey` | `#131822` | `#E2E8F0` | Sharp pitch rows |
-| `white` | `#FFFFFF` | `#FFFFFF` | Foreground on solid red for TAKE and the critical-battery badge (currently fixed) |
+| `white` | `#FFFFFF` | `#FFFFFF` | Foreground on solid red for TAKE and the critical-battery badge |
+| `splashWaveInk` | `#000000` | `#000000` | Splash flask waveform and zero glyph ink |
 
-The splash canvas shares the corresponding track-canvas colors. Its waveform and zero glyph use the planned `splashWaveInk` role (`#000000` in both examples). The edit-focus outline derives its shade from the active accent.
+The splash canvas shares `bg`, `panel`, `card`, `border`, `text`, `muted`, `mint`, `peach`, `cyan`, `yellow`, and `purple` with the track canvas. The edit-focus outline derives its 3/4 shade from the active accent color.
 
-## LVGL surfaces and widgets
+## LVGL surfaces and widgets (14 keys)
 
-[UI color constants](../src/view/ui_const.h) feed [the LVGL palette](../src/view/theme.cpp) and [reactive theme bindings](../src/reactive/bindings.cpp). These colors cover the screen beneath the canvas and LVGL surfaces such as the help popup, titlebar, and navbar where present.
+Converted in [theme.cpp](../src/view/theme.cpp) and bound via [bindings.cpp](../src/reactive/bindings.cpp), [base_screen.cpp](../src/view/screens/base_screen.cpp), and [help_popup.cpp](../src/view/widgets/help_popup.cpp).
 
-| WP 5.13 key | Default (dark) | Legacy Light | Use |
+| `[theme]` key | Default (dark) | Legacy Light | Use |
 |---|---|---|---|
 | `lvglBg` | `#101014` | `#FFFFFF` | Screen background beneath the canvas |
-| `lvglSurface` | `#18181C` | `#FFFFFF` | Widget surface and help popup |
+| `lvglSurface` | `#18181C` | `#FFFFFF` | Widget surface and help popup panel |
 | `lvglBar` | `#0F0F0F` | `#FAFAFC` | Titlebar and navbar |
 | `lvglButton` | `#141414` | `#F5F5F5` | Button surface |
 | `lvglBorder` | `#3D3D3D` | `#E0E0E6` | Widget outlines |
@@ -55,25 +68,25 @@ The splash canvas shares the corresponding track-canvas colors. Its waveform and
 | `lvglInfo` | `#70C0E8` | `#2080F0` | Information accent |
 | `lvglWarning` | `#F2C97D` | `#F0A020` | Warning accent |
 | `lvglError` | `#E88080` | `#D03050` | Error accent |
-| `helpScrim` | `#000000` | `#000000` | Help overlay behind the popup |
-| `helpShadow` | `#000000` | `#000000` | Help popup shadow |
+| `helpScrim` | `#000000` | `#000000` | Help overlay scrim behind the popup |
+| `helpShadow` | `#000000` | `#000000` | Help popup drop shadow |
 
-[Toasts](../src/view/widgets/toast.cpp) currently use fixed [MiniAcid colors](../third_party/miniacid/src/ui/ui_colors.h). Their planned keys use the same starting values in both examples.
+## Toasts (6 keys)
 
-| WP 5.13 key | Default (dark) and Legacy Light | Use |
-|---|---|---|
-| `toastPanel` | `#232632` | Body |
-| `toastText` | `#ECEAF0` | Body text |
-| `toastSuccess` | `#9CDEC4` | Success highlight and outline |
-| `toastWarning` | `#F2BC9F` | Warning highlight and outline |
-| `toastError` | `#F3A6B8` | Error highlight and outline |
-| `toastNeutral` | `#A9A9BB` | Neutral highlight and outline |
+Used by [toast.cpp](../src/view/widgets/toast.cpp) and updated immediately on theme change or discard.
 
-The older [polyphonic card renderer](../src/view/screens/polyphonic_card.cpp) imports the MiniAcid palette. The current workspace uses the track canvas.
+| `[theme]` key | Default (dark) | Legacy Light | Use |
+|---|---|---|---|
+| `toastPanel` | `#232632` | `#232632` | Body background |
+| `toastText` | `#ECEAF0` | `#ECEAF0` | Body text |
+| `toastSuccess` | `#9CDEC4` | `#9CDEC4` | Success highlight and outline |
+| `toastWarning` | `#F2BC9F` | `#F2BC9F` | Warning highlight and outline |
+| `toastError` | `#F3A6B8` | `#F3A6B8` | Error highlight and outline |
+| `toastNeutral` | `#A9A9BB` | `#A9A9BB` | Neutral highlight and outline |
 
 ## Desktop simulator
 
-[The simulator frame](../src/app/desktop_simulator_frame.cpp) switches between light and dark shell artwork and clears its outer backdrop to `#202124`. The [virtual keypad](../src/app/desktop_virtual_keypad.cpp) uses fixed translucent overlays.
+[The simulator frame](../src/app/desktop_simulator_frame.cpp) selects dark or light shell artwork from the resolved `bg` luminance and clears its outer backdrop to `#202124`. The [virtual keypad](../src/app/desktop_virtual_keypad.cpp) uses fixed translucent overlays:
 
 | Overlay | RGB | Opacity |
 |---|---|---|
@@ -84,21 +97,11 @@ The older [polyphonic card renderer](../src/view/screens/polyphonic_card.cpp) im
 | Alt | `#35C99A` | 77/255 |
 | Pressed key | `#FFFFFF` | 51/255 |
 
-These overlays blend with the shell artwork, so their final pixel colors vary with the shell. WP 5.13 covers the 320×170 app framebuffer. The desktop shell artwork, keyboard overlays, and image assets are outside the `[theme]` schema.
+The desktop shell artwork, keyboard overlays, and image assets are outside the `[theme]` schema.
 
-## Dark-background review
+## Dark-background contrast notes
 
-The app already has coordinated dark surfaces and dark-theme accents. Use the existing dark palette as a unit. Several light-theme fills are near-white, and several light-theme accents were chosen for those light fills.
-
-- **Recording and destructive actions.** White TAKE text on dark-theme red measures **3.76:1**. Red on the dark red tint measures **3.80:1**. Both fall below a 4.5:1 small-text benchmark. The red hue carries meaning. A future adjustment can preserve it and improve contrast by choosing a different foreground or fill.
-- **Grid and separators.** The dark border and background measure **1.58:1**, while the natural and sharp pitch row fills measure **1.06:1**. Those distinctions rely on the pitch labels, beat spacing, and selected outlines. Check the physical LCD at low brightness before relying on the fills alone.
-- **Disabled text.** Dark LVGL disabled text on its surface measures **2.86:1**. Keep important instructions and status messages in normal or secondary text roles.
-- **Shared colors need labels.** Peach represents edits and accents, mint represents playback and performance mode, and red represents recording, mute, and destructive actions. Keep the existing labels, icons, and position cues so color alone does not have to distinguish these states.
-
-Ratios use opaque sRGB source values and relative luminance. They do not measure panel output or translucent SDL overlays.
-
-## Startup and preferences
-
-[Startup](../src/app/app.cpp) loads the factory configuration first, then the per-user configuration. The [configuration loader](../src/app/application_config.cpp) uses `~/.0lab.conf` and seeds it from `$XDG_CONFIG_HOME/0lab/0lab.conf` or the factory settings on first run (after one-way migration of any legacy ZeroAcid config). The shipped configuration is [config/0lab.conf](../config/0lab.conf). SETUP key 4 currently toggles the session's theme.
-
-After WP 5.13, use `theme=default` or `theme=user` under `[application]`. **Default** is the built-in dark palette and applies when the setting is omitted. To configure **User**, uncomment one complete `[theme]` example in the config and set `theme=user` or choose **User** in SETUP. Each role takes one `#RRGGBB` value. The per-user block takes precedence over the factory block as a whole. A missing, incomplete, or invalid selected block falls back to Default and SETUP reports the fallback. The saved preference can still be User, so correcting the block takes effect the next time the config is loaded or User is selected. Use the legacy Light example under User to restore the former Light app colors.
+- **Recording and destructive actions.** White TAKE text on Default red measures **3.76:1**. Red on dark red tint measures **3.80:1**. Both fall below a 4.5:1 small-text benchmark and can be adjusted in a User theme if desired.
+- **Grid and separators.** Default border vs background measures **1.58:1**, and natural vs sharp pitch rows measure **1.06:1**; rely on pitch labels, beat spacing, and selected outlines at low LCD brightness.
+- **Disabled text.** Default LVGL disabled text on its surface measures **2.86:1**.
+- **Shared colors need labels.** Peach represents edits/accents, mint represents playback/performance mode, and red represents recording, mute, and destructive actions; keep text and position cues alongside color.

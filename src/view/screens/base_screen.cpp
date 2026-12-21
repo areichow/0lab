@@ -34,14 +34,11 @@ void BaseScreen::init() {
     lv_obj_clear_flag(root_, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_set_size(root_, view::kScreenWidth, view::kScreenHeight);
+    reactive::bind_theme(root_, view_model_.theme_subject(), reactive::ThemeRole::Screen);
     if (!chrome_) {
-        lv_obj_set_style_bg_color(root_, lv_color_black(), 0);
-        lv_obj_set_style_bg_opa(root_, LV_OPA_COVER, 0);
         build_content(root_);
         return;
     }
-
-    reactive::bind_theme(root_, view_model_.dark_mode_subject(), reactive::ThemeRole::Screen);
 
     title_bar_ = std::make_unique<view::widgets::TitleBar>(root_, view_model_, assets_);
     title_bar_->build();
@@ -54,7 +51,7 @@ void BaseScreen::init() {
     lv_obj_set_size(content_, LV_PCT(100), view::kScreenHeight - view::kTitleBarHeight - view::kNavBarHeight);
     lv_obj_align(content_, LV_ALIGN_TOP_MID, 0, view::kTitleBarHeight);
     lv_obj_clear_flag(content_, LV_OBJ_FLAG_SCROLLABLE);
-    reactive::bind_theme(content_, view_model_.dark_mode_subject(), reactive::ThemeRole::Surface);
+    reactive::bind_theme(content_, view_model_.theme_subject(), reactive::ThemeRole::Surface);
 
     build_content(content_);
 }

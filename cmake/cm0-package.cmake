@@ -7,7 +7,7 @@
 include(GNUInstallDirs)
 
 set(APP_DISPLAY_NAME "0lab" CACHE STRING "Human-readable application name used by launchers")
-set(APP_DEBIAN_REVISION "rev59" CACHE STRING "Debian package revision/vendor suffix")
+set(APP_DEBIAN_REVISION "rev60" CACHE STRING "Debian package revision/vendor suffix")
 set(APP_DEBIAN_ARCHITECTURE "arm64" CACHE STRING "Debian package architecture")
 set(APP_MAINTAINER "Aaron Reichow <areichow@gmail.com>" CACHE STRING "Debian package maintainer")
 set(APP_PACKAGE_DESCRIPTION "Pocket music laboratory and polyphonic sequencer for CardputerZero" CACHE STRING "Debian package summary")
@@ -74,7 +74,7 @@ install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/LICENSE.txt"
 )
 
 install(FILES packaging/copyright DESTINATION "${CMAKE_INSTALL_DOCDIR}")
-install(FILES HOTKEYS.md docs/zeroacid-navigation-map.html docs/zeroacid-screen-layouts.html docs/track-workspace.md docs/zero-lv2-inventory.md docs/drum-models.md docs/external-io.md docs/rev12-build.md tests/probe-zero-io.sh DESTINATION "${CMAKE_INSTALL_DOCDIR}")
+install(FILES HOTKEYS.md docs/THEMING.md docs/zeroacid-navigation-map.html docs/zeroacid-screen-layouts.html docs/track-workspace.md docs/zero-lv2-inventory.md docs/drum-models.md docs/external-io.md docs/rev12-build.md tests/probe-zero-io.sh DESTINATION "${CMAKE_INSTALL_DOCDIR}")
 install(FILES LICENSE DESTINATION "${CMAKE_INSTALL_DOCDIR}" RENAME "0lab-license.txt")
 install(FILES "${lvgl_SOURCE_DIR}/LICENCE.txt" DESTINATION "${CMAKE_INSTALL_DOCDIR}" RENAME "lvgl-license.txt")
 if(fmt_SOURCE_DIR)

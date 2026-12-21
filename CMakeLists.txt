@@ -592,6 +592,7 @@ target_include_directories(${PROJECT_NAME}_reactive
         ${LVGL_INCLUDE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/src/reactive
         ${CMAKE_CURRENT_SOURCE_DIR}/src/view
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/model
 )
 
 target_link_libraries(${PROJECT_NAME}_reactive

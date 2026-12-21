@@ -30,25 +30,65 @@ lv_subject_t* BaseViewModel::status_subject() {
     return status_subject_.native();
 }
 
-lv_subject_t* BaseViewModel::dark_mode_subject() {
-    return dark_mode_subject_.native();
+lv_subject_t* BaseViewModel::theme_subject() {
+    return theme_subject_.native();
 }
 
 lv_subject_t* BaseViewModel::quit_requested_subject() {
     return quit_requested_subject_.native();
 }
 
-bool BaseViewModel::is_dark_mode() const {
+bool BaseViewModel::is_dark_theme() const {
     return model_.dark_mode();
 }
 
-void BaseViewModel::set_dark_mode(bool enabled) {
-    model_.set_dark_mode(enabled);
-    dark_mode_subject_.set(enabled);
+model::ThemeSelection BaseViewModel::theme_selection() const {
+    return model_.theme_selection();
 }
 
-void BaseViewModel::toggle_dark_mode() {
-    set_dark_mode(!is_dark_mode());
+const model::ThemeColors& BaseViewModel::theme_colors() const {
+    return model_.theme_colors();
+}
+
+bool BaseViewModel::theme_fallback() const {
+    return model_.theme_fallback();
+}
+
+const std::string& BaseViewModel::theme_fallback_reason() const {
+    return model_.theme_fallback_reason();
+}
+
+void BaseViewModel::set_theme_resolver(ThemeResolver resolver) {
+    theme_resolver_ = std::move(resolver);
+}
+
+void BaseViewModel::apply_resolved_theme(model::ThemeSelection selection,
+                                         const model::ThemeColors& colors,
+                                         bool fallback,
+                                         std::string reason) {
+    model_.set_theme(selection, colors, fallback, std::move(reason));
+    theme_subject_.notify();
+}
+
+void BaseViewModel::select_theme(model::ThemeSelection selection) {
+    model::ThemeColors colors = model::default_theme_colors();
+    bool fallback = false;
+    std::string reason;
+    if (selection == model::ThemeSelection::User) {
+        if (theme_resolver_) {
+            theme_resolver_(selection, colors, fallback, reason);
+        } else {
+            fallback = true;
+            reason = "no [theme] block";
+        }
+    }
+    apply_resolved_theme(selection, colors, fallback, std::move(reason));
+}
+
+void BaseViewModel::toggle_theme_selection() {
+    select_theme(theme_selection() == model::ThemeSelection::Default
+                     ? model::ThemeSelection::User
+                     : model::ThemeSelection::Default);
 }
 
 bool BaseViewModel::activate_polyphonic(bool active) {
@@ -152,9 +192,10 @@ void BaseViewModel::configure_external(const model::ExternalSettings& settings) 
     }
 }
 
-void BaseViewModel::set_config_context(bool saved_dark_mode, const model::ExternalSettings& saved_external,
+void BaseViewModel::set_config_context(model::ThemeSelection saved_theme,
+                                       const model::ExternalSettings& saved_external,
                                        ConfigSaver saver) {
-    saved_dark_mode_ = saved_dark_mode;
+    saved_theme_selection_ = saved_theme;
     saved_external_settings_ = saved_external;
     config_saver_ = std::move(saver);
 }
@@ -225,16 +266,16 @@ bool BaseViewModel::save_user_config(std::string& error) {
         error = "Config path unavailable";
         return false;
     }
-    if (!config_saver_(is_dark_mode(), external_settings_, error)) {
+    if (!config_saver_(theme_selection(), external_settings_, error)) {
         return false;
     }
-    saved_dark_mode_ = is_dark_mode();
+    saved_theme_selection_ = theme_selection();
     saved_external_settings_ = external_settings_;
     return true;
 }
 
 void BaseViewModel::revert_user_config() {
-    set_dark_mode(saved_dark_mode_);
+    select_theme(saved_theme_selection_);
     configure_external(saved_external_settings_);
 }
 

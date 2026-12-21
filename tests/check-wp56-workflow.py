@@ -33,7 +33,10 @@ def exercise(root, binary, dark):
 
     with DRIVER["DesktopKeyboard"](fixture, HERE / "polyphonic-sdl-input.c") as keyboard:
         trial = DRIVER["Trial"](fixture, binary, keyboard, None, "")
-        trial.config.write_text(f"[application]\ndark_mode={'yes' if dark else 'no'}\n")
+        trial.config.write_text(
+            f"[application]\ntheme={'default' if dark else 'user'}\n"
+            + DRIVER["theme_section"](dark)
+        )
         keys = trial.keys
         with trial.launch("files"):
             def logged(message, count=1):

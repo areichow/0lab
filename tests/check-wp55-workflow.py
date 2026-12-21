@@ -254,7 +254,7 @@ def exercise_palette(root: Path, binary: Path, dark: bool):
         conf = trial.home / ".0lab.conf"
         conf.write_text(
             "[application]\n"
-            f"dark_mode={'yes' if dark else 'no'}\n"
+            f"theme={'default' if dark else 'user'}\n"
             "[external]\n"
             "midi_in=no\n"
             "midi_out=no\n"
@@ -264,6 +264,7 @@ def exercise_palette(root: Path, binary: Path, dark: bool):
             "destination=\n"
             "audio_sink=\n"
             "encoder_bus=/dev/i2c-1\n"
+            + WORKFLOW["theme_section"](dark)
         )
         proj = trial.root / "data/0lab/tracks/WP55SONG.0tr"
         proj.parent.mkdir(parents=True, exist_ok=True)

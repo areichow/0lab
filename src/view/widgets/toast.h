@@ -32,7 +32,7 @@ struct ToastConfig {
 
 class Toast : public BaseWidgets {
 public:
-    explicit Toast(lv_obj_t* parent, ToastConfig config = {});
+    explicit Toast(lv_obj_t* parent, lv_subject_t* theme_subject = nullptr, ToastConfig config = {});
     ~Toast() override;
 
     void build() override;
@@ -59,8 +59,10 @@ private:
     void update_size();
     void apply_theme();
     static void hide_timer_cb(lv_timer_t* timer);
+    static void theme_observer_cb(lv_observer_t* observer, lv_subject_t* subject);
 
 
+    lv_subject_t* theme_subject_{nullptr};
     ToastConfig config_;
     ToastTone tone_{ToastTone::Default};
     std::string prefix_;

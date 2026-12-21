@@ -181,7 +181,7 @@ for dark in (True, False):
     with workflow["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyboard:
         trial = workflow["Trial"](root, args.binary, keyboard, None, "")
         if not dark:
-            trial.config.write_text(trial.config.read_text().replace("dark_mode=1", "dark_mode=0"))
+            trial.config.write_text(workflow["apply_palette_config"](trial.config.read_text(), False))
         project = root / "data/0lab/tracks/FXTEST.0tr"
         with trial.launch("effects"):
             trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")

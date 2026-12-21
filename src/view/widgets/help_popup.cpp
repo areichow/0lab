@@ -110,7 +110,7 @@ void HelpPopup::build() {
     lv_obj_set_size(footer_, LV_SIZE_CONTENT, 12);
     lv_obj_align(footer_, LV_ALIGN_BOTTOM_LEFT, 12, -7);
 
-    lv_subject_add_observer_obj(view_model_.dark_mode_subject(),
+    lv_subject_add_observer_obj(view_model_.theme_subject(),
                                 theme_observer_cb,
                                 core_obj_,
                                 this);
@@ -145,10 +145,11 @@ void HelpPopup::apply_theme() {
     if (!panel_) {
         return;
     }
-    const auto colors = view::palette(view_model_.is_dark_mode());
+    const auto colors = view::palette(view_model_.theme_colors());
+    lv_obj_set_style_bg_color(core_obj_, colors.help_scrim, 0);
     lv_obj_set_style_bg_color(panel_, colors.surface, 0);
     lv_obj_set_style_border_color(panel_, colors.border, 0);
-    lv_obj_set_style_shadow_color(panel_, lv_color_black(), 0);
+    lv_obj_set_style_shadow_color(panel_, colors.help_shadow, 0);
     lv_obj_set_style_text_color(title_, colors.text, 0);
     lv_obj_set_style_text_color(footer_, colors.text_disabled, 0);
     for (auto& row : rows_) {

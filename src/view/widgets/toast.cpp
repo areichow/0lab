@@ -7,7 +7,7 @@
 #include "toast.h"
 
 #include "dina_lvgl.h"
-#include "ui_colors.h"
+#include "theme.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -15,17 +15,26 @@
 namespace view::widgets {
 
 namespace {
-lv_color_t tone_color(ToastTone tone) {
+view::ThemePalette toast_palette(lv_subject_t* subject) {
+    if (subject && subject->type == LV_SUBJECT_TYPE_POINTER) {
+        const auto* resolved = static_cast<const model::ThemeColors*>(lv_subject_get_pointer(subject));
+        return view::palette(resolved ? *resolved : model::default_theme_colors());
+    }
+    return view::palette(model::default_theme_colors());
+}
+
+lv_color_t tone_color(ToastTone tone, const view::ThemePalette& colors) {
     switch (tone) {
-        case ToastTone::Success: return lv_color_hex(COLOR_PLAY.color24());
-        case ToastTone::Warning: return lv_color_hex(COLOR_DRUM.color24());
-        case ToastTone::Error: return lv_color_hex(COLOR_RECORD.color24());
-        default: return lv_color_hex(COLOR_LABEL.color24());
+        case ToastTone::Success: return colors.toast_success;
+        case ToastTone::Warning: return colors.toast_warning;
+        case ToastTone::Error: return colors.toast_error;
+        default: return colors.toast_neutral;
     }
 }
 }
 
-Toast::Toast(lv_obj_t* parent, ToastConfig config) : BaseWidgets(parent), config_(config) {}
+Toast::Toast(lv_obj_t* parent, lv_subject_t* theme_subject, ToastConfig config)
+    : BaseWidgets(parent), theme_subject_(theme_subject), config_(config) {}
 
 Toast::~Toast() {
     if (hide_timer_) {
@@ -56,6 +65,9 @@ void Toast::build() {
     font_ = dina_notice_font();
     lv_obj_set_style_text_font(label_, font_, 0);
     lv_obj_center(label_);
+    if (theme_subject_) {
+        lv_subject_add_observer_obj(theme_subject_, theme_observer_cb, core_obj_, this);
+    }
     apply_theme();
     hide();
 }
@@ -184,7 +196,7 @@ void Toast::update_label_text() {
         return;
     }
 
-    const auto highlight_color = tone_color(tone_);
+    const auto highlight_color = tone_color(tone_, toast_palette(theme_subject_));
 
     char color_hex[8]{};
     std::snprintf(color_hex,
@@ -239,12 +251,20 @@ void Toast::apply_theme() {
         return;
     }
 
-    lv_obj_set_style_bg_color(core_obj_, lv_color_hex(COLOR_PANEL.color24()), 0);
-    lv_obj_set_style_border_color(core_obj_, tone_color(tone_), 0);
-    lv_obj_set_style_text_color(label_, lv_color_hex(COLOR_TEXT.color24()), 0);
+    const auto colors = toast_palette(theme_subject_);
+    lv_obj_set_style_bg_color(core_obj_, colors.toast_panel, 0);
+    lv_obj_set_style_border_color(core_obj_, tone_color(tone_, colors), 0);
+    lv_obj_set_style_text_color(label_, colors.toast_text, 0);
     update_label_text();
     lv_obj_update_layout(label_);
     lv_obj_center(label_);
+}
+
+void Toast::theme_observer_cb(lv_observer_t* observer, lv_subject_t*) {
+    auto* toast = static_cast<Toast*>(lv_observer_get_user_data(observer));
+    if (toast) {
+        toast->apply_theme();
+    }
 }
 
 void Toast::hide_timer_cb(lv_timer_t* timer) {

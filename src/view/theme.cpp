@@ -6,51 +6,50 @@
 
 #include "theme.h"
 
-#include "ui_const.h"
-
 namespace view {
 
-ThemePalette palette(bool dark_mode) {
-    if (dark_mode) {
-        return {
-            lv_color_hex(color::dark::kBody),
-            lv_color_hex(color::dark::kCard),
-            lv_color_hex(color::dark::kAction),
-            lv_color_hex(color::dark::kButton),
-            lv_color_hex(color::dark::kBorder),
-            lv_color_hex(color::dark::kTextPrimary),
-            lv_color_hex(color::dark::kTextDisabled),
-            lv_color_hex(color::dark::kPrimary),
-            lv_color_hex(color::dark::kInfo),
-            lv_color_hex(color::dark::kSuccess),
-            lv_color_hex(color::dark::kWarning),
-            lv_color_hex(color::dark::kError),
-        };
-    }
-
+ThemePalette palette(const model::ThemeColors& colors) {
     return {
-        lv_color_hex(color::light::kBody),
-        lv_color_hex(color::light::kCard),
-        lv_color_hex(color::light::kAction),
-        lv_color_hex(color::light::kButton),
-        lv_color_hex(color::light::kBorder),
-        lv_color_hex(color::light::kTextPrimary),
-        lv_color_hex(color::light::kTextDisabled),
-        lv_color_hex(color::light::kPrimary),
-        lv_color_hex(color::light::kInfo),
-        lv_color_hex(color::light::kSuccess),
-        lv_color_hex(color::light::kWarning),
-        lv_color_hex(color::light::kError),
+        lv_color_hex(colors.lvgl_bg),
+        lv_color_hex(colors.lvgl_surface),
+        lv_color_hex(colors.lvgl_bar),
+        lv_color_hex(colors.lvgl_button),
+        lv_color_hex(colors.lvgl_border),
+        lv_color_hex(colors.lvgl_text),
+        lv_color_hex(colors.lvgl_text_disabled),
+        lv_color_hex(colors.lvgl_primary),
+        lv_color_hex(colors.lvgl_info),
+        lv_color_hex(colors.lvgl_success),
+        lv_color_hex(colors.lvgl_warning),
+        lv_color_hex(colors.lvgl_error),
+        lv_color_hex(colors.help_scrim),
+        lv_color_hex(colors.help_shadow),
+        lv_color_hex(colors.toast_panel),
+        lv_color_hex(colors.toast_text),
+        lv_color_hex(colors.toast_success),
+        lv_color_hex(colors.toast_warning),
+        lv_color_hex(colors.toast_error),
+        lv_color_hex(colors.toast_neutral),
     };
 }
 
-void apply_lvgl_theme(lv_display_t* display, bool dark_mode, const lv_font_t* font) {
+ThemePalette palette(bool dark_mode) {
+    return palette(dark_mode ? model::default_theme_colors() : model::legacy_light_theme_colors());
+}
+
+void apply_lvgl_theme(lv_display_t* display,
+                      const model::ThemeColors& theme_colors,
+                      const lv_font_t* font) {
     if (!display) {
         return;
     }
 
-    const auto colors = palette(dark_mode);
-    lv_theme_t* theme = lv_theme_default_init(display, colors.primary, colors.info, dark_mode, font);
+    const auto colors = palette(theme_colors);
+    lv_theme_t* theme = lv_theme_default_init(display,
+                                              colors.primary,
+                                              colors.info,
+                                              model::is_dark_theme_colors(theme_colors),
+                                              font);
     lv_display_set_theme(display, theme);
 }
 

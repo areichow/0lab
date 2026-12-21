@@ -78,8 +78,8 @@ void IconButton::build() {
         lv_obj_align(indicator_, LV_ALIGN_BOTTOM_MID, 0, kIndicatorY);
     }
 
-    lv_subject_add_observer_obj(view_model_.dark_mode_subject(), theme_observer_cb, core_obj_, this);
-    apply_theme(view_model_.is_dark_mode());
+    lv_subject_add_observer_obj(view_model_.theme_subject(), theme_observer_cb, core_obj_, this);
+    apply_theme(view_model_.is_dark_theme());
 }
 
 void IconButton::set_text(const char* text) {
@@ -111,16 +111,16 @@ void IconButton::set_enabled(bool enabled) {
     else {
         lv_obj_clear_flag(core_obj_, LV_OBJ_FLAG_CLICKABLE);
     }
-    apply_theme(view_model_.is_dark_mode());
+    apply_theme(view_model_.is_dark_theme());
 }
 
-void IconButton::theme_observer_cb(lv_observer_t* observer, lv_subject_t* subject) {
+void IconButton::theme_observer_cb(lv_observer_t* observer, lv_subject_t*) {
     auto* button = static_cast<IconButton*>(lv_observer_get_user_data(observer));
     if (!button) {
         return;
     }
 
-    button->apply_theme(lv_subject_get_int(subject) != 0);
+    button->apply_theme(button->view_model_.is_dark_theme());
 }
 
 void IconButton::apply_theme(bool dark_mode) {
@@ -130,7 +130,7 @@ void IconButton::apply_theme(bool dark_mode) {
 
     lv_obj_set_style_bg_opa(core_obj_, LV_OPA_TRANSP, 0);
     if (!enabled_) {
-        lv_obj_set_style_text_color(label_, view::palette(dark_mode).text_disabled, 0);
+        lv_obj_set_style_text_color(label_, view::palette(view_model_.theme_colors()).text_disabled, 0);
         apply_indicator_style();
         return;
     }
@@ -146,7 +146,7 @@ void IconButton::apply_indicator_style() {
 
     const bool show_indicator = enabled_ && !text_.empty();
     lv_obj_set_style_bg_opa(indicator_, show_indicator ? LV_OPA_70 : LV_OPA_TRANSP, 0);
-    lv_obj_set_style_bg_color(indicator_, view_model_.is_dark_mode() ? dark_color_ : light_color_, 0);
+    lv_obj_set_style_bg_color(indicator_, view_model_.is_dark_theme() ? dark_color_ : light_color_, 0);
     lv_obj_align(indicator_, LV_ALIGN_BOTTOM_MID, 0, kIndicatorY);
 }
 

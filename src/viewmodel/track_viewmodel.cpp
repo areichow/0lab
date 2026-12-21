@@ -1421,7 +1421,7 @@ void TrackViewModel::setup_sync_draft() {
 }
 
 bool TrackViewModel::setup_dirty() const {
-    if (app_.is_dark_mode() != app_.saved_dark_mode()) return true;
+    if (app_.theme_selection() != app_.saved_theme_selection()) return true;
     const auto& saved = app_.saved_external_settings();
     const auto& draft = setup_draft_loaded_ ? setup_draft_ : app_.external_settings();
     return draft.usb_audio != saved.usb_audio ||
@@ -1442,6 +1442,9 @@ void TrackViewModel::setup_view(TrackView& v, const PolyphonicSession& session) 
     s.first = std::clamp(s.focus - (SetupView::kVisibleRows - 1), 0, SetupView::kRowCount - SetupView::kVisibleRows);
     s.dirty = setup_dirty();
     s.notice = setup_notice_;
+    if (s.notice.empty() && app_.theme_fallback() && !app_.theme_fallback_reason().empty()) {
+        s.notice = "Theme fallback: " + app_.theme_fallback_reason();
+    }
     const auto& draft = setup_draft_loaded_ ? setup_draft_ : app_.external_settings();
     const auto& saved = app_.saved_external_settings();
     const auto ext = app_.external_status();
@@ -1456,8 +1459,13 @@ void TrackViewModel::setup_view(TrackView& v, const PolyphonicSession& session) 
         if (val.rfind("alsa:hw:CARD=", 0) == 0) return val.substr(13);
         return val.substr(val.size() - 19);
     };
-    s.rows[0] = {"THEME", app_.is_dark_mode() ? "Dark" : "Light", app_.is_dark_mode(),
-                 app_.is_dark_mode() != app_.saved_dark_mode()};
+    const auto theme_sel = app_.theme_selection();
+    const std::string theme_val = theme_sel == model::ThemeSelection::Default
+        ? "Default"
+        : (app_.theme_fallback() ? "User (Default)" : "User");
+    s.rows[0] = {"THEME", theme_val,
+                 theme_sel == model::ThemeSelection::User && !app_.theme_fallback(),
+                 theme_sel != app_.saved_theme_selection()};
     s.rows[1] = {"USB AUD", draft.usb_audio ? "On" : "Off", draft.usb_audio,
                  draft.usb_audio != saved.usb_audio};
     s.rows[2] = {"SINK", compact_name(draft.audio_sink, "Default"), !draft.audio_sink.empty(),
