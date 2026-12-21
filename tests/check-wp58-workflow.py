@@ -59,7 +59,7 @@ def exercise(trial, dark: bool):
         keys("ctrl+o", "4", *"wp58", "return")
         trial.wait(lambda: "Tracks Opened WP58" in trial.log.read_text(), "open WP58")
         initial = save()
-        assert initial.startswith("ZEROACID TRACKS 15\n")
+        assert initial.startswith("ZEROACID TRACKS 16\n")
         assert "\ninput_quantize 0\n" in initial
         assert "\npart_quantize 0\n" in initial
 

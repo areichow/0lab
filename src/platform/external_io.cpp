@@ -482,8 +482,52 @@ void ExternalIo::run() {
         for (int voice = 0; voice < 2; ++voice) bass_off(voice);
         for (int lane = 0; lane < 8; ++lane) drum_off(lane);
     };
+    struct ExtraInput {
+        std::string id;
+        Fd fd;
+    };
+    std::vector<ExtraInput> extra_inputs;
+    const auto close_extra_inputs = [&] {
+        extra_inputs.clear();
+    };
+    const auto sync_extra_inputs = [&] {
+        if (!polyphonic) { close_extra_inputs(); return; }
+        std::vector<std::string> wanted;
+        pattern_.try_midi_output([&](auto& session) {
+            session.set_primary_midi_source(state.input_name.c_str());
+            if (!session.tracks) return;
+            for (int t = 0; t < LAB_TRACKS; ++t) {
+                if (!session.seq.project.tracks[t].id) continue;
+                for (const auto& route : session.tracks->parts[t].cc_routes) {
+                    if (!route.source[0]) continue;
+                    const std::string id(route.source.data());
+                    if (id == state.input_name) continue;
+                    if (std::find(wanted.begin(), wanted.end(), id) == wanted.end() && wanted.size() < 8)
+                        wanted.push_back(id);
+                }
+            }
+        });
+        extra_inputs.erase(std::remove_if(extra_inputs.begin(), extra_inputs.end(), [&](const ExtraInput& item) {
+            return std::find(wanted.begin(), wanted.end(), item.id) == wanted.end();
+        }), extra_inputs.end());
+        for (const auto& id : wanted) {
+            const auto found = std::find_if(extra_inputs.begin(), extra_inputs.end(),
+                [&](const ExtraInput& item) { return item.id == id; });
+            if (found != extra_inputs.end()) {
+                if (found->fd.value < 0) found->fd.value = open_port(ports, id, O_RDONLY);
+            } else {
+                ExtraInput next;
+                next.id = id;
+                next.fd.value = open_port(ports, id, O_RDONLY);
+                if (next.fd.value >= 0)
+                    std::fprintf(stderr, "Polyphonic CC controller input opened: %s\n", id.c_str());
+                extra_inputs.push_back(std::move(next));
+            }
+        }
+    };
     const auto disconnect = [&] {
         input.close();
+        close_extra_inputs();
         state.input_name.clear();
         parser = {};
         if (polyphonic) {
@@ -620,31 +664,58 @@ void ExternalIo::run() {
             publish_controls(before, after);
             encoder_wake = now + 35ms;
         }
-        if (polyphonic) groove.tick(ports, state);
-        else state.groove_outputs.clear();
-        state.input = input.value >= 0;
+        if (polyphonic) {
+            groove.tick(ports, state);
+            sync_extra_inputs();
+        } else state.groove_outputs.clear();
+        state.input = input.value >= 0 || std::any_of(extra_inputs.begin(), extra_inputs.end(),
+            [](const ExtraInput& item) { return item.fd.value >= 0; });
         state.output = output.value >= 0 || !state.groove_outputs.empty();
         state.encoder = encoder.value >= 0;
         {
             std::lock_guard lock(mutex_);
             status_ = state;
         }
-        pollfd ready{input.value, POLLIN, 0};
-        if (poll(&ready, 1, state.groove_outputs.empty() ? 5 : 2) <= 0) continue;
+        std::array<pollfd, 9> poll_fds{};
+        nfds_t poll_count = 0;
+        poll_fds[poll_count++] = {input.value, POLLIN, 0};
+        std::array<int, 8> extra_slot{};
+        for (size_t i = 0; i < extra_inputs.size() && poll_count < poll_fds.size(); ++i) {
+            if (extra_inputs[i].fd.value < 0) continue;
+            extra_slot[poll_count - 1] = int(i);
+            poll_fds[poll_count++] = {extra_inputs[i].fd.value, POLLIN, 0};
+        }
+        if (poll(poll_fds.data(), poll_count, state.groove_outputs.empty() ? 5 : 2) <= 0) continue;
 
-        uint8_t bytes[128];
-        const auto received = ::read(input.value, bytes, polyphonic ? model::MidiInputRing::packet_size : sizeof(bytes));
-        if (received > 0) {
-            if (polyphonic) {
+        if (poll_fds[0].revents) {
+            uint8_t bytes[128];
+            const auto received = ::read(input.value, bytes, polyphonic ? model::MidiInputRing::packet_size : sizeof(bytes));
+            if (received > 0) {
+                if (polyphonic) {
+                    const auto read_us = trace_midi ? performance_trace::now_us() : 0;
+                    pattern_.external_midi.push(bytes, received, state.input_name, read_us);
+                    pattern_.audio_wake.signal();
+                } else pattern_.with_active([&](MiniAcid& engine) {
+                    for (ssize_t i = 0; i < received; ++i)
+                        parser.byte(bytes[i], [&](auto message) { router.receive(engine, settings, message); });
+                }, [](model::PolyphonicSession&) {});
+            } else if (received == 0 || (errno != EAGAIN && errno != EINTR) ||
+                       (poll_fds[0].revents & (POLLERR | POLLHUP | POLLNVAL))) disconnect();
+        }
+        for (nfds_t p = 1; p < poll_count; ++p) {
+            if (!poll_fds[p].revents) continue;
+            auto& extra = extra_inputs[extra_slot[p - 1]];
+            uint8_t bytes[model::MidiInputRing::packet_size];
+            const auto received = ::read(extra.fd.value, bytes, sizeof(bytes));
+            if (received > 0) {
                 const auto read_us = trace_midi ? performance_trace::now_us() : 0;
-                pattern_.external_midi.push(bytes, received, state.input_name, read_us);
+                pattern_.external_midi.push(bytes, received, extra.id, read_us);
                 pattern_.audio_wake.signal();
-            } else pattern_.with_active([&](MiniAcid& engine) {
-                for (ssize_t i = 0; i < received; ++i)
-                    parser.byte(bytes[i], [&](auto message) { router.receive(engine, settings, message); });
-            }, [](model::PolyphonicSession&) {});
-        } else if (received == 0 || (errno != EAGAIN && errno != EINTR) ||
-                   (ready.revents & (POLLERR | POLLHUP | POLLNVAL))) disconnect();
+            } else if (received == 0 || (errno != EAGAIN && errno != EINTR) ||
+                       (poll_fds[p].revents & (POLLERR | POLLHUP | POLLNVAL))) {
+                extra.fd.close();
+            }
+        }
     }
     priority.restore();
 #ifdef ZEROACID_PERF_TRACE

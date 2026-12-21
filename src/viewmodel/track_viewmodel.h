@@ -46,7 +46,7 @@ public:
     TrackView snapshot();
     void refresh();
 private:
-    enum class Browser { None, Add, EngBrowser, NativeVoice, Fx, Macro };
+    enum class Browser { None, Add, EngBrowser, NativeVoice, Fx, Macro, LearnManager };
     enum class Prompt { None, Open, Save, RenameFile, Pattern, Duplicate, RenamePattern, RenameTrack, RenameSection, Synth, Drum, Midi, Sample };
     bool install(LabProject&, model::TrackProject, std::string name, bool clean,
                  ProgressPresenter startup_progress = {});
@@ -136,7 +136,7 @@ private:
     void automation_view(TrackView&, const model::PolyphonicSession&, int slot) const;
     void page_pattern_bank(int direction);
     void plugin_engine_view(TrackView&, const model::PolyphonicSession&, int) const;
-    bool plugin_eng_input(app::InputCommand, model::PolyphonicSession&, int, bool& open_browser);
+    bool plugin_eng_input(app::InputCommand, model::PolyphonicSession&, int, bool& open_browser, bool& open_learn);
     void adjust_engine_control(model::PolyphonicSession&, int, int, int);
     bool native_eng_input(app::InputCommand);
     void open_eng_browser();
@@ -185,9 +185,12 @@ private:
     };
     bool routing_input(app::InputCommand);
     void routing_view(TrackView&, const model::PolyphonicSession&, int) const;
+    void open_learn_manager();
+    bool learn_manager_input(app::InputCommand);
+    void learn_manager_view(TrackView&) const;
     void show_routing(bool pads);
     bool setup_input(app::InputCommand);
-    void setup_view(TrackView&) const;
+    void setup_view(TrackView&, const model::PolyphonicSession&) const;
     bool setup_dirty() const;
     void setup_sync_draft();
     bool tracks_input(app::InputCommand);
@@ -220,6 +223,15 @@ private:
     int routing_card_ = 0, routing_pad_ = 0;
     bool routing_pads_ = false, routing_cc_ = false, routing_out_ = false;
     std::string routing_notice_;
+    struct LearnManagerState {
+        int channel_filter = 0; // 0 = ALL, 1..16 = CH 1..16
+        int row = 0;
+        int edit_field = 0; // 0 = DEPTH, 1 = OFFS, 2 = CC#, 3 = CH, 4 = SRC, 5 = SCP
+        bool filter_focus = false;
+        model::TrackId focus_track = 0;
+        int focus_address = -1;
+        std::string notice;
+    } learn_manager_;
     int fx_page_ = 0, fx_slot_ = 0, fx_parameter_ = 0, fx_destination_ = -1;
     bool fx_parameter_focus_ = false;
     FxTarget fx_target_;
@@ -317,6 +329,9 @@ private:
         uint32_t end = 0;
         int field = 0, unit = 2, grid = 2;
         bool remember_clear = false, step_clear = false;
+        bool learn_conflict = false;
+        bool conflict_cross_track = false;
+        int conflict_cc = 0, conflict_channel = 0, conflict_others = 0;
     } dialog_;
     model::TrackClipboard typed_clipboard_;
     std::string text_clipboard_;

@@ -127,7 +127,16 @@ void TrackViewModel::confirm_pattern(TrackId owner, const TrackPattern& pattern,
 
 void TrackViewModel::confirm_key(std::string_view key) {
     if (!confirming()) return;
-    if (key == "esc") { dialog_ = {}; return; }
+    if (key == "esc") {
+        const bool was_conflict = dialog_.learn_conflict;
+        dialog_ = {};
+        if (was_conflict) {
+            app_.with_polyphonic([](auto& s) { s.cancel_learn_conflict(); });
+            status_ = "MIDI learn cancelled";
+            learn_manager_.notice = status_;
+        }
+        return;
+    }
     if (key == "enter") {
         dialog_.finish(true);
         if (!confirming()) dialog_ = {};
@@ -138,6 +147,10 @@ void TrackViewModel::confirm_key(std::string_view key) {
         (key == "z" || key == "b" || key == "7") ? -1 : 0;
     const int field = key == "f" ? -1 : key == "x" ? 1 : 0;
     auto& d = dialog_;
+    if (d.learn_conflict) {
+        if (field || delta) d.field = d.field ? 0 : 1;
+        return;
+    }
     if (d.action == PatternAction::Clear) {
         if (field) d.field = wrap(d.field + field, d.step_clear ? 2 : 4);
         if (d.step_clear && key != "z" && key != "c") return;
@@ -254,6 +267,18 @@ void TrackViewModel::dialog_view(TrackView& v) const {
                 }
             }
         });
+    } else if (d.learn_conflict) {
+        modal.kind = ModalKind::LearnConflict;
+        modal.field = d.field;
+        modal.fields[0] = d.conflict_cross_track ? "Add to Global macro" : "Add to Track macro";
+        modal.fields[1] = "Replace existing (" + std::to_string(d.conflict_others) + ")";
+        modal.loss = d.field == 0
+            ? (d.conflict_cross_track
+                ? "Multi-track Global fan-out (" + std::to_string(d.conflict_others + 1) + " dests)"
+                : "Keep " + std::to_string(d.conflict_others) + " dest(s) on this track")
+            : "Removes " + std::to_string(d.conflict_others) + " mapping(s) on CH" +
+              std::to_string(d.conflict_channel) + " CC" + std::to_string(d.conflict_cc);
+        modal.hint = "F/X choose   Esc cancel   OK apply";
     }
 }
 
@@ -694,7 +719,10 @@ void TrackViewModel::name_key(int key) {
 void TrackViewModel::action(std::string_view key, bool shift) {
     if (confirming()) return;
     if (key == "help" && browsing()) { browser_ = Browser::None; return; }
-    if (browsing()) { browser_action(key, false); return; }
+    if (browsing() && !(browser_ == Browser::LearnManager && (key == "undo" || key == "redo" || key == "save"))) {
+        browser_action(key, false);
+        return;
+    }
     if (key == "help") { help_ = !help_; return; }
     if (help_) return;
     if (key == "files") { show(Screen::Files); return; }
@@ -742,6 +770,7 @@ void TrackViewModel::action(std::string_view key, bool shift) {
                 fx_parameter_ = 0;
             }
             if (page_ == Screen::RouteFx) fx_notice_ = status_;
+            if (browser_ == Browser::LearnManager) learn_manager_.notice = status_;
             return;
         }
         const bool selection = page_ == Screen::Seq || page_ == Screen::Mixer || page_ == Screen::Tracks;
@@ -1327,11 +1356,26 @@ void TrackViewModel::refresh() {
             // destruct here outside Pattern::mutex_.
         }
     }
+    PolyphonicSession::LearnConflict pending_conflict{};
+    bool has_conflict = false;
+    std::string conflict_target;
+    int conflict_eff_channel = 1;
     app_.with_polyphonic([&](auto& s) {
         if (!s.tracks) return;
         if (take_serial_ != s.take_serial) {
             take_serial_ = s.take_serial;
             status_ = "Recorded take";
+        }
+        if (!confirming() && s.learn_conflict(pending_conflict)) {
+            has_conflict = true;
+            const int cslot = lab_track_find(&s.seq.project, pending_conflict.track);
+            const int cindex = cslot >= 0 ? s.control_index(cslot, pending_conflict.address) : -1;
+            conflict_eff_channel = pending_conflict.channel ? pending_conflict.channel :
+                (cslot >= 0 ? s.seq.project.tracks[cslot].channel : 1);
+            conflict_target = "CH" + std::to_string(conflict_eff_channel) + " CC" +
+                std::to_string(pending_conflict.cc) + " -> " +
+                (cslot >= 0 ? std::string(s.seq.project.tracks[cslot].name) : "Track") + " / " +
+                (cindex >= 0 ? s.control_name(cslot, cindex) : "Control");
         }
         const auto body = body_screen();
         if (body != Screen::Seq && body != Screen::Auto) return;
@@ -1346,6 +1390,24 @@ void TrackViewModel::refresh() {
         if (auto_chooser_ && (auto_chooser_->owner != selected_ ||
             auto_chooser_->pattern != part.selected)) auto_chooser_.reset();
     });
+    if (has_conflict && !confirming()) {
+        ask("CC already assigned", conflict_target, "", [this] {
+            const bool replace = dialog_.field == 1;
+            app_.with_polyphonic([this, replace](auto& s) {
+                s.resolve_learn_conflict(replace);
+                status_ = s.parameter_status();
+                if (page_ == Screen::RouteFx) fx_notice_ = status_;
+                if (page_ == Screen::Eng) engine_notice_ = status_;
+                if (browser_ == Browser::LearnManager) learn_manager_.notice = status_;
+            });
+        });
+        dialog_.learn_conflict = true;
+        dialog_.conflict_cross_track = pending_conflict.cross_track;
+        dialog_.field = 0;
+        dialog_.conflict_cc = pending_conflict.cc;
+        dialog_.conflict_channel = conflict_eff_channel;
+        dialog_.conflict_others = pending_conflict.others;
+    }
 }
 
 void TrackViewModel::set_device_status(const platform::DeviceStatus& status, bool battery_low) {
@@ -1369,18 +1431,25 @@ bool TrackViewModel::setup_dirty() const {
            draft.midi_out != saved.midi_out ||
            draft.destination != saved.destination ||
            draft.encoder != saved.encoder ||
-           draft.encoder_bus != saved.encoder_bus;
+           draft.encoder_bus != saved.encoder_bus ||
+           draft.midi_learn_all_channels != saved.midi_learn_all_channels;
 }
 
-void TrackViewModel::setup_view(TrackView& v) const {
+void TrackViewModel::setup_view(TrackView& v, const PolyphonicSession& session) const {
     auto& s = v.setup;
     s.visible = true;
     s.focus = std::clamp(setup_row_, 0, SetupView::kRowCount - 1);
+    s.first = std::clamp(s.focus - (SetupView::kVisibleRows - 1), 0, SetupView::kRowCount - SetupView::kVisibleRows);
     s.dirty = setup_dirty();
     s.notice = setup_notice_;
     const auto& draft = setup_draft_loaded_ ? setup_draft_ : app_.external_settings();
     const auto& saved = app_.saved_external_settings();
     const auto ext = app_.external_status();
+    int total_cc_routes = 0;
+    if (session.tracks) {
+        for (int i = 0; i < session.seq.project.track_count; ++i)
+            total_cc_routes += int(session.tracks->parts[session.seq.project.order[i]].cc_routes.count);
+    }
     const auto compact_name = [](const std::string& val, const char* fallback) -> std::string {
         if (val.empty()) return fallback;
         if (val.size() <= 19) return val;
@@ -1405,6 +1474,10 @@ void TrackViewModel::setup_view(TrackView& v) const {
                  draft.encoder != saved.encoder};
     s.rows[8] = {"I2C BUS", compact_name(draft.encoder_bus, "/dev/i2c-1"), !draft.encoder_bus.empty(),
                  draft.encoder_bus != saved.encoder_bus};
+    s.rows[9] = {"LRN CH", draft.midi_learn_all_channels ? "All Ch" : "Track Ch",
+                 draft.midi_learn_all_channels,
+                 draft.midi_learn_all_channels != saved.midi_learn_all_channels};
+    s.rows[10] = {"CC MAP", "Manager (" + std::to_string(total_cc_routes) + ")", total_cc_routes > 0, false};
 
     if (device_status_.battery_present && device_status_.battery_percent >= 0) {
         s.diag_battery = std::to_string(device_status_.battery_percent) + "%" +
@@ -1488,6 +1561,11 @@ TrackView TrackViewModel::snapshot() {
         constexpr const char* scopes[] = {"", "Beat", "Bar", "Pattern"};
         v.status = std::string("Scope: ") + scopes[static_cast<unsigned>(scope_)];
         if (range_.end) v.status += " " + musical_position(range_.first) + " - " + musical_position(range_.end);
+    }
+    if (browser_ == Browser::LearnManager) {
+        learn_manager_view(v);
+        if (confirming()) dialog_view(v);
+        return v;
     }
     if (browser_ == Browser::EngBrowser) {
         eng_browser_view(v);
@@ -1698,7 +1776,7 @@ TrackView TrackViewModel::snapshot() {
                 v.rows[6] = "4 +SCT  5 ASN  6 MOD  7 LOP  8 WAV";
                 break;
             case Screen::Setup:
-                setup_view(v);
+                setup_view(v, s);
                 break;
             case Screen::Files:
                 break;

@@ -89,6 +89,7 @@ public:
     bool apply_audio_settings(bool usb_audio, const std::string& audio_sink, std::string& error);
     bool apply_midi_settings(bool midi_in, const std::string& source, bool midi_out, const std::string& destination, std::string& error);
     bool apply_encoder_settings(bool encoder, const std::string& bus, std::string& error);
+    bool apply_learn_all_channels(bool all_channels, bool persist, std::string& error);
     bool save_user_config(std::string& error);
     void revert_user_config();
     void rescan_external_io() { if (io_) io_->rescan(); }

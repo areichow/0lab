@@ -139,7 +139,10 @@ bool PolyphonicSession::delete_track(int slot) {
     if (tracks) track_transport.panic(*tracks);
     const auto owner = seq.project.tracks[slot].id;
     if (!lab_delete_track(&seq, slot)) return false;
-    if (learn_track_ == owner) learn_track_ = 0;
+    if (learn_track_ == owner) {
+        learn_track_ = 0;
+        learn_conflict_ = {};
+    }
     if (tracks) tracks->erase(slot);
     plugins_[slot] = {};
     fx_racks_[slot] = {};
@@ -166,8 +169,12 @@ bool PolyphonicSession::change_track_patch(int t, int patch, bool discard) {
     if (!lab_change_patch(&seq, t, patch)) return false;
     if (learn_track_ == seq.project.tracks[t].id) {
         learn_track_ = 0;
+        learn_conflict_ = {};
         parameter_status_ = "";
     }
+    part.cc_routes.remove_if([&](const CcRoute& route) {
+        return route.address < track_engine_parameters_max && !amy_parameter_available(patch, route.address);
+    });
     for (auto& pattern : part.patterns) {
         pattern.points.erase(std::remove_if(pattern.points.begin(), pattern.points.end(), incompatible), pattern.points.end());
         pattern.prepare();
@@ -638,6 +645,10 @@ void PolyphonicSession::prepare_realtime(bool defer_retire) {
             ++take_serial;
             ++seq.revision;
         }
+        if (learn_assigned_) {
+            learn_assigned_ = false;
+            history.describe("Learn MIDI CC");
+        }
         if (sample_pending() && !sample_external_ && !playing() && sample_stage_) {
             const auto state = sample_stage_->poll();
             if (state != SampleStage::Poll::Pending) {
@@ -721,9 +732,18 @@ void PolyphonicSession::encoder_frame(const uint8_t (&counters)[LAB_ENCODERS * 4
     }
 }
 
+bool PolyphonicSession::learning_address(int t, int address) const {
+    return address >= 0 && unsigned(t) < LAB_TRACKS && seq.project.tracks[t].id &&
+           learn_track_ == seq.project.tracks[t].id && learn_address_ == address;
+}
+
 bool PolyphonicSession::learning_cc(int t, int parameter) const {
-    const int address = control_address(t, parameter);
-    return address >= 0 && learn_track_ == seq.project.tracks[t].id && learn_address_ == address;
+    return learning_address(t, control_address(t, parameter));
+}
+
+void PolyphonicSession::learn_cc_address(int t, int address, bool from_eng) {
+    const int index = control_index(t, address);
+    if (index >= 0) learn_cc(t, index, from_eng);
 }
 
 void PolyphonicSession::learn_cc(int t, int parameter, bool from_eng) {
@@ -732,12 +752,15 @@ void PolyphonicSession::learn_cc(int t, int parameter, bool from_eng) {
     learn_track_ = cancel ? 0 : seq.project.tracks[t].id;
     learn_address_ = control_address(t, parameter);
     learn_from_eng_ = from_eng;
-    parameter_status_ = cancel ? "MIDI learn cancelled" : "Move a CC on the track channel";
+    learn_conflict_ = {};
+    parameter_status_ = cancel ? "MIDI learn cancelled" :
+        tracks && learn_all_channels_ ? "Move a CC on any channel" : "Move a CC on the track channel";
 }
 
 void PolyphonicSession::leave_eng(TrackId owner) {
     if (learn_from_eng_ && learn_track_ && learn_track_ == owner) {
         learn_track_ = 0;
+        learn_conflict_ = {};
         parameter_status_ = "";
     }
 }
@@ -745,6 +768,7 @@ void PolyphonicSession::leave_eng(TrackId owner) {
 void PolyphonicSession::cancel_learn(int t) {
     if (learn_track_ && learn_track_ == seq.project.tracks[t].id) {
         learn_track_ = 0;
+        learn_conflict_ = {};
         parameter_status_ = "";
     }
 }
@@ -752,6 +776,12 @@ void PolyphonicSession::cancel_learn(int t) {
 void PolyphonicSession::clear_cc(int t, int parameter) {
     const int address = control_address(t, parameter);
     if (address < 0) return;
+    if (tracks) {
+        if (tracks->parts[t].cc_routes.remove(address)) ++seq.revision;
+        cancel_learn(t);
+        parameter_status_ = "MIDI assignment cleared";
+        return;
+    }
     const auto clear = [&](auto& binding) {
         if (binding) { binding = 0; ++seq.revision; }
     };
@@ -768,19 +798,24 @@ void PolyphonicSession::midi_cc(void* context, int channel, int cc, int value) {
     static_cast<PolyphonicSession*>(context)->apply_midi_cc(channel, cc, value, 0);
 }
 
-void PolyphonicSession::apply_midi_cc(int channel, int cc, int value, uint32_t excluded_tracks) {
+uint32_t PolyphonicSession::apply_midi_cc(int channel, int cc, int value, uint32_t excluded_tracks) {
     auto& s = *this;
     auto& p = s.seq.project;
     const int learned = lab_track_find(&p, s.learn_track_);
     if (learned >= 0 && !s.sample_pending()) {
         const int t = learned, index = s.control_index(t, s.learn_address_);
-        if (excluded_tracks & (uint32_t{1} << t)) return;
-        if (channel != p.tracks[t].channel) { s.parameter_status_ = "Use the selected track channel"; return; }
-        if (!lab_cc_allowed(cc)) { s.parameter_status_ = "CC reserved for MIDI notes"; return; }
-        if (!s.control_available(t, index, bool(s.tracks))) { s.learn_track_ = 0; return; }
+        if (excluded_tracks & (uint32_t{1} << t)) return 0;
+        if (s.learn_conflict_.track && s.learn_conflict_.track == s.learn_track_) return 0;
+        if (channel != p.tracks[t].channel && !(s.tracks && s.learn_all_channels_)) {
+            s.parameter_status_ = "Use the selected track channel";
+            return 0;
+        }
+        if (!lab_cc_allowed(cc)) { s.parameter_status_ = "CC reserved for MIDI notes"; return 0; }
+        if (!s.control_available(t, index, bool(s.tracks))) { s.learn_track_ = 0; return 0; }
+        if (s.tracks) { s.assign_learned_route(t, index, cc, channel); return 0; }
         if (s.cc_in_use(t, index, cc)) {
             s.parameter_status_ = "CC already assigned on this channel";
-            return;
+            return 0;
         }
         const auto assign = [&](auto& binding) {
             if (binding != cc + 1) { binding = cc + 1; ++s.seq.revision; }
@@ -796,40 +831,24 @@ void PolyphonicSession::apply_midi_cc(int channel, int cc, int value, uint32_t e
             if (!lab_cc_valid(&p)) {
                 binding = before;
                 s.parameter_status_ = "CC already assigned on this channel";
-                return;
+                return 0;
             }
             if (binding != before) ++s.seq.revision;
         }
         s.learn_track_ = 0;
         s.parameter_status_ = "MIDI CC assigned";
-        return;
+        return 0;
     }
-    if (!lab_cc_allowed(cc)) return;
+    if (!lab_cc_allowed(cc)) return 0;
+    uint32_t handled = 0;
     for (int t = 0; t < LAB_TRACKS; ++t) {
-        if ((excluded_tracks & (uint32_t{1} << t)) || !p.tracks[t].id || channel != p.tracks[t].channel ||
-            (p.tracks[t].engine == ENGINE_MIDI && !s.is_plugin(t) && s.seq.playback[t].monitor_blocked)) continue;
+        if ((excluded_tracks & (uint32_t{1} << t)) || !p.tracks[t].id) continue;
         if (s.tracks) {
-            for (unsigned index = 0; index < s.control_count(t); ++index) {
-                if (s.control_cc(t, index) != cc + 1 || !s.control_available(t, index)) continue;
-                const int address = s.control_address(t, index);
-                const float amount = value / 127.f;
-                if (const auto* fx = s.internal_fx_parameter(t, address)) {
-                    const float native = fx->logarithmic && fx->minimum > 0
-                        ? fx->minimum * std::pow(fx->maximum / fx->minimum, amount)
-                        : fx->minimum + amount * (fx->maximum - fx->minimum);
-                    s.set_control(t, index, fx->clamp(native));
-                } else if (const auto* parameter = address >= track_fx_base
-                    ? s.lv2_fx_parameter(t, address) : s.plugin_parameter(t, index)) {
-                    s.set_control(t, index, parameter->from_normal(amount));
-                }
-                else {
-                    const auto& d = s.descriptor(t).parameters[index];
-                    s.set_control(t, index, d.minimum + (value * (d.maximum - d.minimum) + 63) / 127);
-                }
-                return;
-            }
+            if (s.apply_track_routes(t, channel, cc, value)) handled |= uint32_t{1} << t;
             continue;
         }
+        if (channel != p.tracks[t].channel ||
+            (p.tracks[t].engine == ENGINE_MIDI && !s.is_plugin(t) && s.seq.playback[t].monitor_blocked)) continue;
         const auto& bank = s.control_bank(t);
         const auto& d = s.descriptor(t);
         for (unsigned index = 0; index < d.parameter_count; ++index) {
@@ -837,9 +856,275 @@ void PolyphonicSession::apply_midi_cc(int channel, int cc, int value, uint32_t e
             const auto& control = d.parameters[index];
             s.set_parameter(t, index, control.minimum +
                 (value * (control.maximum - control.minimum) + 63) / 127);
-            return;
+            return uint32_t{1} << t;
         }
     }
+    return handled;
+}
+
+void PolyphonicSession::set_primary_midi_source(const char* port) {
+    primary_midi_port_.fill(0);
+    if (port && port[0]) std::strncpy(primary_midi_port_.data(), port, primary_midi_port_.size() - 1);
+}
+
+int PolyphonicSession::route_channel(int t, const CcRoute& route) const {
+    return route.channel ? route.channel : seq.project.tracks[t].channel;
+}
+
+bool PolyphonicSession::control_route(int t, int index, CcRoute& out) const {
+    const int address = tracks ? control_address(t, index) : -1;
+    const auto* route = address < 0 ? nullptr : tracks->parts[t].cc_routes.find(address);
+    if (route) out = *route;
+    return route != nullptr;
+}
+
+bool PolyphonicSession::set_route_shape(int t, int index, float depth, float offset) {
+    return set_route_shape_address(t, tracks ? control_address(t, index) : -1, depth, offset);
+}
+
+bool PolyphonicSession::set_route_shape_address(int t, int address, float depth, float offset) {
+    if (!tracks || unsigned(t) >= LAB_TRACKS || !seq.project.tracks[t].id || address < 0) return false;
+    auto* route = tracks->parts[t].cc_routes.find(address);
+    if (!route || !std::isfinite(depth) || !std::isfinite(offset)) return false;
+    const auto hundredths = [](float value, float limit) {
+        return std::clamp(std::round(value * 100.0f) / 100.0f, -limit, limit);
+    };
+    const float next_depth = hundredths(depth, cc_depth_limit), next_offset = hundredths(offset, cc_offset_limit);
+    if (route->depth != next_depth || route->offset != next_offset) {
+        route->depth = next_depth;
+        route->offset = next_offset;
+        ++seq.revision;
+    }
+    return true;
+}
+
+bool PolyphonicSession::clear_cc_address(int t, int address) {
+    if (!tracks || unsigned(t) >= LAB_TRACKS || !seq.project.tracks[t].id || address < 0) return false;
+    const bool removed = tracks->parts[t].cc_routes.remove(address);
+    if (removed) ++seq.revision;
+    if (learning_address(t, address)) cancel_learn(t);
+    parameter_status_ = "MIDI assignment cleared";
+    return removed;
+}
+
+namespace {
+bool cc_sources_overlap(const char* a, const char* b) {
+    if (!a || !a[0] || !b || !b[0]) return true;
+    return !std::strcmp(a, b);
+}
+bool cc_source_matches(const char* route_source, const char* incoming) {
+    if (!route_source || !route_source[0]) return true;
+    return incoming && !std::strcmp(route_source, incoming);
+}
+}
+
+int PolyphonicSession::route_collision_count(int t, int address, int cc, int channel, const char* source,
+                                             bool* cross_track) const {
+    if (!tracks || unsigned(t) >= LAB_TRACKS || !seq.project.tracks[t].id || address < 0 ||
+        !lab_cc_allowed(cc) || channel < 0 || channel > 16) return 0;
+    return int(route_collisions(t, address, cc, channel, source ? source : "", cross_track));
+}
+
+bool PolyphonicSession::set_route_scope_address(int t, int address, CcRouteScope scope) {
+    if (!tracks || unsigned(t) >= LAB_TRACKS || !seq.project.tracks[t].id || address < 0 ||
+        scope > CcRouteScope::Global) return false;
+    auto* route = tracks->parts[t].cc_routes.find(address);
+    if (!route) return false;
+    if (route->scope == scope) return true;
+    if (scope == CcRouteScope::Track) {
+        bool cross = false;
+        route_collisions(t, address, route->cc, route->channel, route->source.data(), &cross);
+        if (cross) {
+            parameter_status_ = "Multi-track CC must stay Global";
+            return false;
+        }
+    }
+    route->scope = scope;
+    ++seq.revision;
+    return true;
+}
+
+bool PolyphonicSession::reassign_route_address(int t, int address, int cc, int channel, bool replace_others,
+                                               const char* source, std::optional<CcRouteScope> scope) {
+    if (!tracks || unsigned(t) >= LAB_TRACKS || !seq.project.tracks[t].id || address < 0 ||
+        !lab_cc_allowed(cc) || channel < 0 || channel > 16) return false;
+    const auto* existing = tracks->parts[t].cc_routes.find(address);
+    if (!existing) return false;
+    const char* next_source = source ? source : existing->source.data();
+    if (std::strlen(next_source) >= LAB_MIDI_PORT || !lab_port_valid(next_source)) return false;
+    const CcRouteScope target_scope = scope.value_or(existing->scope);
+    if (target_scope > CcRouteScope::Global) return false;
+    bool cross = false;
+    route_collisions(t, address, cc, channel, next_source, &cross);
+    if (!replace_others && cross && target_scope == CcRouteScope::Track) {
+        parameter_status_ = "TRK macro: same track only (set GLB)";
+        return false;
+    }
+    if (!commit_route(t, address, cc, channel, replace_others, next_source, target_scope,
+                      !replace_others && target_scope == CcRouteScope::Global)) return false;
+    if (learning_address(t, address)) cancel_learn(t);
+    return true;
+}
+
+size_t PolyphonicSession::route_collisions(int t, int address, int cc, int channel, const char* source,
+                                           bool* cross_track) const {
+    const int effective = channel ? channel : seq.project.tracks[t].channel;
+    size_t count = 0;
+    bool cross = false;
+    for (int u = 0; u < LAB_TRACKS; ++u) {
+        if (!seq.project.tracks[u].id) continue;
+        for (const auto& route : tracks->parts[u].cc_routes) {
+            if (route.cc == cc && route_channel(u, route) == effective &&
+                cc_sources_overlap(route.source.data(), source) && !(u == t && route.address == address)) {
+                ++count;
+                if (u != t) cross = true;
+            }
+        }
+    }
+    if (cross_track) *cross_track = cross;
+    return count;
+}
+
+size_t PolyphonicSession::remove_collisions(int t, int address, int cc, int channel, const char* source) {
+    const int effective = channel ? channel : seq.project.tracks[t].channel;
+    size_t removed = 0;
+    for (int u = 0; u < LAB_TRACKS; ++u) {
+        if (!seq.project.tracks[u].id) continue;
+        removed += tracks->parts[u].cc_routes.remove_if([&](const CcRoute& route) {
+            return route.cc == cc && route_channel(u, route) == effective &&
+                   cc_sources_overlap(route.source.data(), source) && !(u == t && route.address == address);
+        });
+    }
+    return removed;
+}
+
+void PolyphonicSession::promote_collisions_global(int t, int address, int cc, int channel, const char* source) {
+    const int effective = channel ? channel : seq.project.tracks[t].channel;
+    for (int u = 0; u < LAB_TRACKS; ++u) {
+        if (!seq.project.tracks[u].id) continue;
+        for (auto& route : tracks->parts[u].cc_routes) {
+            if (route.cc == cc && route_channel(u, route) == effective &&
+                cc_sources_overlap(route.source.data(), source) && !(u == t && route.address == address)) {
+                route.scope = CcRouteScope::Global;
+            }
+        }
+    }
+}
+
+bool PolyphonicSession::commit_route(int t, int address, int cc, int channel, bool replace_others,
+                                     const char* source, CcRouteScope scope, bool promote_colliding) {
+    auto& list = tracks->parts[t].cc_routes;
+    const auto before = list.find(address) ? std::optional<CcRoute>(*list.find(address)) : std::nullopt;
+    CcRoute route = before.value_or(CcRoute{});
+    route.address = uint16_t(address);
+    route.cc = uint8_t(cc);
+    route.channel = uint8_t(channel);
+    route.scope = scope;
+    route.source.fill(0);
+    if (source && source[0]) std::strncpy(route.source.data(), source, route.source.size() - 1);
+    const size_t removed = replace_others ? remove_collisions(t, address, cc, channel, route.source.data()) : 0;
+    if (promote_colliding) promote_collisions_global(t, address, cc, channel, route.source.data());
+    if (before && *before == route) {
+        if (removed || promote_colliding) ++seq.revision;
+        return true;
+    }
+    if (!list.set(route)) return false;
+    ++seq.revision;
+    return true;
+}
+
+void PolyphonicSession::assign_learned_route(int t, int index, int cc, int channel) {
+    const int address = control_address(t, index);
+    const int stored = learn_all_channels_ ? channel : 0;
+    std::array<char, LAB_MIDI_PORT> source{};
+    const auto* existing = tracks->parts[t].cc_routes.find(address);
+    const bool dedicated_input = midi_input_port_[0] && primary_midi_port_[0] &&
+        std::strcmp(midi_input_port_.data(), primary_midi_port_.data()) != 0;
+    if (dedicated_input) source = midi_input_port_;
+    else if (existing) source = existing->source;
+    bool cross_track = false;
+    if (const size_t others = route_collisions(t, address, cc, stored, source.data(), &cross_track)) {
+        learn_conflict_ = {seq.project.tracks[t].id, address, cc, stored, int(others), cross_track, source};
+        parameter_status_ = cross_track ? "CC in use on other track" : "CC in use: Replace or Add";
+        return;
+    }
+    learn_track_ = 0;
+    learn_conflict_ = {};
+    const CcRouteScope scope = existing ? existing->scope : CcRouteScope::Track;
+    const bool ok = commit_route(t, address, cc, stored, false, source.data(), scope, false);
+    parameter_status_ = ok ? "MIDI CC assigned" : "MIDI CC list full";
+    if (ok) learn_assigned_ = true;
+}
+
+bool PolyphonicSession::learn_conflict(LearnConflict& out) const {
+    const auto& c = learn_conflict_;
+    const int t = tracks && c.track && c.track == learn_track_ ? lab_track_find(&seq.project, c.track) : -1;
+    if (t < 0) return false;
+    out = c;
+    bool cross = false;
+    out.others = int(route_collisions(t, c.address, c.cc, c.channel, c.source.data(), &cross));
+    out.cross_track = cross;
+    return true;
+}
+
+bool PolyphonicSession::resolve_learn_conflict(bool replace) {
+    LearnConflict c;
+    if (!learn_conflict(c)) return false;
+    const int t = lab_track_find(&seq.project, c.track);
+    learn_track_ = 0;
+    learn_conflict_ = {};
+    if (!control_available(t, control_index(t, c.address), true)) {
+        parameter_status_ = "Control no longer available";
+        return false;
+    }
+    const CcRouteScope scope = replace ? CcRouteScope::Track
+        : c.cross_track ? CcRouteScope::Global : CcRouteScope::Track;
+    const bool ok = commit_route(t, c.address, c.cc, c.channel, replace, c.source.data(), scope,
+                                 !replace && c.cross_track);
+    parameter_status_ = !ok ? "MIDI CC list full"
+        : replace ? "MIDI CC replaced"
+        : c.cross_track ? "Added to Global macro" : "Added to Track macro";
+    history.describe(replace ? "Replace MIDI CC" : c.cross_track ? "Add Global MIDI CC" : "Add Track MIDI CC");
+    return ok;
+}
+
+void PolyphonicSession::cancel_learn_conflict() {
+    if (!learn_conflict_.track) return;
+    learn_conflict_ = {};
+    learn_track_ = 0;
+    parameter_status_ = "MIDI learn cancelled";
+}
+
+bool PolyphonicSession::apply_track_routes(int t, int channel, int cc, int value) {
+    const auto& list = tracks->parts[t].cc_routes;
+    const auto& track = seq.project.tracks[t];
+    if (!list.count) return false;
+    if (track.engine == ENGINE_MIDI && !is_plugin(t) && track.output[0] &&
+        !std::strcmp(track.output, midi_input_port_.data())) return false;
+    bool matched = false;
+    for (const auto& route : list) {
+        if (route.cc != cc || route_channel(t, route) != channel ||
+            !cc_source_matches(route.source.data(), midi_input_port_.data())) continue;
+        const int index = control_index(t, route.address);
+        if (index < 0 || !control_available(t, index)) continue;
+        matched = true;
+        const float amount = route.amount(value);
+        if (const auto* fx = internal_fx_parameter(t, route.address)) {
+            const float native = fx->logarithmic && fx->minimum > 0
+                ? fx->minimum * std::pow(fx->maximum / fx->minimum, amount)
+                : fx->minimum + amount * (fx->maximum - fx->minimum);
+            set_control(t, index, fx->clamp(native));
+        } else if (const auto* parameter = route.address >= track_fx_base
+            ? lv2_fx_parameter(t, route.address) : plugin_parameter(t, index)) {
+            set_control(t, index, parameter->from_normal(amount));
+        } else {
+            const auto& d = descriptor(t).parameters[index];
+            set_control(t, index, route.plain()
+                ? d.minimum + (value * (d.maximum - d.minimum) + 63) / 127
+                : d.minimum + int(std::lround(amount * (d.maximum - d.minimum))));
+        }
+    }
+    return matched;
 }
 
 bool PolyphonicSession::install_settings(const LabProject& project) {
@@ -1177,6 +1462,10 @@ unsigned PolyphonicSession::bank(int t) const {
 int PolyphonicSession::control_cc(int t, int index) const {
     const int address = control_address(t, index);
     if (address < 0) return 0;
+    if (tracks) {
+        const auto* route = tracks->parts[t].cc_routes.find(address);
+        return route ? route->cc + 1 : 0;
+    }
     if (address >= track_fx_base) {
         const int relative = address - track_fx_base;
         return tracks->parts[t].fx_cc[relative / instrument::kFxMaxParams][relative % instrument::kFxMaxParams];
@@ -1686,6 +1975,8 @@ bool PolyphonicSession::install_tracks(const LabProject& settings, PreparedTrack
     retired_.reset();
     tracks = std::move(prepared.project);
     learn_track_ = 0;
+    learn_conflict_ = {};
+    learn_assigned_ = false;
     sample_status_.clear();
     for (int t = 0; t < LAB_TRACKS; ++t) {
         if (!prepared.retained_plugins[t]) std::swap(plugins_[t], prepared.plugins[t]);
@@ -1838,6 +2129,7 @@ bool PolyphonicSession::change_track_type(int slot, EngineId engine, bool discar
         auto& part = changed.parts[slot];
         const auto engine_point = [](const TrackPoint& point) { return point.parameter < track_fx_base; };
         for (auto& macro : part.macros) if (macro.source == MacroBinding::Source::Engine) macro = {};
+        part.cc_routes.remove_if([](const CcRoute& r) { return r.address < track_engine_parameters_max; });
         for (auto& pattern : part.patterns) {
             if (!discard && (std::any_of(pattern.points.begin(), pattern.points.end(), engine_point) ||
                 std::any_of(pattern.notes.begin(), pattern.notes.end(),
@@ -1970,6 +2262,7 @@ void PolyphonicSession::panic() {
     clear_live();
     write_automation_ = false;
     learn_track_ = 0;
+    learn_conflict_ = {};
     parameter_status_ = "";
     seq.armed = seq.recording = -1;
     lab_stop(&seq);
@@ -2116,8 +2409,11 @@ void PolyphonicSession::track_midi_byte(uint8_t byte, uint32_t excluded_tracks, 
     const int channel = (message.status & 15) + 1;
     const int kind = message.status & 0xf0;
     if (kind == 0x90 && message.second) performance_trace::note_on(read_us);
-    if ((!pre_count || track_transport.counting_in()) && kind == 0xb0 && message.first < 120 && message.first != 64)
-        apply_midi_cc(channel, message.first, message.second, excluded_tracks);
+    const uint32_t cc_handled = ((!pre_count || track_transport.counting_in()) && kind == 0xb0)
+        ? apply_midi_cc(channel, message.first, message.second, excluded_tracks) : 0;
+    const bool dedicated_input = primary_midi_port_[0] && midi_input_port_[0] &&
+        std::strcmp(midi_input_port_.data(), primary_midi_port_.data()) != 0;
+    if (dedicated_input) return;
     for (int t = 0; t < LAB_TRACKS; ++t) {
         const auto& track = seq.project.tracks[t];
         if ((excluded_tracks & (uint32_t{1} << t)) || !track.id || track.channel != channel) continue;
@@ -2125,7 +2421,8 @@ void PolyphonicSession::track_midi_byte(uint8_t byte, uint32_t excluded_tracks, 
                              std::strcmp(track.output, midi_input_port_.data()));
         if (kind == 0xb0) {
             if (!pre_count) track_transport.record_cc(t, message.first, message.second);
-            if (monitor && message.first < 120 && message.first != 64)
+            if (monitor && message.first < 120 && message.first != 64 &&
+                !(track.engine == ENGINE_MIDI && !is_plugin(t) && (cc_handled & (uint32_t{1} << t))))
                 track_output(this, LAB_CC, t, message.first, message.second);
         }
         if (kind == 0x90 || kind == 0x80) {

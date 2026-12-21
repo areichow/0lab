@@ -134,7 +134,7 @@ for dark in (True, False):
             trial.keys("ctrl+z", "space")
             assert "part 1 0 0 " in small  # AMY is now in Poly mode.
             assert "base cutoff 0 49\n" in small
-            assert "cc cutoff 0 71\n" in small
+            assert 'cc_route 1 71 0 0 1 0 ""\n' in small
             playing, editing = small.split('pattern 4 16 0 0 "other"\n', 1)
             assert "point 0 1 58\n" in playing and "\nnote 0 " in playing
             assert "part 1 0 0 4 1 " in playing  # EDIT=4, launch=1.
@@ -152,7 +152,7 @@ for dark in (True, False):
             trial.keys("ctrl+s")
             trial.wait(lambda: trial.log.read_text().count("Tracks Saved ENGTEST") == 4, "save replacement")
             saved = project.read_bytes()
-            assert b"9w9" in saved and b"cc cutoff 0 71\n" in saved
+            assert b"9w9" in saved and b'cc_route 1 71 0 0 1 0 ""\n' in saved
             trial.keys("ctrl+q")
         with trial.launch("native-eng-reopen"):
             trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")

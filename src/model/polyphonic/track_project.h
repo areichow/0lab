@@ -5,10 +5,13 @@
 #include "musical_keys.h"
 #include "track_screen.h"
 #include "../../instrument/track_fx.h"
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <deque>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace model {
@@ -143,8 +146,75 @@ struct ChainEntry { PatternId pattern = 0; int repeats = 1; };
 struct PluginControl {
     std::string symbol;
     std::optional<float> base;
-    int cc = 0; // MIDI CC + 1, zero when unassigned.
+    int cc = 0; // Legacy v6-v15 binding (MIDI CC + 1); migrated into cc_routes on load.
 };
+// MIDI Learn routing (WP 5.12). One route binds one control to one MIDI CC; any number of
+// controls may share a CC (per-track 1..N macros or global multi-track 1..N macros). The fixed
+// capacity keeps learn assignment in the MIDI path free of allocation.
+constexpr int cc_routes_max = 64;
+constexpr float cc_depth_limit = 2.0f;
+constexpr float cc_offset_limit = 1.0f;
+enum class CcRouteScope : uint8_t { Track = 0, Global = 1 };
+struct CcRoute {
+    uint16_t address = 0;  // Engine control index, or track_fx_parameter() for an FX parameter.
+    uint8_t cc = 0;        // MIDI CC 0-119 except the reserved CC64.
+    uint8_t channel = 0;   // Zero follows the track receive channel. Otherwise 1-16.
+    CcRouteScope scope = CcRouteScope::Track; // Track (single-track 1..N) or Global (multi-track 1..N).
+    float depth = 1.0f;    // [-2, 2]
+    float offset = 0.0f;   // [-1, 1]
+    std::array<char, LAB_MIDI_PORT> source{}; // Empty matches any MIDI input port; otherwise specific port ID.
+    bool operator==(const CcRoute& rhs) const {
+        return address == rhs.address && cc == rhs.cc && channel == rhs.channel &&
+               scope == rhs.scope && depth == rhs.depth && offset == rhs.offset &&
+               source == rhs.source;
+    }
+    // target_norm = clamp(offset + depth * (cc / 127), 0, 1)
+    float amount(int value) const {
+        const double norm = double(offset) + double(depth) * (double(value) / 127.0);
+        return float(norm < 0.0 ? 0.0 : norm > 1.0 ? 1.0 : norm);
+    }
+    bool plain() const { return depth == 1.0f && offset == 0.0f; }
+};
+inline bool valid_cc_route(const CcRoute& r) {
+    return r.cc < 120 && r.cc != 64 && r.channel <= 16 && r.scope <= CcRouteScope::Global &&
+           std::isfinite(r.depth) && std::isfinite(r.offset) &&
+           r.depth >= -cc_depth_limit && r.depth <= cc_depth_limit &&
+           r.offset >= -cc_offset_limit && r.offset <= cc_offset_limit &&
+           lab_port_valid(r.source.data());
+}
+struct CcRouteList {
+    std::array<CcRoute, cc_routes_max> items{};
+    uint8_t count = 0;
+    const CcRoute* begin() const { return items.data(); }
+    const CcRoute* end() const { return items.data() + count; }
+    CcRoute* begin() { return items.data(); }
+    CcRoute* end() { return items.data() + count; }
+    const CcRoute* find(int address) const {
+        for (const auto& r : *this) if (r.address == address) return &r;
+        return nullptr;
+    }
+    CcRoute* find(int address) { return const_cast<CcRoute*>(std::as_const(*this).find(address)); }
+    // Replaces the route for the address or appends one. False when the list is full.
+    bool set(const CcRoute& route) {
+        if (auto* existing = find(route.address)) { *existing = route; return true; }
+        if (count >= items.size()) return false;
+        items[count++] = route;
+        return true;
+    }
+    template <typename Pred>
+    size_t remove_if(Pred pred) {
+        const auto kept = std::remove_if(begin(), end(), pred);
+        const size_t removed = end() - kept;
+        count -= uint8_t(removed);
+        std::fill(end(), end() + removed, CcRoute{});
+        return removed;
+    }
+    bool remove(int address) { return remove_if([&](const CcRoute& r) { return r.address == address; }) != 0; }
+    bool operator==(const CcRouteList& rhs) const {
+        return count == rhs.count && std::equal(begin(), end(), rhs.begin());
+    }
+};
+
 struct MacroBinding {
     enum class Source : uint8_t { Auto, Engine, FxSlot, Unmapped };
     Source source = Source::Auto;
@@ -187,8 +257,10 @@ struct TrackPart {
     // Playback cursors keep pointers while the editor appends patterns.
     std::deque<TrackPattern> patterns;
     std::array<instrument::FxSlotConfig, instrument::kTrackFxSlots> fx_slots{};
-    // MIDI CC + 1, addressed by slot and parameter. Zero is unassigned.
+    // Legacy v6-v15 FX bindings (MIDI CC + 1). Consumed by track_cc_migrate() on load and always
+    // zero in a valid project; live bindings are in cc_routes.
     std::array<std::array<uint8_t, instrument::kFxMaxParams>, instrument::kTrackFxSlots> fx_cc{};
+    CcRouteList cc_routes;
     std::array<MacroBinding, LAB_ENCODERS> macros{};
     std::vector<ChainEntry> chain;
     TrackPattern* find(PatternId);
@@ -282,6 +354,9 @@ size_t pattern_skipped_transpose_count(const TrackPart&, const TrackPattern&);
 size_t track_skipped_transpose_count(const TrackPart&);
 StartPatternInfo resolve_start_pattern(const TrackProject&, int slot, int start_section = 0);
 bool section_continue_silent(const TrackProject&, size_t section_index, TrackId);
+// Moves legacy v6-v15 single-CC bindings (engine bank, LV2 control and FX) into lossless
+// depth 1 / offset 0 routes. Idempotent.
+void track_cc_migrate(LabProject&, TrackProject&);
 
 TrackType track_type(const LabTrack&);
 bool track_name_valid(const std::string&);

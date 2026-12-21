@@ -18,8 +18,9 @@ app::InputContext TrackViewModel::input_context() {
             seq_view_mode() == SeqViewMode::Drum, page_ == Screen::TimeDrawer,
             page_ == Screen::Seq && ribbon_selection_ < 0, dialog_.action == PatternAction::Clear,
             bool(plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_ ||
-                 tools_chooser_ || scale_picker_ || browser_ == Browser::EngBrowser),
-            page_ == Screen::Files, app_.wav_audition().active()};
+                 tools_chooser_ || scale_picker_ || browser_ == Browser::EngBrowser ||
+                 browser_ == Browser::LearnManager),
+            page_ == Screen::Files, app_.wav_audition().active(), browser_ == Browser::LearnManager};
 }
 
 void TrackViewModel::show(Screen screen) {
@@ -641,6 +642,17 @@ bool TrackViewModel::setup_input(app::InputCommand command) {
                 apply_encoder();
                 break;
             }
+            case 9: {
+                setup_draft_.midi_learn_all_channels = !setup_draft_.midi_learn_all_channels;
+                std::string err;
+                app_.apply_learn_all_channels(setup_draft_.midi_learn_all_channels, false, err);
+                setup_notice_ = setup_draft_.midi_learn_all_channels ? "Learn: All channels" : "Learn: Track channel";
+                status_ = setup_notice_;
+                break;
+            }
+            case 10:
+                open_learn_manager();
+                break;
             default: break;
         }
     };
@@ -651,6 +663,9 @@ bool TrackViewModel::setup_input(app::InputCommand command) {
             if (command.value == 'x') { setup_row_ = std::min(SetupView::kRowCount - 1, setup_row_ + 1); setup_notice_.clear(); return true; }
             if (command.value == 'z' || command.value == 'c') { adjust_row(command.value == 'c' ? 1 : -1); return true; }
             return false;
+        case InputAction::Pane:
+            open_learn_manager();
+            return true;
         case InputAction::Property:
             if (command.value == 'b' || command.value == 'n') { adjust_row(-1); return true; }
             if (command.value == 'm' || command.value == 'k') { adjust_row(1); return true; }
@@ -1741,9 +1756,10 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
         file_notice_ = "Audition stopped";
         return;
     }
-    if (eng_browser_input(command) || fx_input(command)) return;
-    if (browsing() && (command.action == InputAction::Project || command.action == InputAction::Pane ||
-                       command.action == InputAction::PageStep)) return;
+    if (learn_manager_input(command) || eng_browser_input(command) || fx_input(command)) return;
+    if (browsing() && !(browser_ == Browser::LearnManager && command.action == InputAction::Project && command.value == 's') &&
+        (command.action == InputAction::Project || command.action == InputAction::Pane ||
+         command.action == InputAction::PageStep)) return;
     if (files_input(command) || setup_input(command) || tracks_input(command) || mixer_input(command) || song_input(command) || routing_input(command) || native_eng_input(command)) return;
     const int key = command.value;
     const char ch = static_cast<char>(key);

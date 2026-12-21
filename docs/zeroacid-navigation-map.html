@@ -418,7 +418,7 @@
           { label: 'LV2 (Bank → Assets)', dashed: true, note: 'Plugin controls + embedded samples' },
           { label: 'EXT MIDI (Port/Ch/CC)', dashed: true, note: 'Out port, sync, PC, 4 CCs' }
         ],
-        details: '1-key jump [E]. 4 ENG / 4 KIT / 4 PLG opens the hierarchical Miller-column ENG Browser (Source [AMY / Drums / LV2 / Ext MIDI] → Category/Bank → Instrument/Patch, plus LV2 ROM pset:Preset sub-level and all 258 AMY presets 0–257): F/X moves within active column, 3/9 pages, Z/C steps parent ↔ child, Tab toggles full-width Details Panel (cost, URI/ports, probe health, sample capability, replacement impact), Enter confirms via ESC CANCEL / ↵ OK DO IT, Esc steps back or closes cleanly, and Space keeps transport active. In ENG cards: Tab reaches the top Scope Strip, <3/9> pages across all categories, A opens AUTO for the focused eligible card, K/B N M adjusts, and Shift auditions live.'
+        details: '1-key jump [E]. 4 ENG / 4 KIT / 4 PLG opens the hierarchical Miller-column ENG Browser (Source [AMY / Drums / LV2 / Ext MIDI] → Category/Bank → Instrument/Patch, plus LV2 ROM pset:Preset sub-level and all 258 AMY presets 0–257): F/X moves within active column, 3/9 pages, Z/C steps parent ↔ child, Tab toggles full-width Details Panel (cost, URI/ports, probe health, sample capability, replacement impact), Enter confirms via ESC CANCEL / ↵ OK DO IT, Esc steps back or closes cleanly, and Space keeps transport active. In ENG cards: Tab reaches the top Scope Strip (where 6 MAP opens the MIDI Learn Assignment Manager; on External MIDI ENG, Tab opens it directly), 6 LRN on a card arms MIDI CC Learn with Replace/Add collision prompt, <3/9> pages across all categories, A opens AUTO for the focused eligible card, K/B N M adjusts, and Shift auditions live.'
       },
       {
         id: 'fx', axis: 'A', keyBadge: 'R', name: 'FX', subtitle: 'Route & 4-Slot Insert Chain', bootHome: false,
@@ -426,10 +426,10 @@
         softkeys: ['4 BYP', '5 LOD', '6 MOV', '7 INT', '8 REM'],
         chain: [
           { label: '1: 4-SLOT FX CHAIN', dashed: false, note: 'Internal + LV2 insert FX, lazy/tail-gated' },
-          { label: '2: 8-MACRO / 8ENC MAP', dashed: false, note: 'Binds Alt Q/A..I/K & Grove 8Encoder to Engine/LV2/FX' },
-          { label: '3: MIDI & DRUM-MAP I/O', dashed: false, note: 'Recv/Send Ch, Thru, Sync, 16-Pad MIDI Note Map' }
+          { label: '2: 8-MACRO / 8ENC MAP', dashed: false, note: 'Binds Alt Q/A..I/K & Grove 8Encoder to Engine/LV2/FX; Tab opens MIDI Learn Assignment Manager' },
+          { label: '3: MIDI & DRUM-MAP I/O', dashed: false, note: 'Recv/Send Ch, Thru, Sync, 16-Pad MIDI Note Map; 6 MAP (or Tab on Ext MIDI) opens Learn Manager' }
         ],
-        details: '1-key jump [R] (Route/FX). 3-page signal-path hub: <3/9> switches 4-Slot FX, 8-Macro Map, and MIDI I/O; Tab hops Slots ↔ FX Params.'
+        details: '1-key jump [R] (Route/FX). 3-page signal-path hub: <3/9> switches 4-Slot FX, 8-Macro Map, and MIDI I/O; Tab hops Slots ↔ FX Params on Pg 1, opens MIDI Learn Assignment Manager on Pg 2 (and Ext MIDI Pg 3), and 6 MAP opens Learn Manager on Synth/Drum/LV2 Pg 3. Learn Manager inspects/filters all active Track (1..N single-track) and Global (1..N multi-track) CC routes by CH 1–16 / ALL, edits DEPTH [-2..+2], OFFS [-1..+1], CC# (skipping CC64), CH, SRC (ANY or dedicated MIDI input port), and SCP (TRK/GLB) via Z/C + K/B N M, unassigns CCs without clearing macros (6 DEL / ⌫), re-learns with Replace vs Add collision prompt (5 LRN), toggles global Track/All Learn channel scope (7 SCP -> ~/.0lab.conf), and supports single-step Ctrl+Z/Y undo.'
       },
       {
         id: 'play', axis: 'A', keyBadge: 'L', name: 'PLAY', subtitle: 'Live Keys & 16-Pad Popover', bootHome: false,
@@ -488,9 +488,9 @@
         softkeys: ['4 LOD', '5 SAV', '6 TMP', '7 WAV', '8 DEV'],
         chain: [
           { label: 'FILES [O]', dashed: false, note: '.0tr / .ztrack · Templates · WAV audition · Tab focus · F/X select · D rename · Backspace delete' },
-          { label: 'SETUP [U]', dashed: false, note: 'Theme · Audio Sink · MIDI I/O · 8Encoder · Diagnostics (4 THM · 5 AUD · 6 MID · 7 SAV · 8 RST)' }
+          { label: 'SETUP [U]', dashed: false, note: 'Theme · Audio Sink · MIDI I/O · 8Encoder · LRN CH (Track/All) · CC MAP Manager · Diagnostics' }
         ],
-        details: '1-key jump [O] (Files) or [U] (Setup). In SETUP [U]: F/X selects row, Z/C or B/M/K/N edits, 4 THM toggles palette, 5 AUD tests/reapplies audio sink with rollback, 6 MID rescans/applies MIDI ports with rollback, 7 SAV / Ctrl+S persists ~/.0lab.conf, 8 RST reverts unsaved edits. Row 1 displays right-aligned battery chrome with non-modal <=15% warning (OD-5.7). Esc cleanly returns to your workspace.'
+        details: '1-key jump [O] (Files) or [U] (Setup). In SETUP [U]: F/X selects row (scrolls through LRN CH [Track Ch / All Ch] and CC MAP Manager), Z/C or B/M/K/N edits, Tab or Enter on CC MAP opens MIDI Learn Assignment Manager, 4 THM toggles palette, 5 AUD tests/reapplies audio sink with rollback, 6 MID rescans/applies MIDI ports with rollback, 7 SAV / Ctrl+S persists ~/.0lab.conf (including external.midi_learn_all_channels), 8 RST reverts unsaved edits. Row 1 displays right-aligned battery chrome with non-modal <=15% warning (OD-5.7). Esc cleanly returns to your workspace.'
       }
     ];
 

@@ -12,7 +12,8 @@
 
 namespace model {
 namespace {
-constexpr char header[] = "ZEROACID TRACKS 15\n";
+constexpr char header[] = "ZEROACID TRACKS 16\n";
+constexpr char input_quantize_header[] = "ZEROACID TRACKS 15\n";
 constexpr char master_header[] = "ZEROACID TRACKS 14\n";
 constexpr char keyboard_header[] = "ZEROACID TRACKS 13\n";
 constexpr char transpose_header[] = "ZEROACID TRACKS 12\n";
@@ -101,7 +102,28 @@ bool read_plugin(Reader& r, TrackPart& part, size_t& combined_assets) {
     return read_state(r, part.plugin_state, properties, assets, combined_assets);
 }
 
-bool read_fx(Reader& r, TrackPart& part, size_t& asset_bytes, bool macro_cc) {
+bool read_routes(Reader& r, TrackPart& part) {
+    unsigned count;
+    if (!r.row("cc_routes") || !r.fields(count) || count > unsigned(cc_routes_max)) return false;
+    for (unsigned i = 0; i < count; ++i) {
+        unsigned address, cc, channel, scope;
+        std::string source;
+        CcRoute route;
+        if (!r.row("cc_route") || !r.fields(address, cc, channel, scope, route.depth, route.offset, std::quoted(source)) ||
+            address >= unsigned(track_parameters_max) || cc > 255 || channel > 255 ||
+            scope > unsigned(CcRouteScope::Global) ||
+            source.size() >= route.source.size() || source.find('\0') != source.npos) return false;
+        route.address = uint16_t(address);
+        route.cc = uint8_t(cc);
+        route.channel = uint8_t(channel);
+        route.scope = static_cast<CcRouteScope>(scope);
+        std::copy(source.begin(), source.end(), route.source.begin());
+        if (!valid_cc_route(route) || part.cc_routes.find(route.address) || !part.cc_routes.set(route)) return false;
+    }
+    return true;
+}
+
+bool read_fx(Reader& r, TrackPart& part, size_t& asset_bytes, bool macro_cc, bool routes) {
     for (auto& fx : part.fx_slots) {
         unsigned kind, id, count, properties, assets;
         if (!r.row("fx") || !r.read(kind, id, std::quoted(fx.lv2_uri), fx.bypassed, count, properties, assets) ||
@@ -113,7 +135,7 @@ bool read_fx(Reader& r, TrackPart& part, size_t& asset_bytes, bool macro_cc) {
         for (auto& value : fx.params) if (!r.read(value) || !std::isfinite(value)) return false;
         if (!r.fields() || !read_state(r, fx.lv2_state, properties, assets, asset_bytes)) return false;
     }
-    if (macro_cc) for (auto& row : part.fx_cc)
+    if (macro_cc && !routes) for (auto& row : part.fx_cc)
         if (!r.row("fx_cc") || !r.midi_map(row)) return false;
     for (auto& macro : part.macros) {
         unsigned source, slot, param;
@@ -121,12 +143,12 @@ bool read_fx(Reader& r, TrackPart& part, size_t& asset_bytes, bool macro_cc) {
             slot >= instrument::kTrackFxSlots || param >= track_engine_parameters_max) return false;
         macro = {static_cast<MacroBinding::Source>(source), uint8_t(slot), uint16_t(param)};
     }
-    return true;
+    return !routes || read_routes(r, part);
 }
 
 bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool legacy, bool expressive,
                 bool fx, bool macro_cc, bool drum_out, bool transpose_field, bool keyboard_field, bool master_field,
-                bool input_quantize_field) {
+                bool input_quantize_field, bool routes_field) {
     Reader r(file);
     int song, loop;
     if (!r.row("timeline") || !r.fields(p.next_pattern, song, loop) || song < 0 || song > 1 || loop < 0 || loop > 1) return false;
@@ -192,7 +214,7 @@ bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool le
             if (legacy) for (int cc = 0; cc < LAB_MIDI_CCS; ++cc)
                 part.plugin_controls.push_back({"legacy_cc_" + std::to_string(cc), {}, 0});
         }
-        if (fx && !read_fx(r, part, asset_bytes, macro_cc)) return false;
+        if (fx && !read_fx(r, part, asset_bytes, macro_cc, routes_field)) return false;
         for (int i = 0; i < patterns; ++i) {
             TrackPattern pattern;
             int notes, points;
@@ -305,13 +327,13 @@ bool write_parts(FILE* file, const LabProject& settings, const TrackProject& p) 
             out << '\n';
             if (!write_state(fx.lv2_state)) return false;
         }
-        for (const auto& row : part.fx_cc) {
-            out << "fx_cc";
-            for (auto cc : row) out << ' ' << int(cc);
-            out << '\n';
-        }
         for (const auto& macro : part.macros)
             out << "macro " << int(macro.source) << ' ' << int(macro.slot) << ' ' << macro.param << '\n';
+        out << "cc_routes " << int(part.cc_routes.count) << '\n';
+        for (const auto& route : part.cc_routes)
+            out << "cc_route " << route.address << ' ' << int(route.cc) << ' ' << int(route.channel) << ' '
+                << int(route.scope) << ' ' << route.depth << ' ' << route.offset << ' '
+                << std::quoted(route.source.data()) << '\n';
         for (const auto& pattern : part.patterns) {
             out << "pattern " << pattern.id << ' ' << pattern.steps << ' ' << pattern.notes.size() << ' '
                 << pattern.points.size() << ' ' << std::quoted(pattern.name) << '\n';
@@ -343,7 +365,8 @@ const char* track_file_load(const std::filesystem::path& path, LabProject& setti
     TrackProject timeline;
     if (!std::fgets(first, sizeof first, file.get())) return "Empty track project";
     const bool legacy = !std::strcmp(first, legacy_header);
-    const bool input_quantize_field = !std::strcmp(first, header);
+    const bool routes_field = !std::strcmp(first, header);
+    const bool input_quantize_field = routes_field || !std::strcmp(first, input_quantize_header);
     const bool master_field = input_quantize_field || !std::strcmp(first, master_header);
     const bool keyboard_field = master_field || !std::strcmp(first, keyboard_header);
     const bool transpose_field = keyboard_field || !std::strcmp(first, transpose_header);
@@ -351,11 +374,11 @@ const char* track_file_load(const std::filesystem::path& path, LabProject& setti
     const bool macro_cc = drum_out || !std::strcmp(first, macro_header);
     const bool fx = macro_cc || !std::strcmp(first, fx_header);
     const bool expressive = fx || !std::strcmp(first, expressive_header);
-    if (!legacy && !expressive && std::strcmp(first, lv2_header)) return "Expected a v6 through v15 track project";
+    if (!legacy && !expressive && std::strcmp(first, lv2_header)) return "Expected a v6 through v16 track project";
     if (!lab_read_track_settings(file.get(), &candidate) ||
         !read_parts(file.get(), candidate, timeline, legacy, expressive, fx, macro_cc, drum_out, transpose_field,
-                    keyboard_field, master_field, input_quantize_field) ||
-        !timeline.valid(candidate)) return "Invalid track project";
+                    keyboard_field, master_field, input_quantize_field, routes_field) ||
+        (track_cc_migrate(candidate, timeline), !timeline.valid(candidate))) return "Invalid track project";
     timeline.prepare();
     if (!lab_project_copy(&settings, &candidate)) return "Out of memory";
     project = std::move(timeline);

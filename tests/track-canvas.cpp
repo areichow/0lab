@@ -900,6 +900,52 @@ static void wp510_eng_browser(bool dark) {
     assert(details.pixels != cols.pixels);
 }
 
+void wp512_learn_manager(bool dark) {
+    using model::Screen;
+    using viewmodel::ModalKind;
+    using viewmodel::TrackView;
+    TrackView view;
+    view.screen = Screen::RouteFx;
+    view.track_label = "T-01 Bass";
+    view.context = "MIDI CC ASSIGNMENTS";
+    view.property = "DEPTH";
+    view.pager = "1/2";
+    view.input_overlay = true;
+    auto& lm = view.learn_manager;
+    lm.visible = true;
+    lm.total_all = 2;
+    lm.total_rows = 2;
+    lm.row_count = 2;
+    lm.focus = 0;
+    lm.edit_field = 0;
+    lm.learn_all_channels = true;
+    lm.selected_source = "KnobBox:0";
+    lm.formula = "clamp(+0.25++0.50*x)";
+    lm.rows[0] = {10, 20, 2, true, true, false, true, "KnobBox:0", "T01 Cutoff", "+0.50", "+0.25", 0.50f, 0.25f};
+    lm.rows[1] = {1, 74, 1, false, false, false, false, "", "T01 S1 Drive", "-1.00", "+1.00", -1.00f, 1.00f};
+
+    Framebuffer mgr;
+    screen::draw_tracks(mgr, view, dark);
+    assert(mgr.says("CH: ALL (2)") && mgr.says("LRN: ALL CH"));
+    assert(mgr.says("GLB") && mgr.says("TRK") && mgr.says("CC20*") && mgr.says("CC74"));
+    assert(mgr.says("SRC:KnobBox:0") && mgr.says("+0.50") && mgr.says("+0.25"));
+    assert(mgr.says("4 CHN") && mgr.says("5 LRN") && mgr.says("6 DEL") && mgr.says("7 SCP") && mgr.says("8 FLD"));
+
+    // Learn collision modal overlay renders cleanly with Add to Global vs Replace options.
+    view.modal.kind = ModalKind::LearnConflict;
+    view.modal.title = "CC already assigned";
+    view.modal.target = "CH10 CC20 -> T-02 / Cutoff";
+    view.modal.field = 0;
+    view.modal.fields[0] = "Add to Global macro";
+    view.modal.fields[1] = "Replace existing (1)";
+    view.modal.loss = "Multi-track Global fan-out (2 dests)";
+    view.modal.hint = "F/X choose   Esc cancel   OK apply";
+    Framebuffer modal_fb;
+    screen::draw_tracks(modal_fb, view, dark);
+    assert(modal_fb.says("> Add to Global macro") && modal_fb.says("  Replace existing (1)"));
+    assert(modal_fb.says("ESC  CANCEL") && modal_fb.says("OK  DO IT"));
+}
+
 int main() {
     chrome(true);
     chrome(false);
@@ -927,5 +973,7 @@ int main() {
     wp57_zoom_transpose_scale_picker(false);
     wp510_eng_browser(true);
     wp510_eng_browser(false);
-    std::cout << "Both palettes, chrome, three sequencer grids, PAT, AUTO, ENG, FX, PLAY, TRACKS, MIXER, SONG, HUDs, WP 5.7/5.10 views and all modals passed\n";
+    wp512_learn_manager(true);
+    wp512_learn_manager(false);
+    std::cout << "Both palettes, chrome, three sequencer grids, PAT, AUTO, ENG, FX, PLAY, TRACKS, MIXER, SONG, HUDs, WP 5.7/5.10/5.12 views and all modals passed\n";
 }

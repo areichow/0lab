@@ -49,7 +49,9 @@ FxLoss slot_loss(const TrackPart& part, int slot) {
     loss.macros = std::count_if(part.macros.begin(), part.macros.end(), [&](const auto& macro) {
         return macro.source == MacroBinding::Source::FxSlot && macro.slot == slot;
     });
-    loss.cc = std::count_if(part.fx_cc[slot].begin(), part.fx_cc[slot].end(), [](auto cc) { return cc != 0; });
+    loss.cc = std::count_if(part.cc_routes.begin(), part.cc_routes.end(), [&](const auto& route) {
+        return first <= route.address && route.address < end;
+    });
     return loss;
 }
 }
@@ -416,6 +418,10 @@ int binding_index(const PolyphonicSession& s, int track, MacroBinding binding) {
 bool TrackViewModel::macro_input(app::InputCommand command) {
     const auto action = command.action;
     const int key = command.value;
+    if (action == InputAction::Pane) {
+        open_learn_manager();
+        return true;
+    }
     if (action == InputAction::Steer) {
         if (key == 'f' && macro_focus_ >= 2) macro_focus_ -= 2;
         if (key == 'x' && macro_focus_ < LAB_ENCODERS - 2) macro_focus_ += 2;
@@ -533,12 +539,15 @@ void TrackViewModel::macro_view(TrackView& view, const PolyphonicSession& s, int
     const auto& route = s.seq.project.tracks[track];
     macros.focus = macro_focus_;
     macros.route = "MACROS / 8EN " + std::to_string(s.bank(track) + 1) + "  IN:CH" +
-        std::to_string(route.channel) + "  THRU:" + (route.monitor ? "ON" : "OFF");
+        std::to_string(route.channel) + "  TAB:MAP";
     for (int i = 0; i < LAB_ENCODERS; ++i) {
         const int index = s.macro_control(track, i);
         const int cc = s.control_cc(track, index);
         auto& card = macros.cards[i];
-        if (cc) macros.cc[i] = "CC" + std::to_string(cc - 1) + (shared_macros(s, track, index) > 1 ? "*" : "");
+        CcRoute cc_route{};
+        const bool has_route = s.control_route(track, index, cc_route);
+        const bool multi = has_route && s.route_collision_count(track, cc_route.address, cc_route.cc, cc_route.channel, cc_route.source.data()) > 0;
+        if (cc) macros.cc[i] = "CC" + std::to_string(cc - 1) + (shared_macros(s, track, index) > 1 || multi ? "*" : "");
         if (!s.control_available(track, index)) {
             card.name = part.macros[i].source == MacroBinding::Source::Unmapped ||
                 (index < 0 && part.macros[i].source == MacroBinding::Source::Auto) ? "Unmapped" : "Missing";

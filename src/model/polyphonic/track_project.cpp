@@ -337,6 +337,7 @@ bool TrackProject::assign(TrackId owner, EngineAssignment engine, bool discard) 
     part->plugin_state = {};
     part->plugin_bank = 0;
     for (auto& macro : part->macros) if (macro.source == MacroBinding::Source::Engine) macro = {};
+    part->cc_routes.remove_if([](const CcRoute& r) { return r.address < track_engine_parameters_max; });
     part->drum_input.fill(0);
     part->drum_route = {};
     if (part->engine.type == TrackType::Drums) {
@@ -408,15 +409,10 @@ bool TrackProject::valid(const LabProject& settings) const {
     if (!lab_project_valid(&settings) || !next_pattern || !keyboard.valid() || sections.size() > LAB_ENTRIES ||
         master_level < track_master_level_min || master_level > track_master_level_max ||
         unsigned(input_quantize) > unsigned(InputQuantize::ThirtySecond)) return false;
-    std::array<std::bitset<128>, 17> used_cc{};
     for (int t = 0; t < LAB_TRACKS; ++t) {
-        const auto& track = settings.tracks[t];
-        if (!track.id) continue;
-        auto& used = used_cc[track.channel];
-        for (const auto& control : parts[t].plugin_controls)
-            if (control.cc > 0 && lab_cc_allowed(control.cc - 1)) used.set(control.cc - 1);
-        for (auto cc : lab_control_bank(&settings, t)->cc)
-            if (cc) used.set(cc - 1);
+        // Legacy single-CC storage is migrated into routes on load and must not be live.
+        if (!settings.tracks[t].id) continue;
+        for (auto cc : lab_control_bank(&settings, t)->cc) if (cc) return false;
     }
     std::vector<PatternId> ids;
     size_t content = 0, asset_total = 0;
@@ -438,26 +434,33 @@ bool TrackProject::valid(const LabProject& settings) const {
         if (part.engine.type == TrackType::Plugin) {
             if (part.plugin_controls.size() > track_engine_parameters_max || part.plugin_bank >= track_engine_parameters_max / LAB_ENCODERS) return false;
             std::set<std::string> symbols;
-            std::bitset<128> cc;
             for (const auto& control : part.plugin_controls) {
                 if (control.symbol.empty() || control.symbol.size() > 128 ||
                     control.symbol.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") != std::string::npos ||
                     !symbols.insert(control.symbol).second || (control.base && !std::isfinite(*control.base)) ||
-                    (control.cc && (control.cc < 0 || !lab_cc_allowed(control.cc - 1) || cc.test(control.cc - 1)))) return false;
-                if (control.cc) cc.set(control.cc - 1);
+                    control.cc) return false;
             }
             if (!valid_lv2_state(part.plugin_state, asset_total)) return false;
         } else if (!part.plugin_controls.empty() || !part.plugin_state.properties.empty() || !part.plugin_state.assets.empty()) return false;
         for (size_t slot = 0; slot < part.fx_slots.size(); ++slot) {
             const auto& fx = part.fx_slots[slot];
             if (!valid_fx_slot(fx, asset_total)) return false;
-            auto& used = used_cc[track.channel];
-            for (size_t param = 0; param < part.fx_cc[slot].size(); ++param) {
-                const int cc = part.fx_cc[slot][param] - 1;
-                if (cc < 0) continue;
-                if (param >= fx.params.size() ||
-                    !lab_cc_allowed(cc) || used.test(cc)) return false;
-                used.set(cc);
+            for (auto cc : part.fx_cc[slot]) if (cc) return false;
+        }
+        {
+            const auto* d = lab_descriptor(&settings, t);
+            const size_t engine_controls = part.engine.type == TrackType::Plugin ? part.plugin_controls.size() :
+                d ? d->parameter_count : 0;
+            std::set<int> addresses;
+            if (part.cc_routes.count > cc_routes_max) return false;
+            for (const auto& route : part.cc_routes) {
+                if (!valid_cc_route(route) || !addresses.insert(route.address).second) return false;
+                if (route.address >= track_fx_base) {
+                    if (route.address >= track_parameters_max) return false;
+                    const size_t slot = (route.address - track_fx_base) / instrument::kFxMaxParams;
+                    if (route.address - track_fx_base - slot * instrument::kFxMaxParams >= part.fx_slots[slot].params.size())
+                        return false;
+                } else if (route.address >= engine_controls) return false;
             }
         }
         for (const auto& macro : part.macros) if (!valid_macro(macro)) return false;
@@ -523,6 +526,34 @@ bool TrackProject::valid(const LabProject& settings) const {
     }
     return true;
 }
+void track_cc_migrate(LabProject& settings, TrackProject& project) {
+    const auto add = [](TrackPart& part, int address, int cc) {
+        if (cc <= 0) return;
+        CcRoute route;
+        route.address = uint16_t(address);
+        route.cc = uint8_t(cc - 1);
+        if (valid_cc_route(route)) part.cc_routes.set(route);
+    };
+    for (int t = 0; t < LAB_TRACKS; ++t) {
+        auto& part = project.parts[t];
+        if (!part.owner || settings.tracks[t].id != part.owner) continue;
+        auto& bank = const_cast<LabControlBank&>(*lab_control_bank(&settings, t));
+        if (part.engine.type != TrackType::Plugin)
+            for (size_t i = 0; i < std::size(bank.cc); ++i) add(part, int(i), bank.cc[i]);
+        std::fill(std::begin(bank.cc), std::end(bank.cc), uint8_t{0});
+        for (size_t i = 0; i < part.plugin_controls.size(); ++i) {
+            if (part.engine.type == TrackType::Plugin) add(part, int(i), part.plugin_controls[i].cc);
+            part.plugin_controls[i].cc = 0;
+        }
+        for (size_t slot = 0; slot < part.fx_cc.size(); ++slot) {
+            for (size_t param = 0; param < part.fx_cc[slot].size(); ++param)
+                if (param < part.fx_slots[slot].params.size())
+                    add(part, track_fx_parameter(int(slot), int(param)), part.fx_cc[slot][param]);
+            part.fx_cc[slot] = {};
+        }
+    }
+}
+
 void TrackProject::prepare() {
     for (auto& part : parts) for (auto& pattern : part.patterns) pattern.prepare();
 }

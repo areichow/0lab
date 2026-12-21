@@ -176,15 +176,16 @@ static void persistence(const std::filesystem::path& dir) {
             std::ifstream in(legacy_source);
             std::ofstream out(legacy_path);
             std::string line;
-            assert(std::getline(in, line) && line == "ZEROACID TRACKS 15");
+            assert(std::getline(in, line) && line == "ZEROACID TRACKS 16");
             out << "ZEROACID TRACKS " << version << '\n';
+            int fx_seen = 0;
             while (std::getline(in, line)) {
+                if (version < 16 && (line.rfind("cc_routes ", 0) == 0 || line.rfind("cc_route ", 0) == 0)) continue;
                 if (version < 15 && (line.rfind("input_quantize ", 0) == 0 || line.rfind("part_quantize ", 0) == 0)) continue;
                 if (version < 14 && line.rfind("master ", 0) == 0) continue;
                 if (version < 13 && line.rfind("keyboard ", 0) == 0) continue;
                 if (version < 12 && line.rfind("transpose ", 0) == 0) continue;
                 if (version < 11 && (line.rfind("drum_port ", 0) == 0 || line.rfind("drum_output ", 0) == 0)) continue;
-                if (version < 10 && line.rfind("fx_cc ", 0) == 0) continue;
                 if (version < 9 && (line.rfind("fx ", 0) == 0 || line.rfind("macro ", 0) == 0)) continue;
                 if (version < 8 && (line.rfind("capture ", 0) == 0 || line.rfind("timing ", 0) == 0)) continue;
                 if (version < 8 && line.rfind("point ", 0) == 0) {
@@ -194,7 +195,14 @@ static void persistence(const std::filesystem::path& dir) {
                     assert(point >> tick >> param >> value);
                     assert(tick % LAB_STEP == 0);
                     out << "point " << tick / LAB_STEP << ' ' << param << ' ' << value << '\n';
-                } else out << line << '\n';
+                } else {
+                    out << line << '\n';
+                    if (version >= 10 && version < 16 && line.rfind("fx ", 0) == 0 && ++fx_seen == 4) {
+                        for (int r = 0; r < 4; ++r)
+                            out << "fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n";
+                        fx_seen = 0;
+                    }
+                }
             }
         }
         assert(!track_file_load(legacy_path, loaded_settings, loaded));
@@ -833,8 +841,12 @@ static void macro_routing(const std::filesystem::path& dir) {
     const int mix = session.macro_control(t, 3);
     session.learn_cc(t, mix);
     cc(status, 74, 0);
+    // WP 5.12: CC 74 collision raises an explicit Replace/Add conflict; cancelling leaves mix unbound.
+    PolyphonicSession::LearnConflict conflict{};
+    assert(session.learn_conflict(conflict) && conflict.cc == 74 && conflict.others == 1 && !conflict.cross_track);
     assert(session.learning_cc(t, mix) && session.control_cc(t, mix) == 0);
-    session.cancel_learn(t);
+    session.cancel_learn_conflict();
+    assert(!session.learning_cc(t, mix) && session.control_cc(t, mix) == 0);
 
     assert(session.move_fx_slot(t, 0, 3, &error));
     session.history.describe("Move FX slot");
@@ -867,13 +879,35 @@ static void macro_routing(const std::filesystem::path& dir) {
     assert(session.macro_control(t, 0) == moved && session.macro_control(t, 7) == -1);
 
     auto invalid = *session.tracks;
-    invalid.parts[t].fx_cc[3][1] = 75;  // Same channel and CC as Drive.
-    assert(!invalid.valid(session.seq.project));
-    invalid.parts[t].fx_cc[3][1] = 65;
+    invalid.parts[t].fx_cc[3][1] = 75;  // Legacy fx_cc must remain zero in v16.
     assert(!invalid.valid(session.seq.project));
     invalid.parts[t].fx_cc[3][1] = 0;
-    invalid.parts[t].fx_cc[2][0] = 76;  // Empty slot.
-    assert(!invalid.valid(session.seq.project));
+    {
+        CcRoute bad{};
+        bad.address = uint16_t(track_fx_parameter(3, 1));
+        bad.cc = 64; // Reserved CC 64.
+        assert(invalid.parts[t].cc_routes.set(bad));
+        assert(!invalid.valid(session.seq.project));
+        bad.cc = 120; // Reserved CC 120.
+        assert(invalid.parts[t].cc_routes.set(bad));
+        assert(!invalid.valid(session.seq.project));
+        bad.cc = 76;
+        bad.depth = 2.5f; // Out of [-2, 2].
+        assert(invalid.parts[t].cc_routes.set(bad));
+        assert(!invalid.valid(session.seq.project));
+        bad.depth = 1.0f;
+        bad.offset = -1.5f; // Out of [-1, 1].
+        assert(invalid.parts[t].cc_routes.set(bad));
+        assert(!invalid.valid(session.seq.project));
+        invalid.parts[t].cc_routes.remove(bad.address);
+    }
+    {
+        CcRoute bad{};
+        bad.address = uint16_t(track_fx_parameter(2, 0)); // Empty slot.
+        bad.cc = 76;
+        assert(invalid.parts[t].cc_routes.set(bad));
+        assert(!invalid.valid(session.seq.project));
+    }
     assert(session.set_macro_binding(t, 6, {Source::FxSlot, 2, 0}));
     assert(!session.control_available(t, session.macro_control(t, 6)));
     const auto path = dir / "macro-project.ztrack";
@@ -935,6 +969,296 @@ static void macro_routing(const std::filesystem::path& dir) {
     assert(session.tracks->parts[t].find(launch)->points.size() == 1);
 }
 
+static void wp512_midi_fanout(const std::filesystem::path& dir) {
+    using namespace instrument;
+    using namespace model;
+    LabProject settings{};
+    auto project = track_project_example(settings);
+    settings.midi = 1;
+    PolyphonicSession session(make_amy());
+    assert(session.prepare() && session.install_tracks(settings, std::move(project)));
+
+    const int t0 = session.seq.project.order[0];
+    const int t1 = session.seq.project.order[1];
+    // Add an External MIDI track to verify hosted synth + MIDI output CC relay from dedicated input.
+    const int ext = session.add_track(ENGINE_MIDI, "ExtOut");
+    assert(ext >= 0);
+    assert(session.change_output(ext, "OutSynth:0", 4, false)); // Thru OFF: explicit CC route still relays!
+    session.change_channel(ext, 3);
+    assert(session.seq.project.tracks[t0].channel == 1 && session.seq.project.tracks[t1].channel == 2);
+
+    std::string error;
+    assert(session.set_fx_slot(t0, 0, internal(InternalFxId::DriveSaturator), error));
+    assert(session.set_fx_slot(t0, 1, internal(InternalFxId::JunoChorus), error));
+    session.history.reset(session, true);
+
+    auto send_midi = [&](const char* port, uint8_t ch, uint8_t number, uint8_t val) {
+        const uint8_t bytes[]{uint8_t(0xb0 | ((ch - 1) & 15)), number, val};
+        session.midi(bytes, sizeof bytes, port);
+        std::array<int16_t, PHRASE_BLOCK * 2> audio{};
+        session.render(audio.data(), PHRASE_BLOCK, 2);
+        session.prepare_realtime();
+    };
+
+    // 1. Default Learn scope is Track receive channel only (matches rev58).
+    assert(!session.learn_all_channels());
+    const int cutoff0 = AMY_PARAM_CUTOFF;
+    const int res0 = AMY_PARAM_RESONANCE;
+    const int drive0 = session.fx_slot_parameter(t0, 0, 0);
+    session.learn_cc(t0, cutoff0);
+    send_midi("Primary:0", 2, 74, 127); // Wrong channel -> ignored!
+    assert(session.learning_cc(t0, cutoff0) && session.control_cc(t0, cutoff0) == 0);
+    send_midi("Primary:0", 1, 64, 127); // Reserved CC64 -> rejected!
+    assert(session.learning_cc(t0, cutoff0) && session.control_cc(t0, cutoff0) == 0);
+    send_midi("Primary:0", 1, 121, 127); // Reserved CC120-127 -> rejected!
+    assert(session.learning_cc(t0, cutoff0) && session.control_cc(t0, cutoff0) == 0);
+    send_midi("Primary:0", 1, 74, 64); // Track channel -> assigned!
+    assert(!session.learning_cc(t0, cutoff0) && session.control_cc(t0, cutoff0) == 75);
+    CcRoute r0{};
+    assert(session.control_route(t0, cutoff0, r0) && r0.cc == 74 && r0.channel == 0 &&
+           r0.scope == CcRouteScope::Track && r0.depth == 1.0f && r0.offset == 0.0f);
+
+    // 2. Per-track macro (1..N destinations on same track): collision -> Add keeps Track scope!
+    session.learn_cc(t0, res0);
+    send_midi("Primary:0", 1, 74, 0);
+    PolyphonicSession::LearnConflict conflict{};
+    assert(session.learn_conflict(conflict) && conflict.cc == 74 && conflict.others == 1 && !conflict.cross_track);
+    assert(session.resolve_learn_conflict(false)); // Add to Track macro
+    session.prepare_realtime();
+    CcRoute r_res{};
+    assert(session.control_route(t0, res0, r_res) && r_res.scope == CcRouteScope::Track);
+
+    // Add 3rd destination (FX Drive on same track) to Track macro.
+    assert(session.set_macro_binding(t0, 2, {MacroBinding::Source::FxSlot, 0, 0}));
+    session.learn_cc(t0, drive0);
+    send_midi("Primary:0", 1, 74, 0);
+    assert(session.learn_conflict(conflict) && conflict.others == 2 && !conflict.cross_track);
+    assert(session.resolve_learn_conflict(false));
+    session.prepare_realtime();
+
+    // Verify normalized scaling formula: clamp(offset + depth * (cc / 127.0), 0.0, 1.0).
+    // Cutoff: depth=+0.50, offset=+0.25 -> cc=0 -> 0.25, cc=127 -> 0.75.
+    // Reso:   depth=-1.00, offset=+1.00 (inverted) -> cc=0 -> 1.0, cc=127 -> 0.0.
+    // Drive:  depth=+2.00, offset=+0.50 (upper clip) -> cc=64 -> clamp(1.508)=1.0 -> max 36 dB.
+    assert(session.set_route_shape(t0, cutoff0, 0.50f, 0.25f));
+    assert(session.set_route_shape(t0, res0, -1.00f, 1.00f));
+    assert(session.set_route_shape(t0, drive0, 2.00f, 0.50f));
+    session.history.describe("Shape track macro");
+    session.prepare_realtime();
+
+    const auto& d_cut = session.descriptor(t0).parameters[cutoff0];
+    const auto& d_res = session.descriptor(t0).parameters[res0];
+    send_midi("Primary:0", 1, 74, 0);
+    assert(int(session.control_base(t0, cutoff0)) == d_cut.minimum + int(std::lround(0.25 * (d_cut.maximum - d_cut.minimum))));
+    assert(int(session.control_base(t0, res0)) == d_res.maximum);
+    assert(std::fabs(session.control_base(t0, drive0) - 18.0f) < 0.05f); // 0.5 of 0..36 dB
+
+    send_midi("Primary:0", 1, 74, 127);
+    assert(int(session.control_base(t0, cutoff0)) == d_cut.minimum + int(std::lround(0.75 * (d_cut.maximum - d_cut.minimum))));
+    assert(int(session.control_base(t0, res0)) == d_res.minimum);
+    assert(std::fabs(session.control_base(t0, drive0) - 36.0f) < 0.05f); // clipped at 1.0
+
+    // Negative clipping below 0.0: depth=-2.0, offset=+0.2 -> cc=64 -> clamp(-0.808)=0.0 -> 0 dB.
+    assert(session.set_route_shape(t0, drive0, -2.00f, 0.20f));
+    send_midi("Primary:0", 1, 74, 64);
+    assert(std::fabs(session.control_base(t0, drive0) - 0.0f) < 0.05f);
+
+    // 3. Unassign CC without clearing its macro!
+    const int drive_addr = session.control_address(t0, drive0);
+    assert(session.clear_cc_address(t0, drive_addr));
+    session.history.describe("Unassign MIDI CC");
+    session.prepare_realtime();
+    assert(session.control_cc(t0, drive0) == 0);
+    assert(session.macro_control(t0, 2) == drive0); // Macro binding MUST stay intact!
+    assert(session.history.restore(session, false, error)); // Undo restores CC route!
+    assert(session.control_cc(t0, drive0) == 75 && session.macro_control(t0, 2) == drive0);
+
+    // 4. Global macro (1..N destinations across multiple tracks) + dedicated MIDI input port + MIDI output CC relay!
+    session.set_learn_all_channels(true);
+    session.set_primary_midi_source("Primary:0");
+    // Learn CC 20 on CH 10 from dedicated secondary controller "KnobBox:0" onto Track 0 Cutoff, Track 1 Cutoff, and External MIDI CC1!
+    session.learn_cc(t0, cutoff0);
+    send_midi("KnobBox:0", 10, 20, 64);
+    assert(!session.learning_cc(t0, cutoff0));
+    assert(session.control_route(t0, cutoff0, r0) && r0.cc == 20 && r0.channel == 10 &&
+           std::string(r0.source.data()) == "KnobBox:0" && r0.scope == CcRouteScope::Track);
+
+    // Learn same dedicated input + channel + CC on Track 1 -> cross-track collision -> Add promotes BOTH to Global!
+    const int cutoff1 = AMY_PARAM_CUTOFF;
+    session.learn_cc(t1, cutoff1);
+    send_midi("KnobBox:0", 10, 20, 64);
+    assert(session.learn_conflict(conflict) && conflict.cross_track && conflict.others == 1 &&
+           std::string(conflict.source.data()) == "KnobBox:0");
+    assert(session.resolve_learn_conflict(false)); // Add to Global macro
+    session.prepare_realtime();
+    CcRoute r1{};
+    assert(session.control_route(t0, cutoff0, r0) && r0.scope == CcRouteScope::Global);
+    assert(session.control_route(t1, cutoff1, r1) && r1.scope == CcRouteScope::Global);
+
+    // Per-track invariant: cannot demote a multi-track shared Global route back to Track!
+    assert(!session.set_route_scope_address(t0, cutoff0, CcRouteScope::Track));
+
+    // Add External MIDI track outgoing CC1 (send_cc[0] = 1) to the same Global macro from KnobBox:0 CH 10 CC 20!
+    session.learn_cc(ext, 0);
+    send_midi("KnobBox:0", 10, 20, 64);
+    assert(session.learn_conflict(conflict) && conflict.cross_track && conflict.others == 2);
+    assert(session.resolve_learn_conflict(false));
+    session.prepare_realtime();
+    assert(session.set_route_shape(t0, cutoff0, 1.0f, 0.0f));
+    assert(session.set_route_shape(t1, cutoff1, -1.0f, 1.0f));
+    assert(session.set_route_shape(ext, 0, 0.5f, 0.25f));
+    session.history.describe("Configure global macro");
+    session.prepare_realtime();
+
+    // Drain any prior MIDI output packets.
+    GrooveMidiPacket pkt{};
+    while (session.pop_midi_output(1000000u, pkt)) {}
+
+    // Incoming CC 20 on CH 10 from WRONG port "Primary:0" must NOT fire KnobBox:0 routes!
+    const float cut0_before = session.control_base(t0, cutoff0);
+    const float cut1_before = session.control_base(t1, cutoff1);
+    send_midi("Primary:0", 10, 20, 127);
+    assert(session.control_base(t0, cutoff0) == cut0_before);
+    assert(session.control_base(t1, cutoff1) == cut1_before);
+    assert(!session.pop_midi_output(1000000u, pkt));
+
+    // Incoming CC 20 on CH 10 from "KnobBox:0" drives Track 0 (max), Track 1 (min), AND relays scaled CC to OutSynth:0 CH 4!
+    send_midi("KnobBox:0", 10, 20, 127);
+    assert(int(session.control_base(t0, cutoff0)) == d_cut.maximum);
+    assert(int(session.control_base(t1, cutoff1)) == d_cut.minimum);
+    bool relayed = false;
+    while (session.pop_midi_output(1000000u, pkt)) {
+        if (std::string(pkt.port.data()) == "OutSynth:0" && pkt.size == 3 &&
+            pkt.bytes[0] == (0xb0 | 3) && pkt.bytes[1] == session.seq.project.tracks[ext].send_cc[0]) {
+            // 0.25 + 0.50 * 1.0 = 0.75 * 127 -> 95
+            assert(pkt.bytes[2] == 95);
+            relayed = true;
+        }
+    }
+    assert(relayed);
+
+    // Loopback guard: if input port equals External MIDI track's output port, do NOT relay back!
+    assert(session.reassign_route_address(ext, 0, 20, 10, false, "OutSynth:0", CcRouteScope::Global));
+    send_midi("OutSynth:0", 10, 20, 0);
+    bool looped = false;
+    while (session.pop_midi_output(1000000u, pkt)) {
+        if (std::string(pkt.port.data()) == "OutSynth:0" && pkt.bytes[0] == (0xb0 | 3)) looped = true;
+    }
+    assert(!looped);
+    assert(session.reassign_route_address(ext, 0, 20, 10, false, "KnobBox:0", CcRouteScope::Global));
+
+    // 5. Collision Replace removes all other colliding destinations (single-step undoable!).
+    session.learn_cc(t1, AMY_PARAM_RESONANCE);
+    send_midi("KnobBox:0", 10, 20, 0);
+    assert(session.learn_conflict(conflict) && conflict.others == 3 && conflict.cross_track);
+    assert(session.resolve_learn_conflict(true)); // Replace existing!
+    session.prepare_realtime();
+    assert(session.control_cc(t1, AMY_PARAM_RESONANCE) == 21);
+    assert(session.control_cc(t0, cutoff0) == 0 && session.control_cc(t1, cutoff1) == 0 && session.control_cc(ext, 0) == 0);
+    assert(session.history.restore(session, false, error)); // Single-step undo restores all 3 Global destinations!
+    assert(session.control_cc(t0, cutoff0) == 21 && session.control_cc(t1, cutoff1) == 21 && session.control_cc(ext, 0) == 21);
+    assert(session.control_cc(t1, AMY_PARAM_RESONANCE) == 0);
+
+    // 6. FX slot move & remove cleanup without disturbing surviving fan-out destinations!
+    assert(session.move_fx_slot(t0, 0, 2, &error));
+    assert(session.control_cc(t0, session.fx_slot_parameter(t0, 2, 0)) == 75);
+    assert(session.control_cc(t0, res0) == 75); // Surviving fan-out untouched!
+    assert(session.set_fx_slot(t0, 2, {}, error)); // Remove FX slot 2
+    assert(session.control_cc(t0, res0) == 75); // Surviving Track fan-out STILL works!
+    assert(session.control_cc(t0, cutoff0) == 21 && session.control_cc(t1, cutoff1) == 21); // Global fan-out untouched!
+
+    // 7. Patch change cleans up unavailable engine routes without disturbing surviving routes.
+    // Bind Pan (available on both Juno & DX7), switch Juno -> DX7: Cutoff (Juno-only) is cleaned,
+    // while Pan AND Track 1's Cutoff + External MIDI Global fan-out survive!
+    session.learn_cc(t0, AMY_PARAM_PAN);
+    send_midi("Primary:0", 1, 31, 0);
+    assert(session.control_cc(t0, AMY_PARAM_PAN) == 32);
+    assert(session.change_track_patch(t0, 128, true)); // Switch to DX7
+    assert(session.tracks->parts[t0].cc_routes.find(cutoff0) == nullptr); // Juno-only Cutoff cleaned!
+    assert(session.control_cc(t0, AMY_PARAM_PAN) == 32);                  // Pan survives!
+    assert(session.control_cc(t1, cutoff1) == 21 && session.control_cc(ext, 0) == 21); // Other tracks survive!
+    session.learn_cc(t0, AMY_DX_ALGORITHM);
+    send_midi("Primary:0", 1, 30, 0);
+    assert(session.control_cc(t0, AMY_DX_ALGORITHM) == 31);
+    assert(session.change_track_patch(t0, 0, true)); // Back to Juno: DX_ALGORITHM unavailable -> cleaned!
+    assert(session.tracks->parts[t0].cc_routes.find(AMY_DX_ALGORITHM) == nullptr);
+    assert(session.control_cc(t0, AMY_PARAM_PAN) == 32);
+    assert(session.control_cc(t1, cutoff1) == 21 && session.control_cc(ext, 0) == 21);
+    // Re-add Track 0 Cutoff to the Global macro for v16 persistence round-trip verification.
+    session.learn_cc(t0, cutoff0);
+    send_midi("KnobBox:0", 10, 20, 64);
+    assert(session.learn_conflict(conflict) && conflict.cross_track && conflict.others == 2);
+    assert(session.resolve_learn_conflict(false));
+    session.prepare_realtime();
+
+    // 8. .0tr TRACKS 16 round-trip + legacy v15 single-CC migration (bank.cc + fx_cc -> depth 1.0, offset 0.0).
+    const auto v16_path = dir / "wp512-v16.0tr";
+    assert(!track_file_save(v16_path, session.seq.project, *session.tracks, false));
+    {
+        std::ifstream in(v16_path);
+        std::string first_line;
+        assert(std::getline(in, first_line) && first_line == "ZEROACID TRACKS 16");
+    }
+    LabProject loaded_s{};
+    TrackProject loaded_p;
+    assert(!track_file_load(v16_path, loaded_s, loaded_p));
+    const auto* lr0 = loaded_p.parts[t0].cc_routes.find(cutoff0);
+    const auto* lr1 = loaded_p.parts[t1].cc_routes.find(cutoff1);
+    const auto* lre = loaded_p.parts[ext].cc_routes.find(0);
+    assert(lr0 && lr0->cc == 20 && lr0->channel == 10 && lr0->scope == CcRouteScope::Global &&
+           std::string(lr0->source.data()) == "KnobBox:0" && std::fabs(lr0->depth - 1.0f) < 1e-4f);
+    assert(lr1 && lr1->cc == 20 && lr1->channel == 10 && lr1->scope == CcRouteScope::Global &&
+           std::fabs(lr1->depth - (-1.0f)) < 1e-4f && std::fabs(lr1->offset - 1.0f) < 1e-4f);
+    assert(lre && lre->cc == 20 && lre->channel == 10 && lre->scope == CcRouteScope::Global &&
+           std::fabs(lre->depth - 0.5f) < 1e-4f && std::fabs(lre->offset - 0.25f) < 1e-4f);
+
+    // Construct a legacy v15 file with native bank cc + fx_cc and verify lossless migration to depth=1.0, offset=0.0!
+    LabProject leg_s{};
+    auto leg_p = track_project_example(leg_s);
+    assert(session.install_tracks(leg_s, std::move(leg_p)));
+    assert(session.set_fx_slot(0, 0, internal(InternalFxId::DriveSaturator), error));
+    const auto leg_src = dir / "wp512-leg-src.0tr";
+    assert(!track_file_save(leg_src, session.seq.project, *session.tracks, false));
+    const auto leg_v15 = dir / "wp512-legacy-v15.0tr";
+    {
+        std::ifstream in(leg_src);
+        std::ofstream out(leg_v15);
+        std::string line;
+        assert(std::getline(in, line) && line == "ZEROACID TRACKS 16");
+        out << "ZEROACID TRACKS 15\n";
+        int fx_seen = 0;
+        int part_idx = -1;
+        while (std::getline(in, line)) {
+            if (line.rfind("cc_routes ", 0) == 0 || line.rfind("cc_route ", 0) == 0) continue;
+            if (line.rfind("timeline ", 0) == 0) part_idx = -1;
+            if (line.rfind("part ", 0) == 0) ++part_idx;
+            out << line << '\n';
+            // Inject legacy engine cc binding inside control block of track 0.
+            if (line == "controls a amy 0") out << "cc cutoff 0 74\n";
+            if (line.rfind("fx ", 0) == 0 && ++fx_seen == 4) {
+                for (int r = 0; r < 4; ++r) {
+                    if (part_idx == 0 && r == 0)
+                        out << "fx_cc 72 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n"; // CC 71 on Slot 0 Param 0!
+                    else
+                        out << "fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n";
+                }
+                fx_seen = 0;
+            }
+        }
+    }
+    LabProject mig_s{};
+    TrackProject mig_p;
+    assert(!track_file_load(leg_v15, mig_s, mig_p));
+    const auto* mig_eng = mig_p.parts[0].cc_routes.find(AMY_PARAM_CUTOFF);
+    const auto* mig_fx = mig_p.parts[0].cc_routes.find(track_fx_parameter(0, 0));
+    assert(mig_eng && mig_eng->cc == 74 && mig_eng->channel == 0 && mig_eng->scope == CcRouteScope::Track &&
+           mig_eng->depth == 1.0f && mig_eng->offset == 0.0f && !mig_eng->source[0]);
+    assert(mig_fx && mig_fx->cc == 71 && mig_fx->channel == 0 && mig_fx->scope == CcRouteScope::Track &&
+           mig_fx->depth == 1.0f && mig_fx->offset == 0.0f && !mig_fx->source[0]);
+    // Legacy bank.cc and fx_cc must be cleared after migration.
+    assert(mig_s.synth_controls[0].cc[AMY_PARAM_CUTOFF] == 0 && mig_p.parts[0].fx_cc[0][0] == 0);
+}
+
 int main(int argc, char** argv) {
     assert(argc == 2);
     built_ins();
@@ -945,6 +1269,8 @@ int main(int argc, char** argv) {
     session_controls();
     macro_routing(argv[1]);
     std::cout << "Eight macros, encoder seed/switch/undo, MIDI Learn and FX CC persistence passed\n";
+    wp512_midi_fanout(argv[1]);
+    std::cout << "WP 5.12 Track/Global macros, multi-destination CC fan-out, dedicated MIDI input & output relay, collision/undo and v16 migration passed\n";
     live_native_history();
     live_drum_control();
     metronome_pcm();

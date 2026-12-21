@@ -545,10 +545,10 @@
         props: ['M1:CUT', 'CC:74'],
         softkeys: ['4 TGT', '5 LRN', '6 CLR', '7 8EN', '8 DEF'],
         desc: 'Page 2 of Route/FX [R]: Binds the 8 Alt Performance Macros (Q/A..I/K) and Grove 8Encoder hardware knobs to any Synth, Drum, LV2, or FX parameter.',
-        regions: 'Row 2 shows 8-MACRO / 8ENCODER MAP · IN:CH03 · THRU:OFF. 2×4 cards show M1 (Q/A) through M8 (I/K) target parameter, live value bar, and bound MIDI CC.',
+        regions: 'Row 2 shows MACROS / 8EN 1 · IN:CH03 · TAB:MAP. 2×4 cards show M1 (Q/A) through M8 (I/K) target parameter, live value bar, and bound MIDI CC (* marks multi-destination fan-out). Pressing Tab (or 6 MAP on Pg 3 / ENG Scope Strip / SETUP CC MAP) opens the dedicated MIDI Learn Assignment Manager overlay (CH filter, LRN: TRACK CH / ALL CH scope badge, SCP [TRK/GLB], CH, CC#, TARGET, DEPTH, OFFS, SRC input port, and 4 CHN · 5 LRN · 6 DEL · 7 SCP · 8 FLD softkeys).',
         controls: [
           '<strong>F / Z X C</strong>: Pick Macro M1..M8; <strong>↵ OK</strong>: Choose target parameter.',
-          '<strong>K / B N M</strong>: Preview macro level; <strong>5:LRN</strong>: Bind MIDI CC.'
+          '<strong>K / B N M</strong>: Preview macro level; <strong>5:LRN</strong>: Bind MIDI CC (Replace vs Add collision prompt on used CC); <strong>Tab</strong>: Open MIDI Learn Assignment Manager.'
         ],
         softkeyHelp: [
           ['<3 / 9>', 'Flip Route/FX Pages (1:FX · 2:8-Macro Map · 3:MIDI I/O)'],
@@ -659,10 +659,10 @@
         props: ['32 TRK', 'USB-C2'],
         softkeys: ['4 LOD', '5 SAV', '6 TMP', '7 WAV', '8 DEV'],
         desc: 'Browse .0tr projects, project templates, and recorded master WAV takes with audition, alongside Audio/MIDI/Grove 8Encoder hardware setup.',
-        regions: 'Row 1 includes right-aligned battery chrome (98% / +85% / non-modal 15%! per OD-5.7). FILES [O] shows [.0tr] TEMPLATES · WAV AUDITION · SETUP[U]. SETUP [U] shows 9 hardware/system rows (Theme, USB Audio, Sink, MIDI In/Source, MIDI Out/Dest, 8Encoder, I2C Bus) on the left and live Diagnostics (Battery, CPU temp/load, Audio, MIDI, 8Encoder) on the right.',
+        regions: 'Row 1 includes right-aligned battery chrome (98% / +85% / non-modal 15%! per OD-5.7). FILES [O] shows [.0tr] TEMPLATES · WAV AUDITION · SETUP[U]. SETUP [U] shows 11 scrollable hardware/system rows (Theme, USB Audio, Sink, MIDI In/Source, MIDI Out/Dest, 8Encoder, I2C Bus, LRN CH [Track Ch / All Ch], CC MAP Manager) on the left and live Diagnostics (Battery, CPU temp/load, Audio, MIDI, 8Encoder) on the right.',
         controls: [
           '<strong>FILES [O]</strong>: <strong>Tab</strong> switches focus; <strong>Z / C</strong> switches tabs; <strong>F / X</strong> selects an entry; <strong>↵ OK</strong> opens or auditions. <strong>D</strong> renames and <strong>Backspace</strong> deletes user files. <strong>Esc</strong> stops audition.',
-          '<strong>SETUP [U]</strong>: <strong>F / X</strong> selects setting row; <strong>Z / C</strong> or <strong>B / M / K / N</strong> edits; <strong>4 THM · 5 AUD · 6 MID · 7 SAV / Ctrl+S · 8 RST</strong>; <strong>Esc</strong> returns.'
+          '<strong>SETUP [U]</strong>: <strong>F / X</strong> selects setting row (scrolls to LRN CH &amp; CC MAP); <strong>Z / C</strong> or <strong>B / M / K / N</strong> edits; <strong>Tab</strong> or <strong>↵ OK</strong> on CC MAP opens Learn Assignment Manager; <strong>4 THM · 5 AUD · 6 MID · 7 SAV / Ctrl+S · 8 RST</strong>; <strong>Esc</strong> returns.'
         ],
         softkeyHelp: [
           ['O / U', 'Open Files or Setup directly. Both page arrows are dim.'],

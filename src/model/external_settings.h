@@ -17,6 +17,7 @@ struct ExternalSettings {
     bool midi_out = false;
     bool usb_audio = false;
     bool encoder = false;
+    bool midi_learn_all_channels = false;
     std::string source;
     std::string destination;
     std::string audio_sink;

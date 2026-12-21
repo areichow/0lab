@@ -196,7 +196,7 @@ struct PlayView {
     ScalePickerView picker;
 };
 
-enum class ModalKind { None, EngineReset, Confirm, Clear, Quantize, Transpose, Text, Loading };
+enum class ModalKind { None, EngineReset, Confirm, Clear, Quantize, Transpose, LearnConflict, Text, Loading };
 struct TrackModalView {
     ModalKind kind = ModalKind::None;
     std::string title, target, scope, loss, hint;
@@ -261,9 +261,11 @@ struct SetupView {
         bool active = false;
         bool modified = false;
     };
-    static constexpr int kRowCount = 9;
+    static constexpr int kRowCount = 11;
+    static constexpr int kVisibleRows = 9;
     std::array<Row, kRowCount> rows;
     int focus = 0;
+    int first = 0;
     bool dirty = false;
     bool visible = false;
     std::string notice;
@@ -272,6 +274,39 @@ struct SetupView {
     std::string diag_audio;
     std::string diag_midi;
     std::string diag_encoder;
+};
+
+struct LearnManagerView {
+    struct Row {
+        int channel = 1;
+        int cc = 0;
+        int shared_count = 1;
+        bool explicit_channel = false;
+        bool global_macro = false;
+        bool learning = false;
+        bool selected = false;
+        std::string source;
+        std::string target;
+        std::string depth_text;
+        std::string offset_text;
+        float depth = 1.0f;
+        float offset = 0.0f;
+    };
+    static constexpr int kVisibleRows = 6;
+    std::array<Row, kVisibleRows> rows;
+    int row_count = 0;
+    int total_rows = 0;
+    int total_all = 0;
+    int focus = 0;
+    int first = 0;
+    int channel_filter = 0; // 0 = ALL, 1..16 = CH 1..16
+    int edit_field = 0;     // 0 = DEPTH, 1 = OFFS, 2 = CC#, 3 = CH, 4 = SRC, 5 = SCP
+    bool filter_focus = false;
+    bool learn_all_channels = false;
+    bool visible = false;
+    std::string selected_source;
+    std::string formula;
+    std::string notice;
 };
 
 struct MixerView {
@@ -361,6 +396,7 @@ struct TrackView {
     PlayView keyboard;
     FxRackView fx;
     RoutingView routing;
+    LearnManagerView learn_manager;
     SetupView setup;
     FilesView files;
     TracksView tracks;

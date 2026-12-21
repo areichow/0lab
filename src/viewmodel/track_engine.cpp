@@ -277,9 +277,10 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
 
     bool handled = false;
     bool open_browser = false;
+    bool open_learn = false;
     app_.with_polyphonic([&](auto& s) {
         const int slot = lab_track_find(&s.seq.project, selected_);
-        if (slot >= 0 && s.is_plugin(slot)) { handled = plugin_eng_input(command, s, slot, open_browser); return; }
+        if (slot >= 0 && s.is_plugin(slot)) { handled = plugin_eng_input(command, s, slot, open_browser, open_learn); return; }
         if (!native_engine(s, slot)) return;
 
         handled = true;
@@ -335,6 +336,7 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
         }
         if (second_pane_) {
             if (action == InputAction::Edit) { native_category_ = category; return; }
+            if (action == InputAction::Softkey && key == 6) { open_learn = true; return; }
             if (action == InputAction::Steer) {
                 if (key == 'z' || key == 'c')
                     set_scope(std::clamp(category + (key == 'z' ? -1 : 1), 0, categories - 1));
@@ -417,6 +419,7 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
         }
     });
     if (open_browser) open_eng_browser();
+    if (open_learn) open_learn_manager();
     return handled;
 }
 
@@ -1235,11 +1238,17 @@ void TrackViewModel::engine_view(TrackView& v, const PolyphonicSession& s, int s
     view.notice = engine_notice_;
     if (!view.scope_focus && view.focus >= 0) {
         const auto index = view.cards[view.focus].index;
-        if (s.learning_cc(slot, index)) view.notice = "LRN CC CH" + std::to_string(track.channel);
+        if (s.learning_cc(slot, index))
+            view.notice = s.learn_all_channels() ? "LRN CC ALL" : "LRN CC CH" + std::to_string(track.channel);
         else if (view.notice.empty()) {
             if (s.writing()) view.notice = "WRT";
             else if (s.control_overridden(slot, index)) view.notice = "OVR";
-            else if (s.control_cc(slot, index)) view.notice = "CC " + std::to_string(s.control_cc(slot, index) - 1);
+            else if (s.control_cc(slot, index)) {
+                CcRoute route{};
+                if (s.control_route(slot, index, route) && route.channel && route.channel != track.channel)
+                    view.notice = "CH" + std::to_string(route.channel) + " CC" + std::to_string(route.cc);
+                else view.notice = "CC " + std::to_string(s.control_cc(slot, index) - 1);
+            }
         }
     }
 }
@@ -1322,7 +1331,7 @@ PluginPage plugin_page(const PluginCards& cards, const TrackPart& part,
 }
 
 bool TrackViewModel::plugin_eng_input(app::InputCommand command, PolyphonicSession& s, int slot,
-                                      bool& open_browser) {
+                                      bool& open_browser, bool& open_learn) {
     const auto& part = s.tracks->parts[slot];
     const auto& track = s.seq.project.tracks[slot];
     const auto cards = plugin_cards(s, slot);
@@ -1346,6 +1355,9 @@ bool TrackViewModel::plugin_eng_input(app::InputCommand command, PolyphonicSessi
         }
     } else if (command.action == InputAction::Edit && second_pane_) {
         if (index >= 0 || cards.groups.size() > 1) plugin_category_ = page.group;
+        return true;
+    } else if (softkey(6) && second_pane_) {
+        open_learn = true;
         return true;
     } else if (softkey(4)) {
         if (pending || s.track_transport.taking() || s.track_transport.pending_take()) {
@@ -1473,11 +1485,18 @@ void TrackViewModel::plugin_engine_view(TrackView& v, const PolyphonicSession& s
             view.cards[i] = {index, s.control_name(slot, index), s.control_text(slot, index, base),
                 s.control_normal(slot, index, base), s.control_normal(slot, index, effective)};
             if (!view.scope_focus && i == view.focus && s.learning_cc(slot, index))
-                view.notice = "LRN CC CH" + std::to_string(s.seq.project.tracks[slot].channel);
+                view.notice = s.learn_all_channels() ? "LRN CC ALL" :
+                    "LRN CC CH" + std::to_string(s.seq.project.tracks[slot].channel);
             else if (!view.scope_focus && i == view.focus && view.notice.empty()) {
                 if (s.writing()) view.notice = "WRT";
                 else if (s.control_overridden(slot, index)) view.notice = "OVR";
-                else if (s.control_cc(slot, index)) view.notice = "CC " + std::to_string(s.control_cc(slot, index) - 1);
+                else if (s.control_cc(slot, index)) {
+                    CcRoute route{};
+                    const int track_ch = s.seq.project.tracks[slot].channel;
+                    if (s.control_route(slot, index, route) && route.channel && route.channel != track_ch)
+                        view.notice = "CH" + std::to_string(route.channel) + " CC" + std::to_string(route.cc);
+                    else view.notice = "CC " + std::to_string(s.control_cc(slot, index) - 1);
+                }
             }
         }
     }

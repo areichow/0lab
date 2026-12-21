@@ -48,6 +48,7 @@ void fields(ApplicationConfig& c, Field field) {
     field("external.midi_out", e.midi_out, 0, 1);
     field("external.usb_audio", e.usb_audio, 0, 1);
     field("external.encoder", e.encoder, 0, 1);
+    field("external.midi_learn_all_channels", e.midi_learn_all_channels, 0, 1);
     field("external.source", e.source, 0, 0);
     field("external.destination", e.destination, 0, 0);
     field("external.audio_sink", e.audio_sink, 0, 0);

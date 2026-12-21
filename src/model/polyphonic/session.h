@@ -26,7 +26,7 @@ struct PerformanceState {
         std::string plugin;
         std::vector<PluginControl> controls;
         decltype(TrackPart::macros) macros;
-        decltype(TrackPart::fx_cc) fx_cc;
+        std::vector<CcRoute> fx_routes;
         PatternId launch = 0;
         bool chain = false;
         TrackTransport::LaunchState live;
@@ -250,7 +250,31 @@ public:
     void encoder_frame(const uint8_t (&counters)[LAB_ENCODERS * 4],
                        std::array<int32_t, LAB_ENCODERS>& previous, bool seeded);
     void select_encoder_track(int track) { encoder_track_ = seq.project.tracks[track].id; }
+    struct LearnConflict {
+        TrackId track = 0;
+        int address = -1, cc = 0, channel = 0, others = 0;
+        bool cross_track = false;
+        std::array<char, LAB_MIDI_PORT> source{};
+    };
+    void set_learn_all_channels(bool all) { learn_all_channels_ = all; }
+    bool learn_all_channels() const { return learn_all_channels_; }
+    void set_primary_midi_source(const char* port);
+    int route_channel(int track, const CcRoute&) const;
+    bool control_route(int track, int index, CcRoute&) const;
+    bool set_route_shape(int track, int index, float depth, float offset);
+    bool set_route_shape_address(int track, int address, float depth, float offset);
+    bool clear_cc_address(int track, int address);
+    bool reassign_route_address(int track, int address, int cc, int channel, bool replace_others,
+                                const char* source = nullptr, std::optional<CcRouteScope> scope = std::nullopt);
+    bool set_route_scope_address(int track, int address, CcRouteScope scope);
+    int route_collision_count(int track, int address, int cc, int channel, const char* source = "",
+                              bool* cross_track = nullptr) const;
+    bool learn_conflict(LearnConflict&) const;
+    bool resolve_learn_conflict(bool replace);
+    void cancel_learn_conflict();
     void learn_cc(int track, int parameter, bool from_eng = false);
+    void learn_cc_address(int track, int address, bool from_eng = false);
+    bool learning_address(int track, int address) const;
     void leave_eng(TrackId owner);
     bool learning_cc(int track, int parameter) const;
     void clear_cc(int track, int parameter);
@@ -353,7 +377,15 @@ private:
     void reset_external_parameters(int track);
     void refresh_midi_monitor(int track);
     static void midi_cc(void*, int channel, int cc, int value);
-    void apply_midi_cc(int channel, int cc, int value, uint32_t excluded_tracks);
+    uint32_t apply_midi_cc(int channel, int cc, int value, uint32_t excluded_tracks);
+    bool apply_track_routes(int track, int channel, int cc, int value);
+    void assign_learned_route(int track, int index, int cc, int channel);
+    bool commit_route(int track, int address, int cc, int channel, bool replace_others,
+                      const char* source, CcRouteScope scope, bool promote_colliding);
+    size_t route_collisions(int track, int address, int cc, int channel, const char* source,
+                            bool* cross_track = nullptr) const;
+    size_t remove_collisions(int track, int address, int cc, int channel, const char* source);
+    void promote_collisions_global(int track, int address, int cc, int channel, const char* source);
     LabControlBank& editable_bank(int track);
     void clear_live();
     static void track_output(void*, LabSound, int, int, int);
@@ -398,7 +430,8 @@ private:
     std::string sample_status_;
     int sample_status_slot_ = -1;
     int live_pattern_ = -1, learn_address_ = -1;
-    bool learn_from_eng_ = false;
+    bool learn_from_eng_ = false, learn_all_channels_ = false, learn_assigned_ = false;
+    LearnConflict learn_conflict_;
     uint32_t encoder_track_ = 1, learn_track_ = 0;
     const char* parameter_status_ = "";
     std::array<int, LAB_KIT_BANKS> tempo_{};
@@ -427,7 +460,7 @@ private:
     bool recover_ = false;
     uint64_t frame_ = 0, next_clock_ = 0;
     uint32_t midi_frame_base_ = 0;
-    std::array<char, LAB_MIDI_PORT> midi_input_port_{}, staged_midi_port_{};
+    std::array<char, LAB_MIDI_PORT> midi_input_port_{}, staged_midi_port_{}, primary_midi_port_{};
     std::array<GrooveMidiPacket, 2048> midi_output_queue_{};
     unsigned midi_output_read_ = 0, midi_output_write_ = 0, midi_output_overflows_ = 0;
     std::array<std::bitset<128>, LAB_TRACKS> output_notes_{};

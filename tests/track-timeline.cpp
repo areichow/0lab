@@ -70,7 +70,10 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 290; ++i)
             part.plugin_controls.push_back({"port_" + std::to_string(i), {}, 0});
         part.plugin_controls[289].base = .375f;
-        part.plugin_controls[289].cc = 75;
+        CcRoute lv2_route{};
+        lv2_route.address = 289;
+        lv2_route.cc = 74;
+        assert(part.cc_routes.set(lv2_route));
         auto& pattern = part.patterns[0];
         assert(pattern.point(9, 289, -3.125f));
         part.plugin_state.properties.push_back({"urn:fixture:path", "http://lv2plug.in/ns/ext/atom#Path",
@@ -83,6 +86,7 @@ int main(int argc, char** argv) {
         const auto& plugin = restored.parts[slot];
         assert(plugin.engine.plugin_uri == part.engine.plugin_uri);
         assert(plugin.plugin_controls[289].symbol == "port_289" && plugin.plugin_controls[289].base == .375f);
+        assert(plugin.cc_routes.find(289) && plugin.cc_routes.find(289)->cc == 74);
         assert(plugin.patterns[0].points[0].parameter == 289 && plugin.patterns[0].points[0].value == -3.125f);
         assert(plugin.plugin_state.assets[0].bytes == part.plugin_state.assets[0].bytes);
         assert(!restored.assign(part.owner, {TrackType::Plugin, "urn:different"}, false));
@@ -769,13 +773,19 @@ int main(int argc, char** argv) {
             std::ifstream in(v14_path);
             std::ofstream out(v11_path);
             std::string line;
-            assert(std::getline(in, line) && line == "ZEROACID TRACKS 15");
+            assert(std::getline(in, line) && line == "ZEROACID TRACKS 16");
             out << "ZEROACID TRACKS 11\n";
+            int fx_seen = 0;
             while (std::getline(in, line)) {
-                if (line.rfind("input_quantize ", 0) == 0 || line.rfind("part_quantize ", 0) == 0 ||
+                if (line.rfind("cc_routes ", 0) == 0 || line.rfind("cc_route ", 0) == 0 ||
+                    line.rfind("input_quantize ", 0) == 0 || line.rfind("part_quantize ", 0) == 0 ||
                     line.rfind("master ", 0) == 0 || line.rfind("keyboard ", 0) == 0 ||
                     line.rfind("transpose ", 0) == 0) continue;
                 out << line << '\n';
+                if (line.rfind("fx ", 0) == 0 && ++fx_seen == 4) {
+                    for (int r = 0; r < 4; ++r) out << "fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n";
+                    fx_seen = 0;
+                }
             }
         }
         assert(!track_file_load(v11_path, reloaded_s, reloaded_p));
@@ -1141,11 +1151,17 @@ int main(int argc, char** argv) {
             std::ifstream in(v15_path);
             std::ofstream out(v14_compat);
             std::string line;
-            assert(std::getline(in, line) && line == "ZEROACID TRACKS 15");
+            assert(std::getline(in, line) && line == "ZEROACID TRACKS 16");
             out << "ZEROACID TRACKS 14\n";
+            int fx_seen = 0;
             while (std::getline(in, line)) {
-                if (line.rfind("input_quantize ", 0) == 0 || line.rfind("part_quantize ", 0) == 0) continue;
+                if (line.rfind("cc_routes ", 0) == 0 || line.rfind("cc_route ", 0) == 0 ||
+                    line.rfind("input_quantize ", 0) == 0 || line.rfind("part_quantize ", 0) == 0) continue;
                 out << line << '\n';
+                if (line.rfind("fx ", 0) == 0 && ++fx_seen == 4) {
+                    for (int r = 0; r < 4; ++r) out << "fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n";
+                    fx_seen = 0;
+                }
             }
         }
         assert(!track_file_load(v14_compat, ls, lp));

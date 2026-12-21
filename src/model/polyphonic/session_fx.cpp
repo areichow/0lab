@@ -10,6 +10,15 @@ constexpr int param_of(int address) { return (address - track_fx_base) % instrum
 bool same_effect(const instrument::FxSlotConfig& a, const instrument::FxSlotConfig& b) {
     return a.kind == b.kind && a.internal_id == b.internal_id && a.lv2_uri == b.lv2_uri;
 }
+
+constexpr bool fx_route(const CcRoute& route) { return route.address >= track_fx_base; }
+
+// Removes the routes of one FX slot, or only those past the slot's current parameter count.
+void drop_fx_routes(TrackPart& part, int slot, size_t keep_params = 0) {
+    part.cc_routes.remove_if([&](const CcRoute& route) {
+        return fx_route(route) && slot_of(route.address) == slot && size_t(param_of(route.address)) >= keep_params;
+    });
+}
 }
 
 bool PolyphonicSession::audio_track(int t) const {
@@ -138,14 +147,13 @@ bool PolyphonicSession::replace_fx_slot(int t, FxReplacement& replacement, std::
             points.erase(end, points.end());
             pattern.prepare();
         }
-        part.fx_cc[slot] = {};
+        drop_fx_routes(part, slot);
         if (learn_address_ >= track_fx_base && slot_of(learn_address_) == slot) cancel_learn(t);
         for (auto& macro : part.macros)
             if (macro.source == MacroBinding::Source::FxSlot && macro.slot == slot)
                 macro = {MacroBinding::Source::Unmapped};
     }
-    for (size_t param = config.params.size(); param < part.fx_cc[slot].size(); ++param)
-        part.fx_cc[slot][param] = 0;
+    drop_fx_routes(part, slot, config.params.size());
     std::swap(current, config);
     replacement.slot = -1;
     for (int param = 0; param < instrument::kFxMaxParams; ++param)
@@ -212,10 +220,9 @@ bool PolyphonicSession::publish_fx_recall(PreparedFxRecall& prepared, std::strin
         for (int slot = 0; slot < instrument::kTrackFxSlots; ++slot) {
             const auto& next = change->config[slot];
             if (!same_effect(chain[slot], next)) {
-                part.fx_cc[slot] = {};
+                drop_fx_routes(part, slot);
                 if (learn_address_ >= track_fx_base && slot_of(learn_address_) == slot) cancel_learn(t);
-            } else for (size_t param = next.params.size(); param < part.fx_cc[slot].size(); ++param)
-                part.fx_cc[slot][param] = 0;
+            } else drop_fx_routes(part, slot, next.params.size());
         }
         std::swap(chain, change->config);
         refresh_performance_controls(t);
@@ -250,7 +257,7 @@ PolyphonicSession::PerformanceCapture PolyphonicSession::performance_capture() {
         saved.plugin = part.engine.plugin_uri;
         saved.controls = part.plugin_controls;
         saved.macros = part.macros;
-        saved.fx_cc = part.fx_cc;
+        for (const auto& route : part.cc_routes) if (fx_route(route)) saved.fx_routes.push_back(route);
         saved.launch = part.launch;
         saved.chain = part.use_chain;
         saved.live = track_transport.launch_state(i);
@@ -304,7 +311,7 @@ bool PolyphonicSession::restore_performance(const PerformanceState& snapshot, st
             part.macros = state.macros;
         }
         if (audio_track(i) && track.channel == saved.channel) {
-            part.fx_cc = {};
+            part.cc_routes.remove_if(fx_route);
             fx_bindings[i] = from;
         }
         if (part.find(state.launch)) {
@@ -320,15 +327,10 @@ bool PolyphonicSession::restore_performance(const PerformanceState& snapshot, st
         }
     }
     for (int t = 0; t < LAB_TRACKS; ++t) if (fx_bindings[t] >= 0) {
-        auto& bindings = tracks->parts[t].fx_cc;
-        const auto& saved = snapshot.parts[fx_bindings[t]].fx_cc;
-        for (int slot = 0; slot < instrument::kTrackFxSlots; ++slot) {
-            for (size_t param = 0; param < tracks->parts[t].fx_slots[slot].params.size(); ++param) {
-                const int cc = saved[slot][param];
-                const int index = fx_slot_parameter(t, slot, param);
-                if (cc && !cc_in_use(t, index, cc - 1)) bindings[slot][param] = cc;
-            }
-        }
+        auto& part = tracks->parts[t];
+        for (const auto& route : snapshot.parts[fx_bindings[t]].fx_routes)
+            if (size_t(param_of(route.address)) < part.fx_slots[slot_of(route.address)].params.size())
+                part.cc_routes.set(route);
     }
     for (int i = 0; i < LAB_TRACKS; ++i)
         if (settings.tracks[i].id && !lab_sequence_audible(&settings, i)) track_transport.silence(*tracks, i);
@@ -365,8 +367,9 @@ bool PolyphonicSession::move_fx_slot(int t, int from, int to, std::string* error
     };
     auto slots = part.fx_slots.begin();
     std::rotate(slots + first, slots + (from < to ? from + 1 : from), slots + last + 1);
-    auto cc = part.fx_cc.begin();
-    std::rotate(cc + first, cc + (from < to ? from + 1 : from), cc + last + 1);
+    for (auto& route : part.cc_routes)
+        if (fx_route(route))
+            route.address = uint16_t(track_fx_parameter(destination(slot_of(route.address)), param_of(route.address)));
     if (learn_track_ == part.owner && learn_address_ >= track_fx_base)
         learn_address_ = track_fx_parameter(destination(slot_of(learn_address_)), param_of(learn_address_));
     fx_racks_[t].move(from, to);

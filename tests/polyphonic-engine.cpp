@@ -584,7 +584,7 @@ static void verify_master_serialization(const std::filesystem::path& scratch) {
     assert(!track_file_save(path, settings, tracks, true));
     std::ifstream input(path);
     std::string text((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-    assert(text.rfind("ZEROACID TRACKS 15\n", 0) == 0);
+    assert(text.rfind("ZEROACID TRACKS 16\n", 0) == 0);
     const auto timeline_pos = text.find("\ntimeline ");
     const auto keyboard_pos = text.find("\nkeyboard ");
     const auto master_pos = text.find("\nmaster -17\n");
@@ -633,16 +633,31 @@ static void verify_master_serialization(const std::filesystem::path& scratch) {
     error = track_file_load(bad_text_path, rejected, rejected_tracks);
     assert(error && std::string_view(error) == "Invalid track project");
 
-    // Older track formats load with master level 0; new saves always write v15 with all rows.
+    // Older track formats load with master level 0; new saves always write v16 with all rows.
     const auto v13_path = scratch / "master-v13.0tr";
     auto v13_text = text;
-    v13_text.replace(0, std::strlen("ZEROACID TRACKS 15\n"), "ZEROACID TRACKS 13\n");
+    v13_text.replace(0, std::strlen("ZEROACID TRACKS 16\n"), "ZEROACID TRACKS 13\n");
     const auto master_line = v13_text.find("master -17\n");
     v13_text.erase(master_line, std::strlen("master -17\n"));
     const auto iq_line = v13_text.find("input_quantize 0\n");
     if (iq_line != std::string::npos) v13_text.erase(iq_line, std::strlen("input_quantize 0\n"));
     for (size_t p = v13_text.find("part_quantize 0\n"); p != std::string::npos; p = v13_text.find("part_quantize 0\n"))
         v13_text.erase(p, std::strlen("part_quantize 0\n"));
+    for (size_t p = v13_text.find("cc_routes 0\n"); p != std::string::npos; p = v13_text.find("cc_routes 0\n"))
+        v13_text.erase(p, std::strlen("cc_routes 0\n"));
+    {
+        std::istringstream in(v13_text);
+        std::ostringstream out;
+        int fx_seen = 0;
+        for (std::string ln; std::getline(in, ln);) {
+            out << ln << '\n';
+            if (ln.rfind("fx ", 0) == 0 && ++fx_seen == 4) {
+                for (int r = 0; r < 4; ++r) out << "fx_cc 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n";
+                fx_seen = 0;
+            }
+        }
+        v13_text = out.str();
+    }
     {
         std::ofstream out(v13_path);
         out << v13_text;
@@ -671,7 +686,7 @@ static void verify_master_serialization(const std::filesystem::path& scratch) {
     assert(!track_file_save(resaved, v12, v12_tracks, true));
     std::ifstream resaved_in(resaved);
     std::string resaved_text((std::istreambuf_iterator<char>(resaved_in)), std::istreambuf_iterator<char>());
-    assert(resaved_text.rfind("ZEROACID TRACKS 15\n", 0) == 0);
+    assert(resaved_text.rfind("ZEROACID TRACKS 16\n", 0) == 0);
     assert(resaved_text.find("\nkeyboard ") != std::string::npos);
     assert(resaved_text.find("\nmaster 0\n") != std::string::npos);
 

@@ -405,6 +405,10 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
             emit(InputAction::PageStep, key == '3' || key == int(kKeyPageUp) ? -1 : 1);
             return;
         }
+        if (context.learn_manager) {
+            if (key >= '4' && key <= '8') { if (!event.repeat) emit(InputAction::Softkey, key - '0'); return; }
+            if (index("kbnm", key) >= 0) { emit(InputAction::Property, key); return; }
+        }
         if (index("fzxc\n\b", key) >= 0 && (!event.repeat || (key != enter && key != '\b')))
             emit(InputAction::Steer, key);
         return;

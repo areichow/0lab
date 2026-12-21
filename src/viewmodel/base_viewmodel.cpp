@@ -56,6 +56,11 @@ bool BaseViewModel::activate_polyphonic(bool active) {
     playback_->suspend();
     io_.reset();
     const bool changed = pattern_.activate_polyphonic(active);
+    if (active) {
+        pattern_.with_polyphonic([this](model::PolyphonicSession& session) {
+            session.set_learn_all_channels(external_settings_.midi_learn_all_channels);
+        });
+    }
     io_.emplace(pattern_);
     io_->configure(external_settings_);
     if (!active && groove_baseline_.empty())
@@ -140,6 +145,11 @@ void BaseViewModel::configure_external(const model::ExternalSettings& settings) 
     external_settings_ = settings;
     io_->configure(settings);
     playback_->set_external_sink(settings.usb_audio ? settings.audio_sink : "");
+    if (pattern_.polyphonic()) {
+        pattern_.with_polyphonic([&](model::PolyphonicSession& session) {
+            session.set_learn_all_channels(settings.midi_learn_all_channels);
+        });
+    }
 }
 
 void BaseViewModel::set_config_context(bool saved_dark_mode, const model::ExternalSettings& saved_external,
@@ -194,6 +204,18 @@ bool BaseViewModel::apply_encoder_settings(bool encoder, const std::string& bus,
     external_settings_.encoder = encoder;
     external_settings_.encoder_bus = bus;
     io_->configure(external_settings_);
+    return true;
+}
+
+bool BaseViewModel::apply_learn_all_channels(bool all_channels, bool persist, std::string& error) {
+    error.clear();
+    external_settings_.midi_learn_all_channels = all_channels;
+    if (pattern_.polyphonic()) {
+        pattern_.with_polyphonic([all_channels](model::PolyphonicSession& session) {
+            session.set_learn_all_channels(all_channels);
+        });
+    }
+    if (persist) return save_user_config(error);
     return true;
 }
 

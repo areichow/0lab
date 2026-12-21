@@ -127,7 +127,7 @@ def exercise_palette(root: Path, binary: str, dark: bool):
                 trial.keys("ctrl+o", "4", *"wp57", "return")
                 trial.wait(lambda: "Tracks Opened WP57" in trial.log.read_text(), "open WP57 fixture")
                 baseline = save()
-                assert baseline.startswith("ZEROACID TRACKS 15\n")
+                assert baseline.startswith("ZEROACID TRACKS 16\n")
                 orig_poly = pattern_block(baseline, "Poly64")
                 orig_keep = pattern_block(baseline, "Keep")
                 orig_drums = pattern_block(baseline, "Drums16")
