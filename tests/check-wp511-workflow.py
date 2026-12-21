@@ -40,6 +40,22 @@ def exercise(root, binary, light_capture):
                 trial.wait(lambda: "Tracks Saved WP511" in trial.log.read_text(), "normalize project")
                 baseline = project.read_bytes()
 
+                keys("q")
+                seq = SCREENSHOT(trial, "seq-before-patches")
+                keys("t")
+                tracks_view = SCREENSHOT(trial, "tracks-before-patches")
+                keys("ctrl+p", "q")
+                assert SCREENSHOT(trial, "seq-after-patches") == seq
+                keys("ctrl+p", "t")
+                assert SCREENSHOT(trial, "tracks-after-patches") == tracks_view
+                keys("ctrl+p", "ctrl+o", "4", *"wp511", "return")
+                trial.wait(lambda: trial.log.read_text().count("Tracks Opened WP511") == 2, "open Files from Patch Manager")
+                keys("w")
+                time_view = SCREENSHOT(trial, "time-before-patches")
+                keys("ctrl+p", "w")
+                assert SCREENSHOT(trial, "time-after-patches") == time_view
+                keys("w")
+
                 keys("e", "ctrl+p")
                 SCREENSHOT(trial, "patch-factory")
                 keys("7", "5", "6")
@@ -54,7 +70,7 @@ def exercise(root, binary, light_capture):
                 duplicate = working / "2.patch"
                 trial.wait(duplicate.is_file, "duplicate user preset")
                 assert b'name "renamed Copy"' in duplicate.read_bytes()
-                keys("7", "ctrl+p", "escape")
+                keys("7", "q", "t", "ctrl+p", "escape")
                 assert duplicate.exists(), "Esc must cancel deletion"
                 keys("7", "return")
                 trial.wait(lambda: not duplicate.exists(), "confirm deletion")

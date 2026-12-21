@@ -1780,7 +1780,10 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
         return;
     }
     if (patch_manager_input(command) || learn_manager_input(command) || eng_browser_input(command) || fx_input(command)) return;
-    if (browsing() && !(browser_ == Browser::LearnManager && command.action == InputAction::Project && command.value == 's') &&
+    const bool browser_project_shortcut = command.action == InputAction::Project &&
+        ((browser_ == Browser::LearnManager && command.value == 's') ||
+         (browser_ == Browser::PatchManager && command.value == 'o'));
+    if (browsing() && !browser_project_shortcut &&
         (command.action == InputAction::Project || command.action == InputAction::Pane ||
          command.action == InputAction::PageStep)) return;
     if (files_input(command) || setup_input(command) || tracks_input(command) || mixer_input(command) || song_input(command) || routing_input(command) || native_eng_input(command)) return;
@@ -1821,7 +1824,11 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
             if (!command.argument) name_key(key == LV_KEY_PREV ? '\t' : key);
             break;
         case InputAction::Screen:
-            if (command.screen == Screen::Auto && page_ == Screen::Eng && command.argument == 0) {
+            if (browser_ == Browser::PatchManager) {
+                browser_ = Browser::None;
+                // A drawer already open underneath Patch Manager is the destination.
+                if (panel_open() && command.screen == page_) break;
+            } else if (command.screen == Screen::Auto && page_ == Screen::Eng && command.argument == 0) {
                 auto_from_engine();
                 break;
             }
@@ -1925,6 +1932,7 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
         case InputAction::Project:
             if (key == 's') action("save");
             if (key == 'o') {
+                if (browser_ == Browser::PatchManager) browser_ = Browser::None;
                 show(Screen::Files);
                 select_file_tab(FileTab::Projects);
                 file_tabs_focus_ = true;

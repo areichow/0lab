@@ -54,10 +54,22 @@ int main() {
         f.key('p', 0, false, false, false, true); f.expect(A::Project, 'p');
         f.context.overlay = f.context.patch_manager = true;
         f.key('4'); f.expect(A::Softkey, 4);
+        f.key('f'); f.expect(A::Steer, 'f');
+        for (const auto& [key, screen] : std::initializer_list<std::pair<char, Screen>>{
+                 {'p', Screen::Pat}, {'q', Screen::Seq}, {'a', Screen::Auto}, {'e', Screen::Eng},
+                 {'r', Screen::RouteFx}, {'l', Screen::Play}, {'t', Screen::Tracks}, {'i', Screen::Mixer},
+                 {'s', Screen::Song}, {'w', Screen::TimeDrawer}, {'o', Screen::Files}, {'u', Screen::Setup}}) {
+            f.key(key); assert(f.expect(A::Screen).screen == screen);
+        }
+        f.key('q', 0, false, false, true); f.expect(A::NoteDown, 'q');
+        f.key('q', 0, true); f.expect(A::NoteUp, 'q');
+        f.key('t', 0, false, true); f.idle();
         f.context.confirming = true;
+        f.key('q'); f.key('t'); f.idle();
         f.key('p', 0, false, false, false, true); f.idle();
         f.context.confirming = false;
         f.context.naming = true;
+        f.key('q'); f.expect(A::Text, 'q');
         f.key('p', 0, false, false, false, true); f.idle();
     }
     {

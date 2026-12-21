@@ -400,7 +400,13 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
         if (!event.repeat) emit(InputAction::Transport);
         return;
     }
+    const bool shifted_music = shift_down_ && !shift_suppressed_until_release_;
+    const int place = index(screens, key);
     if (context.overlay) {
+        if (context.patch_manager && !shifted_music && !event.alt && !event.repeat && place >= 0) {
+            sink_({InputAction::Screen, 0, 0, places[place]});
+            return;
+        }
         if (key == kKeyUp) { emit(InputAction::Steer, 'f'); return; }
         if (key == kKeyDown) { emit(InputAction::Steer, 'x'); return; }
         if (key == kKeyLeft) { emit(InputAction::Steer, 'z'); return; }
@@ -410,7 +416,7 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
             emit(InputAction::PageStep, key == '3' || key == int(kKeyPageUp) ? -1 : 1);
             return;
         }
-        if (context.patch_manager && shift_down_ && !shift_suppressed_until_release_ &&
+        if (context.patch_manager && shifted_music &&
             music_key(key, token, event.repeat, context.drums)) return;
         if (context.learn_manager || context.patch_manager) {
             if (key >= '4' && key <= '8') { if (!event.repeat) emit(InputAction::Softkey, key - '0'); return; }
@@ -420,7 +426,6 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
             emit(InputAction::Steer, key);
         return;
     }
-    const bool shifted_music = shift_down_ && !shift_suppressed_until_release_;
     if (key == '0' && (!go_active_ || shifted_music || context.playing_keys || alt_mode_ != AltMode::Off)) {
         if (alt_mode_ != AltMode::Off && !event.repeat) {
             alt_used_ = true;
@@ -499,7 +504,6 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
     else if (index("kbnm", key) >= 0) emit(InputAction::Property, key);
     else if (key == kKeyTab || key == kKeyBackTab) { if (!event.repeat) emit(InputAction::Pane); }
     else if (!event.repeat) {
-        const int place = index(screens, key);
         if (place >= 0) sink_({InputAction::Screen, 0, 0, places[place]});
         else if (index("dyj\b\177\n", key) >= 0) emit(InputAction::Edit, key);
     }
