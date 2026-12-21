@@ -74,7 +74,7 @@ install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/LICENSE.txt"
 )
 
 install(FILES packaging/copyright DESTINATION "${CMAKE_INSTALL_DOCDIR}")
-install(FILES HOTKEYS.md docs/THEMING.md docs/zeroacid-navigation-map.html docs/zeroacid-screen-layouts.html docs/track-workspace.md docs/zero-lv2-inventory.md docs/drum-models.md docs/external-io.md docs/rev12-build.md tests/probe-zero-io.sh DESTINATION "${CMAKE_INSTALL_DOCDIR}")
+install(FILES HOTKEYS.md docs/THEMING.md docs/0lab-navigation-map.html docs/0lab-screen-layouts.html docs/track-workspace.md docs/zero-lv2-inventory.md docs/drum-models.md docs/external-io.md docs/rev12-build.md tests/probe-zero-io.sh DESTINATION "${CMAKE_INSTALL_DOCDIR}")
 install(FILES LICENSE DESTINATION "${CMAKE_INSTALL_DOCDIR}" RENAME "0lab-license.txt")
 install(FILES "${lvgl_SOURCE_DIR}/LICENCE.txt" DESTINATION "${CMAKE_INSTALL_DOCDIR}" RENAME "lvgl-license.txt")
 if(fmt_SOURCE_DIR)

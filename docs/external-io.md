@@ -8,7 +8,7 @@ For per-track MIDI channels, output ports, Program Change, outgoing CC numbers, 
 
 The factory file is `/etc/zeroacid.conf`. On first launch ZeroAcid copies `$XDG_CONFIG_HOME/zeroacid/zeroacid.conf` or `/etc/zeroacid.conf` to `~/.zeroacid.conf`. Existing home files override factory defaults, and Setup saves atomically while preserving comments and unrelated sections.
 
-The canonical v2 key scheme is documented in [docs/zeroacid-navigation-map.html](zeroacid-navigation-map.html) and [HOTKEYS.md](HOTKEYS.md). Physical system control keys (`Fn+A/S/D/U/I`) remain reserved globally and honor `global.system_*` configuration aliases in `~/.zeroacid.conf`.
+The canonical v2 key scheme is documented in [docs/0lab-navigation-map.html](0lab-navigation-map.html) and [HOTKEYS.md](HOTKEYS.md). Physical system control keys (`Fn+A/S/D/U/I`) remain reserved globally and honor `global.system_*` configuration aliases in `~/.0lab.conf`.
 
 ## External MIDI Behavior
 

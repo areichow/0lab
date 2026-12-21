@@ -1,15 +1,15 @@
-# ZeroAcid v2 Keyboard & Navigation Reference
+# 0lab Keyboard & Navigation Reference
 
 The canonical control scheme and screen layouts live in:
 
-- [docs/zeroacid-navigation-map.html](docs/zeroacid-navigation-map.html) — Canonical Key-Layer Explorer, 6 Rules, Two-Axis Spatial Chains, and Physical Hardware Constraints
-- [docs/zeroacid-screen-layouts.html](docs/zeroacid-screen-layouts.html) — Canonical 320×170 Screen Layout Studio (16 screens + 6 overlays)
+- [docs/0lab-navigation-map.html](docs/0lab-navigation-map.html) — Canonical Key-Layer Explorer, 6 Rules, Two-Axis Spatial Chains, and Physical Hardware Constraints
+- [docs/0lab-screen-layouts.html](docs/0lab-screen-layouts.html) — Canonical 320×170 Screen Layout Studio (16 screens + 6 overlays)
 
-All legacy MiniAcid, v5 Groovebox, and pre-v2 Track workspace shortcut tables have been retired. See [docs/v2-implementation-plan.md](docs/v2-implementation-plan.md) for the C++ input-router state machine, per-track 4-slot FX engine, and LVGL architecture.
+See [docs/v2-implementation-plan.md](docs/v2-implementation-plan.md) for the C++ input-router state machine, per-track 4-slot FX engine, and LVGL architecture.
 
 ## Physical Hardware Zones (Cardputer Zero `11×4` + Shoulders)
 
-- **Shoulders:** `Esc` (upper-left: back/cancel; **long-press ≥700 ms** triggers platform Quit to Home with dirty confirmation; **`Ctrl+Esc`** fires immediate MIDI & Audio Panic) · `Tab` (upper-right: hop split panes / top ribbon).
+- **Shoulders:** `Esc` (upper-left: back/cancel; **long-press ≥700 ms** triggers platform Quit to Home with dirty confirmation; **`Ctrl+Esc`** fires immediate MIDI & Audio Panic) · `Tab` (upper-right: hop split panes / top strip / ribbon).
 - **Fixed Left Corners:** `1 / 2` (`Track − / +` across `T-01..32`, keeping the active ribbon screen).
 - **Bottom 57 px Softkey Alignment Row:** `<3` (page/bar/bank `◀`) · `4 5 6 7 8` (5 contextual softkeys directly aligned over physical keys `4–8`) · `9>` (page/bar/bank `▶`).
 - **Fixed Right Corner:** `0` (`MPC REC`: short tap `<450 ms` = toggle overdub `●DUB`; long-press `≥450 ms` = replace take `●TAKE` with optional count-in) · `⌫` (`Delete / Clear / Snapshot Back`).
@@ -18,32 +18,46 @@ All legacy MiniAcid, v5 Groovebox, and pre-v2 Track workspace shortcut tables ha
 
 1. **Left thumb steers (`F / Z / X / C`); right thumb shapes active `[PROP]` (`K / B N M`).**
    - Bare `F / Z / X / C` moves the 2D cursor without editing data.
-   - `B / M` adjusts the active `[PROP]` pill by `±1` fine (`GATE`, `VEL`, `PITCH`, `MICRO`, `LEN`, `REP`, `VAL`, `PAN`, `LVL`); `K / N` adjusts coarse (`±10`, octave, or bar). On `SEQ`, softkey `6:PROP` cycles the active property pill.
+   - `B / M` adjusts the active `[PROP]` pill by `±1` fine (`GATE`, `VEL`, `PITCH`, `MICRO`, `LEN`, `REP`, `VAL`, `PAN`, `LVL`); `K / N` adjusts coarse (`±10`, octave, or bar; `±12` semitones on semitone-valued `ENG` controls). On `SEQ`, softkey `6:PRP` cycles the active property pill.
 2. **`1 / 2` picks track (`T-01..32`); `<3 / 9>` turns horizontal page/bar/bank; bare letters jump in 1 key.**
-   - **Track Ribbon (frequency-ordered):** `P` (`PAT`) ↔ `Q` (`SEQ`, Boot Home) ↔ `A` (`AUTO`) ↔ `E` (`ENG`) ↔ `R` (`ROUTE/FX`). `L` opens the `PLAY` popover over the current screen.
-   - **Global Views & Drawers:** `T` (`TRACKS`), `I` (`MIXER`), `S` (`SONG`), `W` (`TIME` drawer), `O` (`FILES`), `U` (`SETUP`)
-   - **Local Edit Verbs:** `D` (Duplicate), `Y` (Yank/Copy), `J` (Paste), `⌫` (Delete/Clear)
+   - **Track Ribbon (frequency-ordered):** `P` (`PAT`) ↔ `Q` (`SEQ`, Boot Home) ↔ `A` (`AUTO`) ↔ `E` (`ENG`) ↔ `R` (`ROUTE/FX`). `L` opens the cyan `PLAY` popover over the current screen.
+   - **Global Views & Drawers:** `T` (`TRACKS`), `I` (`MIXER`), `S` (`SONG`), `W` (`TIME` drawer), `O` (`FILES`), `U` (`SETUP`).
+   - **Local Edit Verbs:** `D` (Duplicate / Rename in `FILES`), `Y` (Yank/Copy), `J` (Paste), `⌫` (Delete/Clear).
 3. **`Esc` climbs out (long-press = Quit); `Ctrl+Esc` = Panic; `↵ OK` commits (`DO IT`); `Tab` hops panes.**
-   - All confirmation modals consistently map `Esc` → `CANCEL` and `Enter/Return` (`↵ OK`) → `DO IT`, blocking underlying sequencer commands while open.
-   - `Space` starts transport or pre-roll and stops either immediately. TIME `6 CNT` sets the pre-roll for a stopped DUB or TAKE start. `5 MTR` cycles OFF, REC, ON, CNT IN and ALWAYS.
-   - In PLAY, bare note keys play the selected instrument, `3/9` changes octave, `4 SCL` cycles the scale, and `5 ROT` cycles the key. `Esc` closes PLAY and restores the previous screen and focus. Key, scale and octave are stored in the project. DUB and TAKE use key-hold duration for melodic PLAY notes.
+   - Confirmation modals consistently map `Esc` → `CANCEL` and `Enter/Return` (`↵ OK`) → `DO IT`, blocking underlying sequencer commands while open.
+   - `Space` starts transport or pre-roll and stops either immediately.
 4. **`G` leader accepts strictly Numbers & Places (`GO:`):**
    - Examples: `G 12` (jump to track 12), `G 3p1` (track 3, pattern 1), `G 12r` (track 12 on `ROUTE/FX`), `G p4 ↵` (live-queue pattern 4 on current track).
    - `G G` swaps to your previous screen; `G + <3 / 9>` flips softkeys `4–8` between Ribbon (`P Q A E R`) and Global (`T I S W O`) destinations.
 5. **`V` scope selection + plain `F/Z/X/C` arrows; `Ctrl` owns Project, Clipboard, WAV & Undo.**
-   - In SEQ, Backspace clears the focused step with the remembered options. Ctrl+Backspace opens the options. Either opens scoped Clear when a range is active. Ctrl+3/9 pages pitch in the unscoped POLY grid.
-   - In ENG, Tab switches between cards and the category strip. Enter on the strip opens its chooser. A opens the focused control in AUTO. AUTO 4 PRM or Enter on the selector opens the parameter chooser.
-   - Tap `V` (`Beat`) → `VV` (`Bar`) → `VVV` (`Pattern`), then use plain `F/Z/X/C` to adjust the selection box (`Esc` clears scope).
-   - `Ctrl+S` Save, `Ctrl+O` Files, `Ctrl+N` New Project, `Ctrl+Q` Quit, `Ctrl+R` Master WAV Record, `Ctrl+C / Ctrl+X / Ctrl+V` Clipboard, `Ctrl+Z / Ctrl+Y` Undo/Redo (including live macro moves, snapshots, and mutes).
-   - In FILES, Tab switches between tabs and the list. Z/C switches tabs. F/X selects a file. Enter opens the file or toggles WAV audition. D renames projects or recordings, and Backspace asks before deleting.
-   - FILES softkeys are 4 LOD, 5 SAV, 6 TMP, 7 WAV, and 8 DEV. LOD opens the selected project from the list or accepts a project name from the tabs. SAV opens Save As with the current name. Esc stops audition immediately. Space, project loading, leaving FILES, and Ctrl+Esc also stop it.
-6. **Purple `Shift` = Music only (`[🎹 KEYB]`); Mint `Alt` = Live Console + Snapshots (`[🎛 PERF]`).**
-   - **`Shift [🎹 KEYB]`** (hardware-latched by `tca8418c` driver on `code=42`; `Esc` clears until next `42 UP`): `A..K` lower oct / Drum Pads `1–8`, `Q..I` upper oct / Drum Pads `9–16`, `Z/C` step cursor, `X` toggle Accent, `V/B` Octave `-/+`, `N` Chord-Stack, `M` Tie `+1`, `↵ OK` Audition Step.
-   - **`Alt [🎛 PERF]`** (software-latched on `code=56`: hold `≥350 ms` momentary, tap `<300 ms` one-shot, double-tap `<350 ms` lock; tap `Alt` or `Esc` to unlock):
+   - Tap `V` (`Beat`) → `VV` (`Bar`) → `VVV` (`Pattern`), then use plain `F/Z/X/C` to adjust the selection box (`Esc` clears scope). Scope verbs: `Y` copy, `D` duplicate, `J` paste, `⌫` clear, `K/N` transpose/lane-shift, `B/M` rotate, `4` quantize, `O` double `2×`, `H` halve `½×`.
+   - `Ctrl+S` Save, `Ctrl+O` Files, `Ctrl+N` New Project, `Ctrl+Q` Quit, `Ctrl+R` Master WAV Record, `Ctrl+C / Ctrl+X / Ctrl+V` Clipboard, `Ctrl+Z / Ctrl+Y` Undo/Redo (including live macro moves, snapshots, mutes, and MIDI Learn edits).
+6. **Purple `Shift` = Music only (`[KEYB]`); Mint `Alt` = Live Console + Snapshots (`[PERF]`).**
+   - **`Shift [KEYB]`** (hardware-latched by `tca8418c` driver on `code=42`; `Esc` suppresses until next `42 UP`): `A..L` / `Q..P` melodic notes (or `A..K` Pads `1–8` and `Q..I` Pads `9–16`), `Z/C` step cursor, `X` toggle Accent, `V/B` Octave `-/+`, `N` Chord-Stack, `M` Tie `+1`, `↵ OK` Audition Step, `⌫` Clear Step.
+   - **`Alt [PERF]`** (software-latched on `code=56`: hold `≥350 ms` momentary, tap `<300 ms` one-shot, double-tap `<350 ms` lock; tap `Alt` or `Esc` to unlock):
      - `1–8` Track Mutes (`Z–V` selects Track Bank `1–4`, `9` Unmute All, `O` Momentary vs. Latched Mute Mode, `S` Solo Mute Mode, `P` 1–8 Live Pattern Queue Mode, `L` `IMM` vs. Quantized Launch).
      - **Synth / Melodic Tracks:** `Q/A` through `I/K` adjust the **8 vertical Macros**; `B/M` adjust BPM `-/+`; `N` Tap Tempo.
-     - **Drum Tracks:** `A..K` and `Q..I` mute the exact **16 playable Drum Pads (`1–16`)**; `O` flips `Q/A..I/K` to Kit Macros.
+     - **Drum Tracks:** `A..K` and `Q..I` mute **Drum Pads `1–16`**; `O` flips `Q/A..I/K` to Kit Macros.
      - `Alt+↵ OK` Capture Snapshot (`◈`) · `Alt+⌫` Instant Snap-Back (`↺`).
+
+## Per-Screen & Overlay Reference
+
+- **`SEQ [Q]` (Boot Home):** `4 MOD` toggles `POLY SEQ ↔ MONO SEQ`; `5 QNT` quantizes; `6 PRP` cycles `[PROP]`; `7 FLW` toggles Follow; `8 TLS` opens SEQ Tools (Zoom, destructive `ED:` Pattern Transpose `-36..+36 st`, Clear, Double, Halve, Rotate). `K/N` adjusts `GATE` by `±1/16`, `M/B` by `±1/64`. `⌫` clears the focused step using remembered options; `Ctrl+⌫` opens clear options (or scoped Clear when a `V` range is active). In unscoped base `POLY SEQ`, `Ctrl+3/9` pages pitch up/down and `Ctrl+B/M` zooms `0.25×..4×` (read-only).
+- **`PAT [P]`:** `4 NEW`, `5 DUP`, `6 H/D` (`½/2×`), `7 CHN`, `8 TLS` (PAT Tools: Clear, destructive Pattern Transpose `-36..+36 st`, Double, Halve, Quantize, Rotate). `Tab` switches Pattern Bank ↔ Chain; `↵ OK` launches/queues pattern; `K/N` adds/removes 16 steps and `M/B` adds/removes 1 step (or edits repeat counts in Chain).
+- **`AUTO [A]`:** `4 PRM` (or `↵ OK` on selector) opens parameter chooser; `5 WRT`, `6 RSM`/`LRP`, `7 FLW`, `8 CC`. `Tab` toggles Param Strip ↔ Step Graph; `K/N` adjusts by 10 steps, `M/B` by 1. Pressing `A` from `ENG` opens `AUTO` for the focused automatable card.
+- **`ENG [E]`:** `4 ENG` / `4 KIT` / `4 PLG` opens the hierarchical Miller-column ENG Browser (`AMY` 0–257 / `Drums` / `LV2` + `pset:Preset` / `Ext MIDI`): `F/X` selects, `3/9` pages, `Z/C` steps parent ↔ child, `Tab` toggles full-width Details Panel, `↵ OK` confirms (`CANCEL / DO IT`), `Esc` backs out, `Space` keeps transport active. On `ENG` cards: `Tab` toggles Scope Strip ↔ 2×4 Cards (`↵ OK` on strip opens category chooser; `6 MAP` on strip opens MIDI Learn Assignment Manager; on Ext MIDI `ENG`, `Tab` opens Learn Manager directly), `5 VCE`, `6 LRN` arms MIDI CC Learn (with Replace vs. Add collision prompt), `7 INT`/`SMP`, `8 RTE`, `<3/9>` pages categories, `A` opens `AUTO`.
+- **`ROUTE/FX [R]`:** `<3/9>` switches 3 pages:
+  - **Pg 1 (4-Slot FX):** `4 BYP`, `5 LOD`, `6 MOV`, `7 INT`, `8 REM`; `Tab` hops Slots ↔ Params.
+  - **Pg 2 (8-Macro / 8Encoder Map):** `Tab` opens MIDI Learn Assignment Manager.
+  - **Pg 3 (MIDI & 16-Pad Drum-Map I/O):** `4 PRT`, `5 CHN`, `6 MAP` (opens MIDI Learn Assignment Manager; `Tab` on Ext MIDI), `7 SNC`, `8 IN/OUT`.
+- **MIDI Learn Assignment Manager** (from `R` Pg 2/3, `E` strip `6 MAP`, or `U` `CC MAP`/`Tab`): `F/X` selects route, `Z/C` selects field (`DEPTH [-2..+2]`, `OFFS [-1..+1]`, `CC#`, `CH`, `SRC`, `SCP [TRK/GLB]`), `K/B N M` edits, `Tab` toggles channel filter (`ALL` / `CH 1–16`), `5 LRN` re-learns with Replace vs. Add prompt, `6 DEL` / `⌫` unassigns CC while keeping macro intact, `7 SCP` toggles global `Track Ch` ↔ `All Ch` Learn scope (`~/.0lab.conf`), `Ctrl+Z/Y` undoes/redoes, `Esc` returns.
+- **`PLAY [L]`:** Bare keys play notes or 16 drum pads (`<3/9>` changes octave on melodic tracks); `4 SCL` / `5 ROT` cycle scale and root; `Tab` then `↵ OK` on the scale/root strip opens the 2-column Scale Picker (`Z/C` column, `F/X` select, `↵ OK` apply, `Esc` cancel); `6 HLD`, `7 VEL`, `8 MCR`; `0` records `DUB`/`TAKE` with held-note lengths; `Esc` closes and restores prior screen and focus.
+- **`TRACKS [T]`:** `F/X` selects track, `Z/C` switches filter (`ALL / DRM / SYN / PLG / MID`), `B/M` (`±1 st`) and `K/N` (`±12 st`) edit nondestructive track transpose (non-drum), `↵ OK` jumps to that track's `SEQ [Q]`, `4 +ADD`, `5 DUP`, `6 MUT`, `7 SLO`, `8 ORD` (reorder/rename/delete: `4 UP`, `5 DN`, `6 REN`, `7 DEL`, `8 DONE`).
+- **`MIXER [I]`:** `<3/9>` switches 8-track banks (`01-08`..`25-32`), `Z/C` picks strip `1–8`, `F/X` hops top `PAN` bar ↔ `LEVEL` fader (`K/B N M` edits), `Tab` focuses Master strip (`B/M` `±1 dB`, `K/N` `±5 dB`, `↵ OK` clears clip counter), `4 MUT`, `5 SLO`, `6 PAN`, `7 ALL`, `8 WAV`.
+- **`SONG [S]`:** `F/X` selects section rows, `Z/C` selects track column (or `LEN`/`REP` in Header focus), `<3/9>` switches 8-track banks (`TRK 1-8`..`25-32`), `Tab` toggles Section Header ↔ Matrix Cells, `↵ OK` cycles cell rule (`Stop → Pat → Chain → Continue`) or launches from section, `K/B N M` edits `LEN`/`REP` or pattern, `4 +SCT`, `5 ASN`, `6 MOD` (`PAT`/`SNG`), `7 LOP`, `8 WAV`.
+- **`TIME [W]`:** `F/Z/X/C` or `Tab` selects field (`BPM`, `SWING`, `METRO`, `CNT`, `LNCH Q`, `PRJ IN Q`, `TRK IN Q` live input quantize `OFF/1/8/1/16/1/16T/1/32`, `MODE`), `B/M/K/N` adjusts, `4 TAP`, `5 MTR` (`OFF/REC/ON/CNT IN/ALWAYS`), `6 CNT`, `7 QNT`, `8 MODE`, `Esc` closes.
+- **`FILES [O]`:** `Tab` switches tabs ↔ list, `Z/C` switches tabs (`.0TR / TEMPLATES / WAV / SETUP[U]`), `F/X` selects entry, `↵ OK` opens project or toggles WAV audition, `D` renames, `⌫` deletes (with confirmation), `4 LOD`, `5 SAV`, `6 TMP`, `7 WAV`, `8 DEV`; `Esc` stops audition immediately.
+- **`SETUP [U]`:** `F/X` selects row (`THEME`, `USB AUD`, `SINK`, `MIDI IN`, `SOURCE`, `MIDI OUT`, `DEST`, `8ENC`, `I2C BUS`, `LRN CH`, `CC MAP`), `Z/C` / `B/M/K/N` / `↵ OK` edits, `Tab` or `↵ OK` on `CC MAP` opens Learn Manager, `4 THM` toggles `Default` (built-in dark) ↔ `User` (`[theme]` block in `~/.0lab.conf`), `5 AUD` tests/applies audio sink with rollback, `6 MID` rescans/applies MIDI ports with rollback, `7 SAV` / `Ctrl+S` persists `~/.0lab.conf`, `8 RST` reverts unsaved edits and restores saved palette, `Esc` returns.
 
 ## Reserved Text & Hardware Keys
 
@@ -52,4 +66,5 @@ All legacy MiniAcid, v5 Groovebox, and pre-v2 Track workspace shortcut tables ha
   - `Fn+A`: Toggle system audio mute (once per press)
   - `Fn+S / Fn+D`: Lower / raise active system output volume (`5%` steps, `0–100%`)
   - `Fn+U / Fn+I`: Lower / raise physical screen brightness (`5%` steps, `10–100%`)
-  - `Fn+H`: Context Help · `Fn+J` / `Print Screen`: Save PNG screenshot to `~/Pictures/Screenshots`
+  - Optional alternate keyboard aliases can be configured under `[hotkeys]` in `~/.0lab.conf` (`global.system_mute`, `global.system_volume_down`, `global.system_volume_up`, `global.system_brightness_down`, `global.system_brightness_up`; `Ctrl+Esc` remains reserved for Panic).
+  - `Fn+H` / `F1`: Help overlay · `Fn+J` / `Print Screen`: Save PNG screenshot to `~/Pictures/Screenshots`.

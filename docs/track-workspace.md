@@ -2,8 +2,8 @@
 
 ZeroAcid launches directly into **SEQ `[Q]`** with an independent 32-track project. All physical controls, modifier layers, and 320×170 screen layouts follow the canonical specs:
 
-- [Navigation & Control Map v2](zeroacid-navigation-map.html)
-- [320×170 Screen Layout Studio v2](zeroacid-screen-layouts.html)
+- [Navigation & Control Map](0lab-navigation-map.html)
+- [320×170 Screen Layout Studio](0lab-screen-layouts.html)
 - [v2 Architecture & Phased Implementation Spec](v2-implementation-plan.md)
 
 0lab (formerly ZeroAcid v2) is a clean-slate replacement of V1: it boots exclusively into the Track Workspace (`SEQ [Q]`), with no Legacy MiniAcid or v5 card-ring compatibility mode. Project saves use `.0tr` under `$XDG_DATA_HOME/0lab/tracks/` (default `~/.local/share/0lab/tracks/`), while retaining read compatibility with legacy `.ztrack` files and existing `ZEROACID TRACKS <N>` format headers.

@@ -23,7 +23,7 @@ cmake --build --preset linux-x86-64-dbg
 
 0lab opens in **SEQ**. Press `O` then `6 TMP` to browse templates and load **Groove** with Enter. Press Space to play or stop, `1/2` to change tracks, and `3/9` to page. Use `F/Z/X/C` to move around the grid. Press `L` to play the selected instrument, then Esc to return to the same screen. Press `Ctrl+S` to save your project.
 
-The user manual will be available soon. For controls and screen layouts, open or download the canonical HTML guides and view them in a browser. [Navigation map](docs/zeroacid-navigation-map.html) · [Screen layouts](docs/zeroacid-screen-layouts.html) · [Hotkey reference](HOTKEYS.md)
+The user manual will be available soon. For controls and screen layouts, open or download the canonical HTML guides and view them in a browser. [Navigation map](docs/0lab-navigation-map.html) · [Screen layouts](docs/0lab-screen-layouts.html) · [Hotkey reference](HOTKEYS.md)
 
 ## Screenshots
 
@@ -47,7 +47,6 @@ Pass a different simulator binary as a positional argument or use `--output PATH
 
 - [Build and packaging](BUILDING.md), [track workspace and project formats](docs/track-workspace.md), [theming and configuration](docs/THEMING.md), and [performance verification](docs/performance-baseline.md)
 - [External audio, MIDI and Grove](docs/external-io.md), [LV2 inventory](docs/zero-lv2-inventory.md), and [drum models](docs/drum-models.md)
-- [AMY Lab](experiments/amy-zero-live/README.md), a separate two-track AMY sequencer for the Zero
 - The display uses the [Dina 2.93 BDF fonts](https://www.donationcoder.com/forum/topic/36049/) by Joergen Ibsen. Sources and license are in [assets/fonts/dina](assets/fonts/dina).
 
 After building the desktop simulator, run these checks from the repository root:

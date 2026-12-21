@@ -20,7 +20,7 @@ See [config/0lab.conf](../config/0lab.conf) for two ready-to-uncomment complete 
 
 ## Track canvas and splash roles (23 keys)
 
-Used by [track_canvas.cpp](../src/view/screens/track_canvas.cpp) and [splash_canvas.cpp](../src/view/screens/splash_canvas.cpp), backed by [theme_palette.h](../src/model/theme_palette.h). [The screen layouts](zeroacid-screen-layouts.html) provide the design reference.
+Used by [track_canvas.cpp](../src/view/screens/track_canvas.cpp) and [splash_canvas.cpp](../src/view/screens/splash_canvas.cpp), backed by [theme_palette.h](../src/model/theme_palette.h). [The screen layouts](0lab-screen-layouts.html) provide the design reference.
 
 | `[theme]` key | Default (dark) | Legacy Light | Use |
 |---|---|---|---|
