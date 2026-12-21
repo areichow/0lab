@@ -1453,6 +1453,8 @@ The offline calibration used the existing polyphonic engine harness. Values are 
     - Expose `Import .syx` (pick `.syx` bank/voice and audition/load/save as user presets) and `Export .syx` (1-voice or 32-voice bank) inside the Patch Manager when editing an AMY DX-7 track.
     - Copy `.local/dx7-patches/*.syx` (`rom1a..4b.syx`, `Finetales 1..3.syx`) and `.local/dx7-patches/LICENSE.txt` (Unlicense) into tracked `assets/patches/dx7/` and install via `cmake/cm0-package.cmake` to `${CMAKE_INSTALL_DATADIR}/0lab/patches/dx7/` (with license in `docdir`).
     - Implement recieving DX-7 SysEx patches via MIDI, allowing adding named patches with MIDI-based tools like Dexed. Allow users to save patches recieved over MIDI to the permanent patch store.
+- **Future Plans:**
+    - The owner is designing a s-expressions-based DSL with a Lisp syntax feel for defining new AMY patches, loading them at runtime. 
 - **Acceptance criteria & verification:**
   - Unit & integration tests cover preset CRUD, read-only guard on factory/LV2 presets, `samplv1` preset save/recall with embedded WAV asset portability, single-step undo, DX-7 `.syx` 32-voice & 1-voice round-trip parsing/export/checksum/malformed-input rejection across all 11 bundled `.syx` banks (352 voices), and audible AMY DX-7 rendering.
   - Cross-build `.deb` contains all bundled `.syx` banks and license; physical Zero verification loads/auditions/saves presets & `.syx` voices.
