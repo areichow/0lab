@@ -14,6 +14,9 @@ bool lab_file_name(const char *name)
            strspn(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") == n;
 }
 
+// Projects without explicit track allocations use four voices per synth.
+enum { LEGACY_SYNTH_VOICES = 4 };
+
 static char track_symbol(int track) {
     static const char symbols[] = "abcdefghijklmnopqrstuvwxyzABCDEF";
     return track >= 0 && track < LAB_TRACKS ? symbols[track] : '?';
@@ -384,7 +387,7 @@ static const char *load(const char *directory, const char *name, LabProject *p, 
     const bool legacy = header && !strcmp(first, poly ? "ZEROACID POLYPHONIC 2\n" : "AMYLAB 1\n");
     if (!tracks) {
         loaded->explicit_tracks = false;
-        for (int t = 0; t < LAB_SYNTHS; ++t) loaded->tracks[t].voices = LAB_VOICES;
+        for (int t = 0; t < LAB_SYNTHS; ++t) loaded->tracks[t].voices = LEGACY_SYNTH_VOICES;
     }
     const bool decoded = (modern ? read_song(f, loaded, synth, tracks) : legacy && read_legacy(f, loaded, poly)) &&
                          fgetc(f) == EOF && !ferror(f);
@@ -491,7 +494,7 @@ static bool needs_track_format(const LabProject *p)
             if (p->synth_edits[t][parameter]) return true;
     for (int t = 0; t < LAB_INITIAL_TRACKS; ++t)
         if (p->order[t] != t || p->tracks[t].solo || p->tracks[t].pan ||
-            p->tracks[t].voices != (t == LAB_DRUM ? 0 : LAB_VOICES)) return true;
+            p->tracks[t].voices != (t == LAB_DRUM ? 0 : LEGACY_SYNTH_VOICES)) return true;
     return false;
 }
 

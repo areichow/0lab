@@ -160,7 +160,7 @@ void header(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
     } else if (v.engine.valid && !v.engine.notice.empty()) {
         c.label(121, 4, v.taking || v.overdub || v.count_beats ? 44 : 82, v.engine.notice, p.peach);
     } else if (!v.engine.patch.empty() && !v.taking && !v.overdub && !v.count_beats) {
-        c.label(121, 4, 82, v.engine.info, p.muted);
+        c.label(121, 4, 84, v.engine.info, p.muted);
     } else if (ribbon < 0) {
         c.box(121, 3, 42, 12, p.card, p.border);
         c.label(122, 4, 40, "GLOBAL", p.mint, GfxFont::kDinaCompact, Align::Center);

@@ -1334,13 +1334,15 @@ static void verify_track_collection(const char* directory) {
     assert(session->prepare());
     auto& seq = session->seq;
     auto& p = seq.project;
+    assert(p.tracks[0].voices == 6 && p.tracks[1].voices == 6);
     const int lead = session->add_track(ENGINE_AMY, "Lead");
-    assert(lead >= 0 && p.tracks[lead].voices == 2);
+    assert(lead >= 0 && p.tracks[lead].voices == 6);
+    assert(lab_change_voices(&seq, lead, 2));
     const auto lead_id = p.tracks[lead].id;
     assert(lab_insert(&seq, lead, LabNote{0, 0, LAB_STEP, 72, 100}) >= 0);
     assert(session->set_parameter(lead, AMY_PARAM_CUTOFF, 62));
     const int duplicate = session->add_track(ENGINE_AMY, "Lead Two", lead);
-    assert(duplicate >= 0 && p.tracks[duplicate].id != lead_id);
+    assert(duplicate >= 0 && p.tracks[duplicate].id != lead_id && p.tracks[duplicate].voices == 2);
     const auto& pattern = p.patterns[0];
     assert(lab_notes_const(&pattern, lead)[0].id != lab_notes_const(&pattern, duplicate)[0].id);
     lab_pitch(&seq, duplicate, 0, 78);
@@ -1361,7 +1363,7 @@ static void verify_track_collection(const char* directory) {
     assert(lab_change_voices(&seq, 0, 4));
     assert(lab_change_patch(&seq, lead, 135));
     assert(lab_change_voices(&seq, lead, 4));
-    assert(lab_oscillators(&p) == 100 && lab_voices(&p) == 14);
+    assert(lab_oscillators(&p) == 112 && lab_voices(&p) == 16);
     assert(!lab_change_patch(&seq, 1, 999));
     assert(!lab_change_voices(&seq, lead, 16));
     assert(p.tracks[1].patch == 18 && p.tracks[lead].voices == 4);
@@ -1395,7 +1397,9 @@ static void verify_large_project(const char* directory) {
     auto& seq = session->seq;
     auto& p = seq.project;
     assert(session->delete_track(LAB_DRUM));
-    assert(lab_change_voices(&seq, 1, 2));
+    // Reserve two voices for the last six-voice addition, then fill the pool.
+    assert(lab_change_voices(&seq, 0, 2));
+    assert(lab_change_voices(&seq, 1, 4));
     std::vector<int> internal{0, 1}, external;
     for (int i = 0; i < 16; ++i) {
         auto name = "MIDI " + std::to_string(i+1);
@@ -1405,16 +1409,19 @@ static void verify_large_project(const char* directory) {
         if (i < 14) {
             name = "Synth " + std::to_string(i+3);
             t = session->add_track(ENGINE_AMY, name.c_str(), -1);
-            assert(t >= 0); internal.push_back(t);
+            assert(t >= 0 && p.tracks[t].voices == 6);
+            assert(lab_change_voices(&seq, t, 4));
+            internal.push_back(t);
         }
     }
-    assert(p.track_count == 32 && lab_voices(&p) == 32 && lab_oscillators(&p) == 192);
+    assert(lab_change_voices(&seq, 0, 4));
+    assert(p.track_count == 32 && lab_voices(&p) == 64 && lab_oscillators(&p) == 384);
+    assert(!lab_change_voices(&seq, internal.back(), 6));
     assert(session->add_track(ENGINE_MIDI, "Overflow", -1) < 0);
     for (int i = 0; i < 4; ++i) assert(lab_change_patch(&seq, internal[i], 135));
-    assert(lab_oscillators(&p) == 208);
+    assert(lab_oscillators(&p) == 416);
     const int old = p.tracks[internal[4]].patch;
     assert(!lab_change_patch(&seq, internal[4], 135) && p.tracks[internal[4]].patch == old);
-    assert(!lab_change_voices(&seq, internal.back(), 4));
     for (int i = 0; i < 32; ++i) {
         int t = p.order[i];
         assert(lab_insert(&seq, t, LabNote{0, 0, LAB_STEP, uint8_t(40+i), 70}) >= 0);
@@ -1884,7 +1891,7 @@ static void verify_polyphonic_conversion_default() {
     project.parts[mono].voice = model::VoiceMode::Mono;
     assert(session->install_tracks(*settings, std::move(project)));
     assert(session->change_track_type(poly, ENGINE_AMY, true));
-    assert(session->seq.project.tracks[poly].voices == 4);
+    assert(session->seq.project.tracks[poly].voices == 6);
     assert(session->change_track_type(mono, ENGINE_AMY, true));
     assert(session->seq.project.tracks[mono].voices == 1);
     assert(lab_change_voices(&session->seq, poly, 2));
@@ -2075,6 +2082,7 @@ int main(int argc, char** argv) {
     auto& project = *storage;
     assert(!poly_file_load("assets/projects", "timing-demo", &project));
     assert(project.bpm == 120 && project.tracks[1].swing == 50);
+    assert(project.tracks[0].voices == 4 && project.tracks[1].voices == 4);
     session.install(project);
     lab_transport(&session.seq);
     int16_t first[190], rest[380];

@@ -264,7 +264,7 @@ ImpactInfo evaluate_impact(const PolyphonicSession& s, int slot, const EngTarget
     return info;
 }
 
-constexpr std::array<int, 4> allocations{1, 2, 4, 8};
+constexpr std::array<int, 5> allocations{1, 2, 4, 6, LAB_MAX_TRACK_VOICES};
 constexpr int voice_choices = 3 + allocations.size();
 }
 
@@ -955,7 +955,7 @@ void TrackViewModel::eng_browser_view(TrackView& v) const {
             target.display_name = amy_patch_row_label(pid);
             const int cost = amy_patch_oscs(pid);
             const int voices = (!cur_plugin && track.engine == ENGINE_AMY) ? track.voices :
-                (part.voice == VoiceMode::Poly && lab_resources_fit(&settings, slot, pid, LAB_VOICES) ? LAB_VOICES : 1);
+                (part.voice == VoiceMode::Poly && lab_resources_fit(&settings, slot, pid, LAB_DEFAULT_AMY_VOICES) ? LAB_DEFAULT_AMY_VOICES : 1);
             const bool fits = lab_resources_fit(&settings, slot, pid, voices);
             const auto fam = amy_patch_family(pid);
             const char* fam_name = fam == AMY_FAMILY_DX7 ? "DX-7 FM" :

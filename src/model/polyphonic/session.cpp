@@ -2144,8 +2144,8 @@ bool PolyphonicSession::change_track_type(int slot, EngineId engine, bool discar
         return false;
     }
     if (engine == ENGINE_AMY && changed.parts[slot].voice == VoiceMode::Poly &&
-        lab_resources_fit(settings.get(), slot, t.patch, LAB_VOICES))
-        t.voices = LAB_VOICES;
+        lab_resources_fit(settings.get(), slot, t.patch, LAB_DEFAULT_AMY_VOICES))
+        t.voices = LAB_DEFAULT_AMY_VOICES;
     if (!uri.empty() && !preset_uri.empty()) {
         std::string err;
         auto staged = prepare_plugin(changed.parts[slot], preset_uri);

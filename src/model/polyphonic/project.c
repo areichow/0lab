@@ -101,7 +101,7 @@ void lab_project_init(LabProject *p)
     for (int t = 0; t < LAB_INITIAL_TRACKS; ++t) {
         p->order[t] = t;
         p->tracks[t].id = t + 1;
-        p->tracks[t].voices = t == LAB_DRUM ? 0 : t == 0 ? LAB_DEFAULT_BASS_VOICES : LAB_VOICES;
+        p->tracks[t].voices = t == LAB_DRUM ? 0 : LAB_DEFAULT_AMY_VOICES;
     }
 }
 
@@ -137,7 +137,7 @@ int lab_kit_bank(const LabTrack *track)
 
 bool lab_voice_count_valid(int voices)
 {
-    return voices == 1 || voices == 2 || voices == 4 || voices == 8;
+    return voices == 1 || voices == 2 || voices == 4 || voices == 6 || voices == LAB_MAX_TRACK_VOICES;
 }
 
 static unsigned resource_use(const LabProject *p, int replace, bool oscs)
@@ -188,7 +188,7 @@ static int track_add(LabProject *p, EngineId engine, const char *name, int sourc
     while (p->tracks[t].id) ++t;
     LabTrack track = {.engine=engine, .kind=d->kind,
                       .patch=engine == ENGINE_AMY ? lab_default_patch(0) : d->patches[0].id,
-                      .level=d->kind == TRACK_DRUM ? 80 : 100, .voices=engine == ENGINE_AMY ? 2 : 0};
+                      .level=d->kind == TRACK_DRUM ? 80 : 100, .voices=engine == ENGINE_AMY ? LAB_DEFAULT_AMY_VOICES : 0};
     if (configuration) track = *configuration;
     else if (source >= 0) track = p->tracks[source];
     if (engine == ENGINE_AMY && !lab_resources_fit(p, t, track.patch, track.voices)) return -1;

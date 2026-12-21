@@ -300,7 +300,7 @@ static void engine_cards(bool dark) {
     view.engine.valid = true;
     view.engine.patch = "Juno Synth Bass I";
     view.engine.scope = "VCF";
-    view.engine.info = "5/32V30/208O";
+    view.engine.info = "64/64V416/416O";
     view.pager = "1/1";
     view.engine.cards[0] = {1, "Cutoff offset", "24st", .25f, .75f};
     view.engine.cards[7] = {10, "Pan", "50", .5f, .5f};
@@ -315,6 +315,7 @@ static void engine_cards(bool dark) {
     const auto cyan = dark ? 0x22d3eeu : 0x0284c7u;
     const auto peach = dark ? 0xf4a27eu : 0xc2410cu;
     screen::draw_tracks(frame, view, dark);
+    assert(frame.says("64/64V416/416O"));
     assert(frame.at(4, 35) == cyan_focus && frame.at(6, 37) == cyan_focus);
     assert(frame.at(20, 55) == cyan && frame.at(85, 55) == bg);
     assert(frame.at(118, 52) == text);
@@ -534,7 +535,7 @@ static void tracks_overview_and_start_cues(bool dark) {
     tv.total_tracks = 32;
     tv.filtered_tracks = 32;
     tv.pages = 6;
-    tv.asset_summary = "14/32V 2.5M";
+    tv.asset_summary = "14/64V 2.5M";
     tv.filter = TrackFilter::All;
     tv.filter_focus = false;
     tv.row_count = 6;
@@ -554,7 +555,7 @@ static void tracks_overview_and_start_cues(bool dark) {
     assert(frame.at(21, 37 + 4 * 19 + 6) == cyan);   // solo dot on row 4
     assert(frame.at(185, 37 + 2 * 19 + 3) == yellow); // skipped transpose badge +12!
     assert(frame.at(214, 20) == yellow);              // [PROP: TRN+12!] yellow warning
-    for (auto text : {"ALL32", "DRM", "SYN", "PLG", "MID", "14/32V 2.5M", "PG 1/6",
+    for (auto text : {"ALL32", "DRM", "SYN", "PLG", "MID", "14/64V 2.5M", "PG 1/6",
                       "CH:A1", "S:A2", "A1>B1", "+12!", "-12", "11/15", "4 +ADD", "8 ORD"})
         assert(frame.says(text));
 
@@ -896,7 +897,7 @@ static void wp510_eng_browser(bool dark) {
     auto& eb = view.eng_browser;
     eb.visible = true;
     eb.breadcrumb = "ENG > AMY > Juno A";
-    eb.summary_line1 = "Juno-106 | 6 osc/v | 12/208O 2/32V";
+    eb.summary_line1 = "Juno-106 | 6 osc/v | 12/416O 2/64V";
     eb.summary_line2 = "Patch Base and incompatible automation lost";
     eb.columns[0] = {"SRC", "1/4", {{{"AMY", "*", true, true, true, true}, {"Drums", ">", false, false, true, true}}}, 2, false, false, false};
     eb.columns[1] = {"BANK", "1/7", {{{"Juno A", "*", true, true, true, true}, {"DX7 B1", ">", false, false, true, true}}}, 2, false, false, false};

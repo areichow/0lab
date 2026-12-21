@@ -24,7 +24,7 @@ public:
         return true;
     }
 
-    bool patch(int track, int id) override { return allocate(track, id, LAB_VOICES); }
+    bool patch(int track, int id) override { return allocate(track, id, LAB_DEFAULT_AMY_VOICES); }
 
     bool can_allocate(int track, int id, int voices) const override {
         if (!valid_track(track) || !lab_voice_count_valid(voices) || !lab_patch(id)) return false;

@@ -85,6 +85,15 @@ with workflow["DesktopKeyboard"](root, Path(__file__).with_name("polyphonic-sdl-
         trial.keys("n", "ctrl+s")
         trial.wait(lambda: trial.log.read_text().count("Tracks Saved ENGFOCUS") == 7, "save octave return")
         assert focus_project.read_text() == saved
+        assert "slot 0 1 6 0 0 0" in saved
+        trial.keys("5", "x", "x", "return", "ctrl+s")
+        trial.wait(lambda: trial.log.read_text().count("Tracks Saved ENGFOCUS") == 8, "save two voices")
+        assert "slot 0 1 2 0 0 0" in focus_project.read_text()
+        trial.keys("5", "x", "x", "x", "x")
+        capture(trial, "six-voice-allocation")
+        trial.keys("return", "ctrl+s")
+        trial.wait(lambda: trial.log.read_text().count("Tracks Saved ENGFOCUS") == 9, "save six voices")
+        assert focus_project.read_text() == saved
         trial.keys("ctrl+q")
     project = root / "data/0lab/tracks/ENGTEST.0tr"
     with trial.launch("native-eng"):
