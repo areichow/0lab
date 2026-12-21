@@ -41,6 +41,55 @@ enum class VoiceMode { Poly, Mono };
 enum class SeqViewMode { Poly, Mono, Drum };
 enum class PropTarget { Gate, Velocity, Pitch, Micro, Length, Repeats, Value, Pan, Level, Octave, Slide, Accent, Transpose };
 enum class LaunchQuantize { Imm, Beat, Bar };
+enum class InputQuantize : uint8_t { Off, Eighth, Sixteenth, SixteenthTriplet, ThirtySecond };
+enum class TrackInputQuantize : uint8_t { Inherit, Off, Eighth, Sixteenth, SixteenthTriplet, ThirtySecond };
+
+constexpr uint32_t input_quantize_min_gate = LAB_STEP / 8;
+
+constexpr uint32_t input_quantize_grid(InputQuantize q) {
+    switch (q) {
+    case InputQuantize::Off: return 0;
+    case InputQuantize::Eighth: return PHRASE_BEAT / 2;
+    case InputQuantize::Sixteenth: return PHRASE_BEAT / 4;
+    case InputQuantize::SixteenthTriplet: return PHRASE_BEAT / 6;
+    case InputQuantize::ThirtySecond: return PHRASE_BEAT / 8;
+    }
+    return 0;
+}
+
+constexpr const char* input_quantize_label(InputQuantize q) {
+    switch (q) {
+    case InputQuantize::Off: return "OFF";
+    case InputQuantize::Eighth: return "1/8";
+    case InputQuantize::Sixteenth: return "1/16";
+    case InputQuantize::SixteenthTriplet: return "1/16T";
+    case InputQuantize::ThirtySecond: return "1/32";
+    }
+    return "OFF";
+}
+
+constexpr const char* track_input_quantize_label(TrackInputQuantize q) {
+    switch (q) {
+    case TrackInputQuantize::Inherit: return "INH";
+    case TrackInputQuantize::Off: return "OFF";
+    case TrackInputQuantize::Eighth: return "1/8";
+    case TrackInputQuantize::Sixteenth: return "1/16";
+    case TrackInputQuantize::SixteenthTriplet: return "1/16T";
+    case TrackInputQuantize::ThirtySecond: return "1/32";
+    }
+    return "INH";
+}
+
+constexpr const char* input_quantize_tag(InputQuantize q) {
+    switch (q) {
+    case InputQuantize::Off: return " FREE";
+    case InputQuantize::Eighth: return " Q1/8";
+    case InputQuantize::Sixteenth: return " Q1/16";
+    case InputQuantize::SixteenthTriplet: return " Q1/16T";
+    case InputQuantize::ThirtySecond: return " Q1/32";
+    }
+    return " FREE";
+}
 struct EngineAssignment {
     TrackType type = TrackType::Synth;
     std::string plugin_uri;
@@ -129,6 +178,7 @@ struct TrackPart {
     unsigned plugin_bank = 0;
     VoiceMode voice = VoiceMode::Poly;
     int8_t transpose = 0;
+    TrackInputQuantize input_quantize = TrackInputQuantize::Inherit;
     PatternId selected = 0, launch = 0;
     bool use_chain = false, quantized = false;
     // Zero uses the kit note. Otherwise MIDI input pitch + 1 by kit lane.
@@ -157,6 +207,7 @@ struct TrackProject {
     bool song = false, loop = false;
     KeyboardSettings keyboard;
     int master_level = 0;
+    InputQuantize input_quantize = InputQuantize::Off;
     std::array<TrackPart, LAB_TRACKS> parts;
     std::vector<SongSection> sections;
     TrackPart* find(TrackId);
@@ -174,6 +225,15 @@ struct TrackProject {
     bool valid(const LabProject&) const;
     void prepare();
 };
+
+inline InputQuantize effective_input_quantize(const TrackProject& p, int slot) {
+    if (slot >= 0 && slot < LAB_TRACKS) {
+        const auto track_q = p.parts[slot].input_quantize;
+        if (track_q != TrackInputQuantize::Inherit)
+            return static_cast<InputQuantize>(uint8_t(track_q) - 1);
+    }
+    return p.input_quantize;
+}
 struct PatternRange {
     uint32_t first = 0, end = 0;
     bool notes = true, automation = true;

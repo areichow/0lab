@@ -212,7 +212,7 @@ void test_0tr_and_ztrack_compatibility(const fs::path& root) {
     const fs::path ztrack = dir / "LEGACY.ztrack";
     assert(!model::track_file_save(zero_tr, settings, project, true));
     const std::string saved = read_bytes(zero_tr);
-    assert(saved.rfind("ZEROACID TRACKS 14\n", 0) == 0);
+    assert(saved.rfind("ZEROACID TRACKS 15\n", 0) == 0);
     assert(saved.find("\nkeyboard 0 0 3\nmaster 0\n") != std::string::npos);
     write_bytes(ztrack, saved);
 

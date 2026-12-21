@@ -244,7 +244,7 @@ def run(trial, source, destination, output_end, port):
         keys("ctrl+escape")
         expect(0xFC)
         saved = save()
-        assert saved.startswith("ZEROACID TRACKS 14\n")
+        assert saved.startswith("ZEROACID TRACKS 15\n")
         assert f'drum_port "{port}" 2\ndrum_output 127 ' in saved
         assert "note 0 1 36 115\n" in saved
         keys("ctrl+o", "4", *"midi", "return")

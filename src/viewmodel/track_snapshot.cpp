@@ -90,6 +90,7 @@ SequenceStepValues TrackViewModel::sequence_view(TrackView& view, const Polyphon
     seq.track_transpose = part.engine.type == TrackType::Drums ? 0 : int(part.transpose);
     seq.skipped_notes = int(pattern_skipped_transpose_count(part, pattern));
     seq.quantized = pattern.quantized;
+    seq.input_quantize = effective_input_quantize(*s.tracks, slot);
     if (scope_ != app::Scope::None) {
         const uint32_t unit = scope_ == app::Scope::Pattern ? pattern.duration() :
             scope_ == app::Scope::Bar ? LAB_BAR : PHRASE_BEAT;

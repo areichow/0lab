@@ -769,10 +769,11 @@ int main(int argc, char** argv) {
             std::ifstream in(v14_path);
             std::ofstream out(v11_path);
             std::string line;
-            assert(std::getline(in, line) && line == "ZEROACID TRACKS 14");
+            assert(std::getline(in, line) && line == "ZEROACID TRACKS 15");
             out << "ZEROACID TRACKS 11\n";
             while (std::getline(in, line)) {
-                if (line.rfind("master ", 0) == 0 || line.rfind("keyboard ", 0) == 0 ||
+                if (line.rfind("input_quantize ", 0) == 0 || line.rfind("part_quantize ", 0) == 0 ||
+                    line.rfind("master ", 0) == 0 || line.rfind("keyboard ", 0) == 0 ||
                     line.rfind("transpose ", 0) == 0) continue;
                 out << line << '\n';
             }
@@ -915,5 +916,253 @@ int main(int argc, char** argv) {
         assert(section_continue_silent(rp, 2, t2) && !section_continue_silent(rp, 2, t3));
     }
 
-    std::cout << "Track file, 1024 steps, step 900 automation, shared swing, chain queue, sections, mono, recording, WP 5.3 transpose and WP 5.5 song passed\n";
+    // WP 5.8: Optional live input quantization (OFF, 1/8, 1/16, 1/16T, 1/32), swing > 50%,
+    // DUB vs TAKE, loop-boundary early/late wrap without double-trigger or dropped release,
+    // count-in boundary attacks, track transpose interaction, OFF parity, and v15 persistence.
+    {
+        LabProject qs{};
+        lab_project_init(&qs);
+        qs.swing = 50;
+        TrackProject qp = track_project_blank(qs);
+        const PatternId pat_id = qp.parts[0].selected;
+
+        using Hit = std::tuple<LabSound, int, int, int>;
+        std::vector<Hit> hits;
+        TrackTransport tr(&hits, [](void* ctx, LabSound kind, int slot, int item, int value) {
+            static_cast<std::vector<Hit>*>(ctx)->push_back({kind, slot, item, value});
+        });
+
+        // 1. Every grid (1/8, 1/16, 1/16T, 1/32) in TAKE with held duration preservation and min gate >= LAB_STEP/8.
+        struct GridCase { InputQuantize iq; double attack; double release; uint32_t expected_start; uint32_t expected_dur; };
+        const GridCase cases[] = {
+            {InputQuantize::Eighth,           25000.0, 26000.0, 48000u, input_quantize_min_gate}, // short tap clamped to LAB_STEP/8
+            {InputQuantize::Sixteenth,        14000.0, 40000.0, 24000u, 26000u},                  // held duration preserved
+            {InputQuantize::SixteenthTriplet, 15500.0, 31500.0, 16000u, 16000u},                  // 1/16T = 16000 ticks
+            {InputQuantize::ThirtySecond,     11000.0, 20000.0, 12000u, 9000u},                   // 1/32 = 12000 ticks
+        };
+        for (const auto& c : cases) {
+            qp.input_quantize = c.iq;
+            qp.parts[0].input_quantize = TrackInputQuantize::Inherit;
+            auto& pat = *qp.parts[0].find(pat_id);
+            pat.notes.clear();
+            pat.prepare();
+            assert(tr.arm(qp, 0, pat_id) && tr.start(qp, qs, 0));
+            tr.advance(qp, qs, c.attack);
+            tr.live(qp, 0, TrackTransport::Midi, 60, 100);
+            tr.advance(qp, qs, c.release);
+            tr.live(qp, 0, TrackTransport::Midi, 60, 0);
+            tr.advance(qp, qs, double(pat.duration()));
+            tr.stop(qp);
+            assert(tr.commit_take(qp));
+            assert(pat.notes.size() == 1);
+            assert(pat.notes[0].start == c.expected_start && pat.notes[0].duration == c.expected_dur);
+            assert(pat.notes[0].pitch == 60 && pat.notes[0].velocity == 100);
+        }
+
+        // 2. Track override (OFF overrides project 1/16 -> byte-identical rev40 FREE parity, min gate 1).
+        qp.input_quantize = InputQuantize::Sixteenth;
+        qp.parts[0].input_quantize = TrackInputQuantize::Off;
+        assert(effective_input_quantize(qp, 0) == InputQuantize::Off);
+        {
+            auto& pat = *qp.parts[0].find(pat_id);
+            pat.notes.clear();
+            pat.prepare();
+            assert(tr.arm(qp, 0, pat_id) && tr.start(qp, qs, 0));
+            tr.advance(qp, qs, 14123.0);
+            tr.live(qp, 0, TrackTransport::Midi, 62, 95);
+            tr.advance(qp, qs, 14125.0);
+            tr.live(qp, 0, TrackTransport::Midi, 62, 0);
+            tr.advance(qp, qs, double(pat.duration()));
+            tr.stop(qp);
+            assert(tr.commit_take(qp));
+            assert(pat.notes.size() == 1 && pat.notes[0].start == 14123u && pat.notes[0].duration == 2u);
+        }
+
+        // 3. Swing > 50% (60% song swing): audible 14000 is closer to 0 than swung 16th (28800);
+        // audible 15000 is closer to swung 16th (28800) -> snaps to straight tick 24000 (which replays at 28800).
+        qs.swing = 60;
+        qp.input_quantize = InputQuantize::Sixteenth;
+        qp.parts[0].input_quantize = TrackInputQuantize::Inherit;
+        {
+            auto& pat = *qp.parts[0].find(pat_id);
+            pat.notes.clear();
+            pat.prepare();
+            assert(tr.arm(qp, 0, pat_id) && tr.start(qp, qs, 0));
+            tr.advance(qp, qs, 14000.0);
+            tr.live(qp, 0, TrackTransport::Midi, 60, 90);
+            tr.advance(qp, qs, 14500.0);
+            tr.live(qp, 0, TrackTransport::Midi, 60, 0);
+            tr.advance(qp, qs, 15000.0);
+            tr.live(qp, 0, TrackTransport::Midi, 64, 92);
+            tr.advance(qp, qs, 30000.0);
+            tr.live(qp, 0, TrackTransport::Midi, 64, 0);
+            tr.advance(qp, qs, double(pat.duration()));
+            tr.stop(qp);
+            assert(tr.commit_take(qp));
+            assert(pat.notes.size() == 2);
+            assert(pat.notes[0].start == 0u && pat.notes[0].pitch == 60 && pat.notes[0].duration == input_quantize_min_gate);
+            assert(pat.notes[1].start == LAB_STEP && pat.notes[1].pitch == 64);
+        }
+
+        // 4. Loop-boundary wrap in TAKE:
+        //    - Late attack within half a grid of pattern end wraps cleanly to tick 0.
+        //    - Holding across the loop boundary preserves the true held duration (never collapses or drops release)
+        //      AND suppresses double-trigger at tick 0 of the immediately following cycle, while playing on cycle 2!
+        qs.swing = 50;
+        qp.input_quantize = InputQuantize::Sixteenth;
+        qp.parts[0].input_quantize = TrackInputQuantize::Inherit;
+        {
+            auto& pat = *qp.parts[0].find(pat_id);
+            pat.notes.clear();
+            pat.prepare();
+            const uint32_t len = pat.duration(); // 384000
+            hits.clear();
+            assert(tr.arm(qp, 0, pat_id) && tr.start(qp, qs, 0));
+            tr.advance(qp, qs, double(len - 6000)); // 378000, within half a 1/16 (12000) of 384000
+            tr.live(qp, 0, TrackTransport::Keyboard, 67, 101, true, true, 0);
+            // Pre-stage take before boundary as poll() does on the main thread.
+            tr.commit_take(qp);
+            hits.clear();
+            // Advance across loop boundary to 396000 (12000 ticks past wrap -> 18000 total held):
+            tr.advance(qp, qs, double(len + 12000));
+            // Must NOT double-trigger pitch 67 at tick 0 of cycle 1!
+            for (const auto& h : hits)
+                assert(!(std::get<0>(h) == LAB_ATTACK && std::get<2>(h) == 67));
+            // Release keyboard note at 396000: live voice releases AND captured duration updates to 18000!
+            tr.live(qp, 0, TrackTransport::Keyboard, 67, 0, true, true, 0);
+            assert(std::any_of(hits.begin(), hits.end(), [](const Hit& h) {
+                return std::get<0>(h) == LAB_RELEASE && std::get<2>(h) == 67;
+            }));
+            assert(tr.commit_take(qp));
+            assert(pat.notes.size() == 1 && pat.notes[0].start == 0u && pat.notes[0].duration == 18000u);
+            // On cycle 2 (2 * len = 768000), the wrapped tick-0 note MUST play normally!
+            hits.clear();
+            tr.advance(qp, qs, double(2 * len + 100));
+            assert(std::any_of(hits.begin(), hits.end(), [](const Hit& h) {
+                return std::get<0>(h) == LAB_ATTACK && std::get<2>(h) == 67;
+            }));
+            tr.stop(qp);
+        }
+
+        // 5. Loop-boundary wrap in DUB (capture_snap + suppress_zero_attack):
+        {
+            auto& pat = *qp.parts[0].find(pat_id);
+            pat.notes.clear();
+            pat.prepare();
+            const uint32_t len = pat.duration();
+            assert(tr.start(qp, qs, 0));
+            tr.advance(qp, qs, double(len - 5000));
+            const auto snap = tr.capture_snap(qp, 0);
+            assert(snap.tick == 0u && snap.wrapped);
+            tr.suppress_zero_attack(0, pat_id, 69, tr.cursor(0).origin + len);
+            pat.notes.push_back({snap.tick, LAB_STEP, 69, 100});
+            pat.prepare();
+            tr.refresh(qp, qs, 0, false);
+            hits.clear();
+            tr.advance(qp, qs, double(len + 100)); // cycle 1 tick 0 suppressed!
+            for (const auto& h : hits)
+                assert(!(std::get<0>(h) == LAB_ATTACK && std::get<2>(h) == 69));
+            hits.clear();
+            tr.advance(qp, qs, double(2 * len + 100)); // cycle 2 tick 0 plays!
+            assert(std::any_of(hits.begin(), hits.end(), [](const Hit& h) {
+                return std::get<0>(h) == LAB_ATTACK && std::get<2>(h) == 69;
+            }));
+            tr.stop(qp);
+        }
+
+        // 6. Count-in boundary: pre-roll attack before count-in end remains uncaptured; post-boundary attack is captured & snapped!
+        {
+            auto& pat = *qp.parts[0].find(pat_id);
+            pat.notes.clear();
+            pat.prepare();
+            assert(tr.arm(qp, 0, pat_id, LAB_BAR) && tr.start(qp, qs, 0, 0, LAB_BAR));
+            tr.advance(qp, qs, double(LAB_BAR - 2000)); // still in pre-roll count-in!
+            tr.live(qp, 0, TrackTransport::Midi, 60, 100);
+            tr.advance(qp, qs, double(LAB_BAR - 500));
+            tr.live(qp, 0, TrackTransport::Midi, 60, 0);
+            tr.advance(qp, qs, double(LAB_BAR + 13000)); // inside take, snaps to LAB_STEP (24000)
+            tr.live(qp, 0, TrackTransport::Midi, 65, 110);
+            tr.advance(qp, qs, double(LAB_BAR + 25000));
+            tr.live(qp, 0, TrackTransport::Midi, 65, 0);
+            tr.advance(qp, qs, double(LAB_BAR + pat.duration()));
+            tr.stop(qp);
+            assert(tr.commit_take(qp));
+            assert(pat.notes.size() == 1 && pat.notes[0].pitch == 65 && pat.notes[0].start == LAB_STEP && pat.notes[0].duration == 12000u);
+        }
+
+        // 7. Track transpose interaction (WP 5.3 / OD-5.6): stores untransposed pitch 60 while live audition & playback sound 65 (+5)!
+        {
+            qp.parts[0].transpose = 5;
+            auto& pat = *qp.parts[0].find(pat_id);
+            pat.notes.clear();
+            pat.prepare();
+            hits.clear();
+            assert(tr.arm(qp, 0, pat_id) && tr.start(qp, qs, 0));
+            tr.advance(qp, qs, 13000.0);
+            tr.live(qp, 0, TrackTransport::Midi, 60, 105);
+            assert(std::any_of(hits.begin(), hits.end(), [](const Hit& h) {
+                return std::get<0>(h) == LAB_ATTACK && std::get<2>(h) == 65; // live audition transposed once!
+            }));
+            tr.advance(qp, qs, 30000.0);
+            tr.live(qp, 0, TrackTransport::Midi, 60, 0);
+            tr.advance(qp, qs, double(pat.duration()));
+            tr.stop(qp);
+            assert(tr.commit_take(qp));
+            assert(pat.notes.size() == 1 && pat.notes[0].pitch == 60 && pat.notes[0].start == LAB_STEP); // stored untransposed!
+            hits.clear();
+            assert(tr.start(qp, qs, 0));
+            tr.advance(qp, qs, double(LAB_STEP + 10));
+            assert(std::any_of(hits.begin(), hits.end(), [](const Hit& h) {
+                return std::get<0>(h) == LAB_ATTACK && std::get<2>(h) == 65; // playback transposed once!
+            }));
+            tr.stop(qp);
+            qp.parts[0].transpose = 0;
+        }
+
+        // 8. .0tr v15 persistence round-trip + legacy v14 defaulting to OFF/Inherit + invalid rejection.
+        qp.input_quantize = InputQuantize::SixteenthTriplet;
+        qp.parts[0].input_quantize = TrackInputQuantize::ThirtySecond;
+        qp.parts[1].input_quantize = TrackInputQuantize::Off;
+        const auto v15_path = std::filesystem::path(argv[1]) / "wp58-v15.0tr";
+        assert(!track_file_save(v15_path, qs, qp, false));
+        LabProject ls{};
+        TrackProject lp;
+        assert(!track_file_load(v15_path, ls, lp));
+        assert(lp.input_quantize == InputQuantize::SixteenthTriplet);
+        assert(lp.parts[0].input_quantize == TrackInputQuantize::ThirtySecond);
+        assert(lp.parts[1].input_quantize == TrackInputQuantize::Off);
+        assert(effective_input_quantize(lp, 0) == InputQuantize::ThirtySecond);
+        assert(effective_input_quantize(lp, 1) == InputQuantize::Off);
+        assert(effective_input_quantize(lp, LAB_DRUM) == InputQuantize::SixteenthTriplet);
+
+        // Downgrade v15 -> v14: must load with InputQuantize::Off / TrackInputQuantize::Inherit!
+        const auto v14_compat = std::filesystem::path(argv[1]) / "wp58-v14-compat.0tr";
+        {
+            std::ifstream in(v15_path);
+            std::ofstream out(v14_compat);
+            std::string line;
+            assert(std::getline(in, line) && line == "ZEROACID TRACKS 15");
+            out << "ZEROACID TRACKS 14\n";
+            while (std::getline(in, line)) {
+                if (line.rfind("input_quantize ", 0) == 0 || line.rfind("part_quantize ", 0) == 0) continue;
+                out << line << '\n';
+            }
+        }
+        assert(!track_file_load(v14_compat, ls, lp));
+        assert(lp.input_quantize == InputQuantize::Off);
+        assert(lp.parts[0].input_quantize == TrackInputQuantize::Inherit);
+        assert(effective_input_quantize(lp, 0) == InputQuantize::Off);
+
+        // Reject out-of-range input_quantize:
+        const auto bad_iq = std::filesystem::path(argv[1]) / "wp58-bad-iq.0tr";
+        {
+            std::ifstream in(v15_path);
+            std::ofstream out(bad_iq);
+            for (std::string line; std::getline(in, line);)
+                out << (line.rfind("input_quantize ", 0) == 0 ? "input_quantize 9" : line) << '\n';
+        }
+        assert(track_file_load(bad_iq, ls, lp) != nullptr);
+    }
+
+    std::cout << "Track file, 1024 steps, step 900 automation, shared swing, chain queue, sections, mono, recording, WP 5.3 transpose, WP 5.5 song and WP 5.8 input quantize passed\n";
 }

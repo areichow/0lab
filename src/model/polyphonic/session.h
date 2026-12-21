@@ -296,6 +296,7 @@ private:
         DubNote captured{};
         int swing = 50;
         double down_tick = 0;
+        bool quantized = false;
     };
     void start_play_dub(int slot, int pitch, int velocity, int key_slot);
     void finish_play_dub(PlayDub&);

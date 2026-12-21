@@ -162,7 +162,7 @@ void TrackViewModel::steer(int key) {
         return;
     }
     if (page_ == Screen::TimeDrawer) {
-        const int row = std::clamp(time_field_ / 3 + (key == 'x') - (key == 'f'), 0, 1);
+        const int row = std::clamp(time_field_ / 3 + (key == 'x') - (key == 'f'), 0, 2);
         const int col = std::clamp(time_field_ % 3 + (key == 'c') - (key == 'z'), 0, 2);
         time_field_ = 3 * row + col;
         return;
@@ -327,6 +327,7 @@ void TrackViewModel::property(int key) {
 
 void TrackViewModel::adjust_time(int field, int delta) {
     const int direction = delta > 0 ? 1 : -1;
+    time_mode_blocked_ = false;
     if (field == 4) {
         count_in_bars_ = (count_in_bars_ + direction + 3) % 3;
         app_.with_polyphonic([this](auto& s) { s.set_count_in(count_in_bars_); });
@@ -351,8 +352,39 @@ void TrackViewModel::adjust_time(int field, int delta) {
             }
             return;
         }
+        if (field == 6) {
+            constexpr int count = int(InputQuantize::ThirtySecond) + 1;
+            const auto next = static_cast<InputQuantize>((int(s.tracks->input_quantize) + direction + count) % count);
+            if (next != s.tracks->input_quantize) {
+                s.tracks->input_quantize = next;
+                s.history.describe("Project input quantize", "input_quantize/project");
+                ++s.seq.revision;
+            }
+            return;
+        }
+        if (field == 8) {
+            if (s.playing() || s.track_transport.taking() || s.track_transport.pending_take()) {
+                time_mode_blocked_ = true;
+                return;
+            }
+            s.tracks->song = !s.tracks->song;
+            s.history.describe("Change transport mode");
+            ++s.seq.revision;
+            return;
+        }
         const int slot = lab_track_find(&settings, selected_);
         if (slot < 0) return;
+        if (field == 7) {
+            constexpr int count = int(TrackInputQuantize::ThirtySecond) + 1;
+            auto& part = s.tracks->parts[slot];
+            const auto next = static_cast<TrackInputQuantize>((int(part.input_quantize) + direction + count) % count);
+            if (next != part.input_quantize) {
+                part.input_quantize = next;
+                s.history.describe("Track input quantize", "input_quantize/" + std::to_string(selected_));
+                ++s.seq.revision;
+            }
+            return;
+        }
         const bool track_field = field == 2;
         auto& swing = track_field ? settings.tracks[slot].swing : settings.swing;
         // Track Inherit sits just below the lowest explicit swing value.
@@ -1804,7 +1836,7 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
         case InputAction::Steer: steer(key); break;
         case InputAction::Property: property(key); break;
         case InputAction::Pane:
-            if (page_ == Screen::TimeDrawer) time_field_ = (time_field_ + 3) % 6;
+            if (page_ == Screen::TimeDrawer) time_field_ = (time_field_ + 3) % 9;
             else if (page_ == Screen::Seq) ribbon_selection_ = ribbon_selection_ >= 0 ? -1 : int(page_);
             else if (page_ == Screen::Play) play_controls_ = !play_controls_;
             else if (page_ != Screen::RouteFx) second_pane_ = !second_pane_;

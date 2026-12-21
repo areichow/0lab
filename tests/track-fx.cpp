@@ -176,9 +176,10 @@ static void persistence(const std::filesystem::path& dir) {
             std::ifstream in(legacy_source);
             std::ofstream out(legacy_path);
             std::string line;
-            assert(std::getline(in, line) && line == "ZEROACID TRACKS 14");
+            assert(std::getline(in, line) && line == "ZEROACID TRACKS 15");
             out << "ZEROACID TRACKS " << version << '\n';
             while (std::getline(in, line)) {
+                if (version < 15 && (line.rfind("input_quantize ", 0) == 0 || line.rfind("part_quantize ", 0) == 0)) continue;
                 if (version < 14 && line.rfind("master ", 0) == 0) continue;
                 if (version < 13 && line.rfind("keyboard ", 0) == 0) continue;
                 if (version < 12 && line.rfind("transpose ", 0) == 0) continue;

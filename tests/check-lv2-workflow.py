@@ -311,7 +311,7 @@ with keyboard:
         trial.keys("ctrl+s", *"mixedlv2", "return")
         trial.wait(lambda: project.exists(), "mixed song save")
         saved = project.read_bytes()
-        for marker in (b"ZEROACID TRACKS 14", b"SO-404", b"SO-kl5", b"amy", b"6w6",
+        for marker in (b"ZEROACID TRACKS 15", b"SO-404", b"SO-kl5", b"amy", b"6w6",
                        b"chain 4 2", b"pattern 5 21", b"point 21600000"):
             assert marker in saved, marker
         assert any(line.startswith(b"point 768000 0 ") and abs(float(line.split()[-1]) - .58) < 1e-6

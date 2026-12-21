@@ -262,7 +262,8 @@ bool TrackTransport::start(const TrackProject& p, const LabProject& settings, in
     playing_ = true;
     if (take_slot_ >= 0) {
         const int swing = settings.tracks[take_slot_].swing;
-        take_swing_ = swing ? swing : settings.swing;
+        take_effective_swing_ = swing ? swing : settings.swing;
+        take_swing_ = take_straight_time_ ? 50 : take_effective_swing_;
     }
     for (int t = 0; t < LAB_TRACKS; ++t) {
         cursors_[t].queued = 0;
@@ -395,7 +396,10 @@ void TrackTransport::track_until(TrackProject& p, const LabProject& settings, in
         const auto& pattern = *c.pattern;
         if (take_ready_ && t == finished_slot_ && pattern.id == take_pattern_) return;
         const int swing = pattern.straight_time ? 50 : c.swing;
-        if (t == take_slot_) take_swing_ = swing;
+        if (t == take_slot_) {
+            take_effective_swing_ = c.swing;
+            take_swing_ = swing;
+        }
         const auto due = [&](uint64_t tick) {
             const double warped = phrase_warp(double(tick), swing);
             return inclusive ? warped <= ticks : warped < ticks;
@@ -431,6 +435,7 @@ void TrackTransport::track_until(TrackProject& p, const LabProject& settings, in
             } else if (!drums) {
                 if (e.kind == TrackEvent::Attack) {
                     if (!audible) continue;
+                    if (e.tick == 0 && consume_suppress_zero(t, pattern.id, e.item, c.origin)) continue;
                     const int sounding = transposed_pitch(e.item, p.parts[t].transpose);
                     if (gates.seq_hold_count < gates.seq_holds.size())
                         gates.seq_holds[gates.seq_hold_count++] = {uint8_t(e.item), int8_t(sounding)};
@@ -461,6 +466,8 @@ void TrackTransport::track_until(TrackProject& p, const LabProject& settings, in
                     }
                 }
             } else if (e.kind == TrackEvent::Release || audible) {
+                if (e.kind == TrackEvent::Attack && e.tick == 0 && consume_suppress_zero(t, pattern.id, e.item, c.origin))
+                    continue;
                 drum_hit(p, t, Sequence, e.item, int(e.value), true);
             }
         }
@@ -529,7 +536,12 @@ void TrackTransport::stop(const TrackProject& p, bool cancel_take) {
         cursors_[t].queued = 0;
         cursors_[t].launch_at.reset();
     }
-    if (cancel_take) { take_slot_ = -1; take_armed_ = false; }
+    if (cancel_take) {
+        take_slot_ = -1;
+        take_armed_ = false;
+        wrapped_hold_count_ = wrapped_update_count_ = 0;
+    }
+    suppress_zero_count_ = 0;
     playing_ = false;
     preroll_end_.reset();
     section_ = -1;
@@ -565,6 +577,7 @@ void TrackTransport::rebind(const TrackProject& previous, const TrackProject& pr
 void TrackTransport::cancel_take() {
     take_slot_ = -1;
     take_armed_ = take_ready_ = staged_take_ = false;
+    wrapped_hold_count_ = wrapped_update_count_ = 0;
 }
 
 bool TrackTransport::arm(const TrackProject& p, int slot, PatternId id, unsigned count_in_ticks) {
@@ -577,12 +590,19 @@ bool TrackTransport::arm(const TrackProject& p, int slot, PatternId id, unsigned
     if (!pattern) return false;
     take_.clear();
     take_.reserve(track_notes_max);
+    take_down_.clear();
+    take_down_.reserve(track_notes_max);
+    take_wrapped_.clear();
+    take_wrapped_.reserve(track_notes_max);
     take_points_.clear();
     take_points_.reserve(track_points_max);
     take_held_ = {};
     pre_take_midi_.fill(0);
+    wrapped_hold_count_ = wrapped_update_count_ = 0;
     for (auto& gate : keyboard_) gate.take_note = -1;
     take_quantized_ = pattern->quantized;
+    take_straight_time_ = pattern->straight_time;
+    take_input_quantize_ = effective_input_quantize(p, slot);
     take_slot_ = slot;
     take_armed_ = true;
     take_full_ = false;
@@ -595,11 +615,45 @@ bool TrackTransport::arm(const TrackProject& p, int slot, PatternId id, unsigned
     take_not_before_ = (take_count_in_ ? take_count_start_ : playing_ ? uint64_t(now_) : 0) + count_in_ticks;
     return true;
 }
+
+namespace {
+TrackTransport::CaptureSnap snap_input_tick(double now, uint64_t origin, uint32_t length,
+                                            int effective_swing, bool straight_time, InputQuantize iq) {
+    const uint32_t grid = input_quantize_grid(iq);
+    if (!grid || !length) return {0, false};
+    const int target_swing = effective_swing;
+    const int output_swing = straight_time ? 50 : effective_swing;
+    const double straight_now = std::clamp(phrase_unwarp(now, target_swing) - double(origin), 0.0, double(length));
+    const uint32_t last_grid_idx = (length - 1) / grid;
+    const uint32_t k0 = std::min(last_grid_idx, uint32_t(straight_now / double(grid)));
+    const double t0 = phrase_warp(double(origin) + double(k0) * grid, target_swing);
+    const bool next_wraps = uint64_t(k0 + 1) * grid >= length;
+    const double t1 = next_wraps
+        ? phrase_warp(double(origin) + double(length), output_swing)
+        : phrase_warp(double(origin) + double(k0 + 1) * grid, target_swing);
+    const double d0 = std::abs(now - t0);
+    const double d1 = std::abs(t1 - now);
+    const bool pick_next = d1 <= d0 && (!next_wraps || (double(length) - straight_now <= double(grid) * 0.5 + 1e-6));
+    if (pick_next && next_wraps) return {0u, true};
+    const uint32_t chosen_k = pick_next ? (k0 + 1) : k0;
+    if (!straight_time) return {chosen_k * grid, false};
+    const double chosen_audible = pick_next ? t1 : t0;
+    const uint32_t stored = uint32_t(std::clamp<long long>(
+        std::llround(chosen_audible - double(origin)), 0LL, static_cast<long long>(length - 1)));
+    return {stored, false};
+}
+}
+
 uint32_t TrackTransport::take_tick(bool endpoint) const {
     const auto elapsed = std::clamp(phrase_unwarp(now_, take_swing_) - take_origin_, 0.0, double(take_length_));
     const auto limit = take_length_ - (endpoint ? 0 : take_quantized_ ? LAB_STEP : 1);
     const auto tick = take_quantized_ ? std::llround(elapsed / LAB_STEP) * LAB_STEP : std::llround(elapsed);
     return std::min(uint32_t(tick), limit);
+}
+
+TrackTransport::CaptureSnap TrackTransport::take_snap(bool endpoint) const {
+    if (take_input_quantize_ == InputQuantize::Off) return {take_tick(endpoint), false};
+    return snap_input_tick(now_, take_origin_, take_length_, take_effective_swing_, take_straight_time_, take_input_quantize_);
 }
 
 uint32_t TrackTransport::capture_tick(int slot) const {
@@ -608,6 +662,39 @@ uint32_t TrackTransport::capture_tick(int slot) const {
     const double local = std::clamp(phrase_unwarp(now_, swing) - c.origin, 0.0, double(c.pattern->duration() - 1));
     if (!c.pattern->quantized) return uint32_t(std::llround(local));
     return std::min(uint32_t(std::llround(local / LAB_STEP)) * LAB_STEP, c.pattern->duration() - LAB_STEP);
+}
+
+TrackTransport::CaptureSnap TrackTransport::capture_snap(const TrackProject& p, int slot) const {
+    const auto iq = effective_input_quantize(p, slot);
+    if (iq == InputQuantize::Off) return {capture_tick(slot), false};
+    const auto& c = cursors_[slot];
+    if (!c.pattern) return {0, false};
+    return snap_input_tick(now_, c.origin, c.pattern->duration(), c.swing, c.pattern->straight_time, iq);
+}
+
+void TrackTransport::suppress_zero_attack(int slot, PatternId pattern, int pitch, uint64_t next_origin) {
+    if (pitch < 0 || pitch > 127) return;
+    for (unsigned i = 0; i < suppress_zero_count_; ++i) {
+        const auto& e = suppress_zero_[i];
+        if (e.slot == slot && e.pattern == pattern && e.pitch == pitch && e.origin == next_origin) return;
+    }
+    if (suppress_zero_count_ == suppress_zero_.size()) {
+        for (unsigned i = 1; i < suppress_zero_count_; ++i) suppress_zero_[i - 1] = suppress_zero_[i];
+        --suppress_zero_count_;
+    }
+    suppress_zero_[suppress_zero_count_++] = {slot, pattern, uint8_t(pitch), next_origin};
+}
+
+bool TrackTransport::consume_suppress_zero(int slot, PatternId pattern, int pitch, uint64_t origin) {
+    for (unsigned i = 0; i < suppress_zero_count_; ++i) {
+        const auto& e = suppress_zero_[i];
+        if (e.slot == slot && e.pattern == pattern && e.pitch == pitch && e.origin == origin) {
+            for (unsigned j = i + 1; j < suppress_zero_count_; ++j) suppress_zero_[j - 1] = suppress_zero_[j];
+            --suppress_zero_count_;
+            return true;
+        }
+    }
+    return false;
 }
 
 bool TrackTransport::record_point(int slot, int parameter, float value, std::optional<uint32_t> tick) {
@@ -623,7 +710,28 @@ void TrackTransport::record_cc(int slot, int cc, int value) {
 }
 
 void TrackTransport::capture(const TrackProject& p, int slot, Source source, int pitch, int velocity, int key_slot, bool pre_count) {
-    if (take_slot_ != slot || source == Sequence) return;
+    if (source == Sequence) return;
+    if (take_slot_ != slot) {
+        if (!velocity && wrapped_hold_count_ > 0) {
+            for (unsigned i = 0; i < wrapped_hold_count_; ++i) {
+                const auto h = wrapped_holds_[i];
+                if (h.slot == slot && h.source == source && h.pitch == pitch && h.key_slot == key_slot) {
+                    const auto held = std::llround(phrase_unwarp(now_, h.swing) - h.down_tick);
+                    const uint32_t dur = uint32_t(std::clamp<int64_t>(held, int64_t(input_quantize_min_gate), int64_t(h.length)));
+                    if (take_ready_ && take_pattern_ == h.pattern && h.note_index < take_.size()) {
+                        take_[h.note_index].duration = dur;
+                        take_changed_ = true;
+                    } else if (wrapped_update_count_ < wrapped_updates_.size()) {
+                        wrapped_updates_[wrapped_update_count_++] = {slot, h.pattern, h.note_index, dur};
+                    }
+                    for (unsigned j = i + 1; j < wrapped_hold_count_; ++j) wrapped_holds_[j - 1] = wrapped_holds_[j];
+                    --wrapped_hold_count_;
+                    break;
+                }
+            }
+        }
+        return;
+    }
     if (source == Midi) {
         auto& prior = pre_take_midi_[pitch];
         if (!velocity && prior) { --prior; return; }
@@ -640,7 +748,11 @@ void TrackTransport::capture(const TrackProject& p, int slot, Source source, int
             open.first = take_next_[index];
             if (open.first < 0) open.last = -1;
         }
-        if (gate && gate->play_key) {
+        if (take_input_quantize_ != InputQuantize::Off) {
+            const auto held = std::llround(phrase_unwarp(now_, take_swing_) - take_down_[index]);
+            note.duration = uint32_t(std::clamp<int64_t>(
+                held, int64_t(input_quantize_min_gate), int64_t(take_length_ - note.start)));
+        } else if (gate && gate->play_key) {
             const auto held = std::llround(phrase_unwarp(now_, take_swing_) - gate->take_down);
             note.duration = uint32_t(std::clamp<int64_t>(held, 1, take_length_ - note.start));
         } else {
@@ -652,10 +764,12 @@ void TrackTransport::capture(const TrackProject& p, int slot, Source source, int
     }
     if (take_.size() == track_notes_max) { take_full_ = true; return; }
     const bool drums = p.parts[slot].engine.type == TrackType::Drums;
+    const double down_unwarped = phrase_unwarp(now_, take_swing_);
+    const auto snap = take_snap(false);
     if (!drums && key_slot >= 0) {
         auto& gate = keyboard_[key_slot];
         gate.take_note = int(take_.size());
-        if (gate.play_key) gate.take_down = phrase_unwarp(now_, take_swing_);
+        if (gate.play_key) gate.take_down = down_unwarped;
     }
     else if (!drums) {
         const int next = int(take_.size());
@@ -664,11 +778,37 @@ void TrackTransport::capture(const TrackProject& p, int slot, Source source, int
         else open.first = next;
         open.last = next;
     }
-    take_.push_back({take_tick(false), drums ? 1u : 0u, uint8_t(pitch), uint8_t(velocity)});
+    if (snap.wrapped) suppress_zero_attack(slot, take_pattern_, pitch, take_origin_ + take_length_);
+    take_.push_back({snap.tick, drums ? 1u : 0u, uint8_t(pitch), uint8_t(velocity)});
+    take_down_.push_back(down_unwarped);
+    take_wrapped_.push_back(snap.wrapped ? 1u : 0u);
     take_changed_ = true;
 }
 void TrackTransport::finish_take() {
     if (!take_full_ && (!take_.empty() || !take_points_.empty())) {
+        wrapped_hold_count_ = 0;
+        for (int ks = 0; ks < int(keyboard_.size()); ++ks) {
+            auto& gate = keyboard_[ks];
+            if (gate.track == take_slot_ && gate.take_note >= 0) {
+                const int idx = std::exchange(gate.take_note, -1);
+                if (idx < int(take_.size()) && take_wrapped_[idx] && !take_[idx].duration &&
+                    wrapped_hold_count_ < wrapped_holds_.size()) {
+                    wrapped_holds_[wrapped_hold_count_++] = {take_slot_, take_pattern_, Keyboard, gate.pitch, ks,
+                        size_t(idx), take_swing_, take_length_, take_down_[idx]};
+                }
+            }
+        }
+        for (int src = 0; src < 2; ++src) {
+            for (int pitch = 0; pitch < 128; ++pitch) {
+                for (int idx = take_held_[src][pitch].first; idx >= 0; idx = take_next_[idx]) {
+                    if (idx < int(take_.size()) && take_wrapped_[idx] && !take_[idx].duration &&
+                        wrapped_hold_count_ < wrapped_holds_.size()) {
+                        wrapped_holds_[wrapped_hold_count_++] = {take_slot_, take_pattern_, Source(src + 1), pitch, -1,
+                            size_t(idx), take_swing_, take_length_, take_down_[idx]};
+                    }
+                }
+            }
+        }
         finished_slot_ = take_slot_;
         take_ready_ = true;
         if (take_changed_) staged_take_ = false;
@@ -784,8 +924,25 @@ void TrackTransport::publish_take(TrackPattern& pattern) {
 }
 
 bool TrackTransport::commit_take(TrackProject& p) {
+    bool applied_wrap = false;
+    if (wrapped_update_count_ > 0) {
+        for (unsigned i = 0; i < wrapped_update_count_; ++i) {
+            const auto& u = wrapped_updates_[i];
+            if (u.slot < 0 || u.slot >= LAB_TRACKS) continue;
+            if (auto* pattern = p.parts[u.slot].find(u.pattern)) {
+                if (u.note_index < pattern->notes.size()) {
+                    auto& note = pattern->notes[u.note_index];
+                    note.duration = std::min(u.duration, pattern->duration() - note.start);
+                    pattern->prepare();
+                    applied_wrap = true;
+                }
+            }
+        }
+        wrapped_update_count_ = 0;
+        if (applied_wrap) published_take_ = true;
+    }
     const bool capturing = take_slot_ >= 0 && !take_armed_;
-    if (!take_ready_ && (!capturing || !take_changed_)) return false;
+    if (!take_ready_ && (!capturing || !take_changed_)) return applied_wrap;
     for (auto& part : p.parts) if (auto* pattern = part.find(take_pattern_)) {
         if (!staged_take_ || take_changed_) {
             take_changed_ = false;
@@ -795,8 +952,18 @@ bool TrackTransport::commit_take(TrackProject& p) {
             }
             replacement_.steps = pattern->steps;
             replacement_.notes = take_.empty() ? pattern->notes : take_;
-            for (auto& note : replacement_.notes)
-                if (!note.duration) note.duration = take_length_ - note.start;
+            for (size_t i = 0; i < replacement_.notes.size(); ++i) {
+                auto& note = replacement_.notes[i];
+                if (!note.duration) {
+                    if (!take_.empty() && i < take_wrapped_.size() && take_wrapped_[i]) {
+                        const auto held = std::llround(double(take_origin_ + take_length_) - take_down_[i]);
+                        note.duration = uint32_t(std::clamp<int64_t>(
+                            held, int64_t(input_quantize_min_gate), int64_t(take_length_)));
+                    } else {
+                        note.duration = take_length_ - note.start;
+                    }
+                }
+            }
             std::bitset<track_parameters_max> written;
             for (auto point : take_points_) written.set(point.parameter);
             auto& points = replacement_.points;

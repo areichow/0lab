@@ -477,9 +477,10 @@
         softkeys: ['4 TAP', '5 MTR', '6 CNT', '7 QNT', '8 MODE'],
         chain: [
           { label: 'BPM & SWING', dashed: false, note: 'Tempo + Song/Track swing overrides' },
-          { label: 'METRO / COUNT-IN / LAUNCH Q', dashed: false, note: 'OFF / REC / ON / CNT IN / ALWAYS · OFF / 1–2 Bar Count · IMM / BEAT / BAR' }
+          { label: 'METRO / COUNT-IN / LAUNCH Q', dashed: false, note: 'OFF / REC / ON / CNT IN / ALWAYS · OFF / 1–2 Bar Count · IMM / BEAT / BAR' },
+          { label: 'PRJ IN Q / TRK IN Q / MODE', dashed: false, note: 'Optional live input quantize: OFF (FREE) / 1/8 / 1/16 / 1/16T / 1/32 (Track INH override) · PAT / SONG' }
         ],
-        details: 'W opens the clock drawer. With count-in enabled, a stopped DUB or TAKE start counts before playback/capture. Space stops immediately, including during the count. 5 MTR switches monitor click modes and 6 CNT sets pre-roll. Esc restores the underlay and focus.'
+        details: 'W opens the clock drawer. Steer with F/Z/X/C (or Tab across rows) and adjust with B/M/K/N. PRJ IN Q and TRK IN Q select optional live input quantization (OFF/1/8/1/16/1/16T/1/32, persisted in .0tr) for DUB/TAKE without altering destructive 5:QNT. With count-in enabled, a stopped DUB or TAKE start counts before playback/capture. Space stops immediately, including during the count. 5 MTR switches monitor click modes and 6 CNT sets pre-roll. Esc restores the underlay and focus.'
       },
       {
         id: 'files', axis: 'B', keyBadge: 'O/U', name: 'FILES & SETUP', subtitle: 'Projects & Device I/O', bootHome: false,

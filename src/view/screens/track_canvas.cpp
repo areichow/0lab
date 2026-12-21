@@ -1232,13 +1232,13 @@ void fx_browser(const Canvas& c, const FxRackView& fx) {
 void hud(const Canvas& c, const TrackView& v, Layer top) {
     const auto& p = c.p;
     if (top == Layer::Time) {
-        c.box(2, 74, 316, 79, p.panel, p.cyan);
-        c.label(8, 78, 224, v.time_mode_blocked ? "STOP TO CHANGE MODE" :
+        c.box(2, 46, 316, 107, p.panel, p.cyan);
+        c.label(8, 50, 224, v.time_mode_blocked ? "STOP TO CHANGE MODE" :
             "TIME & TRANSPORT", v.time_mode_blocked ? p.peach : p.cyan, GfxFont::kDinaBold);
-        c.label(235, 78, 77, "ESC CLOSE", p.muted, GfxFont::kDinaCompact, Align::Right);
-        constexpr std::string_view labels[]{"BPM","SNG SWG","TRK SWG","METRO","CNT-IN","LAUNCH Q"};
-        for (int i = 0; i < 6; ++i) {
-            const int x = 8 + (i % 3) * 102, y = 94 + (i / 3) * 28;
+        c.label(235, 50, 77, "ESC CLOSE", p.muted, GfxFont::kDinaCompact, Align::Right);
+        constexpr std::string_view labels[]{"BPM","SNG SWG","TRK SWG","METRO","CNT-IN","LAUNCH Q","PRJ IN Q","TRK IN Q","MODE"};
+        for (int i = 0; i < 9; ++i) {
+            const int x = 8 + (i % 3) * 102, y = 66 + (i / 3) * 28;
             const bool focused = i == v.time_focus;
             c.box(x, y, 98, 24, p.card, focused ? focus_outline(p.cyan) : p.border);
             c.label(x + 5, y + 3, 88, labels[i], p.muted);

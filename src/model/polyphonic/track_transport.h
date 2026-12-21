@@ -50,7 +50,10 @@ public:
     void record_cc(int slot, int cc, int value);
     bool record_point(int slot, int parameter, float value, std::optional<uint32_t> tick = {});
     bool recording_points(int slot) const { return take_slot_ == slot && !take_armed_ && playing_; }
+    struct CaptureSnap { uint32_t tick = 0; bool wrapped = false; };
     uint32_t capture_tick(int slot) const;
+    CaptureSnap capture_snap(const TrackProject&, int slot) const;
+    void suppress_zero_attack(int slot, PatternId pattern, int pitch, uint64_t next_origin);
     uint32_t recording_tick(int slot) const { return recording_points(slot) ? take_tick(false) : capture_tick(slot); }
     void refresh(const TrackProject&, const LabProject&, int slot, bool notes = true);
     void pedal(const TrackProject&, int slot, bool down);
@@ -140,11 +143,37 @@ private:
     uint64_t take_origin_ = 0, take_not_before_ = 0, take_count_start_ = 0;
     uint32_t take_length_ = 0;
     int take_swing_ = 50;
+    int take_effective_swing_ = 50;
     bool take_quantized_ = false;
+    bool take_straight_time_ = false;
+    InputQuantize take_input_quantize_ = InputQuantize::Off;
     bool take_changed_ = false;
     uint32_t take_tick(bool endpoint) const;
+    CaptureSnap take_snap(bool endpoint) const;
+    bool consume_suppress_zero(int slot, PatternId pattern, int pitch, uint64_t origin);
     std::vector<TrackNote> take_;
+    std::vector<double> take_down_;
+    std::vector<uint8_t> take_wrapped_;
     std::vector<TrackPoint> take_points_;
+    struct ZeroSuppress { int slot = -1; PatternId pattern = 0; uint8_t pitch = 0; uint64_t origin = 0; };
+    std::array<ZeroSuppress, 32> suppress_zero_{};
+    unsigned suppress_zero_count_ = 0;
+    struct WrappedHold {
+        int slot = -1;
+        PatternId pattern = 0;
+        Source source = Keyboard;
+        int pitch = -1;
+        int key_slot = -1;
+        size_t note_index = 0;
+        int swing = 50;
+        uint32_t length = 0;
+        double down_tick = 0;
+    };
+    std::array<WrappedHold, 32> wrapped_holds_{};
+    unsigned wrapped_hold_count_ = 0;
+    struct WrappedUpdate { int slot = -1; PatternId pattern = 0; size_t note_index = 0; uint32_t duration = 0; };
+    std::array<WrappedUpdate, 32> wrapped_updates_{};
+    unsigned wrapped_update_count_ = 0;
     struct CaptureGate { int first = -1, last = -1; };
     std::array<std::array<CaptureGate, 128>, 2> take_held_{};
     std::array<int, track_notes_max> take_next_{};

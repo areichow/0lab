@@ -1512,16 +1512,17 @@
 
     // Overlays
     function drawTimeDrawer(ctx, p, metro) {
-      rRect(ctx, 2, 74, 316, 79, p.panel, true, p.cyan);
-      txt(ctx, 'TIME & TRANSPORT', 8, 78, p.cyan, 8, true);
-      txt(ctx, 'ESC Close', 312, 78, p.muted, 8, false, 'right');
+      rRect(ctx, 2, 46, 316, 107, p.panel, true, p.cyan);
+      txt(ctx, 'TIME & TRANSPORT', 8, 50, p.cyan, 8, true);
+      txt(ctx, 'ESC Close', 312, 50, p.muted, 8, false, 'right');
       const items = [
         ['BPM', '124.0', true],  ['SNG SWG', '54%', false], ['TRK SWG', 'INH', false],
-        ['METRO', METRO_MODES[metro], false], ['CNT-IN', '1 BAR', false], ['LAUNCH Q', 'BAR', false]
+        ['METRO', METRO_MODES[metro], false], ['CNT-IN', '1 BAR', false], ['LAUNCH Q', 'BAR', false],
+        ['PRJ IN Q', 'OFF', false], ['TRK IN Q', 'INH', false], ['MODE', 'PAT', false]
       ];
       items.forEach((it, i) => {
         const col = i % 3, row = Math.floor(i / 3);
-        const x = 8 + col * 102, y = 94 + row * 28;
+        const x = 8 + col * 102, y = 66 + row * 28;
         rRect(ctx, x, y, 98, 24, p.card, true, it[2] ? focusOutline(p.cyan) : p.border);
         txt(ctx, it[0], x + 5, y + 4, p.muted, 7, true);
         txt(ctx, it[1], x + 93, y + 11, it[2] ? p.peach : p.text, 8, true, 'right');

@@ -234,14 +234,14 @@ static void home_and_overlays(bool dark) {
     assert(frame.says("5 MXR"));
     view.go = false;
     view.time_drawer = true;
-    view.time_fields = {"120.0", "54%", "INH", "REC", "2 BARS", "1 BEAT"};
+    view.time_fields = {"120.0", "54%", "INH", "REC", "2 BARS", "1 BEAT", "1/16", "INH", "PAT"};
     const auto border = dark ? 0x2e384bu : 0xcbd5e1u;
-    for (int focus = 0; focus < 6; ++focus) {
+    for (int focus = 0; focus < 9; ++focus) {
         view.time_focus = focus;
         screen::draw_tracks(frame, view, dark);
-        assert(frame.at(2, 74) == cyan && frame.at(2, 152) == cyan);
-        for (int field = 0; field < 6; ++field)
-            assert(frame.at(8 + 102 * (field % 3), 94 + 28 * (field / 3)) == (focus == field ? cyan_focus : border));
+        assert(frame.at(2, 46) == cyan && frame.at(2, 152) == cyan);
+        for (int field = 0; field < 9; ++field)
+            assert(frame.at(8 + 102 * (field % 3), 66 + 28 * (field / 3)) == (focus == field ? cyan_focus : border));
         for (auto label : {"4 TAP", "5 MTR", "6 CNT", "7 QNT", "8 MODE"}) assert(frame.says(label));
         for (const auto& value : view.time_fields) assert(frame.says(value));
     }

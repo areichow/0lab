@@ -28,7 +28,9 @@ inline void format_sequence_step(TrackView& view, const SequenceStepValues& step
     if (step.note_count > 1 && step.selected_index)
         seq.inspector += "(" + std::to_string(step.selected_index) + "/" + std::to_string(step.note_count) + ")";
     seq.inspector += " G:" + std::string(gate) + " V:" + std::to_string(step.velocity);
-    seq.timing = std::string(offset) + (seq.quantized ? " (Q16)" : " (FREE)");
+    seq.timing = std::string(offset) + (seq.input_quantize != model::InputQuantize::Off
+        ? (" (Q" + std::string(model::input_quantize_label(seq.input_quantize)) + ")")
+        : (seq.quantized ? " (Q16)" : " (FREE)"));
 
     using model::PropTarget;
     switch (property) {

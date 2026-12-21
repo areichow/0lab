@@ -180,13 +180,13 @@ def exercise_palette(root, binary, dark):
             seq_shot = shot(f"seq-from-tracks-{palette_name}")
             assert seq_shot.tobytes() != p1_shot.tobytes(), f"Enter from TRACKS did not open SEQ in {palette_name}"
 
-            # 9. Save as canonical .0tr (ZEROACID TRACKS 14) and verify persisted transpose values!
+            # 9. Save as canonical .0tr (ZEROACID TRACKS 15) and verify persisted transpose values!
             trial.keys("ctrl+s")
-            trial.wait(lambda: "Tracks Saved WP53V11" in trial.log.read_text(), "save v14 .0tr")
+            trial.wait(lambda: "Tracks Saved WP53V11" in trial.log.read_text(), "save v15 .0tr")
             saved_path = trial.root / "data/0lab/tracks/WP53V11.0tr"
             assert saved_path.exists(), "Canonical .0tr was not written"
             saved_text = saved_path.read_text()
-            assert saved_text.startswith("ZEROACID TRACKS 14\n"), saved_text.splitlines()[0]
+            assert saved_text.startswith("ZEROACID TRACKS 15\n"), saved_text.splitlines()[0]
             pairs = parse_part_transposes(saved_text)
             assert len(pairs) == 7, f"Expected 7 tracks after undo of delete, got {len(pairs)}: {pairs}"
             # Track 0 (Synth, type 0) = +12; Drum (type 1) = 0; MIDI tracks (type 2) = -7 (duplicated with transpose!).

@@ -12,7 +12,8 @@
 
 namespace model {
 namespace {
-constexpr char header[] = "ZEROACID TRACKS 14\n";
+constexpr char header[] = "ZEROACID TRACKS 15\n";
+constexpr char master_header[] = "ZEROACID TRACKS 14\n";
 constexpr char keyboard_header[] = "ZEROACID TRACKS 13\n";
 constexpr char transpose_header[] = "ZEROACID TRACKS 12\n";
 constexpr char drum_out_header[] = "ZEROACID TRACKS 11\n";
@@ -124,7 +125,8 @@ bool read_fx(Reader& r, TrackPart& part, size_t& asset_bytes, bool macro_cc) {
 }
 
 bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool legacy, bool expressive,
-                bool fx, bool macro_cc, bool drum_out, bool transpose_field, bool keyboard_field, bool master_field) {
+                bool fx, bool macro_cc, bool drum_out, bool transpose_field, bool keyboard_field, bool master_field,
+                bool input_quantize_field) {
     Reader r(file);
     int song, loop;
     if (!r.row("timeline") || !r.fields(p.next_pattern, song, loop) || song < 0 || song > 1 || loop < 0 || loop > 1) return false;
@@ -141,6 +143,12 @@ bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool le
         if (!r.row("master") || !r.fields(master) ||
             master < track_master_level_min || master > track_master_level_max) return false;
         p.master_level = master;
+    }
+    if (input_quantize_field) {
+        int iq = 0;
+        if (!r.row("input_quantize") || !r.fields(iq) ||
+            iq < 0 || iq > int(InputQuantize::ThirtySecond)) return false;
+        p.input_quantize = static_cast<InputQuantize>(iq);
     }
     size_t content = 0, asset_bytes = 0;
     for (int index = 0; index < settings.track_count; ++index) {
@@ -161,6 +169,12 @@ bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool le
             if (!r.row("transpose") || !r.fields(transpose) ||
                 transpose < track_transpose_min || transpose > track_transpose_max) return false;
             part.transpose = static_cast<int8_t>(transpose);
+        }
+        if (input_quantize_field) {
+            int part_iq = 0;
+            if (!r.row("part_quantize") || !r.fields(part_iq) ||
+                part_iq < 0 || part_iq > int(TrackInputQuantize::ThirtySecond)) return false;
+            part.input_quantize = static_cast<TrackInputQuantize>(part_iq);
         }
         if (!r.row("drum_input") || !r.midi_map(part.drum_input)) return false;
         if (drum_out) {
@@ -259,6 +273,7 @@ bool write_parts(FILE* file, const LabProject& settings, const TrackProject& p) 
     out << "timeline " << p.next_pattern << ' ' << p.song << ' ' << p.loop << '\n';
     out << "keyboard " << p.keyboard.root << ' ' << int(p.keyboard.scale) << ' ' << p.keyboard.octave << '\n';
     out << "master " << p.master_level << '\n';
+    out << "input_quantize " << int(p.input_quantize) << '\n';
     for (int i = 0; i < settings.track_count; ++i) {
         const auto& part = p.parts[settings.order[i]];
         out << "part " << part.owner << ' ' << int(part.engine.type) << ' ' << int(part.voice) << ' '
@@ -266,6 +281,7 @@ bool write_parts(FILE* file, const LabProject& settings, const TrackProject& p) 
             << part.chain.size() << ' ' << std::quoted(part.engine.plugin_uri) << '\n';
         out << "capture " << part.quantized << '\n';
         out << "transpose " << int(part.transpose) << '\n';
+        out << "part_quantize " << int(part.input_quantize) << '\n';
         out << "drum_input";
         for (auto input : part.drum_input) out << ' ' << int(input);
         out << "\ndrum_port " << std::quoted(part.drum_route.port.data()) << ' ' << int(part.drum_route.channel);
@@ -327,17 +343,18 @@ const char* track_file_load(const std::filesystem::path& path, LabProject& setti
     TrackProject timeline;
     if (!std::fgets(first, sizeof first, file.get())) return "Empty track project";
     const bool legacy = !std::strcmp(first, legacy_header);
-    const bool keyboard_field = !std::strcmp(first, header) || !std::strcmp(first, keyboard_header);
-    const bool master_field = !std::strcmp(first, header);
+    const bool input_quantize_field = !std::strcmp(first, header);
+    const bool master_field = input_quantize_field || !std::strcmp(first, master_header);
+    const bool keyboard_field = master_field || !std::strcmp(first, keyboard_header);
     const bool transpose_field = keyboard_field || !std::strcmp(first, transpose_header);
     const bool drum_out = transpose_field || !std::strcmp(first, drum_out_header);
     const bool macro_cc = drum_out || !std::strcmp(first, macro_header);
     const bool fx = macro_cc || !std::strcmp(first, fx_header);
     const bool expressive = fx || !std::strcmp(first, expressive_header);
-    if (!legacy && !expressive && std::strcmp(first, lv2_header)) return "Expected a v6 through v14 track project";
+    if (!legacy && !expressive && std::strcmp(first, lv2_header)) return "Expected a v6 through v15 track project";
     if (!lab_read_track_settings(file.get(), &candidate) ||
         !read_parts(file.get(), candidate, timeline, legacy, expressive, fx, macro_cc, drum_out, transpose_field,
-                    keyboard_field, master_field) ||
+                    keyboard_field, master_field, input_quantize_field) ||
         !timeline.valid(candidate)) return "Invalid track project";
     timeline.prepare();
     if (!lab_project_copy(&settings, &candidate)) return "Out of memory";

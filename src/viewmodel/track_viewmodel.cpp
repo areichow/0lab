@@ -1550,8 +1550,9 @@ TrackView TrackViewModel::snapshot() {
         v.playing_pattern = pattern_tag(cursor.active);
         v.editing_pattern = pattern_tag(pattern.id);
         v.queued_pattern = pattern_tag(cursor.queued);
+        const auto eff_iq = effective_input_quantize(*s.tracks, slot);
         v.context = std::to_string(pattern.steps) + "st" + (pattern.steps % 16 ? " ODD" : "") +
-            (pattern.quantized ? " Q16" : " FREE");
+            (eff_iq != InputQuantize::Off ? input_quantize_tag(eff_iq) : (pattern.quantized ? " Q16" : " FREE"));
         if (v.screen == Screen::Auto || v.screen == Screen::Seq) {
             const int page_steps = (v.screen == Screen::Seq && v.mode == SeqViewMode::Poly)
                 ? poly_zoom_steps(poly_zoom_) : 16;
@@ -1618,7 +1619,10 @@ TrackView TrackViewModel::snapshot() {
             v.time_mode_blocked = time_mode_blocked_ && (v.taking || v.playing);
             v.time_fields = {std::to_string(settings.bpm) + ".0", std::to_string(settings.swing) + "%",
                 track.swing ? std::to_string(track.swing) + "%" : "INH",
-                metro[int(s.metronome())], count[count_in_bars_], launch};
+                metro[int(s.metronome())], count[count_in_bars_], launch,
+                input_quantize_label(s.tracks->input_quantize),
+                track_input_quantize_label(part.input_quantize),
+                s.tracks->song ? "SONG" : "PAT"};
         }
         if (naming()) {
             v.modal.kind = ModalKind::Text;

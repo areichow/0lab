@@ -60,6 +60,7 @@ struct SequencerView {
     int lane_first = 0, lane_count = 0, lane = 0;
     int track_transpose = 0, skipped_notes = 0;
     bool quantized = false;
+    model::InputQuantize input_quantize = model::InputQuantize::Off;
     std::string inspector, timing;
 };
 
@@ -375,7 +376,7 @@ struct TrackView {
     TrackModalView modal;
     int track_count = 0, pattern_count = 0, time_focus = 0, count_beats = 0;
     std::array<bool, LAB_TRACKS> muted{}, soloed{};
-    std::array<std::string, 6> time_fields;
+    std::array<std::string, 9> time_fields;
     model::LaunchQuantize launch_quantize = model::LaunchQuantize::Bar;
     int octave = 3, velocity = 95, mute_bank = 0;
     bool kit_macros = false, time_drawer = false, play_drawer = false, accent = false, chord_stack = false;

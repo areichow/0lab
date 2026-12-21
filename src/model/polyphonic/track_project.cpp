@@ -406,7 +406,8 @@ bool valid_fx_slot(const instrument::FxSlotConfig& fx, size_t& asset_total) {
 
 bool TrackProject::valid(const LabProject& settings) const {
     if (!lab_project_valid(&settings) || !next_pattern || !keyboard.valid() || sections.size() > LAB_ENTRIES ||
-        master_level < track_master_level_min || master_level > track_master_level_max) return false;
+        master_level < track_master_level_min || master_level > track_master_level_max ||
+        unsigned(input_quantize) > unsigned(InputQuantize::ThirtySecond)) return false;
     std::array<std::bitset<128>, 17> used_cc{};
     for (int t = 0; t < LAB_TRACKS; ++t) {
         const auto& track = settings.tracks[t];
@@ -431,6 +432,7 @@ bool TrackProject::valid(const LabProject& settings) const {
             (part.engine.type == TrackType::Drums && part.voice != VoiceMode::Poly) ||
             part.transpose < track_transpose_min || part.transpose > track_transpose_max ||
             (part.engine.type == TrackType::Drums && part.transpose != 0) ||
+            unsigned(part.input_quantize) > unsigned(TrackInputQuantize::ThirtySecond) ||
             !part.find(part.selected) || !part.find(part.launch) || part.patterns.size() > track_patterns_max ||
             part.chain.size() > track_chain_max || (part.use_chain && part.chain.empty())) return false;
         if (part.engine.type == TrackType::Plugin) {

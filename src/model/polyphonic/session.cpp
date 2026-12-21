@@ -1437,10 +1437,12 @@ bool PolyphonicSession::recording_control(int slot, int index) const {
 void PolyphonicSession::record_dub_note(int slot, int pitch, int velocity) {
     if (!velocity || pitch < 0 || pitch > 127 || !dubbing(slot) || dub_note_count_ == dub_notes_.size()) return;
     const auto& cursor = track_transport.cursor(slot);
-    const auto tick = track_transport.capture_tick(slot);
+    const auto snap = track_transport.capture_snap(*tracks, slot);
+    if (snap.wrapped)
+        track_transport.suppress_zero_attack(slot, cursor.active, pitch, cursor.origin + cursor.pattern->duration());
     const auto duration = seq.project.tracks[slot].kind == TRACK_DRUM ? 1u : dub_length_;
     dub_notes_[dub_note_count_++] = {slot, cursor.active,
-        {tick, std::min(duration, cursor.pattern->duration() - tick), uint8_t(pitch), uint8_t(velocity)}};
+        {snap.tick, std::min(duration, cursor.pattern->duration() - snap.tick), uint8_t(pitch), uint8_t(velocity)}};
 }
 
 void PolyphonicSession::start_play_dub(int slot, int pitch, int velocity, int key_slot) {
@@ -1448,9 +1450,13 @@ void PolyphonicSession::start_play_dub(int slot, int pitch, int velocity, int ke
     auto& held = play_dubs_[key_slot];
     const auto& cursor = track_transport.cursor(slot);
     const int swing = cursor.pattern->straight_time ? 50 : cursor.swing;
+    const auto snap = track_transport.capture_snap(*tracks, slot);
+    if (snap.wrapped)
+        track_transport.suppress_zero_attack(slot, cursor.active, pitch, cursor.origin + cursor.pattern->duration());
+    const bool quantized = effective_input_quantize(*tracks, slot) != InputQuantize::Off;
     held = {tracks->parts[slot].owner,
-        {slot, cursor.active, {track_transport.capture_tick(slot), 0, uint8_t(pitch), uint8_t(velocity)}},
-        swing, phrase_unwarp(track_transport.position(), swing)};
+        {slot, cursor.active, {snap.tick, 0, uint8_t(pitch), uint8_t(velocity)}},
+        swing, phrase_unwarp(track_transport.position(), swing), quantized};
 }
 
 void PolyphonicSession::finish_play_dub(PlayDub& held) {
@@ -1462,7 +1468,8 @@ void PolyphonicSession::finish_play_dub(PlayDub& held) {
     const auto* pattern = part.owner == capture.owner ? part.find(note.pattern) : nullptr;
     if (!pattern || note.note.start >= pattern->duration()) return;
     const auto elapsed = std::llround(phrase_unwarp(track_transport.position(), capture.swing) - capture.down_tick);
-    note.note.duration = uint32_t(std::clamp<int64_t>(elapsed, 1, pattern->duration() - note.note.start));
+    const int64_t min_gate = capture.quantized ? int64_t(input_quantize_min_gate) : 1;
+    note.note.duration = uint32_t(std::clamp<int64_t>(elapsed, min_gate, int64_t(pattern->duration() - note.note.start)));
     dub_notes_[dub_note_count_++] = note;
 }
 
