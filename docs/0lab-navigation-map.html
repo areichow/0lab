@@ -251,9 +251,9 @@
             <div class="p-2.5 rounded-lg border tone-ctrl">
               <div class="flex items-center justify-between font-semibold">
                 <span class="badge-ctrl">CTRL (Yellow) · PROJECT &amp; UNDO</span>
-                <span class="font-mono text-[var(--muted-foreground)]">Project + SEQ chords</span>
+                <span class="font-mono text-[var(--muted-foreground)]">Project + SEQ/PAT chords</span>
               </div>
-              <p class="text-[var(--muted-foreground)] mt-1">Ctrl+Esc MIDI/Audio Panic, Ctrl+Q Quit, Ctrl+S Save, Ctrl+O Files, Ctrl+N New, Ctrl+C/X/V Clipboard, Ctrl+R Master WAV, Ctrl+Z/Y Undo/Redo, Ctrl+Backspace SEQ Clear options, Ctrl+3/9 POLY SEQ pitch pages, Ctrl+B/M POLY SEQ zoom out/in.</p>
+              <p class="text-[var(--muted-foreground)] mt-1">Ctrl+Esc MIDI/Audio Panic, Ctrl+Q Quit, Ctrl+S Save, Ctrl+O Files, Ctrl+N New, Ctrl+C/X/V Clipboard, Ctrl+R Master WAV, Ctrl+Z/Y Undo/Redo, Ctrl+Backspace SEQ Clear options, Ctrl+3/9 POLY SEQ pitch pages, Ctrl+B/M POLY SEQ zoom out/in, Ctrl+D/Ctrl+H SEQ &amp; PAT double/halve full pattern (Ctrl+H confirms).</p>
             </div>
 
             <div class="p-2.5 rounded-lg border tone-fn">
@@ -327,9 +327,9 @@
         <article class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] p-3.5 flex gap-3">
           <div class="text-2xl font-bold font-mono badge-fn leading-none pt-0.5">5</div>
           <div class="space-y-1 text-xs">
-            <h3 class="font-semibold text-sm">V + plain arrows selects; Ctrl adds SEQ shortcuts</h3>
+            <h3 class="font-semibold text-sm">V + plain arrows selects; Ctrl adds SEQ/PAT shortcuts</h3>
             <p class="text-[var(--muted-foreground)]">
-              Tap <span class="font-mono text-[var(--foreground)]">V</span> (Beat) → <span class="font-mono text-[var(--foreground)]">VV</span> (Bar) → <span class="font-mono text-[var(--foreground)]">VVV</span> (Pattern), then plain <span class="font-mono text-[var(--foreground)]">F/Z/X/C</span> adjusts the box. Use Ctrl+Backspace for Clear options and Ctrl+3/9 for pitch pages in the unscoped POLY SEQ grid. Plain 3/9 still moves horizontally.
+              Tap <span class="font-mono text-[var(--foreground)]">V</span> (Beat) → <span class="font-mono text-[var(--foreground)]">VV</span> (Bar) → <span class="font-mono text-[var(--foreground)]">VVV</span> (Pattern), then plain <span class="font-mono text-[var(--foreground)]">F/Z/X/C</span> adjusts the box. Use Ctrl+Backspace for Clear options and Ctrl+3/9 for pitch pages in the unscoped POLY SEQ grid. Plain 3/9 still moves horizontally. On SEQ and PAT, Ctrl+D doubles the full pattern and Ctrl+H halves it (confirm) just like the Tools chooser.
             </p>
           </div>
         </article>
@@ -349,7 +349,7 @@
     <section id="wp410-keys" class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-3 text-sm">
       <h2 class="font-semibold">WP 4.10 · Screen shortcuts and focus</h2>
       <ul class="list-disc pl-5 space-y-2">
-        <li><strong>SEQ.</strong> Backspace clears the focused pitch/lane and step automation/CC according to the remembered toggles. Ctrl+Backspace opens Clear options. Either key opens scoped Clear with an active range. F/X selects the toggle, Z/C changes it, Enter applies, and Esc cancels. GATE uses K/N for ±1/16 note and M/B for ±1/64 note. In the base unscoped POLY SEQ grid, Ctrl+3/9 moves pitch up/down one octave and Ctrl+B/M zooms out/in across 0.25× (4 bars/36 rows), 0.5× (2 bars/24 rows), 1× (1 bar/12 rows), 2× (8 steps/1/32), and 4× (4 steps/1/64) without mutating notes; 3/9 pages the active viewport window. 8 TLS opens SEQ Tools (Zoom, undoable destructive Pattern Transpose [-36..+36 st] with clamp/drop confirmation, Clear, Double, Halve, Rotate).</li>
+        <li><strong>SEQ.</strong> Backspace clears the focused pitch/lane and step automation/CC according to the remembered toggles. Ctrl+Backspace opens Clear options. Either key opens scoped Clear with an active range. F/X selects the toggle, Z/C changes it, Enter applies, and Esc cancels. GATE uses K/N for ±1/16 note and M/B for ±1/64 note. In the base unscoped POLY SEQ grid, Ctrl+3/9 moves pitch up/down one octave and Ctrl+B/M zooms out/in across 0.25× (4 bars/36 rows), 0.5× (2 bars/24 rows), 1× (1 bar/12 rows), 2× (8 steps/1/32), and 4× (4 steps/1/64) without mutating notes; 3/9 pages the active viewport window. Ctrl+D immediately doubles the full pattern (2×, undoable) and Ctrl+H halves it (½×, CANCEL/DO IT confirmation with removed-content disclosure), matching SEQ Tools > Double/Halve Pattern; PAT applies the same Ctrl+D/Ctrl+H shortcuts to its current pattern. 8 TLS opens SEQ Tools (Zoom, undoable destructive Pattern Transpose [-36..+36 st] with clamp/drop confirmation, Clear, Double, Halve, Rotate).</li>
         <li><strong>ENG.</strong> Tab alternates cards and the category strip. On the strip, Z/C steps categories and Enter opens the list. F/X highlights a row, Enter selects, and Esc returns with the original scope/page/focus. 3/9 crosses category boundaries on AMY, native drums and LV2. Native ENG shows adjacent categories and counts pages across the engine. Space retains transport in the chooser. Juno categories are DCO, VCF, ENV, LFO and VCA/Output. DX-7 categories are Algorithm, OP1 through OP6, Pitch EG, LFO and Output.</li>
         <li><strong>AUTO.</strong> Bare A from ENG opens the active automatable card on the same track and ED pattern. An unavailable target leaves the prior valid lane or an empty selection with feedback. Tab shifts the active highlight between selector and curve. 4 PRM or Enter on the selector browses all eligible engine, FX and MIDI CC lanes. F/X moves, Enter selects, and Esc cancels. In the curve K/N raises/lowers by ten descriptor steps and M/B by one.</li>
         <li><strong>TIME.</strong> 5 MTR cycles OFF, REC, ON, CNT IN and ALWAYS. CNT IN clicks only during pre-roll; ALWAYS also runs while stopped. 6 CNT sets OFF, 1 BAR or 2 BARS for a stopped DUB or TAKE start. Live notes sound during the count. Capture takes fresh attacks from the boundary. Space stops immediately, including during the count.</li>
@@ -384,7 +384,7 @@
           { label: 'PATTERN BANK (A–H)', dashed: false, note: 'Up to 32 patterns, 1–1024 steps' },
           { label: 'TRACK CHAIN', dashed: false, note: 'Ordered pattern chain + repeat counts' }
         ],
-        details: 'Sits right before SEQ [Q] on the ribbon. ↵ OK launches/queues pattern (respects IMM/BEAT/BAR). In the pattern bank, K adds 16 steps, N removes 16, M adds one and B removes one. In the chain pane, these keys edit repeat counts. 8 TLS opens PAT Tools (Clear, undoable destructive Pattern Transpose [-36..+36 st], Double, Halve, Quantize, Rotate).'
+        details: 'Sits right before SEQ [Q] on the ribbon. ↵ OK launches/queues pattern (respects IMM/BEAT/BAR). In the pattern bank, K adds 16 steps, N removes 16, M adds one and B removes one. In the chain pane, these keys edit repeat counts. Ctrl+D immediately doubles the current full pattern (2×, undoable) and Ctrl+H halves it (½×, CANCEL/DO IT confirmation with removed-content disclosure), matching PAT Tools > Double/Halve Pattern. 8 TLS opens PAT Tools (Clear, undoable destructive Pattern Transpose [-36..+36 st], Double, Halve, Quantize, Rotate).'
       },
       {
         id: 'seq', axis: 'A', keyBadge: 'Q', name: 'SEQ', subtitle: 'Track Sequencer', bootHome: true,
@@ -395,7 +395,7 @@
           { label: 'MONO SEQ', dashed: true, note: '16-step Pitch, Octave, Slide & Accent for any mono synth/MIDI/LV2' },
           { label: 'POLY SEQ', dashed: true, note: 'Polyphonic piano roll, micro-timing & chord durations' }
         ],
-        details: 'Supports decoupled ▶Playing vs ED:Editing (edit ED:A2 silently while ▶A1 loops, then launch when ready). 4:MOD toggles POLY SEQ ↔ MONO SEQ; K/B N M edits [PROP]; 7:FLW toggles Follow; Shift enters music. Backspace immediately clears the step using the remembered options. Ctrl+Backspace opens options. With a range, either opens scoped Clear. Ctrl+Z undoes a clear. K/N changes GATE by ±1/16 note, M/B by ±1/64. Ctrl+3/9 pages pitch up/down and Ctrl+B/M zooms 0.25×..4× in the unscoped base POLY grid (read-only). 8:TLS opens SEQ Tools (Zoom, destructive ED: Pattern Transpose [-36..+36 st], Clear, Double, Halve, Rotate).'
+        details: 'Supports decoupled ▶Playing vs ED:Editing (edit ED:A2 silently while ▶A1 loops, then launch when ready). 4:MOD toggles POLY SEQ ↔ MONO SEQ; K/B N M edits [PROP]; 7:FLW toggles Follow; Shift enters music. Backspace immediately clears the step using the remembered options. Ctrl+Backspace opens options. With a range, either opens scoped Clear. Ctrl+Z undoes a clear. K/N changes GATE by ±1/16 note, M/B by ±1/64. Ctrl+3/9 pages pitch up/down and Ctrl+B/M zooms 0.25×..4× in the unscoped base POLY grid (read-only). Ctrl+D immediately doubles the current full pattern (2×, undoable) and Ctrl+H halves it (½×, CANCEL/DO IT confirmation with removed-content disclosure), matching SEQ Tools > Double/Halve Pattern. 8:TLS opens SEQ Tools (Zoom, destructive ED: Pattern Transpose [-36..+36 st], Clear, Double, Halve, Rotate).'
       },
       {
         id: 'auto', axis: 'A', keyBadge: 'A', name: 'AUTO', subtitle: 'Parameter & CC Lanes', bootHome: false,

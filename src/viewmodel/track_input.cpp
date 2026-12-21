@@ -16,7 +16,9 @@ app::InputContext TrackViewModel::input_context() {
             auto_chooser_ || tracks_add_choice_ || tools_chooser_ || scale_picker_,
             page_ == Screen::Play,
             seq_view_mode() == SeqViewMode::Drum, page_ == Screen::TimeDrawer,
-            page_ == Screen::Seq && ribbon_selection_ < 0, dialog_.action == PatternAction::Clear,
+            page_ == Screen::Seq && ribbon_selection_ < 0,
+            (page_ == Screen::Seq && ribbon_selection_ < 0) || page_ == Screen::Pat,
+            dialog_.action == PatternAction::Clear,
             bool(plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_ ||
                  tools_chooser_ || scale_picker_ || browser_ == Browser::EngBrowser ||
                  browser_ == Browser::LearnManager),
@@ -1573,6 +1575,21 @@ void TrackViewModel::open_tools_chooser(Screen screen) {
     tools_chooser_ = std::move(chooser);
 }
 
+void TrackViewModel::double_pattern() {
+    app_.with_polyphonic([&](auto& s) {
+        if (const auto* part = s.tracks ? s.tracks->find(selected_) : nullptr)
+            s.edit_track_pattern(selected_, part->selected, PatternAction::Double, status_);
+    });
+}
+
+void TrackViewModel::halve_pattern() {
+    app_.with_polyphonic([&](auto& s) {
+        if (const auto* part = s.tracks ? s.tracks->find(selected_) : nullptr)
+            if (const auto* pattern = part->find(part->selected))
+                confirm_pattern(selected_, *pattern, PatternAction::Halve);
+    });
+}
+
 void TrackViewModel::tools_chooser_input(int key) {
     if (!tools_chooser_) return;
     auto& chooser = *tools_chooser_;
@@ -1605,17 +1622,10 @@ void TrackViewModel::tools_chooser_input(int key) {
             });
             break;
         case ToolAction::Double:
-            app_.with_polyphonic([&](auto& s) {
-                if (const auto* part = s.tracks ? s.tracks->find(selected_) : nullptr)
-                    s.edit_track_pattern(selected_, part->selected, PatternAction::Double, status_);
-            });
+            double_pattern();
             break;
         case ToolAction::Halve:
-            app_.with_polyphonic([&](auto& s) {
-                if (const auto* part = s.tracks ? s.tracks->find(selected_) : nullptr)
-                    if (const auto* pattern = part->find(part->selected))
-                        confirm_pattern(selected_, *pattern, PatternAction::Halve);
-            });
+            halve_pattern();
             break;
         case ToolAction::Quantize:
             app_.with_polyphonic([&](auto& s) {
@@ -1826,6 +1836,12 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
             break;
         case InputAction::ScopeChanged: scope_ = static_cast<Scope>(key); range_ = {}; break;
         case InputAction::ScopeEdit: scope_edit(key); break;
+        case InputAction::PatternTool:
+            if ((page_ == Screen::Seq && ribbon_selection_ < 0) || page_ == Screen::Pat) {
+                if (key == 'd') double_pattern();
+                else if (key == 'h') halve_pattern();
+            }
+            break;
         case InputAction::TrackStep: action(key < 0 ? "prev_track" : "next_track"); break;
         case InputAction::PageStep:
             if (page_ == Screen::Play) {

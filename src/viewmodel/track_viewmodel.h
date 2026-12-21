@@ -126,6 +126,8 @@ private:
     void scale_picker_input(int key);
     void open_tools_chooser(model::Screen screen);
     void tools_chooser_input(int key);
+    void double_pattern();
+    void halve_pattern();
     void open_transpose_pattern();
     void step_poly_zoom(int delta);
     void release_play_keys(bool only_latched);

@@ -388,6 +388,11 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
                 return;
             }
         }
+        if (!event.repeat && context.pattern_tools && !context.overlay && !go_active_ &&
+            !shift_active() && !event.alt && alt_mode_ == AltMode::Off && (key == 'd' || key == 'h')) {
+            emit(InputAction::PatternTool, key);
+            return;
+        }
         if (!event.repeat && index("sonrcxvzy", key) >= 0) emit(InputAction::Project, key);
         return;
     }

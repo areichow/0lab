@@ -416,5 +416,36 @@ int main() {
         f.key(kKeyRight, 150); f.expect(A::Steer, 'c');
         f.idle();
     }
+    {
+        // Pattern Double/Halve hotkeys: Ctrl+D / Ctrl+H on SEQ and PAT only.
+        Fixture f;
+        f.key('d', 10, false, false, false, true); f.idle();
+        f.key('h', 20, false, false, false, true); f.idle();
+        f.context.pattern_tools = true;
+        f.key('d', 30, false, false, false, true); f.expect(A::PatternTool, 'd');
+        f.key('h', 40, false, false, false, true); f.expect(A::PatternTool, 'h');
+        f.key('d', 50, false, true, false, true); f.idle();
+        f.key('d', 55, false, false, true, true); f.idle();
+        f.key('s', 60, false, false, false, true); f.expect(A::Project, 's');
+        f.context.overlay = true;
+        f.key('d', 70, false, false, false, true); f.idle();
+        f.key('h', 80, false, false, false, true); f.idle();
+        f.context.overlay = false;
+        f.context.confirming = true;
+        f.key('d', 90, false, false, false, true); f.idle();
+        f.context.confirming = false;
+        f.context.naming = true;
+        f.key('h', 100, false, false, false, true); f.idle();
+        f.context.naming = false;
+        f.key('g', 110);
+        f.key('d', 120, false, false, false, true); f.idle();
+    }
+    {
+        Fixture f;
+        f.context.pattern_tools = true;
+        f.mod(ModKey::Alt, 10);
+        f.key('h', 20, false, false, false, true); f.idle();
+        f.mod(ModKey::Alt, 30, true);
+    }
     std::cout << "Input router transitions passed\n";
 }
