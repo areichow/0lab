@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Drive TIME and the performance overlays through SDL in both palettes."""
+"""Drive TIME and the performance overlays through SDL."""
 import argparse
 import array
 from io import BytesIO
@@ -25,7 +25,7 @@ def timing_project(path):
     path.write_text(project)
 
 
-def exercise(trial, dark):
+def exercise(trial):
     keys = trial.keys
     path = trial.root / "data/0lab/tracks/TIME.0tr"
     timing_project(path)
@@ -41,8 +41,8 @@ def exercise(trial, dark):
 
     def focus(field):
         img = Image.open(BytesIO(shot(f"time-field-{field}"))).convert("RGB")
-        ink = (25, 158, 178) if dark else (1, 99, 149)
-        border = (46, 56, 75) if dark else (203, 213, 225)
+        ink = (25, 158, 178)
+        border = (46, 56, 75)
         assert [img.getpixel((8 + i % 3 * 102, 66 + i // 3 * 28)) for i in range(9)] == [
             ink if i == field else border for i in range(9)
         ]
@@ -144,22 +144,21 @@ def exercise(trial, dark):
         keys("5", "escape")
         assert sound_window() == 0
 
-        if dark:
-            keys("w", "5", "6", "w", "l")
-            event(ord("0"), 0)
-            time.sleep(.4)
-            event(ord("0"), 1)
-            started = time.monotonic()
-            keys("space", "a")  # Audible pre-roll, excluded from the take.
-            time.sleep(max(0, started + 2.07 - time.monotonic()))
-            keys("s")
-            time.sleep(max(0, started + 4.15 - time.monotonic()))
-            keys("space", "escape")
-            take = save()
-            notes = [tuple(map(int, row.split()[1:])) for row in take.splitlines() if row.startswith("note ")]
-            assert len(notes) == 1 and notes[0][2:] == (50, 95), notes
-            assert 0 <= notes[0][0] < 48000 and notes[0][1] > 0, notes
-            keys("w", "5", "5", "5", "5", "w")  # REC through the remaining modes to OFF.
+        keys("w", "5", "6", "w", "l")
+        event(ord("0"), 0)
+        time.sleep(.4)
+        event(ord("0"), 1)
+        started = time.monotonic()
+        keys("space", "a")  # Audible pre-roll, excluded from the take.
+        time.sleep(max(0, started + 2.07 - time.monotonic()))
+        keys("s")
+        time.sleep(max(0, started + 4.15 - time.monotonic()))
+        keys("space", "escape")
+        take = save()
+        notes = [tuple(map(int, row.split()[1:])) for row in take.splitlines() if row.startswith("note ")]
+        assert len(notes) == 1 and notes[0][2:] == (50, 95), notes
+        assert 0 <= notes[0][0] < 48000 and notes[0][1] > 0, notes
+        keys("w", "5", "5", "5", "5", "w")  # REC through the remaining modes to OFF.
 
         keys("space", "alt+return", "alt+q", "alt+2")
         altered = save()
@@ -205,14 +204,12 @@ def main():
     results = args.results or Path(tempfile.mkdtemp(prefix="zeroacid-time-"))
     results.mkdir(parents=True, exist_ok=True)
     workflow = ROUTING["WORKFLOW"]
-    for dark in (True, False):
-        root = results / ("dark" if dark else "light")
-        root.mkdir()
-        with workflow["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyboard:
-            trial = workflow["Trial"](root, args.binary, keyboard, None, "")
-            trial.config.write_text(workflow["apply_palette_config"](trial.config.read_text(), dark))
-            exercise(trial, dark)
-    print(f"TIME SDL controls, stereo PCM, underlays and live performance history passed in both palettes: {results}")
+    root = results / "default"
+    root.mkdir(exist_ok=True)
+    with workflow["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyboard:
+        trial = workflow["Trial"](root, args.binary, keyboard, None, "")
+        exercise(trial)
+    print(f"TIME SDL controls, stereo PCM, underlays and live performance history passed: {results}")
 
 
 if __name__ == "__main__":

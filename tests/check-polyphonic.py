@@ -120,37 +120,6 @@ def extract_theme_example(which="light"):
     return "\n".join(out) + "\n"
 
 
-def theme_section(dark):
-    return "" if dark else "\n" + extract_theme_example("light")
-
-
-def apply_palette_config(text, dark):
-    lines = []
-    in_theme = False
-    replaced = False
-    for line in text.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("[") and stripped.endswith("]"):
-            in_theme = stripped == "[theme]"
-            if in_theme:
-                continue
-        if in_theme:
-            continue
-        if stripped.startswith("dark_mode=") or stripped.startswith("theme="):
-            if not replaced:
-                lines.append("theme=default" if dark else "theme=user")
-                replaced = True
-            continue
-        lines.append(line)
-    if not replaced:
-        lines.insert(0, "theme=default" if dark else "theme=user")
-        lines.insert(0, "[application]")
-    result = "\n".join(lines) + "\n"
-    if not dark:
-        result += "\n" + extract_theme_example("light")
-    return result
-
-
 class Trial:
     def __init__(self, root, binary, keyboard, user, midi_path, physical_midi=False):
         self.root, self.binary, self.keyboard, self.user = root, binary, keyboard, user
@@ -176,10 +145,9 @@ poly_edit.step_right=Right
 
     @contextlib.contextmanager
     def launch(self, label):
-        if label == "reopen":
-            values = apply_palette_config(self.config.read_text(), dark=False).splitlines()
-            if self.physical_midi:
-                values = ["source=" if row.startswith("source=") else row for row in values]
+        if label == "reopen" and self.physical_midi:
+            values = self.config.read_text().splitlines()
+            values = ["source=" if row.startswith("source=") else row for row in values]
             self.config.write_text("\n".join(values) + "\n")
         log = self.root / (label + ".log")
         env = dict(os.environ, HOME=str(self.home), XDG_CONFIG_HOME=str(self.home / ".config"),

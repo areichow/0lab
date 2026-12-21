@@ -76,9 +76,8 @@ def find_lv2_indices(env):
     return items
 
 
-def exercise_palette(root: Path, binary: str, lv2_dir: Path, lv2_items: list, dark: bool):
-    palette = "dark" if dark else "light"
-    sub = root / palette
+def exercise(root: Path, binary: str, lv2_dir: Path, lv2_items: list):
+    sub = root / "default"
     sub.mkdir(parents=True, exist_ok=True)
     master, slave = pty.openpty()
     try:
@@ -86,8 +85,6 @@ def exercise_palette(root: Path, binary: str, lv2_dir: Path, lv2_items: list, da
         keyboard = WORKFLOW["DesktopKeyboard"](sub, TESTS / "polyphonic-sdl-input.c")
         with keyboard:
             trial = WORKFLOW["Trial"](sub, binary, keyboard, None, os.ttyname(slave))
-            if not dark:
-                trial.config.write_text(WORKFLOW["apply_palette_config"](trial.config.read_text(), False))
 
             broken_idx = next(i for i, _, u, _ in lv2_items if u == "urn:zeroacid:test:broken-instrument")
             dx10_entry = next((e for e in lv2_items if e[2] == "http://drobilla.net/plugins/mda/DX10" and e[3] > 0), None)
@@ -216,9 +213,8 @@ def main():
     env["LV2_PATH"] = str(lv2_dir)
     env["XDG_CACHE_HOME"] = str(results / "cache")
     lv2_items = find_lv2_indices(env)
-    for dark in (True, False):
-        exercise_palette(results, args.binary, lv2_dir, lv2_items, dark)
-    print(f"WP 5.10 hierarchical ENG browser workflow passed in both palettes ({results})")
+    exercise(results, args.binary, lv2_dir, lv2_items)
+    print(f"WP 5.10 hierarchical ENG browser workflow passed ({results})")
 
 
 if __name__ == "__main__":

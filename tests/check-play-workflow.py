@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Drive PLAY through SDL in both palettes and check PCM, MIDI, and saved notes."""
+"""Drive PLAY through SDL and check PCM, MIDI, and saved notes."""
 import argparse
 import os
 from pathlib import Path
@@ -229,22 +229,19 @@ def main():
     results = args.results or Path(tempfile.mkdtemp(prefix="zeroacid-play-"))
     results.mkdir(parents=True, exist_ok=True)
     workflow = ROUTING["WORKFLOW"]
-    for dark in (True, False):
-        root = results / ("dark" if dark else "light")
-        root.mkdir()
-        master, slave = pty.openpty()
-        try:
-            tty.setraw(slave)
-            os.set_blocking(master, False)
-            with workflow["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyboard:
-                trial = workflow["Trial"](root, args.binary, keyboard, None, "")
-                config = workflow["apply_palette_config"](trial.config.read_text(), dark)
-                trial.config.write_text(config)
-                play(trial, master, os.ttyname(slave), args.lv2_index)
-        finally:
-            os.close(master)
-            os.close(slave)
-    print(f"PLAY SDL, MIDI, PCM and capture checks passed in both palettes: {results}")
+    root = results / "default"
+    root.mkdir(exist_ok=True)
+    master, slave = pty.openpty()
+    try:
+        tty.setraw(slave)
+        os.set_blocking(master, False)
+        with workflow["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyboard:
+            trial = workflow["Trial"](root, args.binary, keyboard, None, "")
+            play(trial, master, os.ttyname(slave), args.lv2_index)
+    finally:
+        os.close(master)
+        os.close(slave)
+    print(f"PLAY SDL, MIDI, PCM and capture checks passed: {results}")
 
 
 if __name__ == "__main__":

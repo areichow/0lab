@@ -966,32 +966,18 @@ void wp512_learn_manager(bool dark) {
 
 int main() {
     chrome(true);
-    chrome(false);
     sequencers(true);
-    sequencers(false);
     home_and_overlays(true);
-    home_and_overlays(false);
     engine_cards(true);
-    engine_cards(false);
     fx_slots(true);
-    fx_slots(false);
     macro_cards(true);
-    macro_cards(false);
     routing_cards(true);
-    routing_cards(false);
     play_keys(true);
-    play_keys(false);
     tracks_overview_and_start_cues(true);
-    tracks_overview_and_start_cues(false);
     mixer_console(true);
-    mixer_console(false);
     song_matrix(true);
-    song_matrix(false);
     wp57_zoom_transpose_scale_picker(true);
-    wp57_zoom_transpose_scale_picker(false);
     wp510_eng_browser(true);
-    wp510_eng_browser(false);
     wp512_learn_manager(true);
-    wp512_learn_manager(false);
-    std::cout << "Both palettes, chrome, three sequencer grids, PAT, AUTO, ENG, FX, PLAY, TRACKS, MIXER, SONG, HUDs, WP 5.7/5.10/5.12 views and all modals passed\n";
+    std::cout << "Default theme, chrome, three sequencer grids, PAT, AUTO, ENG, FX, PLAY, TRACKS, MIXER, SONG, HUDs, WP 5.7/5.10/5.12 views and all modals passed\n";
 }

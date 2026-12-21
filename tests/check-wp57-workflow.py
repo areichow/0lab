@@ -62,8 +62,8 @@ def pattern_block(text: str, name: str) -> list[str]:
     return notes
 
 
-def exercise_palette(root: Path, binary: str, dark: bool):
-    palette_name = "dark" if dark else "light"
+def exercise(root: Path, binary: str):
+    palette_name = "default"
     sub = root / palette_name
     sub.mkdir(parents=True, exist_ok=True)
     master, slave = pty.openpty()
@@ -78,7 +78,7 @@ def exercise_palette(root: Path, binary: str, dark: bool):
             conf = trial.home / ".0lab.conf"
             conf.write_text(
                 "[application]\n"
-                f"theme={'default' if dark else 'user'}\n"
+                "theme=default\n"
                 "[external]\n"
                 "midi_in=no\n"
                 "midi_out=yes\n"
@@ -88,7 +88,6 @@ def exercise_palette(root: Path, binary: str, dark: bool):
                 f"destination={os.ttyname(slave)}\n"
                 "audio_sink=\n"
                 "encoder_bus=/dev/i2c-1\n"
-                + WORKFLOW["theme_section"](dark)
             )
             project = trial.root / "data/0lab/tracks/WP57.0tr"
             seed_project(project, os.ttyname(slave))
@@ -304,9 +303,8 @@ def main():
     os.environ.pop("DISPLAY", None)
     results = args.results or Path(tempfile.mkdtemp(prefix="0lab-wp57-"))
     results.mkdir(parents=True, exist_ok=True)
-    for dark in (True, False):
-        exercise_palette(results, args.binary, dark)
-    print(f"WP 5.7 zoom, destructive pattern transpose & PLAY scale picker passed in both palettes: {results}")
+    exercise(results, args.binary)
+    print(f"WP 5.7 zoom, destructive pattern transpose & PLAY scale picker passed: {results}")
 
 
 if __name__ == "__main__":

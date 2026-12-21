@@ -27,9 +27,8 @@ def pattern_header(text: str, name: str):
     return tuple(int(value) for value in match.groups())
 
 
-def exercise_palette(root: Path, binary: str, dark: bool):
-    palette_name = "dark" if dark else "light"
-    sub = root / palette_name
+def exercise(root: Path, binary: str):
+    sub = root / "default"
     sub.mkdir(parents=True, exist_ok=True)
     master, slave = pty.openpty()
     try:
@@ -41,7 +40,7 @@ def exercise_palette(root: Path, binary: str, dark: bool):
             conf = trial.home / ".0lab.conf"
             conf.write_text(
                 "[application]\n"
-                f"theme={'default' if dark else 'user'}\n"
+                "theme=default\n"
                 "[external]\n"
                 "midi_in=no\n"
                 "midi_out=yes\n"
@@ -51,13 +50,12 @@ def exercise_palette(root: Path, binary: str, dark: bool):
                 f"destination={os.ttyname(slave)}\n"
                 "audio_sink=\n"
                 "encoder_bus=/dev/i2c-1\n"
-                + WORKFLOW["theme_section"](dark)
             )
             project = trial.root / "data/0lab/tracks/WP57.0tr"
             WP57["seed_project"](project, os.ttyname(slave))
 
             def shot(label: str) -> bytes:
-                raw = ROUTING["screenshot"](trial, f"{label}-{palette_name}")
+                raw = ROUTING["screenshot"](trial, label)
                 assert Image.open(BytesIO(raw)).size == (320, 170)
                 return raw
 
@@ -77,7 +75,7 @@ def exercise_palette(root: Path, binary: str, dark: bool):
                     )
                 return result
 
-            with trial.launch(f"pattern-hotkeys-{palette_name}"):
+            with trial.launch("pattern-hotkeys"):
                 trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
                 trial.keys("ctrl+o", "4", *"wp57", "return")
                 trial.wait(lambda: "Tracks Opened WP57" in trial.log.read_text(), "open WP57 fixture")
@@ -187,9 +185,8 @@ def main():
     assert binary.exists(), binary
     with tempfile.TemporaryDirectory(prefix="pattern-hotkeys-") as tmp:
         root = Path(tmp)
-        exercise_palette(root, binary, True)
-        exercise_palette(root, binary, False)
-    print("Pattern Double/Halve hotkeys (SEQ/PAT, both palettes) passed")
+        exercise(root, binary)
+    print("Pattern Double/Halve hotkeys (SEQ/PAT) passed")
 
 
 if __name__ == "__main__":

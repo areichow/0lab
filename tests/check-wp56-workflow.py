@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Exercise FILES with normal SDL keyboard and audio output in both palettes."""
+"""Exercise FILES with normal SDL keyboard and audio output."""
 import argparse
 from io import BytesIO
 from array import array
@@ -18,7 +18,7 @@ ROUTING = runpy.run_path(str(HERE / "check-external-midi.py"))
 FIXTURES = runpy.run_path(str(HERE / "generate-wp56-fixtures.py"))
 
 
-def exercise(root, binary, dark):
+def exercise(root, binary):
     fixture = root / "fixture"
     FIXTURES["stage"](fixture)
     tracks = fixture / "data/0lab/tracks"
@@ -33,10 +33,7 @@ def exercise(root, binary, dark):
 
     with DRIVER["DesktopKeyboard"](fixture, HERE / "polyphonic-sdl-input.c") as keyboard:
         trial = DRIVER["Trial"](fixture, binary, keyboard, None, "")
-        trial.config.write_text(
-            f"[application]\ntheme={'default' if dark else 'user'}\n"
-            + DRIVER["theme_section"](dark)
-        )
+        trial.config.write_text("[application]\ntheme=default\n")
         keys = trial.keys
         with trial.launch("files"):
             def logged(message, count=1):
@@ -53,11 +50,10 @@ def exercise(root, binary, dark):
                 keys("5", *(["backspace"] * 20), *name.lower(), "return")
 
             browse()
-            dark_focus = (25, 158, 178)
-            light_focus = (1, 99, 149)
+            default_focus = (25, 158, 178)
             shot = render("projects")
             assert shot.size == (320, 170)
-            assert (dark_focus if dark else light_focus) == shot.getpixel((6, 19))
+            assert default_focus == shot.getpixel((6, 19))
             keys("return")
             logged("Tracks Opened 01GROOVE")
             keys("ctrl+s")
@@ -196,6 +192,5 @@ if __name__ == "__main__":
     parser.add_argument("--results", type=Path)
     args = parser.parse_args()
     root = args.results or Path(tempfile.mkdtemp(prefix="0lab-wp56-"))
-    for dark in (True, False):
-        exercise(root / ("dark" if dark else "light"), args.binary, dark)
-    print(f"WP 5.6 keyboard, file integrity and monitor PCM verified in both palettes: {root}")
+    exercise(root / "default", args.binary)
+    print(f"WP 5.6 keyboard, file integrity and monitor PCM verified: {root}")

@@ -44,14 +44,12 @@ def screenshot(trial, name):
     return image.rename(trial.root / f"{name}.png")
 
 
-def check_replacement_disclosure(path, palette, language):
+def check_replacement_disclosure(path, language):
     from PIL import Image, ImageOps
 
     with Image.open(path) as image:
         # Isolate the two LOSS lines so other UI labels cannot satisfy the check.
-        loss = ImageOps.autocontrast(image.convert("L").crop((30, 84, 290, 112)))
-        if palette == "dark":
-            loss = ImageOps.invert(loss)
+        loss = ImageOps.invert(ImageOps.autocontrast(image.convert("L").crop((30, 84, 290, 112))))
         scaled = loss.resize((1560, 168), Image.Resampling.NEAREST)
         crop = path.with_name(f"{path.stem}-loss.png")
         scaled.save(crop)
@@ -77,10 +75,8 @@ def instrument_workflow(trial, root, midi, index, uri, ocr_language):
         trial.keys("5", "f", "return", "k", "6")
         os.write(midi, bytes((0xb0, 74, 64)))
         time.sleep(.25)
-        trial.keys("u", "4", "e", "9", "3", "tab", "c", "z", "tab")
-        screenshot(trial, "lv2-light")
-        trial.keys("u", "4", "e")
-        screenshot(trial, "lv2-dark")
+        trial.keys("9", "3", "tab", "c", "z", "tab")
+        screenshot(trial, "lv2-default")
         trial.keys("7")
         screenshot(trial, "unsupported-sample")
         trial.keys("ctrl+s")
@@ -156,14 +152,12 @@ def instrument_workflow(trial, root, midi, index, uri, ocr_language):
             ("6w6", ("4", "z", "z", "f", "c", "return"), b"track a drum 6w6 "),
             ("amy", ("4", "z", "z", "f", "f", "c", "c", *(["x"] * 18), "return"), b"track a melody amy 18 "),
         ):
-            for palette in ("dark", "light"):
-                trial.keys(*select)
-                image = screenshot(trial, f"replace-with-{target}-{palette}")
-                if ocr_language:
-                    check_replacement_disclosure(image, palette, ocr_language)
-                trial.keys("space", "escape", "escape")
-                assert save(f"cancel {target} replacement in {palette}") == automated
-                trial.keys("u", "4", "e")
+            trial.keys(*select)
+            image = screenshot(trial, f"replace-with-{target}")
+            if ocr_language:
+                check_replacement_disclosure(image, ocr_language)
+            trial.keys("space", "escape", "escape")
+            assert save(f"cancel {target} replacement") == automated
 
             trial.keys(*select, "return")
             native = save(f"replace LV2 with {target}")

@@ -175,181 +175,178 @@ if args.timing:
     raise SystemExit
 
 
-for dark in (True, False):
-    root = results / ("dark" if dark else "light")
-    root.mkdir()
-    with workflow["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyboard:
-        trial = workflow["Trial"](root, args.binary, keyboard, None, "")
-        if not dark:
-            trial.config.write_text(workflow["apply_palette_config"](trial.config.read_text(), False))
-        project = root / "data/0lab/tracks/FXTEST.0tr"
-        with trial.launch("effects"):
-            trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
-            trial.keys("shift+f", "z", "r")
-            empty = screenshot(trial, "empty")
-            trial.keys("9")
-            macros = screenshot(trial, "hub-page-2")
-            trial.keys("9")
-            assert screenshot(trial, "hub-page-3") != macros
-            trial.keys("3")
-            assert screenshot(trial, "hub-back-to-page-2") == macros
-            trial.keys("r")
-            assert screenshot(trial, "r-starts-on-page-1") == empty
+root = results / "default"
+root.mkdir(exist_ok=True)
+with workflow["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyboard:
+    trial = workflow["Trial"](root, args.binary, keyboard, None, "")
+    project = root / "data/0lab/tracks/FXTEST.0tr"
+    with trial.launch("effects"):
+        trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
+        trial.keys("shift+f", "z", "r")
+        empty = screenshot(trial, "empty")
+        trial.keys("9")
+        macros = screenshot(trial, "hub-page-2")
+        trial.keys("9")
+        assert screenshot(trial, "hub-page-3") != macros
+        trial.keys("3")
+        assert screenshot(trial, "hub-back-to-page-2") == macros
+        trial.keys("r")
+        assert screenshot(trial, "r-starts-on-page-1") == empty
 
-            trial.keys("5")
-            screenshot(trial, "load-internal")
-            trial.keys("return", "tab", "k", "x", "x", "x", "x", "m")
-            screenshot(trial, "last-slider")
-            trial.keys("tab", "x", "5", *(["x"] * 11))
-            screenshot(trial, "unavailable-plugin")
-            trial.keys("return", "x", "return")  # Unsupported metadata, then a failed probe.
-            time.sleep(.4)
-            screenshot(trial, "failed-probe")
-            trial.keys("f", "f")
-            screenshot(trial, "load-lv2")
-            trial.keys("return")
-            time.sleep(.4)
-            loaded, points, notes = save(trial, project)
-            assert not points
-            assert loaded[0][1:6] == ["1", "1", "", "0", "5"]
-            assert math.isclose(float(loaded[0][8]), 15.6, abs_tol=1e-5)
-            assert math.isclose(float(loaded[0][12]), -2.64, abs_tol=1e-5)
-            assert loaded[1][1:6] == ["2", "0", "urn:zeroacid:test:stereo-effect", "0", "0"]
+        trial.keys("5")
+        screenshot(trial, "load-internal")
+        trial.keys("return", "tab", "k", "x", "x", "x", "x", "m")
+        screenshot(trial, "last-slider")
+        trial.keys("tab", "x", "5", *(["x"] * 11))
+        screenshot(trial, "unavailable-plugin")
+        trial.keys("return", "x", "return")  # Unsupported metadata, then a failed probe.
+        time.sleep(.4)
+        screenshot(trial, "failed-probe")
+        trial.keys("f", "f")
+        screenshot(trial, "load-lv2")
+        trial.keys("return")
+        time.sleep(.4)
+        loaded, points, notes = save(trial, project)
+        assert not points
+        assert loaded[0][1:6] == ["1", "1", "", "0", "5"]
+        assert math.isclose(float(loaded[0][8]), 15.6, abs_tol=1e-5)
+        assert math.isclose(float(loaded[0][12]), -2.64, abs_tol=1e-5)
+        assert loaded[1][1:6] == ["2", "0", "urn:zeroacid:test:stereo-effect", "0", "0"]
 
-            trial.keys("5", "return")  # Try replacing the LV2 insert with Drive.
-            screenshot(trial, "replace-confirmation")
-            trial.keys("8", "x", "space", "escape")
-            assert save(trial, project) == (loaded, points, notes)
-            trial.keys("5", *(["x"] * 12), "return", "return")
-            time.sleep(.4)
-            assert save(trial, project) == (loaded, points, notes)
-            trial.keys("f", "a", "4", "x", "x", "return", "tab", "m", "r")
-            _, points, _ = save(trial, project)
-            assert len(points) == 1 and points[0].split()[:3] == [b"point", b"0", b"1144"], points
-            assert math.isclose(float(points[0].split()[3]), 15.96, abs_tol=1e-5), points
+        trial.keys("5", "return")  # Try replacing the LV2 insert with Drive.
+        screenshot(trial, "replace-confirmation")
+        trial.keys("8", "x", "space", "escape")
+        assert save(trial, project) == (loaded, points, notes)
+        trial.keys("5", *(["x"] * 12), "return", "return")
+        time.sleep(.4)
+        assert save(trial, project) == (loaded, points, notes)
+        trial.keys("f", "a", "4", "x", "x", "return", "tab", "m", "r")
+        _, points, _ = save(trial, project)
+        assert len(points) == 1 and points[0].split()[:3] == [b"point", b"0", b"1144"], points
+        assert math.isclose(float(points[0].split()[3]), 15.96, abs_tol=1e-5), points
 
-            trial.keys("space")
-            wet = audio(trial, "effects")
-            assert wet < -.8, wet
-            trial.keys("x", "4")
-            dry = audio(trial, "effects")
-            assert dry > .8, dry
-            trial.keys("4", "f", "6", "x", "x")
-            screenshot(trial, "move-preview")
-            trial.keys("escape", "space")
-            assert save(trial, project) == (loaded, points, notes)
-            trial.keys("space", "6", "x", "x", "return")
-            screenshot(trial, "moved-playing")
-            moved_wet = audio(trial, "effects")
-            assert moved_wet < -.65, moved_wet
-            trial.keys("space")
-            moved, moved_points, moved_notes = save(trial, project)
-            assert moved == [loaded[1], loaded[2], loaded[0], loaded[3]]
-            assert moved_points == [points[0].replace(b" 1144 ", b" 1176 ")] and moved_notes == notes
-            trial.keys("ctrl+z")
-            assert save(trial, project) == (loaded, points, notes)
-            trial.keys("ctrl+y")
-            assert save(trial, project) == (moved, moved_points, notes)
+        trial.keys("space")
+        wet = audio(trial, "effects")
+        assert wet < -.8, wet
+        trial.keys("x", "4")
+        dry = audio(trial, "effects")
+        assert dry > .8, dry
+        trial.keys("4", "f", "6", "x", "x")
+        screenshot(trial, "move-preview")
+        trial.keys("escape", "space")
+        assert save(trial, project) == (loaded, points, notes)
+        trial.keys("space", "6", "x", "x", "return")
+        screenshot(trial, "moved-playing")
+        moved_wet = audio(trial, "effects")
+        assert moved_wet < -.65, moved_wet
+        trial.keys("space")
+        moved, moved_points, moved_notes = save(trial, project)
+        assert moved == [loaded[1], loaded[2], loaded[0], loaded[3]]
+        assert moved_points == [points[0].replace(b" 1144 ", b" 1176 ")] and moved_notes == notes
+        trial.keys("ctrl+z")
+        assert save(trial, project) == (loaded, points, notes)
+        trial.keys("ctrl+y")
+        assert save(trial, project) == (moved, moved_points, notes)
 
-            trial.keys("7")
-            screenshot(trial, "reset-confirmation")
-            trial.keys("escape", "8")
-            screenshot(trial, "remove-confirmation")
-            trial.keys("escape")
-            assert save(trial, project) == (moved, moved_points, notes)
-            trial.keys("7", "return")
-            reset, reset_points, _ = save(trial, project)
-            assert float(reset[2][8]) == 12 and float(reset[2][12]) == -3
-            assert reset_points == moved_points
-            trial.keys("ctrl+z", "8", "return")
-            removed, removed_points, _ = save(trial, project)
-            assert removed[2] == loaded[2] and not removed_points
-            trial.keys("ctrl+z")
-            assert save(trial, project) == (moved, moved_points, notes)
-            trial.keys("ctrl+q")
+        trial.keys("7")
+        screenshot(trial, "reset-confirmation")
+        trial.keys("escape", "8")
+        screenshot(trial, "remove-confirmation")
+        trial.keys("escape")
+        assert save(trial, project) == (moved, moved_points, notes)
+        trial.keys("7", "return")
+        reset, reset_points, _ = save(trial, project)
+        assert float(reset[2][8]) == 12 and float(reset[2][12]) == -3
+        assert reset_points == moved_points
+        trial.keys("ctrl+z", "8", "return")
+        removed, removed_points, _ = save(trial, project)
+        assert removed[2] == loaded[2] and not removed_points
+        trial.keys("ctrl+z")
+        assert save(trial, project) == (moved, moved_points, notes)
+        trial.keys("ctrl+q")
 
-        # The fixture also exercises the routing-only page using a project MIDI track.
-        source = project.read_bytes()
-        midi = re.sub(rb"(?m)^track b melody amy \d+(.*)$", rb"track b melody midi 0\1\noutput - 2 0 0 1 7 10 74",
-                      source, count=1)
-        midi = re.sub(rb"(?m)^slot 1 2 \d+ ", b"slot 1 2 0 ", midi, count=1)
-        midi = midi.replace(b"part b amy\n", b"part b midi\n").replace(b"controls b amy ", b"controls b midi ")
-        midi = re.sub(rb"(?m)^part 2 0 ", b"part 2 2 ", midi, count=1)
-        assert b"track b melody midi " in midi and b"part 2 2 " in midi
-        project.with_name("FXMIDI.0tr").write_bytes(midi)
-        with trial.launch("fx-reopen"):
-            trial.keys("ctrl+o", "4", *"fxtest", "return")
-            trial.wait(lambda: "Tracks Opened FXTEST" in trial.log.read_text(), "reopen FX project")
-            trial.keys("r", "space")
-            assert audio(trial, "fx-reopen") < -.65
-            trial.keys("ctrl+escape")
-            screenshot(trial, "panic")
-            assert save(trial, project) == (moved, moved_points, notes)
-            # Pick an FX parameter on the macro page, then compare preview
-            # and Alt through the saved Base. Cancel leaves the binding intact.
-            def macro():
-                return next(row.decode() for row in project.read_bytes().splitlines() if row.startswith(b"macro "))
+    # The fixture also exercises the routing-only page using a project MIDI track.
+    source = project.read_bytes()
+    midi = re.sub(rb"(?m)^track b melody amy \d+(.*)$", rb"track b melody midi 0\1\noutput - 2 0 0 1 7 10 74",
+                  source, count=1)
+    midi = re.sub(rb"(?m)^slot 1 2 \d+ ", b"slot 1 2 0 ", midi, count=1)
+    midi = midi.replace(b"part b amy\n", b"part b midi\n").replace(b"controls b amy ", b"controls b midi ")
+    midi = re.sub(rb"(?m)^part 2 0 ", b"part 2 2 ", midi, count=1)
+    assert b"track b melody midi " in midi and b"part 2 2 " in midi
+    project.with_name("FXMIDI.0tr").write_bytes(midi)
+    with trial.launch("fx-reopen"):
+        trial.keys("ctrl+o", "4", *"fxtest", "return")
+        trial.wait(lambda: "Tracks Opened FXTEST" in trial.log.read_text(), "reopen FX project")
+        trial.keys("r", "space")
+        assert audio(trial, "fx-reopen") < -.65
+        trial.keys("ctrl+escape")
+        screenshot(trial, "panic")
+        assert save(trial, project) == (moved, moved_points, notes)
+        # Pick an FX parameter on the macro page, then compare preview
+        # and Alt through the saved Base. Cancel leaves the binding intact.
+        def macro():
+            return next(row.decode() for row in project.read_bytes().splitlines() if row.startswith(b"macro "))
 
-            trial.keys("r", "9", "return", "x", "escape")
-            save(trial, project)
-            assert macro() == "macro 0 0 0"
-            trial.keys("4", *(["c"] * 25), "f", "f", "f", "f")
-            screenshot(trial, "macro-target-picker")
-            trial.keys("return")
-            screenshot(trial, "macro-bound")
-            bound, _, _ = save(trial, project)
-            assert macro() == "macro 2 2 0"
-            drive = float(bound[2][8])
-            trial.keys("m")
-            preview, _, _ = save(trial, project)
-            assert math.isclose(float(preview[2][8]), drive + .36, abs_tol=1e-5)
-            trial.keys("alt+q")
-            alt, _, _ = save(trial, project)
-            assert math.isclose(float(alt[2][8]), drive + 1.08, abs_tol=1e-5)
-            trial.keys("ctrl+z")
-            assert save(trial, project)[0] == preview
-            trial.keys("ctrl+y")
-            assert save(trial, project)[0] == alt
-            trial.keys("5")
-            screenshot(trial, "macro-learn")
-            trial.keys("5", "6", "escape", "8", "escape")
-            assert save(trial, project)[0] == alt and macro() == "macro 2 2 0"
-            trial.keys("6", "return")
-            screenshot(trial, "macro-unmapped")
-            assert save(trial, project)[0] == alt and macro() == "macro 3 0 0"
-            trial.keys("m")
-            assert save(trial, project)[0] == alt
-            trial.keys("ctrl+z", "8", "return")
-            assert save(trial, project)[0] == alt and macro() == "macro 0 0 0"
-            trial.keys("ctrl+z")
-            assert save(trial, project)[0] == alt and macro() == "macro 2 2 0"
+        trial.keys("r", "9", "return", "x", "escape")
+        save(trial, project)
+        assert macro() == "macro 0 0 0"
+        trial.keys("4", *(["c"] * 25), "f", "f", "f", "f")
+        screenshot(trial, "macro-target-picker")
+        trial.keys("return")
+        screenshot(trial, "macro-bound")
+        bound, _, _ = save(trial, project)
+        assert macro() == "macro 2 2 0"
+        drive = float(bound[2][8])
+        trial.keys("m")
+        preview, _, _ = save(trial, project)
+        assert math.isclose(float(preview[2][8]), drive + .36, abs_tol=1e-5)
+        trial.keys("alt+q")
+        alt, _, _ = save(trial, project)
+        assert math.isclose(float(alt[2][8]), drive + 1.08, abs_tol=1e-5)
+        trial.keys("ctrl+z")
+        assert save(trial, project)[0] == preview
+        trial.keys("ctrl+y")
+        assert save(trial, project)[0] == alt
+        trial.keys("5")
+        screenshot(trial, "macro-learn")
+        trial.keys("5", "6", "escape", "8", "escape")
+        assert save(trial, project)[0] == alt and macro() == "macro 2 2 0"
+        trial.keys("6", "return")
+        screenshot(trial, "macro-unmapped")
+        assert save(trial, project)[0] == alt and macro() == "macro 3 0 0"
+        trial.keys("m")
+        assert save(trial, project)[0] == alt
+        trial.keys("ctrl+z", "8", "return")
+        assert save(trial, project)[0] == alt and macro() == "macro 0 0 0"
+        trial.keys("ctrl+z")
+        assert save(trial, project)[0] == alt and macro() == "macro 2 2 0"
 
-            def controls():
-                prefixes = (b"fx ", b"point ", b"note ", b"macro ", b"base ", b"track ")
-                return [row for row in project.read_bytes().splitlines() if row.startswith(prefixes)]
+        def controls():
+            prefixes = (b"fx ", b"point ", b"note ", b"macro ", b"base ", b"track ")
+            return [row for row in project.read_bytes().splitlines() if row.startswith(prefixes)]
 
-            trial.keys("3", "x", "x", "8", "return", "9")
-            save(trial, project)
-            assert macro() == "macro 3 0 0"
-            unmapped = controls()
-            trial.keys("alt+q", "5")
-            assert save(trial, project)[0][2][1] == "0" and controls() == unmapped
-            trial.keys("ctrl+z")
-            assert save(trial, project)[0] == alt and macro() == "macro 2 2 0"
-            trial.keys("ctrl+y")
-            save(trial, project)
-            assert controls() == unmapped
-            trial.keys("ctrl+o", "4", *"fxtest", "return")
-            trial.wait(lambda: trial.log.read_text().count("Tracks Opened FXTEST") == 2, "reopen unmapped macro")
-            trial.keys("r", "9", "alt+q")
-            save(trial, project)
-            assert controls() == unmapped
+        trial.keys("3", "x", "x", "8", "return", "9")
+        save(trial, project)
+        assert macro() == "macro 3 0 0"
+        unmapped = controls()
+        trial.keys("alt+q", "5")
+        assert save(trial, project)[0][2][1] == "0" and controls() == unmapped
+        trial.keys("ctrl+z")
+        assert save(trial, project)[0] == alt and macro() == "macro 2 2 0"
+        trial.keys("ctrl+y")
+        save(trial, project)
+        assert controls() == unmapped
+        trial.keys("ctrl+o", "4", *"fxtest", "return")
+        trial.wait(lambda: trial.log.read_text().count("Tracks Opened FXTEST") == 2, "reopen unmapped macro")
+        trial.keys("r", "9", "alt+q")
+        save(trial, project)
+        assert controls() == unmapped
 
-            trial.keys("ctrl+o", "4", *"fxmidi", "return")
-            trial.wait(lambda: "Tracks Opened FXMIDI" in trial.log.read_text(), "open routing-only track fixture")
-            trial.keys("2", "r")
-            routing = screenshot(trial, "routing-only")
-            trial.keys("5", "9", "9", "3", "3")
-            assert screenshot(trial, "routing-only-return") == routing
-            trial.keys("ctrl+q")
+        trial.keys("ctrl+o", "4", *"fxmidi", "return")
+        trial.wait(lambda: "Tracks Opened FXMIDI" in trial.log.read_text(), "open routing-only track fixture")
+        trial.keys("2", "r")
+        routing = screenshot(trial, "routing-only")
+        trial.keys("5", "9", "9", "3", "3")
+        assert screenshot(trial, "routing-only-return") == routing
+        trial.keys("ctrl+q")
 print(f"ROUTE/FX state, audio and 320x170 screenshots passed in {results}")

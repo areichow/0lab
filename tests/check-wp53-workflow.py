@@ -42,24 +42,24 @@ def make_32_track_project(src_text):
     return src_text
 
 
-def exercise_palette(root, binary, dark):
-    palette_name = "dark" if dark else "light"
+def exercise(root, binary):
+    palette_name = "default"
     sub = root / palette_name
     sub.mkdir(parents=True, exist_ok=True)
 
     keyboard = WORKFLOW["DesktopKeyboard"](sub, TESTS / "polyphonic-sdl-input.c")
-    green_focus = (39, 150, 115) if dark else (18, 120, 66)
-    border = (46, 56, 75) if dark else (203, 213, 225)
-    yellow = (250, 204, 21) if dark else (180, 83, 9)
-    cyan = (34, 211, 238) if dark else (2, 132, 199)
-    red = (239, 68, 68) if dark else (208, 48, 80)
+    green_focus = (39, 150, 115)
+    border = (46, 56, 75)
+    yellow = (250, 204, 21)
+    cyan = (34, 211, 238)
+    red = (239, 68, 68)
 
     with keyboard:
         trial = WORKFLOW["Trial"](sub, binary, keyboard, None, "")
         conf = trial.home / ".0lab.conf"
         conf.write_text(
             "[application]\n"
-            f"theme={'default' if dark else 'user'}\n"
+            "theme=default\n"
             "[external]\n"
             "midi_in=no\n"
             "midi_out=no\n"
@@ -69,7 +69,6 @@ def exercise_palette(root, binary, dark):
             "destination=\n"
             "audio_sink=\n"
             "encoder_bus=/dev/i2c-1\n"
-            + WORKFLOW["theme_section"](dark)
         )
         # Seed a legacy v11 project (no transpose lines) to test v11 -> v12 compatibility!
         project_v11 = trial.root / "data/0lab/tracks/WP53V11.ztrack"
@@ -122,7 +121,7 @@ def exercise_palette(root, binary, dark):
             time.sleep(0.12)
             drum_shot = shot(f"tracks-drum-guard-{palette_name}")
             # Notice box border in peach should appear when trying to transpose a drum track.
-            peach = (244, 162, 126) if dark else (194, 65, 12)
+            peach = (244, 162, 126)
             assert drum_shot.getpixel((44, 138)) == peach, f"Missing drum transpose notice in {palette_name}"
 
             # 6. Mute (6) and Solo (7) toggle on Drum track (row 1), then toggle off.
@@ -228,9 +227,8 @@ def main():
     assert binary.exists(), binary
     with tempfile.TemporaryDirectory(prefix="wp53-") as tmp:
         root = Path(tmp)
-        exercise_palette(root, binary, True)
-        exercise_palette(root, binary, False)
-    print("WP 5.3 dark & light 320x170 workflow passed")
+        exercise(root, binary)
+    print("WP 5.3 320x170 workflow passed")
 
 
 if __name__ == "__main__":

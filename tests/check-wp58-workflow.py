@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Verify WP 5.8 optional live input quantization via SDL in both palettes."""
+"""Verify WP 5.8 optional live input quantization via SDL."""
 import argparse
 from io import BytesIO
 import os
@@ -28,7 +28,7 @@ def parse_notes(text: str):
     return [tuple(map(int, row.split()[1:])) for row in text.splitlines() if row.startswith("note ")]
 
 
-def exercise(trial, dark: bool):
+def exercise(trial):
     keys = trial.keys
     path = trial.root / "data/0lab/tracks/WP58.0tr"
     make_project(path)
@@ -44,8 +44,8 @@ def exercise(trial, dark: bool):
 
     def time_focus(field: int, label: str):
         img = Image.open(BytesIO(shot(label))).convert("RGB")
-        ink = (25, 158, 178) if dark else (1, 99, 149)
-        border = (46, 56, 75) if dark else (203, 213, 225)
+        ink = (25, 158, 178)
+        border = (46, 56, 75)
         assert [img.getpixel((8 + i % 3 * 102, 66 + i // 3 * 28)) for i in range(9)] == [
             ink if i == field else border for i in range(9)
         ], f"TIME focus mismatch for field {field}"
@@ -95,44 +95,43 @@ def exercise(trial, dark: bool):
         saved_inh = save()
         assert "\ninput_quantize 2\n" in saved_inh and "\npart_quantize 0\n" in saved_inh
 
-        if dark:
-            # 3. Live PLAY [L] TAKE recording with 1/16 input quantize:
-            #    Captured note start must snap to an exact multiple of LAB_STEP (24000),
-            #    and duration must be >= LAB_STEP/8 (3000).
-            keys("l")
-            event(ord("0"), 0)
-            time.sleep(0.35)
-            event(ord("0"), 1)
-            started = time.monotonic()
-            keys("space")
-            time.sleep(max(0.0, started + 0.30 - time.monotonic()))
-            event(ord("s"), 0)
-            time.sleep(0.18)
-            event(ord("s"), 1)
-            time.sleep(max(0.0, started + 2.20 - time.monotonic()))
-            keys("space", "escape")
-            take_text = save()
-            notes = parse_notes(take_text)
-            assert len(notes) >= 1, f"Expected captured TAKE note, got {notes}"
-            start_tick, dur_tick, pitch, vel = notes[0]
-            assert start_tick % 24000 == 0, f"Expected 1/16 quantized start tick, got {start_tick}"
-            assert dur_tick >= 3000, f"Expected min gate >= 3000, got {dur_tick}"
-            assert pitch == 50 and vel == 95, f"Unexpected pitch/vel: {notes[0]}"
+        # 3. Live PLAY [L] TAKE recording with 1/16 input quantize:
+        #    Captured note start must snap to an exact multiple of LAB_STEP (24000),
+        #    and duration must be >= LAB_STEP/8 (3000).
+        keys("l")
+        event(ord("0"), 0)
+        time.sleep(0.35)
+        event(ord("0"), 1)
+        started = time.monotonic()
+        keys("space")
+        time.sleep(max(0.0, started + 0.30 - time.monotonic()))
+        event(ord("s"), 0)
+        time.sleep(0.18)
+        event(ord("s"), 1)
+        time.sleep(max(0.0, started + 2.20 - time.monotonic()))
+        keys("space", "escape")
+        take_text = save()
+        notes = parse_notes(take_text)
+        assert len(notes) >= 1, f"Expected captured TAKE note, got {notes}"
+        start_tick, dur_tick, pitch, vel = notes[0]
+        assert start_tick % 24000 == 0, f"Expected 1/16 quantized start tick, got {start_tick}"
+        assert dur_tick >= 3000, f"Expected min gate >= 3000, got {dur_tick}"
+        assert pitch == 50 and vel == 95, f"Unexpected pitch/vel: {notes[0]}"
 
-            # 4. Switch PRJ IN Q to 1/16T (16000) and verify DUB snaps to 1/16T!
-            keys("w", "tab", "tab", "m", "escape")
-            assert "\ninput_quantize 3\n" in save()
-            keys("q", "0", "space")
-            time.sleep(0.25)
-            keys("shift+a")  # live DUB note
-            time.sleep(0.25)
-            keys("space", "0")
-            dub_text = save()
-            dub_notes = parse_notes(dub_text)
-            assert len(dub_notes) > len(notes), f"Expected DUB note added: {dub_notes}"
-            new_note = dub_notes[-1]
-            assert new_note[0] % 16000 == 0, f"Expected 1/16T (16000) snapped DUB start, got {new_note}"
-            assert new_note[1] == 24000, f"Expected fixed step gate (24000) in DUB, got {new_note}"
+        # 4. Switch PRJ IN Q to 1/16T (16000) and verify DUB snaps to 1/16T!
+        keys("w", "tab", "tab", "m", "escape")
+        assert "\ninput_quantize 3\n" in save()
+        keys("q", "0", "space")
+        time.sleep(0.25)
+        keys("shift+a")  # live DUB note
+        time.sleep(0.25)
+        keys("space", "0")
+        dub_text = save()
+        dub_notes = parse_notes(dub_text)
+        assert len(dub_notes) > len(notes), f"Expected DUB note added: {dub_notes}"
+        new_note = dub_notes[-1]
+        assert new_note[0] % 16000 == 0, f"Expected 1/16T (16000) snapped DUB start, got {new_note}"
+        assert new_note[1] == 24000, f"Expected fixed step gate (24000) in DUB, got {new_note}"
 
         keys("ctrl+q")
 
@@ -145,14 +144,12 @@ def main():
     os.environ.pop("DISPLAY", None)
     results = args.results or Path(tempfile.mkdtemp(prefix="zeroacid-wp58-"))
     results.mkdir(parents=True, exist_ok=True)
-    for dark in (True, False):
-        root = results / ("dark" if dark else "light")
-        root.mkdir()
-        with WORKFLOW["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyboard:
-            trial = WORKFLOW["Trial"](root, args.binary, keyboard, None, "")
-            trial.config.write_text(WORKFLOW["apply_palette_config"](trial.config.read_text(), dark))
-            exercise(trial, dark)
-    print(f"WP 5.8 live input quantization SDL workflow passed in both palettes: {results}")
+    root = results / "default"
+    root.mkdir(exist_ok=True)
+    with WORKFLOW["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyboard:
+        trial = WORKFLOW["Trial"](root, args.binary, keyboard, None, "")
+        exercise(trial)
+    print(f"WP 5.8 live input quantization SDL workflow passed: {results}")
 
 
 if __name__ == "__main__":

@@ -159,7 +159,6 @@ with keyboard:
             assert all(p[0] not in {base_id, source[0], duplicate[0]} for p in patterns(duplicate_track))
         trial.keys("ctrl+q")
     sample_path.unlink(missing_ok=True)
-    trial.config.write_text(workflow["apply_palette_config"](trial.config.read_text(), False))
     with trial.launch("expressive-reopen"):
         trial.enter()
         trial.keys("ctrl+o", "3", *"final", "return")

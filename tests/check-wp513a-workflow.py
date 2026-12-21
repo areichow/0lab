@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Verify WP 5.13a: SETUP Row-2 per-core CPU readout, TRACKS per-track meters,
 and Row-1 global stereo master meter (with transient clip latch and preserved ribbon navigation)
-in both Default (dark) and Legacy Light (user) palettes.
+in the Default theme.
 """
 import argparse
 from io import BytesIO
@@ -123,8 +123,8 @@ def build_metering_project():
     return "\n".join(lines) + "\n"
 
 
-def exercise_palette(root, binary, dark):
-    palette_name = "dark" if dark else "light"
+def exercise(root, binary):
+    palette_name = "default"
     sub = root / palette_name
     sub.mkdir(parents=True, exist_ok=True)
     cpu_file = sub / "proc_stat.fixture"
@@ -136,15 +136,15 @@ def exercise_palette(root, binary, dark):
     os.environ["LAB_CPU_POLL_MS"] = "60"
     os.environ["LAB_BATTERY_OVERRIDE"] = "80 discharging"
 
-    bg = (15, 19, 26) if dark else (255, 255, 255)
-    panel = (23, 29, 39) if dark else (241, 245, 249)
-    border = (46, 56, 75) if dark else (203, 213, 225)
-    text = (238, 242, 247) if dark else (31, 34, 37)
-    muted = (136, 148, 168) if dark else (100, 116, 139)
-    mint = (53, 201, 154) if dark else (24, 160, 88)
-    yellow = (250, 204, 21) if dark else (180, 83, 9)
-    red = (239, 68, 68) if dark else (208, 48, 80)
-    peach = (244, 162, 126) if dark else (194, 65, 12)
+    bg = (15, 19, 26)
+    panel = (23, 29, 39)
+    border = (46, 56, 75)
+    text = (238, 242, 247)
+    muted = (136, 148, 168)
+    mint = (53, 201, 154)
+    yellow = (250, 204, 21)
+    red = (239, 68, 68)
+    peach = (244, 162, 126)
     meter_colors = (mint, yellow, red)
 
     keyboard = WORKFLOW["DesktopKeyboard"](sub, TESTS / "polyphonic-sdl-input.c")
@@ -153,7 +153,7 @@ def exercise_palette(root, binary, dark):
         conf = trial.home / ".0lab.conf"
         conf.write_text(
             "[application]\n"
-            f"theme={'default' if dark else 'user'}\n"
+            "theme=default\n"
             "[external]\n"
             "midi_in=no\n"
             "midi_out=no\n"
@@ -163,7 +163,6 @@ def exercise_palette(root, binary, dark):
             "destination=\n"
             "audio_sink=\n"
             "encoder_bus=/dev/i2c-1\n"
-            + WORKFLOW["theme_section"](dark)
         )
         tracks_dir = trial.root / "data/0lab/tracks"
         tracks_dir.mkdir(parents=True, exist_ok=True)
@@ -337,9 +336,8 @@ def main():
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="0lab-wp513a-") as tmp:
         root = Path(tmp)
-        for dark in (True, False):
-            exercise_palette(root, args.binary, dark)
-        print(f"WP 5.13a SETUP CPU, TRACKS meters & global header master meter passed in both palettes: {root}")
+        exercise(root, args.binary)
+        print(f"WP 5.13a SETUP CPU, TRACKS meters & global header master meter passed: {root}")
 
 
 if __name__ == "__main__":

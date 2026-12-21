@@ -118,8 +118,6 @@ def main():
         root.mkdir()
         with workflow["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyboard:
             trial = workflow["Trial"](root, binary, keyboard, None, "")
-            config = workflow["apply_palette_config"](trial.config.read_text(), True)
-            trial.config.write_text(config)
             capture_gallery(trial, helpers["screenshot"])
 
         args.output.mkdir(parents=True, exist_ok=True)

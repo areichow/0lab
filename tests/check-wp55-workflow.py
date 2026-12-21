@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Verify WP 5.5: SONG [S] polyrhythmic arrangement matrix, OD-5.5 32-track bank paging,
 silent-Continue warning (>>!), Tab header editing, section add/delete/cancel/undo, WAV capture,
-and .0tr save/reload in both dark and light palettes."""
+and .0tr save/reload."""
 import argparse
 from io import BytesIO
 from pathlib import Path
@@ -235,26 +235,26 @@ def parse_sections(text: str):
     return song_mode, song_loop, secs
 
 
-def exercise_palette(root: Path, binary: Path, dark: bool):
-    palette_name = "dark" if dark else "light"
+def exercise(root: Path, binary: Path):
+    palette_name = "default"
     sub = root / palette_name
     sub.mkdir(parents=True, exist_ok=True)
     keyboard = WORKFLOW["DesktopKeyboard"](sub, TESTS / "polyphonic-sdl-input.c")
 
-    cyan_focus = (25, 158, 178) if dark else (1, 99, 149)
-    peach_focus = (183, 121, 94) if dark else (145, 48, 9)
-    mint = (53, 201, 154) if dark else (24, 160, 88)
-    yellow = (250, 204, 21) if dark else (180, 83, 9)
-    yellow_dim = (66, 56, 19) if dark else (254, 243, 199)
-    peach = (244, 162, 126) if dark else (194, 65, 12)
-    muted = (136, 148, 168) if dark else (100, 116, 139)
+    cyan_focus = (25, 158, 178)
+    peach_focus = (183, 121, 94)
+    mint = (53, 201, 154)
+    yellow = (250, 204, 21)
+    yellow_dim = (66, 56, 19)
+    peach = (244, 162, 126)
+    muted = (136, 148, 168)
 
     with keyboard:
         trial = WORKFLOW["Trial"](sub, binary, keyboard, None, "")
         conf = trial.home / ".0lab.conf"
         conf.write_text(
             "[application]\n"
-            f"theme={'default' if dark else 'user'}\n"
+            "theme=default\n"
             "[external]\n"
             "midi_in=no\n"
             "midi_out=no\n"
@@ -264,7 +264,6 @@ def exercise_palette(root: Path, binary: Path, dark: bool):
             "destination=\n"
             "audio_sink=\n"
             "encoder_bus=/dev/i2c-1\n"
-            + WORKFLOW["theme_section"](dark)
         )
         proj = trial.root / "data/0lab/tracks/WP55SONG.0tr"
         proj.parent.mkdir(parents=True, exist_ok=True)
@@ -396,19 +395,16 @@ def exercise_palette(root: Path, binary: Path, dark: bool):
             assert secs[0]["assigns"][3] == (1, 4), f"Expected T3=Pat(4), got {secs[0]['assigns'].get(3)}"
             assert secs[0]["assigns"][26] == (1, 28), f"Expected T26=Pat(28), got {secs[0]['assigns'].get(26)}"
 
-            # 11. 8 WAV from stopped in SNG mode (Play Once): shrink arrangement to 1 short 8-step section?
-            # Or just capture the current ~6-second arrangement cleanly on dark palette only so test stays fast!
-            if dark:
-                # Toggle 8 WAV from Matrix focus (Play Once captures full arrangement + 1s tail!).
-                started = time.monotonic()
-                trial.keys("8")
-                trial.wait(trial.recording_ready, "song WAV capture + 1s tail", timeout=20)
-                elapsed = time.monotonic() - started
-                wavs = list((trial.root / "data/0lab/recordings").glob("0lab-*.wav"))
-                assert wavs and wavs[0].stat().st_size > 44100 * 4, (
-                    f"Expected non-empty song WAV >1s, got {wavs[0].stat().st_size if wavs else 0}"
-                )
-                print(f"WP 5.5 8 WAV song capture + tail passed ({elapsed:.2f}s, {wavs[0].stat().st_size} bytes)")
+            # 11. 8 WAV from stopped in SNG mode (Play Once): capture full arrangement + 1s tail.
+            started = time.monotonic()
+            trial.keys("8")
+            trial.wait(trial.recording_ready, "song WAV capture + 1s tail", timeout=20)
+            elapsed = time.monotonic() - started
+            wavs = list((trial.root / "data/0lab/recordings").glob("0lab-*.wav"))
+            assert wavs and wavs[0].stat().st_size > 44100 * 4, (
+                f"Expected non-empty song WAV >1s, got {wavs[0].stat().st_size if wavs else 0}"
+            )
+            print(f"WP 5.5 8 WAV song capture + tail passed ({elapsed:.2f}s, {wavs[0].stat().st_size} bytes)")
 
             trial.keys("ctrl+q")
 
@@ -433,9 +429,8 @@ def main():
     assert binary.exists(), f"Missing binary {binary}"
     with tempfile.TemporaryDirectory(prefix="0lab-wp55-") as tmp:
         root = Path(tmp)
-        exercise_palette(root, binary, True)
-        exercise_palette(root, binary, False)
-    print("WP 5.5 SONG workflow passed in both palettes")
+        exercise(root, binary)
+    print("WP 5.5 SONG workflow passed")
 
 
 if __name__ == "__main__":

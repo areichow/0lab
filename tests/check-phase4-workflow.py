@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Exercise the integrated v2 signal path and performance controls in both palettes."""
+"""Exercise the integrated v2 signal path and performance controls."""
 import argparse
 import array
 import contextlib
@@ -309,29 +309,23 @@ def main():
     os.environ.pop("DISPLAY", None)
     results = args.results or Path(tempfile.mkdtemp(prefix="zeroacid-phase4-"))
     results.mkdir(parents=True, exist_ok=True)
-    saved = []
-    for dark in (True, False):
-        root = results / ("dark" if dark else "light")
-        root.mkdir()
-        with contextlib.ExitStack() as endpoints:
-            source, input_end = pty.openpty()
-            destination, output_end = pty.openpty()
-            for fd in (source, input_end, destination, output_end):
-                endpoints.callback(os.close, fd)
-            tty.setraw(input_end)
-            tty.setraw(output_end)
-            os.set_blocking(destination, False)
-            port = os.ttyname(output_end)
-            keyboard = endpoints.enter_context(WORKFLOW["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c"))
-            trial = WORKFLOW["Trial"](root, args.binary, keyboard, None, os.ttyname(input_end))
-            config = WORKFLOW["apply_palette_config"](trial.config.read_text(), dark)
-            trial.config.write_text(config.replace("[external]\n", f"[external]\ndestination={port}\n"))
-            saved.append(exercise(trial, source, destination, port).replace(port.encode(), b"MIDI_PORT"))
-    # A human-timed DUB differs in placement. All other saved rows match by palette.
-    assert re.sub(rb"(?m)^note \d+ \d+ (50 95|67 100)$", b"DUB", saved[0]) == re.sub(
-        rb"(?m)^note \d+ \d+ (50 95|67 100)$", b"DUB", saved[1]
-    )
-    print(f"Phase 4 mixed project, MIDI, audio, performance history and reload in both palettes: {results}")
+    root = results / "default"
+    root.mkdir(exist_ok=True)
+    with contextlib.ExitStack() as endpoints:
+        source, input_end = pty.openpty()
+        destination, output_end = pty.openpty()
+        for fd in (source, input_end, destination, output_end):
+            endpoints.callback(os.close, fd)
+        tty.setraw(input_end)
+        tty.setraw(output_end)
+        os.set_blocking(destination, False)
+        port = os.ttyname(output_end)
+        keyboard = endpoints.enter_context(WORKFLOW["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c"))
+        trial = WORKFLOW["Trial"](root, args.binary, keyboard, None, os.ttyname(input_end))
+        config = trial.config.read_text()
+        trial.config.write_text(config.replace("[external]\n", f"[external]\ndestination={port}\n"))
+        exercise(trial, source, destination, port)
+    print(f"Phase 4 mixed project, MIDI, audio, performance history and reload passed: {results}")
 
 
 if __name__ == "__main__":

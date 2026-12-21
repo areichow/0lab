@@ -332,25 +332,24 @@ def main():
     os.environ.pop("DISPLAY", None)
     results = args.results or Path(tempfile.mkdtemp(prefix="zeroacid-routing-"))
     results.mkdir(parents=True, exist_ok=True)
-    for dark in (True, False):
-        root = results / ("dark" if dark else "light")
-        root.mkdir()
-        source, input_end = pty.openpty()
-        destination, output_end = pty.openpty()
-        try:
-            tty.setraw(input_end)
-            tty.setraw(output_end)
-            os.set_blocking(destination, False)
-            port = os.ttyname(output_end)
-            with WORKFLOW["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyboard:
-                trial = WORKFLOW["Trial"](root, args.binary, keyboard, None, os.ttyname(input_end))
-                config = WORKFLOW["apply_palette_config"](trial.config.read_text(), dark)
-                trial.config.write_text(config.replace("[external]\n", f"[external]\ndestination={port}\n"))
-                run(trial, source, destination, output_end, port)
-        finally:
-            for fd in (source, input_end, destination, output_end):
-                os.close(fd)
-    print("Both palettes passed SDL routing, PTY capture, internal drums, clock/SPP and v10/v11 reload.")
+    root = results / "default"
+    root.mkdir(exist_ok=True)
+    source, input_end = pty.openpty()
+    destination, output_end = pty.openpty()
+    try:
+        tty.setraw(input_end)
+        tty.setraw(output_end)
+        os.set_blocking(destination, False)
+        port = os.ttyname(output_end)
+        with WORKFLOW["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyboard:
+            trial = WORKFLOW["Trial"](root, args.binary, keyboard, None, os.ttyname(input_end))
+            config = trial.config.read_text()
+            trial.config.write_text(config.replace("[external]\n", f"[external]\ndestination={port}\n"))
+            run(trial, source, destination, output_end, port)
+    finally:
+        for fd in (source, input_end, destination, output_end):
+            os.close(fd)
+    print("Default theme passed SDL routing, PTY capture, internal drums, clock/SPP and v10/v11 reload.")
     print(results)
 
 

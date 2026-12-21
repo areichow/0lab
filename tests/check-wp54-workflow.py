@@ -191,29 +191,29 @@ def parse_track_level_pan(text: str, name: str):
     raise AssertionError(f"Track {name} not found in saved project")
 
 
-def exercise_palette(root, binary, dark):
-    palette_name = "dark" if dark else "light"
+def exercise(root, binary):
+    palette_name = "default"
     sub = root / palette_name
     sub.mkdir(parents=True, exist_ok=True)
 
     keyboard = WORKFLOW["DesktopKeyboard"](sub, TESTS / "polyphonic-sdl-input.c")
-    green_focus = (39, 150, 115) if dark else (18, 120, 66)
-    cyan_focus = (25, 158, 178) if dark else (1, 99, 149)
-    peach_focus = (183, 121, 94) if dark else (145, 48, 9)
-    border = (46, 56, 75) if dark else (203, 213, 225)
-    mint = (53, 201, 154) if dark else (24, 160, 88)
-    cyan = (34, 211, 238) if dark else (2, 132, 199)
-    yellow = (250, 204, 21) if dark else (180, 83, 9)
-    red = (239, 68, 68) if dark else (208, 48, 80)
-    peach = (244, 162, 126) if dark else (194, 65, 12)
-    muted = (136, 148, 168) if dark else (100, 116, 139)
+    green_focus = (39, 150, 115)
+    cyan_focus = (25, 158, 178)
+    peach_focus = (183, 121, 94)
+    border = (46, 56, 75)
+    mint = (53, 201, 154)
+    cyan = (34, 211, 238)
+    yellow = (250, 204, 21)
+    red = (239, 68, 68)
+    peach = (244, 162, 126)
+    muted = (136, 148, 168)
 
     with keyboard:
         trial = WORKFLOW["Trial"](sub, binary, keyboard, None, "")
         conf = trial.home / ".0lab.conf"
         conf.write_text(
             "[application]\n"
-            f"theme={'default' if dark else 'user'}\n"
+            "theme=default\n"
             "[external]\n"
             "midi_in=no\n"
             "midi_out=no\n"
@@ -223,7 +223,6 @@ def exercise_palette(root, binary, dark):
             "destination=\n"
             "audio_sink=\n"
             "encoder_bus=/dev/i2c-1\n"
-            + WORKFLOW["theme_section"](dark)
         )
         proj = trial.root / "data/0lab/tracks/WP54BANK.0tr"
         proj.parent.mkdir(parents=True, exist_ok=True)
@@ -391,9 +390,8 @@ def main():
     assert binary.exists(), f"Missing binary {binary}"
     with tempfile.TemporaryDirectory(prefix="0lab-wp54-") as tmp:
         root = Path(tmp)
-        exercise_palette(root, binary, True)
-        exercise_palette(root, binary, False)
-    print("WP 5.4 MIXER workflow passed in both palettes")
+        exercise(root, binary)
+    print("WP 5.4 MIXER workflow passed")
 
 
 if __name__ == "__main__":

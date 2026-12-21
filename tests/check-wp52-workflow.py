@@ -26,8 +26,8 @@ def has_color(img, box, rgb):
     return False
 
 
-def exercise_palette(root, binary, dark):
-    palette_name = "dark" if dark else "light"
+def exercise(root, binary):
+    palette_name = "default"
     sub = root / palette_name
     sub.mkdir(parents=True, exist_ok=True)
     battery_file = sub / "battery.override"
@@ -37,17 +37,17 @@ def exercise_palette(root, binary, dark):
     os.environ["LAB_BATTERY_POLL_MS"] = "100"
 
     keyboard = WORKFLOW["DesktopKeyboard"](sub, TESTS / "polyphonic-sdl-input.c")
-    red = (239, 68, 68) if dark else (208, 48, 80)
-    mint = (53, 201, 154) if dark else (24, 160, 88)
-    panel = (23, 29, 39) if dark else (241, 245, 249)
-    cyan_focus = (25, 158, 178) if dark else (1, 99, 149)
+    red = (239, 68, 68)
+    mint = (53, 201, 154)
+    panel = (23, 29, 39)
+    cyan_focus = (25, 158, 178)
 
     with keyboard:
         trial = WORKFLOW["Trial"](sub, binary, keyboard, None, "")
         conf = trial.home / ".0lab.conf"
         conf.write_text(
             "[application]\n"
-            f"theme={'default' if dark else 'user'}\n"
+            "theme=default\n"
             "[external]\n"
             "midi_in=no\n"
             "midi_out=no\n"
@@ -57,7 +57,6 @@ def exercise_palette(root, binary, dark):
             "destination=\n"
             "audio_sink=\n"
             "encoder_bus=/dev/i2c-1\n"
-            + WORKFLOW["theme_section"](dark)
         )
         project = trial.root / "data/0lab/tracks/WP52.0tr"
         ROUTING["old_project"](project)
@@ -147,7 +146,7 @@ def exercise_palette(root, binary, dark):
         # 6. Verify invalid audio sink & invalid MIDI port roll back safely without corrupting project.
         conf.write_text(
             "[application]\n"
-            f"theme={'default' if dark else 'user'}\n"
+            "theme=default\n"
             "[external]\n"
             "midi_in=no\n"
             "midi_out=no\n"
@@ -157,7 +156,6 @@ def exercise_palette(root, binary, dark):
             "destination=NONEXISTENT_MIDI_OUT:0\n"
             "audio_sink=alsa:hw:CARD=NONEXISTENT_WP52,DEV=0\n"
             "encoder_bus=/dev/i2c-1\n"
-            + WORKFLOW["theme_section"](dark)
         )
         with trial.launch(f"wp52-rollback-{palette_name}"):
             trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot rollback")
@@ -184,9 +182,8 @@ def main():
     options = parser.parse_args()
     root = Path(options.results) if options.results else Path(tempfile.mkdtemp(prefix="0lab-wp52-"))
     root.mkdir(parents=True, exist_ok=True)
-    for dark in (True, False):
-        exercise_palette(root, options.binary, dark)
-    print(f"WP 5.2 battery chrome, non-modal warning, SETUP persistence and rollback passed in both palettes: {root}", flush=True)
+    exercise(root, options.binary)
+    print(f"WP 5.2 battery chrome, non-modal warning, SETUP persistence and rollback passed: {root}", flush=True)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Verify WP 5.12 MIDI Learn Assignment Manager, Track/Global macros, CC fan-out, collision prompts,
-global Learn channel scope persistence in ~/.0lab.conf, and .0tr v16 round-trip in both palettes."""
+global Learn channel scope persistence in ~/.0lab.conf, and .0tr v16 round-trip."""
 import argparse
 import os
 from pathlib import Path
@@ -68,8 +68,8 @@ def parse_routes(text: str):
     return routes
 
 
-def exercise(root: Path, binary: str, dark: bool):
-    sub = root / ("dark" if dark else "light")
+def exercise(root: Path, binary: str):
+    sub = root / "default"
     sub.mkdir(parents=True, exist_ok=True)
     source_fd, input_end = pty.openpty()
     dest_fd, output_end = pty.openpty()
@@ -84,7 +84,7 @@ def exercise(root: Path, binary: str, dark: bool):
             conf = trial.home / ".0lab.conf"
             conf.write_text(
                 "[application]\n"
-                f"theme={'default' if dark else 'user'}\n"
+                "theme=default\n"
                 "[external]\n"
                 "midi_in=yes\n"
                 "midi_out=no\n"
@@ -95,7 +95,6 @@ def exercise(root: Path, binary: str, dark: bool):
                 f"destination={out_port}\n"
                 "audio_sink=\n"
                 "encoder_bus=/dev/i2c-1\n"
-                + WORKFLOW["theme_section"](dark)
             )
             proj = trial.root / "data/0lab/tracks/WP512.0tr"
             make_project(proj, out_port)
@@ -111,7 +110,7 @@ def exercise(root: Path, binary: str, dark: bool):
                 trial.wait(lambda: trial.log.read_text().count("Tracks Saved WP512") > count, "save WP512")
                 return proj.read_text()
 
-            with trial.launch(f"wp512-{'dark' if dark else 'light'}"):
+            with trial.launch("wp512"):
                 trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
                 trial.wait(lambda: "Polyphonic MIDI input opened" in trial.log.read_text(), "MIDI in opened")
                 keys("ctrl+o", "4", *"wp512", "return")
@@ -211,7 +210,7 @@ def exercise(root: Path, binary: str, dark: bool):
                 keys("ctrl+q")
 
             # 5. Restart and verify ~/.0lab.conf persisted midi_learn_all_channels=yes AND v16 project reloads cleanly!
-            with trial.launch(f"wp512-reload-{'dark' if dark else 'light'}"):
+            with trial.launch("wp512-reload"):
                 trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "reload boot")
                 keys("ctrl+o", "4", *"wp512", "return")
                 trial.wait(lambda: "Tracks Opened WP512" in trial.log.read_text(), "reload WP512")
@@ -235,9 +234,8 @@ def main():
     os.environ.pop("DISPLAY", None)
     results = args.results or Path(tempfile.mkdtemp(prefix="0lab-wp512-"))
     results.mkdir(parents=True, exist_ok=True)
-    for dark in (True, False):
-        exercise(results, args.binary, dark)
-    print(f"WP 5.12 Learn Manager, Track/Global macros, collision prompts, MIDI relay, ~/.0lab.conf persistence and v16 round-trip passed in both palettes: {results}")
+    exercise(results, args.binary)
+    print(f"WP 5.12 Learn Manager, Track/Global macros, collision prompts, MIDI relay, ~/.0lab.conf persistence and v16 round-trip passed: {results}")
 
 
 if __name__ == "__main__":

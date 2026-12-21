@@ -35,13 +35,13 @@ def fixture(path, lv2_uri=None):
     path.write_bytes(original)
 
 
-def exercise(trial, dark, lv2_uri):
+def exercise(trial, lv2_uri):
     path = trial.root / "data/0lab/tracks/REFINE.0tr"
     fixture(path, lv2_uri)
     keys = trial.keys
-    peach = (244, 162, 126) if dark else (194, 65, 12)
-    mint = (53, 201, 154) if dark else (24, 160, 88)
-    red = (239, 68, 68) if dark else (208, 48, 80)
+    peach = (244, 162, 126)
+    mint = (53, 201, 154)
+    red = (239, 68, 68)
 
     def shot(label):
         return Image.open(BytesIO(ROUTING["screenshot"](trial, label))).convert("RGB")
@@ -194,13 +194,11 @@ def main():
     os.environ.pop("DISPLAY", None)
     results = args.results or Path(tempfile.mkdtemp(prefix="zeroacid-wp49-"))
     results.mkdir(parents=True, exist_ok=True)
-    for dark in (True, False):
-        root = results / ("dark" if dark else "light")
-        root.mkdir()
-        with WORKFLOW["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyboard:
-            trial = WORKFLOW["Trial"](root, args.binary, keyboard, None, "")
-            trial.config.write_text(WORKFLOW["apply_palette_config"](trial.config.read_text(), dark))
-            exercise(trial, dark, args.lv2_uri)
+    root = results / "default"
+    root.mkdir(exist_ok=True)
+    with WORKFLOW["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyboard:
+        trial = WORKFLOW["Trial"](root, args.binary, keyboard, None, "")
+        exercise(trial, args.lv2_uri)
     print(f"WP 4.9 chrome, pagers, LV2 categories, musical highlights and undoable deletion passed: {results}")
 
 
