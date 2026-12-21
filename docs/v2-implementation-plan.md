@@ -1459,10 +1459,11 @@ The offline calibration used the existing polyphonic engine harness. Values are 
     - Copy `.local/dx7-patches/*.syx` (`rom1a..4b.syx`, `Finetales 1..3.syx`) and `.local/dx7-patches/LICENSE.txt` (Unlicense) into tracked `assets/patches/dx7/` and install via `cmake/cm0-package.cmake` to `${CMAKE_INSTALL_DATADIR}/0lab/patches/dx7/` (with license in `docdir`).
     - Implement recieving DX-7 SysEx patches via MIDI, allowing adding named patches with MIDI-based tools like Dexed. Allow users to save patches recieved over MIDI to the permanent patch store.
 - **Future Plans:**
-    - The owner is designing a s-expressions-based DSL with a Lisp syntax feel for defining new AMY patches, loading them at runtime. 
+    - The owner is designing a s-expressions-based DSL with a Lisp syntax feel for defining new AMY patches, loading them at runtime. These will be managed in the Patch Manager.
+    - The DSL compiler lowers a canonical S-expression instrument document into an in-memory CompiledInstrument. That record contains a voice-relative AMY patch program, an InstrumentDescriptor describing the exposed parameters and panel layout, and a control-binding table mapping each descriptor parameter to its AMY target and curve. The compiler does not emit a persistent binary or generated code; the S-expression document remains the stored and runtime-loaded format. The host wraps the patch program with synth/voice allocation, injects standard mix controls, and applies control bindings when parameters change. The compiler is also responsible for validation and diagnostics; only a valid document produces a CompiledInstrument.
 - **Acceptance criteria & verification:**
   - Unit & integration tests cover preset CRUD, read-only guard on factory/LV2 presets, `samplv1` preset save/recall with embedded WAV asset portability, single-step undo, DX-7 `.syx` 32-voice & 1-voice round-trip parsing/export/checksum/malformed-input rejection across all 11 bundled `.syx` banks (352 voices), and audible AMY DX-7 rendering.
-  - Cross-build `.deb` contains all bundled `.syx` banks and license; physical Zero verification loads/auditions/saves presets & `.syx` voices.
+  - Cross-build `.deb` contains all bundled `.syx` banks and license; physical Zero verification loads/auditions/saves presets & `.syx` voices.]
 
 #### WP 5.12 — MIDI Learn Assignment Manager & True Macros (Multi-Destination CC Fan-Out)
 
