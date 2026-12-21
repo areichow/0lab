@@ -1412,6 +1412,9 @@ The offline calibration used the existing polyphonic engine harness. Values are 
   - Replace the flat `ENG` engine/patch chooser (`Browser::NativeEngine`, `Browser::Assign`) with a hierarchical multi-level browser:
     - Miller-column layout (`Source/Family` `[AMY / Drums / LV2 / Ext MIDI]` → `Category/Bank/Sub-family` → `Instrument/Patch`) within the 320×170 workspace (`y=34..153`), paired with an adaptive Details Panel that expands to use most or all of the workspace width when inspecting the focused instrument (showing voice/oscillator cost, LV2 URI/port summary/probe health, sample capability, category/author/description, and explicit replacement impact).
     - `F/X` moves selection within the active column, `Z/C` steps parent ↔ child columns, `Tab` toggles column view ↔ full-width Details Panel, `Enter` selects (opening the existing `ESC CANCEL / ↵ OK DO IT` loss-disclosure modal before mutating track state), `Esc` steps back or closes cleanly preserving sound/focus, and `Space` keeps transport active.
+    - Provide access to selecting from available ROM patches for AMY synths, LV2 plugins, and the Schwung drum machines (if they have presets) through the browser
+    - Expand broader access to the AMY synth engine, exposing most AMY presets, presets 0-257
+  - Integrate amy repo refresh - fresh source for amy is in ~/dev/0lab/.local/amy
   - Preserve failure atomicity (`broken-instrument`), held-note/MIDI handoff, stable track/pattern identities, and `WP 5.1` fast LV2 catalog lookup.
 - **Acceptance criteria & verification:**
   - Automated tests cover full hierarchy traversal across AMY Juno/DX-7, Schwung 6W6/8W8/9W9, LV2 instruments, and External MIDI, full-width details expansion/collapse, cancel safety, failed-probe rollback, `Space` transport inside browser, and dark/light 320×170 captures.
