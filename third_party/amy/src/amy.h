@@ -99,12 +99,17 @@ extern const uint32_t pcm_wavetable_len;
 #endif
 #define AMY_BLOCK_SIZE (1 << BLOCK_SIZE_BITS)
 
+// The sample rate likewise: a board whose codec is clocked at some other rate
+// builds with -DAMY_SAMPLE_RATE=48000. It is a compile-time constant on
+// purpose -- a runtime one costs polyphony on the smaller chips.
+#ifndef AMY_SAMPLE_RATE
 #ifdef AMY_DAISY
 #define AMY_SAMPLE_RATE 48000
 #elif defined __EMSCRIPTEN__
 #define AMY_SAMPLE_RATE 48000
 #else
 #define AMY_SAMPLE_RATE 44100 
+#endif
 #endif
 
 #define PCM_AMY_SAMPLE_RATE 22050
@@ -165,8 +170,11 @@ extern void amy_set_gamma9001_pcm(const int16_t * data);
 #define AMY_MAX_CV_OUT 4
 #endif
 
-// Always use fixed point. You can remove this if you want float
+// Fixed-point SAMPLEs unless the build defines AMY_FLOAT_SAMPLES
+// (`make test AMY_FLOAT_SAMPLES=1`).
+#ifndef AMY_FLOAT_SAMPLES
 #define AMY_USE_FIXEDPOINT
+#endif
 
 
 // upper bounds for static arrays.
@@ -538,6 +546,7 @@ enum params{
     UNISON_RANDOM,              // 1 = random start phases for copies 1..n-1
     DX7_SCALE,                  // DX7 per-operator key/velocity scaling, packed (see DX7_SCALE_* below)
     FX_LOWCUT_HZ,               // Per-bus (bus in delta.osc): low cut on what chorus/echo/reverb add
+    UNISON_FRAME_SPREAD,        // WAVETABLE: the fraction of the table a group's copies fan over
     NO_PARAM                    // 210
 };
 // Before there were two mod sources there was just MOD_SOURCE; it names slot 0.
@@ -683,6 +692,7 @@ typedef struct amy_event {
     float unison_interval1;  // octaves from the osc's pitch to group 1, default 0
     float unison_interval2;  // octaves from the osc's pitch to group 2, default 0
     float unison_interval3;  // octaves from the osc's pitch to group 3, default 0
+    float unison_frame_spread;  // WAVETABLE: fraction of the table a group's copies fan over, 0..1, default 0
     uint8_t unison_random;  // 1 = copies 1..n-1 start at random phases, default 0
     int32_t dx7_scale;  // DX7 operator scaling, packed by dx7_scale_pack(); 0 = none
     uint16_t sample_offset;  // PCM: start this note-on at a sample offset within its block (0..AMY_BLOCK_SIZE-1)
@@ -848,15 +858,17 @@ struct synthinfo {
     float trigger_phase;
     // Unison cluster: copy j of group g renders at the osc's pitch
     // + unison_offset + j * unison_spacing octaves + the group's interval
-    // (unison_prepare()).
-    uint8_t unison_count;
+    // (unison_prepare()).  The uint8_t fields follow the floats, so they
+    // pack without padding.
     float unison_spacing;
     float unison_offset;
     float unison_blend;
-    uint8_t unison_groups;
     float unison_interval1;
     float unison_interval2;
     float unison_interval3;
+    float unison_frame_spread;
+    uint8_t unison_count;
+    uint8_t unison_groups;
     uint8_t unison_random;
     uint16_t sample_offset;  // PCM note-on start offset in samples within its block
     // DX7 operator scaling (algo sources only): the packed voice bytes, and the
@@ -1069,6 +1081,9 @@ typedef struct  {
     void (*amy_external_cv_output_hook)(uint8_t channel, float volts);
     void (*amy_external_block_done_hook)(void);
     void (*amy_external_midi_input_hook)(uint8_t *bytes, uint16_t len, uint8_t is_sysex);
+    // Like amy_external_midi_input_hook, plus the port the message came in on
+    // (AMY_MIDI_PORT_UART / _USB / _LOCAL in amy_midi.h). Both are called if set.
+    void (*amy_external_midi_input_port_hook)(uint8_t *bytes, uint16_t len, uint8_t is_sysex, uint8_t port);
     // Called with every run of bytes AMY sends out over MIDI, before (and
     // regardless of) any device interface configured in `midi`, so hosts can
     // forward AMY's MIDI output to transports AMY doesn't drive itself (e.g.
@@ -1302,6 +1317,7 @@ uint16_t alpha_to_portamento_ms(float alpha);
 int8_t check_init(amy_err_t (*fn)(), const char *name);
 void * malloc_caps(uint32_t size, uint32_t flags);
 void * malloc_caps_block(uint32_t size, uint32_t flags);
+void * malloc_caps_osc(uint32_t size, uint32_t flags);
 void amy_oom(const char *fmt, ...);
 // Bus numbers arrive unchecked from the API and the wire protocol ('y9' is
 // just an atoi), and every one of them ends up subscripting amy_global.bus[]
@@ -1685,6 +1701,8 @@ extern int16_t * pcm_load(uint16_t preset_number, uint32_t length, uint32_t samp
 extern int pcm_wavetable_ladder_build(uint16_t preset_number);
 extern void pcm_wavetable_ladder_free(uint16_t preset_number);
 extern const LUT *pcm_wavetable_lutset(uint16_t preset_number);
+// Log why a WAVETABLE osc is silent, if its preset streams from a file.
+extern void pcm_warn_if_streamed_wavetable(uint16_t osc);
 #endif
 extern const int16_t *pcm_get_sample_ram_for_preset(uint16_t preset_number, uint32_t *length);
 extern const int16_t *pcm_get_memory_preset(uint16_t preset_number, uint32_t *frames, uint8_t *channels, uint32_t *samplerate, float *midinote);
@@ -1738,7 +1756,8 @@ extern SAMPLE scan_max(SAMPLE* block, int len);
 #endif
 #endif
 #define AMY_RENDER_TASK_COREID (0)
-#define AMY_FILL_BUFFER_TASK_COREID (1)
+// Single-core chips (ESP32-C3, -C6, -H2, -S2) have no core 1: pinning a task there fails at boot.
+#define AMY_FILL_BUFFER_TASK_COREID ((portNUM_PROCESSORS) > 1 ? 1 : 0)
 #define AMY_RENDER_TASK_STACK_SIZE (12 * 1024) // 8
 #define AMY_FILL_BUFFER_TASK_STACK_SIZE (16 * 1024) // 16
 #define AMY_RENDER_TASK_NAME      "amy_r_task"

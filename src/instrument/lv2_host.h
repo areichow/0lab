@@ -25,11 +25,16 @@ struct Lv2Port {
     bool midi = false, time = false, patch = false;
     unsigned sequence_bytes = 0;
 };
+struct Lv2Preset {
+    std::string uri, label, bank;
+};
 struct Lv2Plugin {
     std::string uri, name, classification, unavailable;
+    std::string author, description;
     std::vector<std::string> required;
     std::vector<Lv2Port> ports;
     std::vector<Lv2Parameter> parameters;
+    std::vector<Lv2Preset> presets;
     bool is_instrument = false, is_effect = false;
     unsigned audio_inputs = 0, audio_outputs = 0;
     unsigned sequence_storage = 0;
@@ -83,6 +88,8 @@ public:
     bool save(Lv2State&, std::string& error);
     bool save_effect_state(Lv2State&, std::string& error);
     bool restore(const Lv2State&, std::string& error);
+    bool apply_preset(const std::string& preset_uri, std::vector<std::pair<std::string, float>>& controls,
+                      Lv2State& state, std::string& error, const std::string& bundle_hint = {});
     bool sample(const std::filesystem::path&, std::string& error);
     unsigned overflows() const;
     bool failed() const;
@@ -107,6 +114,8 @@ private:
     Lv2ProgressCallback previous_;
 };
 
+enum class Lv2ProbeHealth : uint8_t { Unchecked, Verified, Failed };
+Lv2ProbeHealth lv2_probe_health(const std::string& uri);
 void enable_lv2_probe();
 int run_lv2_helper(int argc, char** argv);
 void start_lv2_background_warmup();

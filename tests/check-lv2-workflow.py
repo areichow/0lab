@@ -28,8 +28,8 @@ def enter_v2(trial):
 
 
 def enter_lv2(trial, index):
-    # The LV2 entry follows the native choices in the melodic ENG picker.
-    trial.keys("e", "4", *(["x"] * 64), "return")
+    # Open hierarchical ENG browser on melodic AMY track -> SRC -> LV2 -> All LV2 -> instrument index.
+    trial.keys("e", "4", "z", "z", "x", "x", "c", "c")
     trial.keys(*(["x"] * index), "return")
 
 
@@ -120,7 +120,8 @@ def instrument_workflow(trial, root, midi, index, uri, ocr_language):
         assert project.read_bytes() == saved
         # Both ENG pickers own input while Space still controls playback.
         trial.keys("e", "space", "5", "x", "return", "space", "escape")
-        trial.keys("space", "4", "backspace", "x", "return", "return")
+        # From LV2 track, 4 opens hierarchical ENG browser at LV2 -> All LV2 -> plugin; step to SRC -> AMY -> patch 0.
+        trial.keys("space", "4", "z", "z", "f", "f", "c", "c", "return", "return")
         screenshot(trial, "native-replacement-blocked-while-playing")
         trial.keys("space", "escape", "ctrl+s")
         trial.wait(lambda: trial.log.read_text().count("Tracks Saved LV2ENG") == 2, "blocked engine and voice save")
@@ -148,9 +149,13 @@ def instrument_workflow(trial, root, midi, index, uri, ocr_language):
         automated = save("author step-one LV2 automation")
         assert b"\npoint 0 " in automated, "Missing authored step-one LV2 automation"
 
-        for target, steps, engine in (("6w6", 6, b"track a drum 6w6 "),
-                                      ("amy", 1, b"track a melody amy 18 ")):
-            select = ("4", "backspace", *(["x"] * steps), "return")
+        # From LV2 track: 4 opens at depth 2 (LV2 -> All LV2 -> plugin).
+        # Step to Drums -> Schwung 6W6: z, z, f, c, return
+        # Step to AMY -> Juno A -> patch 18: z, z, f, f, c, c, (x * 18), return
+        for target, select, engine in (
+            ("6w6", ("4", "z", "z", "f", "c", "return"), b"track a drum 6w6 "),
+            ("amy", ("4", "z", "z", "f", "f", "c", "c", *(["x"] * 18), "return"), b"track a melody amy 18 "),
+        ):
             for palette in ("dark", "light"):
                 trial.keys(*select)
                 image = screenshot(trial, f"replace-with-{target}-{palette}")

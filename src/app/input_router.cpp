@@ -400,6 +400,11 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
         if (key == kKeyDown) { emit(InputAction::Steer, 'x'); return; }
         if (key == kKeyLeft) { emit(InputAction::Steer, 'z'); return; }
         if (key == kKeyRight) { emit(InputAction::Steer, 'c'); return; }
+        if (!event.repeat && (key == kKeyTab || key == kKeyBackTab)) { emit(InputAction::Pane); return; }
+        if (key == '3' || key == '9' || key == int(kKeyPageUp) || key == int(kKeyPageDown)) {
+            emit(InputAction::PageStep, key == '3' || key == int(kKeyPageUp) ? -1 : 1);
+            return;
+        }
         if (index("fzxc\n\b", key) >= 0 && (!event.repeat || (key != enter && key != '\b')))
             emit(InputAction::Steer, key);
         return;

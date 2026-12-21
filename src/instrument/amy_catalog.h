@@ -24,13 +24,20 @@ enum AmyOperatorField {
     AMY_OP_L0, AMY_OP_BREAKPOINT, AMY_OP_LEFT_DEPTH, AMY_OP_RIGHT_DEPTH, AMY_OP_LEFT_CURVE,
     AMY_OP_RIGHT_CURVE, AMY_OP_PARAMS
 };
-enum { AMY_EDIT_PARAMS = AMY_PARAMS - AMY_LEGACY_PARAMS, AMY_UNSET_EDIT = INT_MIN };
+enum { AMY_EDIT_PARAMS = AMY_PARAMS - AMY_LEGACY_PARAMS, AMY_UNSET_EDIT = INT_MIN, AMY_PATCH_COUNT = 258 };
+typedef enum {
+    AMY_FAMILY_JUNO = 0,
+    AMY_FAMILY_DX7 = 1,
+    AMY_FAMILY_PIANO = 2,
+    AMY_FAMILY_AMYBOARD = 3
+} AmyFamily;
 typedef struct {
     const char *name;
     unsigned pages;
     const char *page_name[3];
     int cards[3][8]; /* Parameter addresses + 1, zero denotes an empty cell. */
 } AmyPanel;
+AmyFamily amy_patch_family(int patch);
 const AmyPanel *amy_panels(int patch, unsigned *count);
 int amy_parameter_precision(int parameter);
 void amy_algorithm_operators(int algorithm, unsigned *carriers, unsigned *feedback);

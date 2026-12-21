@@ -77,26 +77,191 @@ std::string drum_neighbor(const InstrumentDescriptor& d, int voice) {
     if (name == "Low Conga") return "Lo Conga";
     return name;
 }
-struct EngineChoice {
-    EngineId engine;
-    int patch;
-    const char* name;
+struct AmyBank {
+    const char* label;
+    const char* short_label;
+    int first_patch;
+    int count;
 };
 
-std::vector<EngineChoice> engine_choices(bool drum) {
-    std::vector<EngineChoice> choices;
-    if (!drum) {
-        const auto* amy = instrument_descriptor(ENGINE_AMY);
-        for (unsigned i = 0; i < amy->patch_count; ++i)
-            choices.push_back({ENGINE_AMY, amy->patches[i].id, amy->patches[i].name});
+constexpr std::array<AmyBank, 7> amy_banks{{
+    {"Juno-106 Bank A", "Juno A", 0, 64},
+    {"Juno-106 Bank B", "Juno B", 64, 64},
+    {"DX-7 Bank 1", "DX7 B1", 128, 32},
+    {"DX-7 Bank 2", "DX7 B2", 160, 32},
+    {"DX-7 Bank 3", "DX7 B3", 192, 32},
+    {"DX-7 Bank 4", "DX7 B4", 224, 32},
+    {"AMY Specials", "Special", 256, 2},
+}};
+
+int amy_bank_for_patch(int patch) {
+    for (int i = 0; i < int(amy_banks.size()); ++i)
+        if (patch >= amy_banks[i].first_patch && patch < amy_banks[i].first_patch + amy_banks[i].count) return i;
+    return 0;
+}
+
+std::string amy_patch_row_label(int patch) {
+    char num[8];
+    std::snprintf(num, sizeof num, "%03d ", patch);
+    const auto* p = lab_patch(patch);
+    return std::string(num) + (p ? p->name : "Patch");
+}
+
+struct DrumMachineInfo {
+    EngineId engine;
+    const char* label;
+    const char* detail;
+};
+
+constexpr std::array<DrumMachineInfo, 3> drum_machines{{
+    {ENGINE_6W6, "Schwung 6W6", "7 voices, 72 params (606 analog)"},
+    {ENGINE_8W8, "Schwung 8W8", "16 voices, 101 params (808 analog)"},
+    {ENGINE_9W9, "Schwung 9W9", "11 voices, 93 params (909 + WAV)"},
+}};
+
+struct Lv2CategoryGroup {
+    std::string name;
+    std::vector<const instrument::Lv2Plugin*> plugins;
+};
+
+std::vector<Lv2CategoryGroup> lv2_categories() {
+    std::vector<Lv2CategoryGroup> groups;
+    if (!instrument::lv2_catalog_ready()) return groups;
+    const auto& all = instrument::lv2_instruments();
+    if (all.empty()) return groups;
+    Lv2CategoryGroup all_group{"All LV2", {}};
+    Lv2CategoryGroup with_presets{"Presets", {}};
+    Lv2CategoryGroup samplers{"Samplers", {}};
+    std::vector<Lv2CategoryGroup> classes;
+    for (const auto& plugin : all) {
+        all_group.plugins.push_back(&plugin);
+        if (!plugin.presets.empty()) with_presets.plugins.push_back(&plugin);
+        if (!plugin.file_property.empty()) samplers.plugins.push_back(&plugin);
+        if (!plugin.classification.empty() && plugin.classification != "Instrument" &&
+            plugin.classification != "Instrument Plugin" && plugin.classification != "Plugin") {
+            auto it = std::find_if(classes.begin(), classes.end(),
+                [&](const auto& g) { return g.name == plugin.classification; });
+            if (it == classes.end()) classes.push_back({plugin.classification, {&plugin}});
+            else it->plugins.push_back(&plugin);
+        }
     }
-    for (const auto engine : {ENGINE_6W6, ENGINE_8W8, ENGINE_9W9, ENGINE_MIDI}) {
-        if (drum && engine == ENGINE_MIDI) break;
-        const auto* d = instrument_descriptor(engine);
-        choices.push_back({engine, d->patches[0].id, d->name});
+    groups.push_back(std::move(all_group));
+    if (!with_presets.plugins.empty()) groups.push_back(std::move(with_presets));
+    if (!samplers.plugins.empty()) groups.push_back(std::move(samplers));
+    std::sort(classes.begin(), classes.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
+    for (auto& g : classes) groups.push_back(std::move(g));
+    return groups;
+}
+
+struct EngTarget {
+    enum class Kind { None, Amy, Drum, Lv2, Midi } kind = Kind::None;
+    EngineId engine = ENGINE_AMY;
+    int patch = 0;
+    const instrument::Lv2Plugin* plugin = nullptr;
+    std::string preset_uri;
+    std::string preset_label;
+    std::string preset_bank;
+    std::string display_name;
+    bool available = true;
+    std::string unavailable_reason;
+};
+
+void wrap_detail_lines(std::vector<std::string>& out, const std::string& prefix,
+                       const std::string& text, size_t width = 48) {
+    if (text.empty()) return;
+    std::string remaining = text;
+    bool first = true;
+    while (!remaining.empty()) {
+        const std::string lead = first ? prefix : std::string(std::min<size_t>(prefix.size(), 8), ' ');
+        const size_t avail = width > lead.size() ? width - lead.size() : 16;
+        if (remaining.size() <= avail) {
+            out.push_back(lead + remaining);
+            break;
+        }
+        size_t cut = remaining.rfind(' ', avail);
+        if (cut == std::string::npos || cut < avail / 2) cut = avail;
+        out.push_back(lead + remaining.substr(0, cut));
+        remaining.erase(0, cut);
+        while (!remaining.empty() && remaining.front() == ' ') remaining.erase(0, 1);
+        first = false;
     }
-    if (!drum) choices.push_back({EngineId(0), 0, "LV2 instruments"});
-    return choices;
+}
+
+struct ImpactInfo {
+    bool is_current = false;
+    std::string title;
+    std::string scope;
+    std::string loss;
+};
+
+ImpactInfo evaluate_impact(const PolyphonicSession& s, int slot, const EngTarget& target) {
+    ImpactInfo info;
+    const auto& track = s.seq.project.tracks[slot];
+    const auto& part = s.tracks->parts[slot];
+    const bool cur_plugin = s.is_plugin(slot);
+    const bool cur_drum = track.kind == TRACK_DRUM;
+
+    if (target.kind == EngTarget::Kind::Lv2 && target.plugin) {
+        if (cur_plugin && part.engine.plugin_uri == target.plugin->uri) {
+            if (target.preset_uri.empty()) {
+                info.is_current = true;
+                info.loss = "Current engine (no change)";
+                return info;
+            }
+            info.title = "Load LV2 preset";
+            info.scope = "Instrument state and Base";
+            info.loss = "LV2 state and Base values replaced (patterns & CC kept)";
+            return info;
+        }
+        info.title = "Replace LV2 instrument";
+        info.scope = "Instrument and its patterns";
+        info.loss = cur_drum ? "Drum notes, Base, automation and mappings lost" :
+            cur_plugin ? "State, assets, Base, automation and mappings lost" :
+            "Engine Base, automation and CC/macro mappings lost";
+        return info;
+    }
+    if (target.kind == EngTarget::Kind::Amy) {
+        if (!cur_plugin && track.engine == ENGINE_AMY && track.patch == target.patch) {
+            info.is_current = true;
+            info.loss = "Current engine (no change)";
+            return info;
+        }
+        const bool patch_only = !cur_plugin && track.engine == ENGINE_AMY;
+        info.title = patch_only ? "Change AMY patch" : "Replace engine";
+        info.scope = "Track and its patterns";
+        info.loss = cur_plugin ? "Automation, LV2 state, assets, controls and mappings lost" :
+            patch_only ? "Patch Base and incompatible automation lost" :
+            cur_drum ? "Notes, engine Base, automation and mappings lost" :
+            "Engine Base, automation and CC/macro mappings lost";
+        return info;
+    }
+    if (target.kind == EngTarget::Kind::Drum) {
+        if (!cur_plugin && track.engine == target.engine) {
+            info.is_current = true;
+            info.loss = "Current engine (no change)";
+            return info;
+        }
+        info.title = cur_drum ? "Replace drum kit" : "Replace engine";
+        info.scope = "Track and its patterns";
+        info.loss = cur_plugin ? "Notes, automation, LV2 state, assets, controls and mappings lost" :
+            cur_drum ? "Unmapped hits, Base, automation and mappings lost" :
+            "Notes, engine Base, automation and mappings lost";
+        return info;
+    }
+    if (target.kind == EngTarget::Kind::Midi) {
+        if (!cur_plugin && track.engine == ENGINE_MIDI) {
+            info.is_current = true;
+            info.loss = "Current engine (no change)";
+            return info;
+        }
+        info.title = "Replace engine";
+        info.scope = "Track and its patterns";
+        info.loss = cur_plugin ? "Automation, LV2 state, assets, controls and mappings lost" :
+            cur_drum ? "Notes, engine Base, automation and mappings lost" :
+            "Engine Base, automation and CC/macro mappings lost";
+        return info;
+    }
+    return info;
 }
 
 constexpr std::array<int, 4> allocations{1, 2, 4, 8};
@@ -111,10 +276,10 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
         !(action == InputAction::Edit && command.value == '\n')) return false;
 
     bool handled = false;
-    std::string open_assign_uri;
+    bool open_browser = false;
     app_.with_polyphonic([&](auto& s) {
         const int slot = lab_track_find(&s.seq.project, selected_);
-        if (slot >= 0 && s.is_plugin(slot)) { handled = plugin_eng_input(command, s, slot, open_assign_uri); return; }
+        if (slot >= 0 && s.is_plugin(slot)) { handled = plugin_eng_input(command, s, slot, open_browser); return; }
         if (!native_engine(s, slot)) return;
 
         handled = true;
@@ -139,13 +304,7 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
             }
         };
         if (action == InputAction::Softkey && key == 4) {
-            const auto choices = engine_choices(d.kind == TRACK_DRUM);
-            const auto match = std::find_if(choices.begin(), choices.end(), [&](const auto& choice) {
-                return choice.engine == track.engine && (track.kind == TRACK_DRUM || choice.patch == track.patch);
-            });
-            native_choice_ = match == choices.end() ? 0 : int(match - choices.begin());
-            native_picker_track_ = selected_;
-            browser_ = Browser::NativeEngine;
+            open_browser = true;
             return;
         }
         if (action == InputAction::Softkey && key == 5) {
@@ -257,15 +416,7 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
             }
         }
     });
-    if (!open_assign_uri.empty()) {
-        ensure_lv2_catalog();
-        const auto& list = instrument::lv2_instruments();
-        const auto current = std::find_if(list.begin(), list.end(),
-            [&](const auto& choice) { return choice.uri == open_assign_uri; });
-        plugin_index_ = current == list.end() ? 0 : int(current - list.begin());
-        detail_offset_ = 0;
-        browser_ = Browser::Assign;
-    }
+    if (open_browser) open_eng_browser();
     return handled;
 }
 
@@ -299,22 +450,635 @@ void TrackViewModel::replace_native(TrackId owner, EngineId previous, int old_pa
         const auto& track = s.seq.project.tracks[slot];
         if (track.engine != previous || track.patch != old_patch) return;
         if (s.playing() || s.track_transport.taking() || s.track_transport.pending_take() || s.sample_pending()) {
-            status_ = "Stop playback and finish pending work";
+            status_ = eng_browser_.notice = "Stop playback and finish pending work";
             return;
         }
         const bool patch_only = previous_uri.empty() && engine == previous;
         const bool changed = patch_only ? s.change_track_patch(slot, patch, true) :
             s.change_track_type(slot, engine, true, {}, patch);
-        if (!changed) { status_ = "Engine or voice budget unavailable"; return; }
+        if (!changed) {
+            status_ = eng_browser_.notice = "Engine or voice budget unavailable";
+            return;
+        }
         s.history.describe(patch_only ? "Change AMY patch" : "Replace native engine");
         for (auto& held : held_)
             if (held.track == owner) held = {};
         select(s.seq.project, slot);
         s.select_encoder_track(slot);
+        page_ = Screen::Eng;
+        second_pane_ = false;
         browser_ = Browser::None;
+        eng_browser_.notice.clear();
         status_.clear();
     });
-    if (browser_ == Browser::Assign) ensure_lv2_catalog();
+}
+
+void TrackViewModel::replace_lv2(TrackId owner, EngineId previous_engine, int previous_patch,
+                                 const std::string& previous_uri, const std::string& uri,
+                                 const std::string& preset_uri) {
+    app_.prepare_audio_transition();
+    app_.with_polyphonic([&](auto& s) {
+        const int slot = lab_track_find(&s.seq.project, owner);
+        if (owner != selected_ || slot < 0 || !s.tracks) return;
+        const auto& track = s.seq.project.tracks[slot];
+        if (track.engine != previous_engine || track.patch != previous_patch ||
+            s.tracks->parts[slot].engine.plugin_uri != previous_uri) return;
+        if (s.playing() || s.track_transport.taking() || s.track_transport.pending_take() || s.sample_pending()) {
+            status_ = eng_browser_.notice = "Stop playback and finish pending work";
+            return;
+        }
+        std::string error;
+        const bool same_plugin_preset = previous_uri == uri && !preset_uri.empty();
+        if (!s.replace_plugin(slot, uri, true, error, preset_uri)) {
+            status_ = eng_browser_.notice = error.empty() ? "Could not load LV2 instrument" : error;
+            return;
+        }
+        s.history.describe(same_plugin_preset ? "Load LV2 preset" : "Assign LV2 instrument");
+        for (auto& held : held_)
+            if (held.track == owner) held = {};
+        select(s.seq.project, slot);
+        s.select_encoder_track(slot);
+        page_ = Screen::Eng;
+        second_pane_ = false;
+        browser_ = Browser::None;
+        eng_browser_.notice.clear();
+        const auto* info = instrument::lv2_plugin(uri);
+        status_ = info ? info->name : uri;
+    });
+}
+
+void TrackViewModel::open_eng_browser() {
+    EngBrowserState state;
+    state.owner = selected_;
+    bool need_lv2 = false;
+    std::string active_uri;
+    app_.inspect_polyphonic([&](const auto& s) {
+        const int slot = lab_track_find(&s.seq.project, selected_);
+        if (slot < 0 || !s.tracks) return;
+        const auto& track = s.seq.project.tracks[slot];
+        const auto& part = s.tracks->parts[slot];
+        if (s.is_plugin(slot)) {
+            state.source = 2;
+            state.depth = 2;
+            need_lv2 = true;
+            active_uri = part.engine.plugin_uri;
+        } else if (track.engine == ENGINE_AMY) {
+            state.source = 0;
+            state.category = amy_bank_for_patch(track.patch);
+            state.item = std::clamp(track.patch - amy_banks[state.category].first_patch,
+                                    0, amy_banks[state.category].count - 1);
+            state.depth = 2;
+        } else if (track.kind == TRACK_DRUM) {
+            state.source = 1;
+            state.category = std::clamp(int(track.engine) - int(ENGINE_6W6), 0, int(drum_machines.size()) - 1);
+            state.item = 0;
+            state.depth = 1;
+        } else {
+            state.source = 3;
+            state.category = 0;
+            state.item = 0;
+            state.depth = 2;
+        }
+    });
+    if (need_lv2) {
+        ensure_lv2_catalog();
+        const auto groups = lv2_categories();
+        for (int g = 0; g < int(groups.size()); ++g) {
+            for (int p = 0; p < int(groups[g].plugins.size()); ++p) {
+                if (groups[g].plugins[p]->uri == active_uri) {
+                    state.category = g;
+                    state.item = p;
+                    break;
+                }
+            }
+        }
+    }
+    eng_browser_ = std::move(state);
+    browser_ = Browser::EngBrowser;
+}
+
+bool TrackViewModel::eng_browser_input(app::InputCommand command) {
+    if (browser_ != Browser::EngBrowser || confirming() || naming() || help_) return false;
+    const auto action = command.action;
+    if (action != InputAction::Steer && action != InputAction::Pane &&
+        action != InputAction::PageStep && action != InputAction::Unwind) return false;
+
+    auto& b = eng_browser_;
+    if (b.owner != selected_) {
+        browser_ = Browser::None;
+        return true;
+    }
+    if (b.source == 2) ensure_lv2_catalog();
+    const auto groups = b.source == 2 ? lv2_categories() : std::vector<Lv2CategoryGroup>{};
+
+    const auto category_count = [&]() -> int {
+        if (b.source == 0) return int(amy_banks.size());
+        if (b.source == 1) return int(drum_machines.size());
+        if (b.source == 2) return int(groups.size());
+        return 1;
+    };
+    const auto item_count = [&]() -> int {
+        if (b.source == 0) return amy_banks[std::clamp(b.category, 0, int(amy_banks.size()) - 1)].count;
+        if (b.source == 1) return 1;
+        if (b.source == 2) {
+            if (groups.empty()) return 0;
+            return int(groups[std::clamp(b.category, 0, int(groups.size()) - 1)].plugins.size());
+        }
+        return 1;
+    };
+    const auto focused_lv2 = [&]() -> const instrument::Lv2Plugin* {
+        if (b.source != 2 || groups.empty()) return nullptr;
+        const int g = std::clamp(b.category, 0, int(groups.size()) - 1);
+        if (groups[g].plugins.empty()) return nullptr;
+        return groups[g].plugins[std::clamp(b.item, 0, int(groups[g].plugins.size()) - 1)];
+    };
+    const auto preset_count = [&]() -> int {
+        const auto* p = focused_lv2();
+        return p && !p->presets.empty() ? int(p->presets.size()) + 1 : 0;
+    };
+    const auto clamp_state = [&]() {
+        b.source = std::clamp(b.source, 0, 3);
+        const int cc = category_count();
+        b.category = cc > 0 ? std::clamp(b.category, 0, cc - 1) : 0;
+        const int ic = item_count();
+        b.item = ic > 0 ? std::clamp(b.item, 0, ic - 1) : 0;
+        const int pc = preset_count();
+        b.preset = pc > 0 ? std::clamp(b.preset, 0, pc - 1) : 0;
+        const int max_depth = pc > 0 ? 3 : (ic > 0 ? 2 : (cc > 0 ? 1 : 0));
+        b.depth = std::clamp(b.depth, 0, max_depth);
+    };
+    clamp_state();
+
+    if (action == InputAction::Unwind) {
+        if (b.details_expanded) {
+            b.details_expanded = false;
+            b.detail_scroll = 0;
+        } else if (b.depth == 3) {
+            b.depth = 2;
+        } else {
+            browser_ = Browser::None;
+        }
+        b.notice.clear();
+        return true;
+    }
+    if (action == InputAction::Pane) {
+        b.details_expanded = !b.details_expanded;
+        b.detail_scroll = 0;
+        return true;
+    }
+    if (action == InputAction::PageStep) {
+        const int step = command.value * EngBrowserView::kVisibleRows;
+        if (b.details_expanded) {
+            TrackView probe;
+            eng_browser_view(probe);
+            const int max_scroll = std::max(0, int(probe.eng_browser.detail_lines.size()) - 7);
+            b.detail_scroll = std::clamp(b.detail_scroll + step, 0, max_scroll);
+            return true;
+        }
+        b.notice.clear();
+        if (b.depth == 0) {
+            const int prev = b.source;
+            b.source = std::clamp(b.source + command.value, 0, 3);
+            if (b.source != prev) { b.category = b.item = b.preset = 0; if (b.source == 2) ensure_lv2_catalog(); }
+        } else if (b.depth == 1 && category_count() > 0) {
+            const int prev = b.category;
+            b.category = std::clamp(b.category + step, 0, category_count() - 1);
+            if (b.category != prev) b.item = b.preset = 0;
+        } else if (b.depth == 2 && item_count() > 0) {
+            const int prev = b.item;
+            b.item = std::clamp(b.item + step, 0, item_count() - 1);
+            if (b.item != prev) b.preset = 0;
+        } else if (b.depth == 3 && preset_count() > 0) {
+            b.preset = std::clamp(b.preset + step, 0, preset_count() - 1);
+        }
+        return true;
+    }
+
+    const int key = command.value;
+    if (key == 'f' || key == 'x') {
+        const int delta = key == 'x' ? 1 : -1;
+        if (b.details_expanded) {
+            TrackView probe;
+            eng_browser_view(probe);
+            const int max_scroll = std::max(0, int(probe.eng_browser.detail_lines.size()) - 7);
+            b.detail_scroll = std::clamp(b.detail_scroll + delta, 0, max_scroll);
+            return true;
+        }
+        b.notice.clear();
+        if (b.depth == 0) {
+            const int prev = b.source;
+            b.source = std::clamp(b.source + delta, 0, 3);
+            if (b.source != prev) {
+                b.category = b.item = b.preset = 0;
+                if (b.source == 2) ensure_lv2_catalog();
+            }
+        } else if (b.depth == 1 && category_count() > 0) {
+            const int prev = b.category;
+            b.category = std::clamp(b.category + delta, 0, category_count() - 1);
+            if (b.category != prev) b.item = b.preset = 0;
+        } else if (b.depth == 2 && item_count() > 0) {
+            const int prev = b.item;
+            b.item = std::clamp(b.item + delta, 0, item_count() - 1);
+            if (b.item != prev) b.preset = 0;
+        } else if (b.depth == 3 && preset_count() > 0) {
+            b.preset = std::clamp(b.preset + delta, 0, preset_count() - 1);
+        }
+        return true;
+    }
+    if (key == 'z' || key == '\b') {
+        b.notice.clear();
+        if (b.details_expanded) {
+            b.details_expanded = false;
+            b.detail_scroll = 0;
+        } else if (b.depth > 0) {
+            --b.depth;
+        }
+        return true;
+    }
+    if (key == 'c') {
+        b.notice.clear();
+        if (b.details_expanded) return true;
+        if (b.depth == 0) {
+            if (b.source == 2) ensure_lv2_catalog();
+            const auto refreshed = b.source == 2 ? lv2_categories() : groups;
+            if (b.source != 2 || !refreshed.empty()) { b.depth = 1; b.category = 0; b.item = 0; b.preset = 0; }
+        } else if (b.depth == 1) {
+            if (item_count() > 0) { b.depth = 2; b.preset = 0; }
+        } else if (b.depth == 2) {
+            if (preset_count() > 0) { b.depth = 3; b.preset = 0; }
+        }
+        return true;
+    }
+    if (key != '\n') return true;
+
+    // Enter: step into non-leaf folder in column view, or select leaf / from Details Panel.
+    if (!b.details_expanded) {
+        if (b.depth == 0) {
+            if (b.source == 2) ensure_lv2_catalog();
+            const auto refreshed = b.source == 2 ? lv2_categories() : groups;
+            if (b.source != 2 || !refreshed.empty()) { b.depth = 1; b.category = 0; b.item = 0; b.preset = 0; }
+            return true;
+        }
+        if (b.depth == 1 && (b.source == 0 || b.source == 2)) {
+            if (item_count() > 0) { b.depth = 2; b.preset = 0; }
+            return true;
+        }
+    }
+
+    // Resolve focused leaf target.
+    EngTarget target;
+    if (b.source == 0) {
+        const auto& bank = amy_banks[b.category];
+        const int patch = bank.first_patch + std::clamp(b.item, 0, bank.count - 1);
+        target.kind = EngTarget::Kind::Amy;
+        target.engine = ENGINE_AMY;
+        target.patch = patch;
+        target.display_name = amy_patch_row_label(patch);
+    } else if (b.source == 1) {
+        const auto& m = drum_machines[b.category];
+        target.kind = EngTarget::Kind::Drum;
+        target.engine = m.engine;
+        target.patch = 0;
+        target.display_name = m.label;
+    } else if (b.source == 2) {
+        const auto* p = focused_lv2();
+        if (!p) { b.notice = "No installed LV2 instruments"; return true; }
+        target.kind = EngTarget::Kind::Lv2;
+        target.engine = ENGINE_MIDI;
+        target.plugin = p;
+        target.available = p->unavailable.empty();
+        target.unavailable_reason = p->unavailable;
+        target.display_name = p->name;
+        if (b.depth == 3 && b.preset > 0 && b.preset <= int(p->presets.size())) {
+            const auto& ps = p->presets[b.preset - 1];
+            target.preset_uri = ps.uri;
+            target.preset_label = ps.label;
+            target.preset_bank = ps.bank;
+            target.display_name += " / " + ps.label;
+        }
+    } else {
+        target.kind = EngTarget::Kind::Midi;
+        target.engine = ENGINE_MIDI;
+        target.patch = 0;
+        target.display_name = "External MIDI";
+    }
+    if (!target.available) {
+        b.notice = target.unavailable_reason;
+        status_ = b.notice;
+        return true;
+    }
+
+    app_.with_polyphonic([&](auto& s) {
+        const int slot = lab_track_find(&s.seq.project, b.owner);
+        if (slot < 0 || !s.tracks || selected_ != b.owner) { browser_ = Browser::None; return; }
+        const auto& track = s.seq.project.tracks[slot];
+        const auto& part = s.tracks->parts[slot];
+        const auto impact = evaluate_impact(s, slot, target);
+        if (impact.is_current) {
+            browser_ = Browser::None;
+            b.notice.clear();
+            return;
+        }
+        const std::string prev_uri = part.engine.plugin_uri;
+        const EngineId prev_engine = track.engine;
+        const int prev_patch = track.patch;
+        const TrackId owner = track.id;
+        if (target.kind == EngTarget::Kind::Lv2) {
+            const std::string uri = target.plugin->uri;
+            const std::string p_uri = target.preset_uri;
+            ask(impact.title, std::string(track.name) + " > " + target.display_name, impact.loss,
+                [this, owner, prev_engine, prev_patch, prev_uri, uri, p_uri] {
+                    replace_lv2(owner, prev_engine, prev_patch, prev_uri, uri, p_uri);
+                });
+        } else {
+            const EngineId next_engine = target.engine;
+            const int next_patch = target.patch;
+            ask(impact.title, std::string(track.name) + " > " + target.display_name, impact.loss,
+                [this, owner, prev_engine, prev_patch, prev_uri, next_engine, next_patch] {
+                    replace_native(owner, prev_engine, prev_patch, prev_uri, next_engine, next_patch);
+                });
+        }
+        dialog_.scope_label = impact.scope;
+    });
+    return true;
+}
+
+void TrackViewModel::eng_browser_view(TrackView& v) const {
+    const auto& b = eng_browser_;
+    const auto groups = b.source == 2 ? lv2_categories() : std::vector<Lv2CategoryGroup>{};
+    auto& out = v.eng_browser;
+    out = {};
+    out.visible = true;
+    out.details_expanded = b.details_expanded;
+
+    app_.inspect_polyphonic([&](const auto& s) {
+        const auto& settings = s.seq.project;
+        const int slot = lab_track_find(&settings, b.owner);
+        if (slot < 0 || !s.tracks) return;
+        const auto& track = settings.tracks[slot];
+        const auto& part = s.tracks->parts[slot];
+        const bool cur_plugin = s.is_plugin(slot);
+        const int position = lab_track_position(&settings, slot) + 1;
+        v.track_label = std::string(position < 10 ? "T-0" : "T-") + std::to_string(position) + " " + track.name;
+        v.playing = s.playing();
+        v.song = s.tracks->song;
+        v.dirty = s.history.dirty() || s.sample_pending();
+        v.taking = s.track_transport.taking() || s.track_transport.pending_take();
+        v.count_beats = s.track_transport.count_beats();
+        v.bpm = settings.bpm;
+        v.type = part.engine.type;
+        v.mode = v.type == TrackType::Drums ? SeqViewMode::Drum :
+            part.voice == VoiceMode::Mono ? SeqViewMode::Mono : SeqViewMode::Poly;
+        v.title = "ENGINE BROWSER";
+
+        const int src = std::clamp(b.source, 0, 3);
+        const int cat_count = src == 0 ? int(amy_banks.size()) :
+            src == 1 ? int(drum_machines.size()) :
+            src == 2 ? int(groups.size()) : 1;
+        const int cat = cat_count > 0 ? std::clamp(b.category, 0, cat_count - 1) : 0;
+        const int itm_count = src == 0 ? amy_banks[cat].count :
+            src == 1 ? 1 :
+            src == 2 ? (groups.empty() ? 0 : int(groups[cat].plugins.size())) : 1;
+        const int itm = itm_count > 0 ? std::clamp(b.item, 0, itm_count - 1) : 0;
+        const instrument::Lv2Plugin* lv2_ptr = (src == 2 && !groups.empty() && !groups[cat].plugins.empty())
+            ? groups[cat].plugins[itm] : nullptr;
+        const int pset_count = lv2_ptr && !lv2_ptr->presets.empty() ? int(lv2_ptr->presets.size()) + 1 : 0;
+        const int pset = pset_count > 0 ? std::clamp(b.preset, 0, pset_count - 1) : 0;
+        const int max_depth = pset_count > 0 ? 3 : (itm_count > 0 ? 2 : (cat_count > 0 ? 1 : 0));
+        const int depth = std::clamp(b.depth, 0, max_depth);
+
+        constexpr const char* source_names[4] = {"AMY", "Drums", "LV2", "Ext MIDI"};
+        const int window_start = depth == 3 ? 1 : 0;
+
+        auto fill_window = [](EngBrowserView::Column& col, const std::vector<EngBrowserView::Row>& all,
+                              int selected, const std::string& title, bool active) {
+            col.title = title;
+            col.active = active;
+            if (all.empty()) {
+                col.count = 0;
+                col.position = "0/0";
+                return;
+            }
+            const int total = int(all.size());
+            selected = std::clamp(selected, 0, total - 1);
+            col.position = std::to_string(selected + 1) + "/" + std::to_string(total);
+            const int vis = EngBrowserView::kVisibleRows;
+            const int first = std::clamp(selected - vis / 2, 0, std::max(0, total - vis));
+            col.count = std::min(vis, total - first);
+            col.more_above = first > 0;
+            col.more_below = first + col.count < total;
+            for (int r = 0; r < col.count; ++r) {
+                col.rows[r] = all[first + r];
+                col.rows[r].selected = (first + r) == selected;
+            }
+        };
+
+        std::vector<EngBrowserView::Row> level0, level1, level2, level3;
+        for (int i = 0; i < 4; ++i) {
+            const bool cur = (i == 0 && !cur_plugin && track.engine == ENGINE_AMY) ||
+                (i == 1 && !cur_plugin && track.kind == TRACK_DRUM) ||
+                (i == 2 && cur_plugin) ||
+                (i == 3 && !cur_plugin && track.engine == ENGINE_MIDI);
+            level0.push_back({source_names[i], cur ? "*" : ">", false, cur, true, true});
+        }
+        if (src == 0) {
+            const int cur_bank = !cur_plugin && track.engine == ENGINE_AMY ? amy_bank_for_patch(track.patch) : -1;
+            for (int i = 0; i < int(amy_banks.size()); ++i)
+                level1.push_back({amy_banks[i].short_label, i == cur_bank ? "*" : ">", false, i == cur_bank, true, true});
+            const auto& bank = amy_banks[cat];
+            for (int i = 0; i < bank.count; ++i) {
+                const int pid = bank.first_patch + i;
+                const bool cur = !cur_plugin && track.engine == ENGINE_AMY && track.patch == pid;
+                level2.push_back({amy_patch_row_label(pid), cur ? "*" : "", false, cur, true, false});
+            }
+        } else if (src == 1) {
+            for (int i = 0; i < int(drum_machines.size()); ++i) {
+                const bool cur = !cur_plugin && track.engine == drum_machines[i].engine;
+                level1.push_back({drum_machines[i].label, cur ? "*" : ">", false, cur, true, true});
+            }
+            const bool cur = !cur_plugin && track.engine == drum_machines[cat].engine;
+            level2.push_back({"Factory Kit", cur ? "*" : "", false, cur, true, false});
+        } else if (src == 2) {
+            for (int g = 0; g < int(groups.size()); ++g) {
+                bool has_cur = false;
+                for (const auto* p : groups[g].plugins)
+                    if (cur_plugin && part.engine.plugin_uri == p->uri) has_cur = true;
+                level1.push_back({groups[g].name, has_cur ? "*" : ">", false, has_cur, true, true});
+            }
+            if (!groups.empty()) {
+                for (const auto* p : groups[cat].plugins) {
+                    const bool cur = cur_plugin && part.engine.plugin_uri == p->uri;
+                    const bool avail = p->unavailable.empty();
+                    const bool has_ps = !p->presets.empty();
+                    std::string badge = !avail ? "!" : has_ps ? ">" : cur ? "*" : "";
+                    level2.push_back({p->name, badge, false, cur, avail, has_ps});
+                }
+            }
+            if (lv2_ptr && !lv2_ptr->presets.empty()) {
+                level3.push_back({"Default (Init)", "", false, false, true, false});
+                for (const auto& ps : lv2_ptr->presets)
+                    level3.push_back({ps.label, ps.bank.empty() ? "" : ps.bank.substr(0, 5), false, false, true, false});
+            }
+        } else {
+            const bool cur = !cur_plugin && track.engine == ENGINE_MIDI;
+            level1.push_back({"MIDI Output", cur ? "*" : ">", false, cur, true, true});
+            level2.push_back({"External MIDI", cur ? "*" : "", false, cur, true, false});
+        }
+
+        if (window_start == 0) {
+            fill_window(out.columns[0], level0, src, "SRC", depth == 0);
+            fill_window(out.columns[1], level1, cat,
+                        src == 0 ? "BANK" : src == 1 ? "KIT" : src == 2 ? "CAT" : "TYPE",
+                        depth == 1);
+            fill_window(out.columns[2], level2, itm,
+                        src == 0 ? "PATCH" : src == 2 ? "INSTRUMENT" : "PRESET",
+                        depth == 2);
+        } else {
+            fill_window(out.columns[0], level1, cat, "CAT", depth == 1);
+            fill_window(out.columns[1], level2, itm, "INST", depth == 2);
+            fill_window(out.columns[2], level3, pset, "ROM PSET", depth == 3);
+        }
+
+        out.breadcrumb = std::string("ENG > ") + source_names[src];
+        if (!level1.empty()) out.breadcrumb += " > " + level1[cat].label;
+        if (depth == 3 && lv2_ptr) out.breadcrumb += " > " + lv2_ptr->name;
+
+        EngTarget target;
+        if (src == 0) {
+            const int pid = amy_banks[cat].first_patch + itm;
+            target.kind = EngTarget::Kind::Amy;
+            target.engine = ENGINE_AMY;
+            target.patch = pid;
+            target.display_name = amy_patch_row_label(pid);
+            const int cost = amy_patch_oscs(pid);
+            const int voices = (!cur_plugin && track.engine == ENGINE_AMY) ? track.voices :
+                (part.voice == VoiceMode::Poly && lab_resources_fit(&settings, slot, pid, LAB_VOICES) ? LAB_VOICES : 1);
+            const bool fits = lab_resources_fit(&settings, slot, pid, voices);
+            const auto fam = amy_patch_family(pid);
+            const char* fam_name = fam == AMY_FAMILY_DX7 ? "DX-7 FM" :
+                fam == AMY_FAMILY_PIANO ? "DPWE Piano" :
+                fam == AMY_FAMILY_AMYBOARD ? "AMYBoard" : "Juno-106";
+            out.detail_title = target.display_name;
+            out.detail_family = "AMY";
+            out.detail_status = fits ? "READY" : "BUDGET";
+            out.detail_available = fits;
+            out.summary_line1 = std::string(fam_name) + " | " + std::to_string(cost) + " osc/v | " +
+                std::to_string(lab_oscillators(&settings)) + "/" + std::to_string(LAB_OSCS) + "O " +
+                std::to_string(lab_voices(&settings)) + "/" + std::to_string(LAB_MAX_VOICES) + "V";
+            out.detail_lines.push_back(std::string("Family: ") + amy_banks[cat].label + " (" + fam_name + ")");
+            out.detail_lines.push_back("Cost:   " + std::to_string(cost) + " osc/voice | " +
+                std::to_string(voices) + "v = " + std::to_string(cost * voices) + " oscs");
+            out.detail_lines.push_back("Budget: " + std::to_string(lab_voices(&settings)) + "/" +
+                std::to_string(LAB_MAX_VOICES) + "V  " + std::to_string(lab_oscillators(&settings)) + "/" +
+                std::to_string(LAB_OSCS) + "O  " + (fits ? "[FITS]" : "[EXCEEDS]"));
+            unsigned pcnt = 0;
+            const auto* panels = amy_panels(pid, &pcnt);
+            std::string pnames;
+            for (unsigned pi = 0; pi < pcnt; ++pi) {
+                if (pi) pnames += ", ";
+                pnames += panels[pi].name;
+            }
+            wrap_detail_lines(out.detail_lines, "Panels: ", pnames);
+        } else if (src == 1) {
+            const auto& m = drum_machines[cat];
+            target.kind = EngTarget::Kind::Drum;
+            target.engine = m.engine;
+            target.display_name = m.label;
+            out.detail_title = m.label;
+            out.detail_family = "DRM";
+            out.detail_status = "READY";
+            out.summary_line1 = std::string(m.label) + " | " + m.detail;
+            out.detail_lines.push_back(std::string("Engine: ") + m.detail);
+            out.detail_lines.push_back("Preset: Factory Kit (no extra ROM banks)");
+        } else if (src == 2) {
+            if (!lv2_ptr) {
+                out.detail_title = "No LV2 instruments";
+                out.detail_family = "LV2";
+                out.detail_status = "EMPTY";
+                out.detail_available = false;
+                out.summary_line1 = "No installed LV2 instruments found";
+                out.detail_lines.push_back("Install LV2 instrument bundles in ~/.lv2 or /usr/lib/lv2.");
+            } else {
+                target.kind = EngTarget::Kind::Lv2;
+                target.engine = ENGINE_MIDI;
+                target.plugin = lv2_ptr;
+                target.available = lv2_ptr->unavailable.empty();
+                target.unavailable_reason = lv2_ptr->unavailable;
+                target.display_name = lv2_ptr->name;
+                if (depth == 3 && pset > 0 && pset <= int(lv2_ptr->presets.size())) {
+                    const auto& ps = lv2_ptr->presets[pset - 1];
+                    target.preset_uri = ps.uri;
+                    target.preset_label = ps.label;
+                    target.preset_bank = ps.bank;
+                }
+                const bool smp = !lv2_ptr->file_property.empty();
+                const auto health = instrument::lv2_probe_health(lv2_ptr->uri);
+                const char* health_str = !target.available ? "Unavailable" :
+                    health == instrument::Lv2ProbeHealth::Verified ? "Verified (probe OK)" :
+                    health == instrument::Lv2ProbeHealth::Failed ? "Probe failed" : "Unchecked (probed on load)";
+                out.detail_title = target.preset_label.empty() ? lv2_ptr->name :
+                    (lv2_ptr->name + " / " + target.preset_label);
+                out.detail_family = "LV2";
+                out.detail_status = !target.available ? "UNAVAIL" : smp ? "SMP" :
+                    health == instrument::Lv2ProbeHealth::Verified ? "OK" : "READY";
+                out.detail_available = target.available;
+                out.summary_line1 = (lv2_ptr->classification.empty() ? std::string("Instrument") : lv2_ptr->classification) +
+                    " | " + std::to_string(lv2_ptr->parameters.size()) + "p | " +
+                    std::to_string(lv2_ptr->audio_outputs) + "out" +
+                    (lv2_ptr->presets.empty() ? "" : " | " + std::to_string(lv2_ptr->presets.size()) + " pset") +
+                    (smp ? " | SMP" : "");
+                out.detail_lines.push_back("Cat:    " +
+                    (lv2_ptr->classification.empty() ? std::string("Instrument") : lv2_ptr->classification) +
+                    (lv2_ptr->author.empty() ? "" : " | By " + lv2_ptr->author));
+                out.detail_lines.push_back("Preset: " +
+                    (target.preset_label.empty() ? std::string("Default (Init)") : target.preset_label) +
+                    " (" + std::to_string(lv2_ptr->presets.size()) + " ROM)");
+                if (!target.preset_bank.empty())
+                    out.detail_lines.push_back("Bank:   " + target.preset_bank);
+                out.detail_lines.push_back("Ports:  MIDI In | " + std::to_string(lv2_ptr->audio_outputs) +
+                    " Audio Out | " + std::to_string(lv2_ptr->parameters.size()) + " Ctrl" +
+                    (lv2_ptr->state ? " | State" : "") + (lv2_ptr->worker ? " | Worker" : ""));
+                out.detail_lines.push_back(std::string("Sample: ") +
+                    (smp ? "Sample-capable (WAV loader, 8 MiB max)" : "No sample file input"));
+                wrap_detail_lines(out.detail_lines, "Health: ",
+                    target.available ? std::string(health_str) : ("Unavailable: " + lv2_ptr->unavailable));
+                wrap_detail_lines(out.detail_lines, "URI:    ", lv2_ptr->uri);
+                if (!lv2_ptr->description.empty())
+                    wrap_detail_lines(out.detail_lines, "Desc:   ", lv2_ptr->description);
+            }
+        } else {
+            target.kind = EngTarget::Kind::Midi;
+            target.engine = ENGINE_MIDI;
+            target.display_name = "External MIDI";
+            out.detail_title = "External MIDI";
+            out.detail_family = "MID";
+            out.detail_status = "MIDI";
+            out.summary_line1 = "External MIDI | Send Ch, Out Port, PC & 4 CCs";
+            out.detail_lines.push_back("Route:  External MIDI output track (no internal audio)");
+            out.detail_lines.push_back("FX:     Audio insert FX apply only to audio tracks");
+        }
+
+        const auto impact = evaluate_impact(s, slot, target);
+        if (impact.is_current) out.detail_status = "CURRENT";
+        if (target.kind != EngTarget::Kind::None) {
+            wrap_detail_lines(out.detail_lines, "Impact: ",
+                              target.available ? impact.loss : ("Unavailable: " + target.unavailable_reason));
+        }
+        out.summary_line2 = !b.notice.empty() ? b.notice :
+            !target.available ? ("Unavailable: " + target.unavailable_reason) : impact.loss;
+
+        constexpr int kDetailVisible = 7;
+        const int max_scroll = std::max(0, int(out.detail_lines.size()) - kDetailVisible);
+        out.detail_scroll = std::clamp(b.detail_scroll, 0, max_scroll);
+        if (b.details_expanded) {
+            v.page_back = out.detail_scroll > 0;
+            v.page_forward = out.detail_scroll < max_scroll;
+        } else {
+            const auto& active_col = out.columns[depth - window_start];
+            v.page_back = active_col.more_above;
+            v.page_forward = active_col.more_below;
+        }
+    });
 }
 
 void TrackViewModel::native_picker_action(int key) {
@@ -323,43 +1087,13 @@ void TrackViewModel::native_picker_action(int key) {
         if (slot < 0 || (!native_engine(s, slot) && !s.is_plugin(slot)) || selected_ != native_picker_track_) { browser_ = Browser::None; return; }
         const auto& track = s.seq.project.tracks[slot];
         auto& part = s.tracks->parts[slot];
-        const bool engine_picker = browser_ == Browser::NativeEngine;
-        const auto choices = engine_picker ? engine_choices(track.kind == TRACK_DRUM) : std::vector<EngineChoice>{};
         const bool plugin = s.is_plugin(slot);
-        const int count = engine_picker ? int(choices.size()) : plugin ? 3 : voice_choices;
+        const int count = plugin ? 3 : voice_choices;
         if (key == 'f' || key == 'x') {
             native_choice_ = std::clamp(native_choice_ + (key == 'x' ? 1 : -1), 0, count - 1);
             return;
         }
         if (key != '\n') return;
-        if (engine_picker) {
-            const auto choice = choices[native_choice_];
-            if (!choice.engine) {
-                plugin_index_ = detail_offset_ = 0;
-                browser_ = Browser::Assign;
-                return;
-            }
-            if (!plugin && choice.engine == track.engine && (track.kind == TRACK_DRUM || choice.patch == track.patch)) {
-                browser_ = Browser::None;
-                return;
-            }
-            const bool patch_only = !plugin && choice.engine == track.engine;
-            const bool drum_conversion = (track.kind == TRACK_DRUM) != (instrument_descriptor(choice.engine)->kind == TRACK_DRUM);
-            const bool new_kit = !patch_only && track.kind == TRACK_DRUM && !drum_conversion;
-            ask(patch_only ? "Change AMY patch" : new_kit ? "Replace drum kit" : "Replace engine",
-                std::string(track.name) + " > " + choice.name,
-                plugin && drum_conversion ? "Notes, automation, LV2 state, assets, controls and mappings lost" :
-                plugin ? "Automation, LV2 state, assets, controls and mappings lost" :
-                patch_only ? "Patch Base and incompatible automation lost" :
-                drum_conversion ? "Notes, engine Base, automation and mappings lost" :
-                new_kit ? "Unmapped hits, Base, automation and mappings lost" :
-                "Engine Base, automation and CC/macro mappings lost",
-                [this, owner = track.id, previous = track.engine, old_patch = track.patch, uri = part.engine.plugin_uri, choice] {
-                    replace_native(owner, previous, old_patch, uri, choice.engine, choice.patch);
-                });
-            dialog_.scope_label = "Track and its patterns";
-            return;
-        }
         if (s.sample_pending()) { status_ = "Sample load pending"; return; }
         if (native_choice_ == count - 1) {
             if (!s.capture_mode(selected_, part.selected, !part.find(part.selected)->quantized)) {
@@ -388,7 +1122,6 @@ void TrackViewModel::native_picker_action(int key) {
         browser_ = Browser::None;
         status_.clear();
     });
-    if (browser_ == Browser::Assign) ensure_lv2_catalog();
 }
 
 void TrackViewModel::native_picker_view(TrackView& v) {
@@ -397,21 +1130,15 @@ void TrackViewModel::native_picker_view(TrackView& v) {
         if (slot < 0 || (!native_engine(s, slot) && !s.is_plugin(slot))) return;
         const auto& track = s.seq.project.tracks[slot];
         const auto& part = s.tracks->parts[slot];
-        const bool engine_picker = browser_ == Browser::NativeEngine;
-        const auto choices = engine_picker ? engine_choices(track.kind == TRACK_DRUM) : std::vector<EngineChoice>{};
-        const int count = engine_picker ? int(choices.size()) : s.is_plugin(slot) ? 3 : voice_choices;
+        const int count = s.is_plugin(slot) ? 3 : voice_choices;
         v.track_label = track.name;
         v.type = part.engine.type;
-        v.rows[0] = engine_picker ? (track.kind == TRACK_DRUM ? "CHOOSE KIT" : "CHOOSE PATCH / ENGINE") : "VOICE & CAPTURE";
+        v.rows[0] = "VOICE & CAPTURE";
         const int first = std::clamp(native_choice_ - 1, 0, std::max(0, count - 4));
         for (int row = 0; row < 4 && first + row < count; ++row) {
             const int i = first + row;
             std::string label;
-            if (engine_picker) {
-                const auto& item = choices[i];
-                const bool current = !s.is_plugin(slot) && item.engine == track.engine && (track.kind == TRACK_DRUM || item.patch == track.patch);
-                label = item.name + std::string(current ? "  [CURRENT]" : "");
-            } else if (i < 2) {
+            if (i < 2) {
                 label = i ? "Poly" : "Mono retrigger";
                 if (part.voice == (i ? VoiceMode::Poly : VoiceMode::Mono)) label += "  [CURRENT]";
             } else if (i < count - 1) {
@@ -474,7 +1201,8 @@ void TrackViewModel::engine_view(TrackView& v, const PolyphonicSession& s, int s
         if (voice + 1 < int(d.voice_count)) view.next_scope = drum_neighbor(d, voice + 1) + " >";
     } else {
         const auto* patch = lab_patch(track.patch);
-        view.patch = (track.patch < 128 ? std::string("Juno ") : "") + (patch ? patch->name : d.name);
+        const auto fam = amy_patch_family(track.patch);
+        view.patch = (fam == AMY_FAMILY_JUNO ? std::string("Juno ") : "") + (patch ? patch->name : d.name);
         view.scope = panels[category].name;
         if (const auto* name = panels[category].page_name[page])
             view.scope += std::string(" ") + (std::string_view(name) == "Segments" ? "Seg" : name);
@@ -482,7 +1210,7 @@ void TrackViewModel::engine_view(TrackView& v, const PolyphonicSession& s, int s
         if (category + 1 < categories) view.next_scope = amy_neighbor(panels[category + 1]) + " >";
         view.info = std::to_string(lab_voices(&s.seq.project)) + "/" + std::to_string(LAB_MAX_VOICES) +
             "V" + std::to_string(lab_oscillators(&s.seq.project)) + "/" + std::to_string(LAB_OSCS) + "O";
-        if (track.patch >= 128 && category == 0) {
+        if (fam == AMY_FAMILY_DX7 && category == 0) {
             unsigned carriers, feedback;
             amy_algorithm_operators(int(s.control_value(slot, AMY_DX_ALGORITHM)), &carriers, &feedback);
             const auto operators = [](unsigned mask) {
@@ -594,7 +1322,7 @@ PluginPage plugin_page(const PluginCards& cards, const TrackPart& part,
 }
 
 bool TrackViewModel::plugin_eng_input(app::InputCommand command, PolyphonicSession& s, int slot,
-                                      std::string& open_assign_uri) {
+                                      bool& open_browser) {
     const auto& part = s.tracks->parts[slot];
     const auto& track = s.seq.project.tracks[slot];
     const auto cards = plugin_cards(s, slot);
@@ -624,7 +1352,7 @@ bool TrackViewModel::plugin_eng_input(app::InputCommand command, PolyphonicSessi
             engine_notice_ = pending ? "SAMPLE PENDING" : "STOP TO REPLACE";
             return true;
         }
-        open_assign_uri = part.engine.plugin_uri;
+        open_browser = true;
         return true;
     } else if (softkey(5)) {
         native_choice_ = part.voice == VoiceMode::Mono ? 0 : 1;

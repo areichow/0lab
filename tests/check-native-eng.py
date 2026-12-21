@@ -140,6 +140,7 @@ for dark in (True, False):
             assert "part 1 0 0 4 1 " in playing  # EDIT=4, launch=1.
             assert editing.startswith("timing ")
             assert "base bd_tune 36 50\n" in small and "base sd_tune 38 80\n" in small
+            # On 6W6 drum track, 4 opens hierarchical ENG browser focused on Drums -> Schwung 6W6 (depth 1).
             trial.keys("4", "x", "x", "return")
             capture(trial, "replace-kit-confirm")
             trial.keys("return", "tab", "c", "tab", "9")

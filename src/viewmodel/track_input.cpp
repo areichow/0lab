@@ -18,7 +18,7 @@ app::InputContext TrackViewModel::input_context() {
             seq_view_mode() == SeqViewMode::Drum, page_ == Screen::TimeDrawer,
             page_ == Screen::Seq && ribbon_selection_ < 0, dialog_.action == PatternAction::Clear,
             bool(plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_ ||
-                 tools_chooser_ || scale_picker_),
+                 tools_chooser_ || scale_picker_ || browser_ == Browser::EngBrowser),
             page_ == Screen::Files, app_.wav_audition().active()};
 }
 
@@ -152,14 +152,8 @@ void TrackViewModel::page_pattern_bank(int direction) {
 
 void TrackViewModel::steer(int key) {
     if (help_) return;
-    if (browser_ == Browser::NativeEngine || browser_ == Browser::NativeVoice) {
+    if (browser_ == Browser::NativeVoice) {
         native_picker_action(key);
-        return;
-    }
-    if (browser_ == Browser::Assign && page_ == Screen::Eng && key == '\b') {
-        native_picker_track_ = selected_;
-        native_choice_ = 0;
-        browser_ = Browser::NativeEngine;
         return;
     }
     if (browsing()) {
@@ -1715,8 +1709,9 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
         file_notice_ = "Audition stopped";
         return;
     }
-    if (fx_input(command)) return;
-    if (browsing() && command.action == InputAction::Project) return;
+    if (eng_browser_input(command) || fx_input(command)) return;
+    if (browsing() && (command.action == InputAction::Project || command.action == InputAction::Pane ||
+                       command.action == InputAction::PageStep)) return;
     if (files_input(command) || setup_input(command) || tracks_input(command) || mixer_input(command) || song_input(command) || routing_input(command) || native_eng_input(command)) return;
     const int key = command.value;
     const char ch = static_cast<char>(key);

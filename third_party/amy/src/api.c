@@ -32,6 +32,7 @@ amy_config_t amy_default_config() {
     c.amy_external_cv_output_hook = NULL;
     c.amy_external_block_done_hook = NULL;
     c.amy_external_midi_input_hook = NULL;
+    c.amy_external_midi_input_port_hook = NULL;
     c.amy_external_midi_output_hook = NULL;
     c.amy_external_sequencer_hook = NULL;
     c.amy_external_fopen_hook = NULL;
@@ -144,6 +145,7 @@ void amy_clear_event(amy_event *e) {
     AMY_UNSET(e->unison_interval1);
     AMY_UNSET(e->unison_interval2);
     AMY_UNSET(e->unison_interval3);
+    AMY_UNSET(e->unison_frame_spread);
     AMY_UNSET(e->unison_random);
     AMY_UNSET(e->dx7_scale);
     AMY_UNSET(e->sample_offset);

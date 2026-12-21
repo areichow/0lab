@@ -292,7 +292,7 @@ bool PolyphonicSession::restore_performance(const PerformanceState& snapshot, st
             if (track.kind == TRACK_DRUM) {
                 std::copy_n(snapshot.settings.base[lab_kit_bank(&saved)], DRUM_CONTROLS,
                     settings.base[lab_kit_bank(&track)]);
-            } else if (track.engine != ENGINE_AMY || (track.patch < 128) == (saved.patch < 128)) {
+            } else if (track.engine != ENGINE_AMY || amy_patch_family(track.patch) == amy_patch_family(saved.patch)) {
                 std::copy_n(snapshot.settings.synth_base[from], AMY_LEGACY_PARAMS, settings.synth_base[i]);
                 std::copy_n(snapshot.settings.synth_edits[from], AMY_EDIT_PARAMS, settings.synth_edits[i]);
             }

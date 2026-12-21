@@ -867,6 +867,39 @@ static void wp57_zoom_transpose_scale_picker(bool dark) {
     }
 }
 
+static void wp510_eng_browser(bool dark) {
+    const auto border = dark ? 0x2e384bu : 0xcbd5e1u;
+    const auto cyan_focus = dark ? 0x199eb2u : 0x016395u;
+    viewmodel::TrackView view;
+    view.screen = model::Screen::Eng;
+    view.input_overlay = true;
+    view.track_label = "T-01 Bass";
+    view.bpm = 120;
+    auto& eb = view.eng_browser;
+    eb.visible = true;
+    eb.breadcrumb = "ENG > AMY > Juno A";
+    eb.summary_line1 = "Juno-106 | 6 osc/v | 12/208O 2/32V";
+    eb.summary_line2 = "Patch Base and incompatible automation lost";
+    eb.columns[0] = {"SRC", "1/4", {{{"AMY", "*", true, true, true, true}, {"Drums", ">", false, false, true, true}}}, 2, false, false, false};
+    eb.columns[1] = {"BANK", "1/7", {{{"Juno A", "*", true, true, true, true}, {"DX7 B1", ">", false, false, true, true}}}, 2, false, false, false};
+    eb.columns[2] = {"PATCH", "32/64", {{{"031 A48 Synth Bass I", "*", true, true, true, false}}}, 1, true, true, true};
+    Framebuffer cols;
+    screen::draw_tracks(cols, view, dark);
+    assert(cols.at(4, 35) == border && cols.at(72, 35) == border && cols.at(178, 35) == cyan_focus);
+    assert(cols.says("TAB DETAILS") && cols.says("ENG > AMY > Juno A"));
+
+    eb.details_expanded = true;
+    eb.detail_title = "031 A48 Synth Bass I (unison)";
+    eb.detail_family = "AMY";
+    eb.detail_status = "CURRENT";
+    eb.detail_lines = {"Family: Juno-106 Bank A (Juno-106)", "Cost:   6 osc/voice", "Impact: Current engine (no change)"};
+    Framebuffer details;
+    screen::draw_tracks(details, view, dark);
+    assert(details.at(4, 35) == cyan_focus);
+    assert(details.says("TAB COLUMNS") && details.says("CURRENT"));
+    assert(details.pixels != cols.pixels);
+}
+
 int main() {
     chrome(true);
     chrome(false);
@@ -892,5 +925,7 @@ int main() {
     song_matrix(false);
     wp57_zoom_transpose_scale_picker(true);
     wp57_zoom_transpose_scale_picker(false);
-    std::cout << "Both palettes, chrome, three sequencer grids, PAT, AUTO, ENG, FX, PLAY, TRACKS, MIXER, SONG, HUDs, WP 5.7 views and all modals passed\n";
+    wp510_eng_browser(true);
+    wp510_eng_browser(false);
+    std::cout << "Both palettes, chrome, three sequencer grids, PAT, AUTO, ENG, FX, PLAY, TRACKS, MIXER, SONG, HUDs, WP 5.7/5.10 views and all modals passed\n";
 }

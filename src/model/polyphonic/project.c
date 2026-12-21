@@ -186,7 +186,8 @@ static int track_add(LabProject *p, EngineId engine, const char *name, int sourc
     if (engine == ENGINE_MIDI ? external >= LAB_EXTERNAL_TRACKS : internal >= LAB_INTERNAL_TRACKS) return -1;
     int t = 0;
     while (p->tracks[t].id) ++t;
-    LabTrack track = {.engine=engine, .kind=d->kind, .patch=d->patches[0].id,
+    LabTrack track = {.engine=engine, .kind=d->kind,
+                      .patch=engine == ENGINE_AMY ? lab_default_patch(0) : d->patches[0].id,
                       .level=d->kind == TRACK_DRUM ? 80 : 100, .voices=engine == ENGINE_AMY ? 2 : 0};
     if (configuration) track = *configuration;
     else if (source >= 0) track = p->tracks[source];

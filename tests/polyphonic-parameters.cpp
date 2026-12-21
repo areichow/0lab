@@ -320,10 +320,71 @@ static void example(const char* directory, const char* audio_path) {
     write_pcm(audio_path, excerpt);
 }
 
+static void amy_all_258_presets(const std::filesystem::path& folder) {
+    using namespace model;
+    const auto& d = *amy_descriptor();
+    assert(d.patch_count == AMY_PATCH_COUNT);
+    auto engine = instrument::make_amy();
+    assert(engine->prepare(44100));
+    for (int id = 0; id < AMY_PATCH_COUNT; ++id) {
+        const auto* info = lab_patch(id);
+        assert(info && info->id == id && info->name && info->name[0]);
+        const int cost = amy_patch_oscs(id);
+        const int expected_cost = id < 128 ? 6 : id < 256 ? 8 : id == 256 ? 25 : 4;
+        assert(cost == expected_cost);
+        assert(engine->allocate(0, id, 1));
+        engine->note_on(0, 60, 100);
+        float samples[PHRASE_BLOCK];
+        double energy = 0;
+        for (int b = 0; b < 4; ++b) {
+            engine->render(samples, PHRASE_BLOCK);
+            for (float s : samples) {
+                assert(std::isfinite(s));
+                energy += std::abs(s);
+            }
+        }
+        engine->note_off(0, 60);
+        engine->unallocate(0);
+        if (id == 0 || id == 31 || id == 64 || id == 127 || id == 128 || id == 135 || id == 255 || id == 256 || id == 257) {
+            assert(energy > 0.01);
+        }
+    }
+    // Verify panel coverage and .0tr round-trip across all 4 AMY families including patch 0, 256, 257.
+    for (int patch : {0, 64, 128, 255, 256, 257}) {
+        LabProject settings{};
+        lab_project_init(&settings);
+        settings.tracks[0].patch = patch;
+        settings.tracks[0].voices = patch == 256 ? 1 : 2;
+        auto project = track_project_blank(settings);
+        auto session = std::make_unique<PolyphonicSession>(instrument::make_amy());
+        assert(session->prepare() && session->install_tracks(settings, std::move(project)));
+        std::bitset<AMY_PARAMS> addresses;
+        unsigned count = 0;
+        const auto* panels = amy_panels(patch, &count);
+        assert(count == (patch == 256 ? 1u : patch >= 128 && patch < 256 ? 10u : 5u));
+        for (unsigned g = 0; g < count; ++g)
+            for (unsigned p = 0; p < panels[g].pages; ++p)
+                for (int cell : panels[g].cards[p])
+                    if (cell) {
+                        assert(!addresses.test(cell - 1) && session->control_available(0, cell - 1));
+                        addresses.set(cell - 1);
+                    }
+        for (int i = 0; i < AMY_PARAMS; ++i) assert(addresses.test(i) == amy_parameter_available(patch, i));
+        const auto path = folder / ("amy-" + std::to_string(patch) + ".0tr");
+        assert(!track_file_save(path, session->seq.project, *session->tracks, true));
+        LabProject reopened{};
+        TrackProject loaded;
+        assert(!track_file_load(path, reopened, loaded));
+        assert(reopened.tracks[0].patch == patch);
+    }
+    std::printf("All 258 AMY presets (0..257) allocated, rendered finite audio, and round-tripped cleanly\n");
+}
+
 int main(int argc, char** argv) {
     assert(argc == 2 || argc == 4);
     compare_sounds(argc == 4 ? argv[2] : nullptr);
     commands(argv[1]);
     native_panels(argv[1]);
+    amy_all_258_presets(argv[1]);
     if (argc == 4) example(argv[1], argv[3]);
 }

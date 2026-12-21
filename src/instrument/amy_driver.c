@@ -31,7 +31,7 @@ typedef struct {
     uint16_t base;
     float cutoff, key_follow, filter_eg, filter_lfo, resonance;
     float gain, amp_eg, amp_gate, width, pwm, dco_gain[4], pitch[3], pitch_lfo[3];
-    float lfo_rate, lfo_eg, head_pitch, head_pitch_eg, head_pitch_lfo;
+    float lfo_rate, lfo_eg, head_pitch, head_pitch_eg, head_pitch_lfo, feedback;
     uint16_t lfo_wave;
     uint8_t algorithm;
     EnvelopeRom head_eg, gate_eg, lfo_env;
@@ -48,8 +48,14 @@ static const float hpf_db[4][3] = {{7, -3, -3}, {0, 0, 0}, {-8, 0, 0}, {-15, 8, 
 static SAMPLE hpf_gain[4][3];
 
 static int patch[LAB_TRACKS], voice_count[LAB_TRACKS];
+static bool allocated[LAB_TRACKS];
 static float pan[LAB_TRACKS], pan_target[LAB_TRACKS];
 static float bus_peak[LAB_TRACKS];
+
+static float finite_or(float value, float fallback)
+{
+    return isfinite(value) ? value : fallback;
+}
 
 static amy_bus_fx_cb bus_fx;
 static void *bus_fx_user;
@@ -80,7 +86,7 @@ static float bus_sample(float sample)
 
 static void balance_bus(uint16_t bus, SAMPLE *channel, uint16_t frames)
 {
-    if (!patch[bus]) return;
+    if (!allocated[bus]) return;
     if (bus_fx && (bus_fx_mask & (UINT32_C(1) << bus)) && frames <= PHRASE_BLOCK) {
         float left[PHRASE_BLOCK], right[PHRASE_BLOCK];
         for (unsigned i = 0; i < frames; ++i) {
@@ -125,6 +131,7 @@ void amy_driver_start(void)
     config.max_buses = LAB_TRACKS;
     config.amy_external_bus_postprocess_hook = balance_bus;
     memset(patch, 0, sizeof patch);
+    memset(allocated, 0, sizeof allocated);
     memset(voice_count, 0, sizeof voice_count);
     memset(bus_peak, 0, sizeof bus_peak);
     amy_start(config);
@@ -160,7 +167,7 @@ bool amy_driver_can_allocate(int track, int id, int count)
     }
     for (int v = 0; v < count; ++v) {
         bool found = false;
-        const int start = voices[v] % 2 ? 0 : AMY_OSC_STORAGE / 2;
+        const int start = amy_global.config.platform.multicore ? (voices[v] % 2 ? 0 : AMY_OSC_STORAGE / 2) : 0;
         for (int i = 0; i < AMY_OSC_STORAGE && !found; ++i) {
             const int base = (start + i) % AMY_OSC_STORAGE;
             if (base + cost > AMY_OSC_STORAGE) continue;
@@ -256,11 +263,15 @@ static void read_rom_display(int track)
 {
     int *display = rom_display[track];
     const VoiceDefaults *r = &rom[track][0];
+    const AmyFamily family = amy_patch_family(patch[track]);
     for (int i = 0; i < AMY_PARAMS; ++i) display[i] = amy_parameter_default(patch[track], i);
-    if (patch[track] >= 128) read_dx_display(display, r);
-    else {
+    if (family == AMY_FAMILY_DX7) {
+        read_dx_display(display, r);
+        display[AMY_PARAM_FM_FEEDBACK] = MAX(0, MIN(50, (int)lroundf(finite_or(r->feedback, 0.16f) * 100)));
+    } else if (family == AMY_FAMILY_JUNO || family == AMY_FAMILY_AMYBOARD) {
+        const int oscs = family == AMY_FAMILY_AMYBOARD ? 2 : 4;
         display[AMY_JUNO_RANGE] = 1 + lroundf(r->pitch[0]);
-        for (int i = 0; i < 4; ++i) display[AMY_JUNO_PULSE + i] = lroundf(r->dco_gain[i] * 100);
+        for (int i = 0; i < oscs; ++i) display[AMY_JUNO_PULSE + i] = lroundf(r->dco_gain[i] * 100);
         display[AMY_JUNO_WIDTH] = lroundf(r->width * 100);
         display[AMY_JUNO_PWM] = lroundf(r->pwm * 100);
         display[AMY_JUNO_KEY_FOLLOW] = lroundf(r->key_follow * 100);
@@ -282,14 +293,14 @@ static void read_rom_display(int track)
 
 int amy_driver_rom_value(int track, int parameter)
 {
-    return patch[track] ? rom_display[track][parameter] : amy_parameter_default(0, parameter);
+    return allocated[track] ? rom_display[track][parameter] : amy_parameter_default(0, parameter);
 }
 
 bool amy_driver_patch(int track, int id, int count)
 {
     if (!amy_driver_can_allocate(track, id, count)) return false;
     char message[48];
-    /* DX7 ROM has no EQ phrase. Clear this track's old Juno EQ before load. */
+    /* DX7 and non-Juno ROMs have no EQ phrase. Clear this track's old EQ before load. */
     snprintf(message, sizeof message, "y%dx0,0,0Z", track);
     amy_add_message(message);
     snprintf(message, sizeof message, "i%div%dK%dy%dZ", track, count, id, track);
@@ -298,47 +309,55 @@ bool amy_driver_patch(int track, int id, int count)
     uint16_t voices[LAB_MAX_TRACK_VOICES];
     if (instrument_get_num_voices(track, voices) != count) return false;
     patch[track] = id;
+    allocated[track] = true;
     voice_count[track] = count;
     pan[track] = pan_target[track] = 50;
+    const AmyFamily family = amy_patch_family(id);
     for (int i = 0; i < count; ++i) {
         VoiceDefaults *r = &rom[track][i];
+        memset(r, 0, sizeof *r);
         r->base = voice_to_base_osc[voices[i]];
+        if (family == AMY_FAMILY_PIANO) continue;
         struct synthinfo *head = synth[r->base];
         const struct synthinfo *lfo = synth[r->base + 1];
         r->head_eg = read_eg(head, 0);
         r->lfo_env = read_eg(lfo, 0);
-        r->lfo_rate = lfo->logfreq_coefs[COEF_CONST];
+        r->lfo_rate = finite_or(lfo->logfreq_coefs[COEF_CONST], logfreq_of_freq(5.0f));
         r->lfo_wave = lfo->wave;
-        r->lfo_eg = lfo->amp_coefs[COEF_EG0];
-        if (id < 128) {
+        r->lfo_eg = finite_or(lfo->amp_coefs[COEF_EG0], 0.0f);
+        if (family == AMY_FAMILY_JUNO || family == AMY_FAMILY_AMYBOARD) {
+            const int oscs = family == AMY_FAMILY_AMYBOARD ? 2 : 4;
+            const int pitched = family == AMY_FAMILY_AMYBOARD ? 2 : 3;
             r->gate_eg = read_eg(head, 1);
-            r->cutoff = head->filter_logfreq_coefs[COEF_CONST];
-            r->key_follow = head->filter_logfreq_coefs[COEF_NOTE];
-            r->filter_eg = head->filter_logfreq_coefs[COEF_EG0];
-            r->filter_lfo = head->filter_logfreq_coefs[COEF_MOD0];
-            r->resonance = head->resonance;
-            r->gain = head->amp_coefs[COEF_CONST];
-            r->amp_eg = head->amp_coefs[COEF_EG0];
-            r->amp_gate = head->amp_coefs[COEF_EG1];
-            r->width = synth[r->base + 2]->duty_coefs[COEF_CONST];
-            r->pwm = synth[r->base + 2]->duty_coefs[COEF_MOD0];
-            for (int osc = 0; osc < 4; ++osc) {
+            r->cutoff = finite_or(head->filter_logfreq_coefs[COEF_CONST], logfreq_of_freq(1000.0f));
+            r->key_follow = finite_or(head->filter_logfreq_coefs[COEF_NOTE], 0.0f);
+            r->filter_eg = finite_or(head->filter_logfreq_coefs[COEF_EG0], 0.0f);
+            r->filter_lfo = finite_or(head->filter_logfreq_coefs[COEF_MOD0], 0.0f);
+            r->resonance = finite_or(head->resonance, 0.7f);
+            r->gain = finite_or(head->amp_coefs[COEF_CONST], 1.0f);
+            r->amp_eg = finite_or(head->amp_coefs[COEF_EG0], 1.0f);
+            r->amp_gate = finite_or(head->amp_coefs[COEF_EG1], 0.0f);
+            r->width = finite_or(synth[r->base + 2]->duty_coefs[COEF_CONST], 0.5f);
+            r->pwm = finite_or(synth[r->base + 2]->duty_coefs[COEF_MOD0], 0.0f);
+            for (int osc = 0; osc < oscs; ++osc) {
                 const struct synthinfo *dco = synth[r->base + 2 + osc];
-                r->dco_gain[osc] = dco->amp_coefs[COEF_CONST];
-                if (osc < 3) {
-                    r->pitch[osc] = dco->logfreq_coefs[COEF_CONST];
-                    r->pitch_lfo[osc] = dco->logfreq_coefs[COEF_MOD0];
+                r->dco_gain[osc] = finite_or(dco->amp_coefs[COEF_CONST], 1.0f);
+                if (osc < pitched) {
+                    r->pitch[osc] = finite_or(dco->logfreq_coefs[COEF_CONST], 0.0f);
+                    r->pitch_lfo[osc] = finite_or(dco->logfreq_coefs[COEF_MOD0], 0.0f);
                 }
             }
         } else {
             r->algorithm = head->algorithm;
-            r->head_pitch = head->logfreq_coefs[COEF_CONST];
-            r->head_pitch_eg = head->logfreq_coefs[COEF_EG0];
-            r->head_pitch_lfo = head->logfreq_coefs[COEF_MOD0];
+            r->feedback = finite_or(head->feedback, 0.16f);
+            r->head_pitch = finite_or(head->logfreq_coefs[COEF_CONST], 0.0f);
+            r->head_pitch_eg = finite_or(head->logfreq_coefs[COEF_EG0], 0.0f);
+            r->head_pitch_lfo = finite_or(head->logfreq_coefs[COEF_MOD0], 0.0f);
             for (int op = 0; op < 6; ++op) {
                 const struct synthinfo *osc = synth[head->algo_source[5 - op]];
-                r->op[op] = (OperatorRom){osc->amp_coefs[COEF_CONST], osc->logratio,
-                    osc->logfreq_coefs[COEF_CONST], osc->amp_coefs[COEF_MOD0], osc->dx7_scale, read_eg(osc, 0)};
+                r->op[op] = (OperatorRom){finite_or(osc->amp_coefs[COEF_CONST], 0.0f), osc->logratio,
+                    finite_or(osc->logfreq_coefs[COEF_CONST], 0.0f), finite_or(osc->amp_coefs[COEF_MOD0], 0.0f),
+                    osc->dx7_scale, read_eg(osc, 0)};
             }
         }
     }
@@ -346,7 +365,8 @@ bool amy_driver_patch(int track, int id, int count)
     read_rom_display(track);
     dirty[track] = 0;
     for (int p = 0; p < AMY_PARAMS; ++p) {
-        smooth[track][p] = amy_parameter_default(id, p);
+        smooth[track][p] = p == AMY_PARAM_FM_FEEDBACK && family == AMY_FAMILY_DX7 ?
+            rom_display[track][AMY_PARAM_FM_FEEDBACK] : amy_parameter_default(id, p);
         target[track][p] = -1;
         edits[track][p] = AMY_UNSET_EDIT;
     }
@@ -355,12 +375,13 @@ bool amy_driver_patch(int track, int id, int count)
 
 void amy_driver_unallocate(int track)
 {
-    if (!patch[track]) return;
+    if (!allocated[track]) return;
     char message[24];
     snprintf(message, sizeof message, "i%dv0Z", track);
     amy_add_message(message);
     amy_settle_deltas();
     patch[track] = voice_count[track] = 0;
+    allocated[track] = false;
     bus_peak[track] = 0.0f;
 }
 
@@ -385,7 +406,7 @@ void amy_driver_level(int track, int level)
 
 void amy_driver_parameter(int track, int parameter, int value)
 {
-    if (!patch[track] || !amy_parameter_available(patch[track], parameter)) return;
+    if (!allocated[track] || !amy_parameter_available(patch[track], parameter)) return;
     if (parameter < AMY_LEGACY_PARAMS) {
         target[track][parameter] = value;
         return;
@@ -436,13 +457,16 @@ static void apply_juno(int track, const VoiceDefaults *r)
     const int *e = edits[track];
     const int wave = smooth[track][AMY_PARAM_WAVE];
     const int range = e[AMY_JUNO_RANGE];
-    for (int i = 0; i < 4; ++i) {
+    const bool amyboard = amy_patch_family(patch[track]) == AMY_FAMILY_AMYBOARD;
+    const int oscs = amyboard ? 2 : 4;
+    const int pitched = amyboard ? 2 : 3;
+    for (int i = 0; i < oscs; ++i) {
         struct synthinfo *dco = synth[r->base + 2 + i];
         const int gain_setting = e[AMY_JUNO_PULSE + i];
         float gain = edited(gain_setting, r->dco_gain[i], 100);
         if (i < 2 && wave) gain = wave == i + 1 ? edited(gain_setting, 1, 100) : 0;
         dco->amp_coefs[COEF_CONST] = gain == 0 && (gain_setting != AMY_UNSET_EDIT || (i < 2 && wave)) ? -1 : gain;
-        if (i < 3) {
+        if (i < pitched) {
             dco->logfreq_coefs[COEF_CONST] = range == AMY_UNSET_EDIT ? r->pitch[i] : range - 1 - (i == 2);
             dco->logfreq_coefs[COEF_MOD0] = edited(e[AMY_JUNO_PITCH_LFO], r->pitch_lfo[i], 120);
         }
@@ -602,11 +626,13 @@ static void apply_parameter(int track, int parameter, float value)
 const int16_t *amy_driver_render(void)
 {
     for (int t = 0; t < LAB_TRACKS; ++t) {
-        if (!patch[t]) continue;
+        if (!allocated[t]) continue;
+        const AmyFamily family = amy_patch_family(patch[t]);
         for (int p = 0; p < AMY_LEGACY_PARAMS; ++p) {
             if (!amy_parameter_available(patch[t], p)) continue;
             const bool fm = p == AMY_PARAM_FM_FEEDBACK;
-            const float factory = amy_parameter_default(patch[t], p);
+            const float factory = fm && family == AMY_FAMILY_DX7 ?
+                rom_display[t][AMY_PARAM_FM_FEEDBACK] : amy_parameter_default(patch[t], p);
             const float goal = target[t][p] < 0 ? factory : target[t][p];
             float *current = &smooth[t][p];
             if (*current == goal) continue;

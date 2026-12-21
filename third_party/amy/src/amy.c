@@ -231,6 +231,15 @@ output_sample_type * output_block;
 
 
 
+// Alignment of each osc's state block and of its parts (alloc_osc).  The
+// block lives in PSRAM on ESP32-S3 boards, where render time depends on how
+// synthinfo, mod_synthinfo and the breakpoints sit on cache lines.  Unaligned,
+// where mod_synthinfo and the breakpoints landed followed sizeof(struct
+// synthinfo): a 12-byte change moved the AMYboard speedtest by +29us.
+// Aligned to 32 bytes it is ~33us faster.
+#define AMY_OSC_ALIGN 32u
+#define AMY_OSC_ROUND(x) (((x) + AMY_OSC_ALIGN - 1) & ~(AMY_OSC_ALIGN - 1))
+
 #ifndef MALLOC_CAPS_DEFINED
   #define MALLOC_CAPS_DEFINED
   void * malloc_caps(uint32_t size, uint32_t flags) {
@@ -257,6 +266,17 @@ output_sample_type * output_block;
   void * malloc_caps_block(uint32_t size, uint32_t flags) {
   #if defined(ESP_PLATFORM) && defined(CONFIG_IDF_TARGET_ESP32S3)
     return heap_caps_aligned_alloc(16, (size + 15u) & ~15u, flags);
+  #else
+    return malloc_caps(size, flags);
+  #endif
+  }
+
+  // Allocator for each osc's state block (see alloc_osc), aligned to
+  // AMY_OSC_ALIGN.  Like malloc_caps_block it is a speed matter only, and
+  // free(p) is still the deallocator.
+  void * malloc_caps_osc(uint32_t size, uint32_t flags) {
+  #ifdef ESP_PLATFORM
+    return heap_caps_aligned_alloc(AMY_OSC_ALIGN, AMY_OSC_ROUND(size), flags);
   #else
     return malloc_caps(size, flags);
   #endif
@@ -689,19 +709,32 @@ float drive_of_logdrive(float logdrive) {
 
 // Convert to and from the log-frequency scale.
 // A log-frequency scale is good for summing control inputs.
+
+// Control inputs combine in log space, so a 0 Hz const (ZERO_HZ_LOG_VAL) reaches
+// freq_of_logfreq as ZERO_HZ_LOG_VAL plus a few octaves of note, bend, EG or LFO:
+// any logfreq this low (440 Hz * 2^-28, ~1.6 uHz) is 0 Hz.  Lower would also
+// over-shift exp2_lut.
+#define MIN_FREQ_LOGFREQ -28.0f
+
 float logfreq_of_freq(float freq) {
-    // logfreq is defined as log_2(freq / 8.18 Hz)
-    //if (freq==0) return ZERO_HZ_LOG_VAL;
-    // Actually, special-case zero to mean middle C, for convenience.
-    // Negative frequencies (possible from wire messages) get the same
-    // treatment; log2 of them is undefined.
-    if (freq<=0) return 0;  // i.e. == logfreq_of_freq(ZERO_LOGFREQ_IN_HZ).
+    // logfreq is defined as log_2(freq / ZERO_LOGFREQ_IN_HZ)
+    // 0 Hz means 0 Hz -- an osc that holds its phase, whatever the other
+    // coefficients add.  Negative frequencies (possible from wire messages)
+    // get the same treatment; log2 of them is undefined.
+    if (freq<=0) return ZERO_HZ_LOG_VAL;
     //return log2f(freq / ZERO_LOGFREQ_IN_HZ);
     return 2.0f + S2F(log2_lut(F2S(freq / (4 * ZERO_LOGFREQ_IN_HZ))));
 }
 
+// exp2_lut's SAMPLE result tops out below 256, 8 octaves above logfreq 2, so
+// freq_of_logfreq clamps here (440 Hz * 2^9, ~225 kHz).  Higher -- wire junk, a
+// huge pitch bend -- overflowed: garbage in fixed point, and with float SAMPLEs
+// an inf frequency, then a NaN phase, whose (int) LUT index is INT_MIN on x86.
+#define MAX_FREQ_LOGFREQ 9.0f
+
 float freq_of_logfreq(float logfreq) {
-    if (logfreq==ZERO_HZ_LOG_VAL) return 0;
+    if (logfreq <= MIN_FREQ_LOGFREQ) return 0;
+    if (!(logfreq < MAX_FREQ_LOGFREQ)) logfreq = MAX_FREQ_LOGFREQ;  // catches NaN too
     //return ZERO_LOGFREQ_IN_HZ * exp2f(logfreq);
     // Use fixed-point, but max val is 256 (which is 112 kHz after multiplying by 440), so scale down by 4.
     return (4 * ZERO_LOGFREQ_IN_HZ) * S2F(exp2_lut(F2S(logfreq - 2.0f)));
@@ -983,6 +1016,7 @@ void amy_event_to_deltas_queue(amy_event *e, uint16_t base_osc, uint16_t oscs_pe
     EVENT_TO_DELTA_F(unison_interval1, UNISON_INTERVAL1)
     EVENT_TO_DELTA_F(unison_interval2, UNISON_INTERVAL2)
     EVENT_TO_DELTA_F(unison_interval3, UNISON_INTERVAL3)
+    EVENT_TO_DELTA_F(unison_frame_spread, UNISON_FRAME_SPREAD)
     EVENT_TO_DELTA_I(unison_random, UNISON_RANDOM)
     EVENT_TO_DELTA_I(dx7_scale, DX7_SCALE)
     EVENT_TO_DELTA_I(sample_offset, SAMPLE_OFFSET)
@@ -1253,6 +1287,7 @@ void reset_osc_params(struct synthinfo *psynth) {
     psynth->unison_interval1 = 0;
     psynth->unison_interval2 = 0;
     psynth->unison_interval3 = 0;
+    psynth->unison_frame_spread = 0;
     psynth->unison_random = 0;
     psynth->dx7_scale = 0;
     psynth->dx7_gain = 1.0f;
@@ -1372,9 +1407,12 @@ void alloc_osc(int osc, uint8_t *max_num_breakpoints) {
     }
     int total_num_breakpoints = 0;
     for (int i=0; i < MAX_BREAKPOINT_SETS; ++i)  total_num_breakpoints += max_num_breakpoints[i];
-    uint8_t *ptr = malloc_caps(sizeof(struct synthinfo) + sizeof(struct mod_synthinfo)
-                               + total_num_breakpoints * (sizeof(float) + sizeof(uint32_t)),
-                               amy_global.config.ram_caps_oscs);
+    // synthinfo, mod_synthinfo and the breakpoints share one block, each part
+    // starting on an AMY_OSC_ALIGN boundary.
+    size_t msynth_offset = AMY_OSC_ROUND(sizeof(struct synthinfo));
+    size_t breakpoint_offset = msynth_offset + AMY_OSC_ROUND(sizeof(struct mod_synthinfo));
+    uint8_t *ptr = malloc_caps_osc(breakpoint_offset + total_num_breakpoints * (sizeof(float) + sizeof(uint32_t)),
+                                   amy_global.config.ram_caps_oscs);
     // On OOM leave the osc NULL; the voice goes silent instead of crashing.
     if (ptr == NULL) {
         amy_oom("alloc_osc: out of memory allocating osc %d\n", osc);
@@ -1383,9 +1421,9 @@ void alloc_osc(int osc, uint8_t *max_num_breakpoints) {
         return;
     }
     synth[osc] = (struct synthinfo *)ptr;
-    msynth[osc] = (struct mod_synthinfo *)(ptr + sizeof(struct synthinfo));
+    msynth[osc] = (struct mod_synthinfo *)(ptr + msynth_offset);
     // Point to the breakpoint sets.
-    uint8_t *breakpoint_area = ptr + sizeof(struct synthinfo) + sizeof(struct mod_synthinfo);
+    uint8_t *breakpoint_area = ptr + breakpoint_offset;
     for (int i=0; i < MAX_BREAKPOINT_SETS; ++i) {
         synth[osc]->max_num_breakpoints[i] = max_num_breakpoints[i];
         synth[osc]->breakpoint_times[i] = (uint32_t *)breakpoint_area;
@@ -1950,6 +1988,7 @@ void play_delta(struct delta *d) {
     DELTA_TO_SYNTH_F_CLAMPED(UNISON_INTERVAL1, unison_interval1, -AMY_UNISON_MAX_OCTAVES, AMY_UNISON_MAX_OCTAVES)
     DELTA_TO_SYNTH_F_CLAMPED(UNISON_INTERVAL2, unison_interval2, -AMY_UNISON_MAX_OCTAVES, AMY_UNISON_MAX_OCTAVES)
     DELTA_TO_SYNTH_F_CLAMPED(UNISON_INTERVAL3, unison_interval3, -AMY_UNISON_MAX_OCTAVES, AMY_UNISON_MAX_OCTAVES)
+    DELTA_TO_SYNTH_F_CLAMPED(UNISON_FRAME_SPREAD, unison_frame_spread, 0.0f, 1.0f)
     DELTA_TO_SYNTH_I_CLAMPED(UNISON_RANDOM, unison_random, 0, 1)
     DELTA_TO_SYNTH_I(DX7_SCALE, dx7_scale)
     if (d->param >= UNISON_COUNT && d->param <= UNISON_RANDOM) unison_claim_kind(d->osc);
@@ -2469,8 +2508,8 @@ void mix_with_pan(SAMPLE *stereo_dest, SAMPLE *mono_src, float pan_start, float 
         float rgain_start = rgain_of_pan(pan_start) * level;
         SAMPLE gain_l = F2S(lgain_start);
         SAMPLE gain_r = F2S(rgain_start);
-        SAMPLE d_gain_l = F2S((lgain_of_pan(pan_end) * level - lgain_start)) >> BLOCK_SIZE_BITS;
-        SAMPLE d_gain_r = F2S((rgain_of_pan(pan_end) * level - rgain_start)) >> BLOCK_SIZE_BITS;
+        SAMPLE d_gain_l = SHIFTR(F2S(lgain_of_pan(pan_end) * level - lgain_start), BLOCK_SIZE_BITS);
+        SAMPLE d_gain_r = SHIFTR(F2S(rgain_of_pan(pan_end) * level - rgain_start), BLOCK_SIZE_BITS);
         for(uint16_t i=0;i<AMY_BLOCK_SIZE;i++) {
             stereo_dest[i] += MUL8_SS(gain_l, mono_src[i]);
             stereo_dest[AMY_BLOCK_SIZE + i] += MUL8_SS(gain_r, mono_src[i]);
@@ -2900,6 +2939,11 @@ int16_t * amy_fill_buffer() {
                 fsample = -fsample;
             }
 
+#ifndef AMY_USE_FIXEDPOINT
+            // With float SAMPLEs S2L is an (int) cast: keep it in range (and NaN
+            // out) -- anything this big hard-clips anyway.
+            if (!(fsample < 2.0f)) fsample = 2.0f;
+#endif
             int32_t uintval = S2L(fsample);
             if (uintval >= FIRST_NONLIN) {
                 if (uintval >= FIRST_HARDCLIP) {

@@ -90,7 +90,7 @@ public:
         LoadProgress progress = {}, const std::atomic<bool>* cancel = nullptr);
     bool install_tracks(const LabProject&, PreparedTracks&);
     int add_plugin(const std::string&, std::string&);
-    bool replace_plugin(int, const std::string&, bool discard, std::string&);
+    bool replace_plugin(int, const std::string&, bool discard, std::string&, const std::string& preset_uri = {});
     bool reset_plugin_state(int, std::string&);
     bool capture_plugin_state(int, instrument::Lv2State&, std::string&);
     std::string sample_status(int t) const { return t == sample_status_slot_ ? sample_status_ : std::string{}; }
@@ -191,7 +191,7 @@ public:
     void toggle_transport();
     bool song_ready() const;
     bool change_track_type(int slot, EngineId, bool discard, const std::string& uri = {}, int patch = -1,
-        std::string* plugin_error = nullptr);
+        std::string* plugin_error = nullptr, const std::string& preset_uri = {});
     bool rename_track(TrackId, const std::string&);
     bool move_track(TrackId, int delta);
     bool set_voice_mode(TrackId, VoiceMode);
@@ -325,7 +325,7 @@ private:
         std::vector<int> ports;
         std::string error;
     };
-    static PluginSlot prepare_plugin(TrackPart&);
+    static PluginSlot prepare_plugin(TrackPart&, const std::string& preset_uri = {});
     static std::unique_ptr<PreparedTracks> prepare_tracks(const LabProject&, TrackProject,
         const PolyphonicSession* previous, int required_plugin, bool restore_state, std::string* plugin_error = nullptr,
         LoadProgress progress = {}, const std::atomic<bool>* cancel = nullptr);

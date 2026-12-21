@@ -209,7 +209,7 @@ def play(trial, midi, port, lv2_index):
         wire(0x93, 93, 112)  # E is a chromatic gap in D and a note in D Minor.
         event("e", 1)
         wire(0x83, 93, 0)
-        keys("1", "1", "escape", "e", "4", *(["x"] * 64), "return")
+        keys("1", "1", "escape", "e", "4", "z", "z", "x", "x", "c", "c")
         keys(*(["x"] * lv2_index), "return", "return")
         time.sleep(.6)
         keys("l")

@@ -46,7 +46,7 @@ public:
     TrackView snapshot();
     void refresh();
 private:
-    enum class Browser { None, Add, Assign, NativeEngine, NativeVoice, Fx, Macro };
+    enum class Browser { None, Add, EngBrowser, NativeVoice, Fx, Macro };
     enum class Prompt { None, Open, Save, RenameFile, Pattern, Duplicate, RenamePattern, RenameTrack, RenameSection, Synth, Drum, Midi, Sample };
     bool install(LabProject&, model::TrackProject, std::string name, bool clean,
                  ProgressPresenter startup_progress = {});
@@ -136,9 +136,14 @@ private:
     void automation_view(TrackView&, const model::PolyphonicSession&, int slot) const;
     void page_pattern_bank(int direction);
     void plugin_engine_view(TrackView&, const model::PolyphonicSession&, int) const;
-    bool plugin_eng_input(app::InputCommand, model::PolyphonicSession&, int, std::string& open_assign_uri);
+    bool plugin_eng_input(app::InputCommand, model::PolyphonicSession&, int, bool& open_browser);
     void adjust_engine_control(model::PolyphonicSession&, int, int, int);
     bool native_eng_input(app::InputCommand);
+    void open_eng_browser();
+    bool eng_browser_input(app::InputCommand);
+    void eng_browser_view(TrackView&) const;
+    void replace_lv2(model::TrackId owner, EngineId previous_engine, int previous_patch,
+                     const std::string& previous_uri, const std::string& uri, const std::string& preset_uri);
     void dispatch_input(app::InputCommand command);
     void native_picker_action(int key);
     void native_picker_view(TrackView&);
@@ -226,6 +231,17 @@ private:
     } engine_focus_;
     model::TrackId native_picker_track_ = 0;
     int native_choice_ = 0;
+    struct EngBrowserState {
+        model::TrackId owner = 0;
+        int depth = 2;     // 0=Source, 1=Category/Bank, 2=Instrument/Patch, 3=LV2 ROM Preset
+        int source = 0;    // 0=AMY, 1=Drums, 2=LV2, 3=Ext MIDI
+        int category = 0;
+        int item = 0;
+        int preset = 0;    // 0=Default, 1..N=LV2 pset:Preset
+        bool details_expanded = false;
+        int detail_scroll = 0;
+        std::string notice;
+    } eng_browser_;
     std::string engine_notice_;
 
     model::Screen page_ = model::Screen::Seq, previous_screen_ = model::Screen::Tracks;

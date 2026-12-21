@@ -1,6 +1,7 @@
 # AMY
 
 Upstream repository is https://github.com/shorepine/amy at revision
-`d91a2b53ed25c3e56b4845a3a135067d3a0f45f1`. This directory contains the unchanged
-C and header closure for the wavetable desktop renderer with AMY's own miniaudio
-backend disabled. ZeroAcid supplies audio and MIDI I/O. See [LICENSE](LICENSE).
+`a9e0710ecd99d6011b9d4c7bf0ae545e30ee0b71` (`1.2.229`). This directory contains the
+C and header closure for the wavetable renderer with AMY's own miniaudio
+backend disabled (plus `amy_algorithm_operators()` in `algorithms.c`).
+0lab supplies audio and MIDI I/O. See [LICENSE](LICENSE).

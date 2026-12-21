@@ -95,6 +95,39 @@ struct ControlChooserView {
     int first = 0, focus = 0, total = 0;
 };
 
+struct EngBrowserView {
+    static constexpr int kVisibleRows = 6;
+    struct Row {
+        std::string label;
+        std::string badge;
+        bool selected = false;
+        bool current = false;
+        bool available = true;
+        bool has_children = false;
+    };
+    struct Column {
+        std::string title;
+        std::string position;
+        std::array<Row, kVisibleRows> rows;
+        int count = 0;
+        bool active = false;
+        bool more_above = false;
+        bool more_below = false;
+    };
+    bool visible = false;
+    bool details_expanded = false;
+    std::string breadcrumb;
+    std::string summary_line1;
+    std::string summary_line2;
+    std::array<Column, 3> columns;
+    std::string detail_title;
+    std::string detail_family;
+    std::string detail_status;
+    bool detail_available = true;
+    std::vector<std::string> detail_lines;
+    int detail_scroll = 0;
+};
+
 struct EngineView {
     struct Control {
         int index = -1;
@@ -323,6 +356,7 @@ struct TrackView {
     ControlChooserView auto_chooser;
     ControlChooserView tools_chooser;
     EngineView engine;
+    EngBrowserView eng_browser;
     PlayView keyboard;
     FxRackView fx;
     RoutingView routing;

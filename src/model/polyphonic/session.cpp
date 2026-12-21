@@ -319,9 +319,12 @@ void PolyphonicSession::parameters(int t, int step) {
             synth_applied_[t][i] = value;
         }
         if (independent) {
-            const int first = track.patch < 128 ? AMY_JUNO_RANGE : AMY_DX_ALGORITHM;
-            const int last = track.patch < 128 ? AMY_DX_ALGORITHM : AMY_PARAMS;
+            const auto family = amy_patch_family(track.patch);
+            const int first = family == AMY_FAMILY_DX7 ? AMY_DX_ALGORITHM : AMY_JUNO_RANGE;
+            const int last = family == AMY_FAMILY_PIANO ? first :
+                family == AMY_FAMILY_DX7 ? AMY_PARAMS : AMY_DX_ALGORITHM;
             for (int i = first; i < last; ++i) {
+                if (!amy_parameter_available(track.patch, i)) continue;
                 const int value = track_override(t, i) ? int(track_overrides_[t].values[i]) :
                     step >= 0 && cursor.has_automation[i] ? int(cursor.automation[i]) : lab_amy_edit(&seq.project, t, i);
                 if (value == synth_applied_[t][i]) continue;
@@ -860,13 +863,19 @@ bool PolyphonicSession::install_settings(const LabProject& project) {
     return true;
 }
 
-PolyphonicSession::PluginSlot PolyphonicSession::prepare_plugin(TrackPart& part) {
+PolyphonicSession::PluginSlot PolyphonicSession::prepare_plugin(TrackPart& part, const std::string& preset_uri) {
     PluginSlot slot;
     const auto* info = instrument::lv2_plugin(part.engine.plugin_uri);
     if (!info || !info->is_instrument) { slot.error = "LV2 instrument unavailable"; return slot; }
     slot.instance = instrument::make_lv2(part.engine.plugin_uri, slot.error);
     if (!slot.instance) return slot;
-    if (!slot.instance->restore(part.plugin_state, slot.error)) {
+    std::vector<std::pair<std::string, float>> preset_controls;
+    if (!preset_uri.empty()) {
+        if (!slot.instance->apply_preset(preset_uri, preset_controls, part.plugin_state, slot.error)) {
+            slot.instance.reset();
+            return slot;
+        }
+    } else if (!slot.instance->restore(part.plugin_state, slot.error)) {
         slot.instance.reset();
         return slot;
     }
@@ -876,17 +885,26 @@ PolyphonicSession::PluginSlot PolyphonicSession::prepare_plugin(TrackPart& part)
         auto found = std::find_if(part.plugin_controls.begin(), part.plugin_controls.end(), [&](const auto& c) {
             return c.symbol == params[i].symbol;
         });
+        std::optional<float> preset_val;
+        for (const auto& pv : preset_controls)
+            if (pv.first == params[i].symbol) preset_val = pv.second;
         if (found == part.plugin_controls.end()) {
             if (part.plugin_controls.size() >= track_engine_parameters_max) {
                 slot.error = "Plugin control capacity exceeded";
                 slot.instance.reset();
                 return slot;
             }
-            part.plugin_controls.push_back({params[i].symbol, {}, 0});
+            part.plugin_controls.push_back({params[i].symbol, preset_val, 0});
             slot.ports.push_back(i);
+            if (preset_val) slot.instance->control(i, *preset_val);
         } else {
             slot.ports[found - part.plugin_controls.begin()] = i;
-            if (found->base) slot.instance->control(i, *found->base);
+            if (preset_val) {
+                found->base = *preset_val;
+                slot.instance->control(i, *preset_val);
+            } else if (found->base) {
+                slot.instance->control(i, *found->base);
+            }
         }
     }
     return slot;
@@ -914,7 +932,8 @@ int PolyphonicSession::add_plugin(const std::string& uri, std::string& error) {
     return t;
 }
 
-bool PolyphonicSession::replace_plugin(int t, const std::string& uri, bool discard, std::string& error) {
+bool PolyphonicSession::replace_plugin(int t, const std::string& uri, bool discard, std::string& error,
+                                       const std::string& preset_uri) {
     if (!tracks || t < 0 || t >= LAB_TRACKS || !seq.project.tracks[t].id || playing() ||
         track_transport.taking() || track_transport.pending_take() || sample_pending()) {
         error = "Stop before changing an instrument";
@@ -927,21 +946,37 @@ bool PolyphonicSession::replace_plugin(int t, const std::string& uri, bool disca
             return false;
         }
         error.clear();
-        if (change_track_type(t, ENGINE_MIDI, discard, uri, -1, &error)) return true;
+        if (change_track_type(t, ENGINE_MIDI, discard, uri, -1, &error, preset_uri)) return true;
         if (error.empty()) error = "Could not assign LV2 instrument";
         return false;
     }
-    if (tracks->parts[t].engine.plugin_uri == uri) {
+    if (tracks->parts[t].engine.plugin_uri == uri && preset_uri.empty()) {
         if (plugins_[t].instance && !plugins_[t].instance->failed()) return true;
         return reset_plugin_state(t, error);
     }
     auto candidate = *tracks;
+    if (tracks->parts[t].engine.plugin_uri == uri) {
+        auto& part = candidate.parts[t];
+        part.plugin_state = {};
+        for (auto& c : part.plugin_controls) c.base.reset();
+        auto staged = prepare_plugin(part, preset_uri);
+        if (!staged.instance) { error = std::move(staged.error); return false; }
+        release_engine_auditions(t);
+        tracks->parts[t] = std::move(part);
+        plugins_[t] = std::move(staged);
+        parameters_[t] = {};
+        track_overrides_[t].set.reset();
+        if (learn_track_ == seq.project.tracks[t].id) learn_track_ = 0;
+        if (sample_status_slot_ == t) sample_status_.clear();
+        ++seq.revision;
+        return true;
+    }
     if (!candidate.assign(candidate.parts[t].owner, {TrackType::Plugin, uri}, discard)) {
         error = "Shift+Enter discards incompatible automation";
         return false;
     }
     auto& part = candidate.parts[t];
-    auto staged = prepare_plugin(part);
+    auto staged = prepare_plugin(part, preset_uri);
     if (!staged.instance) { error = std::move(staged.error); return false; }
     release_engine_auditions(t);
     tracks->parts[t] = std::move(part);
@@ -1747,7 +1782,7 @@ bool PolyphonicSession::set_track_transpose(TrackId id, int transpose) {
 }
 
 bool PolyphonicSession::change_track_type(int slot, EngineId engine, bool discard, const std::string& uri, int patch,
-    std::string* plugin_error) {
+    std::string* plugin_error, const std::string& preset_uri) {
     const auto* descriptor = instrument_descriptor(engine);
     if (!tracks || playing() || track_transport.pending_take() || track_transport.taking() || sample_pending() || !descriptor ||
         slot < 0 || slot >= LAB_TRACKS || !seq.project.tracks[slot].id) return false;
@@ -1767,7 +1802,7 @@ bool PolyphonicSession::change_track_type(int slot, EngineId engine, bool discar
     t.solo = old.solo;
     t.engine = engine;
     t.kind = descriptor->kind;
-    t.patch = patch < 0 ? descriptor->patches[0].id : patch;
+    t.patch = patch < 0 ? (engine == ENGINE_AMY ? lab_default_patch(0) : descriptor->patches[0].id) : patch;
     std::fill_n(settings->synth_base[slot], AMY_LEGACY_PARAMS, 0);
     std::fill_n(settings->synth_edits[slot], AMY_EDIT_PARAMS, 0);
     settings->synth_controls[slot] = {};
@@ -1811,6 +1846,20 @@ bool PolyphonicSession::change_track_type(int slot, EngineId engine, bool discar
     if (engine == ENGINE_AMY && changed.parts[slot].voice == VoiceMode::Poly &&
         lab_resources_fit(settings.get(), slot, t.patch, LAB_VOICES))
         t.voices = LAB_VOICES;
+    if (!uri.empty() && !preset_uri.empty()) {
+        std::string err;
+        auto staged = prepare_plugin(changed.parts[slot], preset_uri);
+        if (!staged.instance) {
+            if (plugin_error) *plugin_error = std::move(staged.error);
+            return false;
+        }
+        if (!install_tracks(*settings, std::move(changed), true, slot, false, plugin_error)) return false;
+        // install_tracks already installed changed.parts[slot] (including preset controls & state);
+        // swap in the already-preset-applied instance directly so we don't instantiate twice.
+        plugins_[slot] = std::move(staged);
+        parameters_[slot] = {};
+        return true;
+    }
     return install_tracks(*settings, std::move(changed), true, uri.empty() ? -1 : slot, false, plugin_error);
 }
 

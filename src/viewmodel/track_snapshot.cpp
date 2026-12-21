@@ -351,7 +351,10 @@ void TrackViewModel::tracks_view(TrackView& view, const PolyphonicSession& s, in
             row.engine_label = std::string(ch < 10 ? "CH 0" : "CH ") + std::to_string(ch);
         } else {
             row.type_badge = row.mono ? "MNO" : "SYN";
-            if (amy_parameter_available(track.patch, AMY_DX_ALGORITHM)) row.engine_label = "DX-7";
+            const auto family = amy_patch_family(track.patch);
+            if (family == AMY_FAMILY_DX7) row.engine_label = "DX-7";
+            else if (family == AMY_FAMILY_PIANO) row.engine_label = "PIANO";
+            else if (family == AMY_FAMILY_AMYBOARD) row.engine_label = "AMYBD";
             else row.engine_label = "JUNO-Z";
         }
         const auto start = s.track_transport.resolve_start_pattern(project, row_slot, 0);

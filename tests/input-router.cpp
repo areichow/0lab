@@ -67,12 +67,20 @@ int main() {
     {
         Fixture f;
         f.context.overlay = true;
+        f.context.control_chooser = true;
         f.key('\n', 100, false, true); f.idle();
         f.key('\n', 110); f.expect(A::Steer, '\n');
         f.key('x', 120, false, true); f.expect(A::Steer, 'x');
         f.key('7', 130); f.idle();
+        f.key(kKeyTab, 132); f.expect(A::Pane);
+        f.key(kKeyTab, 134, false, true); f.idle();
+        f.key('3', 135); f.expect(A::PageStep, -1);
+        f.key('9', 136); f.expect(A::PageStep, 1);
+        f.key(' ', 137); f.expect(A::Transport);
+        f.key(27, 138); f.tick(900); f.idle(); // control_chooser blocks Esc long-press quit
+        f.key(27, 910, true); f.expect(A::Unwind);
         f.context.confirming = true;
-        f.key(kKeyPrintScreen, 140); f.expect(A::System, kKeyPrintScreen);
+        f.key(kKeyPrintScreen, 940); f.expect(A::System, kKeyPrintScreen);
     }
     {
         Fixture f;

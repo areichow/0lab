@@ -250,10 +250,12 @@ uint16_t parse_list_file_transfer_params(char *message, char *filename, size_t f
 }
 
 
-void copy_param_list_substring(char *dest, const char *src) {
-    // Copy wire command string up to next parameter char.
-    uint16_t c = 0;
-    uint16_t stop = strspn(src, " 0123456789-,.");  // Note space & period.
+void copy_param_list_substring(char *dest, size_t dest_len, const char *src) {
+    // Copy wire command string up to next parameter char, bounded to dest_len.
+    if (dest_len == 0) return;
+    size_t c = 0;
+    size_t stop = strspn(src, " 0123456789-,.");  // Note space & period.
+    if (stop >= dest_len) stop = dest_len - 1;
     while (c < stop && src[c]) {
         dest[c] = src[c];
         c++;
@@ -457,7 +459,9 @@ int midi_mapping_from_message(char *message, char cmd, int instr_num, int skip_c
         midi_store_mapping(instr_num, type, code, is_log, min_val, max_val, offset_val, message + pos + skip_chars, sub_mlen - skip_chars);
         pos = next_pos;
         if (pos < mlen && message[pos] != 'i') break;
-        cmd = message[pos + 1];
+        // At the end (pos == mlen) there's no next command to read; the loop
+        // exits with pos - 1 == mlen + 1, which leaves the caller at the end.
+        cmd = (pos + 1 < mlen) ? message[pos + 1] : 0;
         pos += 2;
     }
     return pos - 1;
@@ -879,24 +883,24 @@ int amy_parse_message(char * message, amy_event *e) {
             case 'a': parse_coef_message(arg, e->amp_coefs);break;
             case 'A': {
                 char bp_msg[MAX_PARAM_LEN];
-                copy_param_list_substring(bp_msg, arg);
+                copy_param_list_substring(bp_msg, sizeof(bp_msg), arg);
                 parse_event_breakpoints(bp_msg, e->eg0_times, e->eg0_values);
                 e->bp_is_set[0] = 1;
                 break;
             }
             case 'B': {
                 char bp_msg[MAX_PARAM_LEN];
-                copy_param_list_substring(bp_msg, arg);
+                copy_param_list_substring(bp_msg, sizeof(bp_msg), arg);
                 parse_event_breakpoints(bp_msg, e->eg1_times, e->eg1_values);
                 e->bp_is_set[1] = 1;
                 break;
             }
             case 'b': e->feedback = atoff(arg); break;
             case 'c': e->chained_osc = atoi(arg); break;
-            // unison cluster: count, spacing, offset, blend, groups, interval1, interval2, interval3, random
+            // unison cluster: count, spacing, offset, blend, groups, interval1, interval2, interval3, random, frame_spread
             case 'C': {
-                float unison_params[9];
-                parse_list_float(arg, unison_params, 9, AMY_UNSET_FLOAT);
+                float unison_params[10];
+                parse_list_float(arg, unison_params, 10, AMY_UNSET_FLOAT);
                 if (AMY_IS_SET(unison_params[0])) e->unison_count = (uint8_t)MAX(0, MIN(unison_params[0], AMY_UNISON_MAX));
                 e->unison_spacing = unison_params[1];
                 e->unison_offset = unison_params[2];
@@ -906,6 +910,7 @@ int amy_parse_message(char * message, amy_event *e) {
                 e->unison_interval2 = unison_params[6];
                 e->unison_interval3 = unison_params[7];
                 if (AMY_IS_SET(unison_params[8])) e->unison_random = (uint8_t)MAX(0, MIN(unison_params[8], 1));
+                e->unison_frame_spread = unison_params[9];
                 break;
             }
             case 'd': parse_coef_message(arg, e->duty_coefs);break;

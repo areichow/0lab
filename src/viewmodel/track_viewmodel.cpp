@@ -489,34 +489,12 @@ void TrackViewModel::browser_action(std::string_view key, bool discard) {
     app_.with_polyphonic([&](auto& s) {
         std::string error;
         int slot = lab_track_find(&s.seq.project, selected_);
-        if (browser_ == Browser::Assign && slot >= 0 && !discard) {
-            const auto& previous = s.tracks->parts[slot].engine.plugin_uri;
-            if (previous == choice.uri) { browser_ = Browser::None; return; }
-            ask("Replace LV2 instrument", std::string(s.seq.project.tracks[slot].name) + " > " + choice.name,
-                s.tracks->parts[slot].engine.type == TrackType::Drums ?
-                    "Drum notes, Base, automation and mappings lost" :
-                    "State, assets, Base, automation and mappings lost",
-                [this, owner = selected_, previous, uri = choice.uri] {
-                    bool valid = false;
-                    app_.with_polyphonic([&](auto& session) {
-                        const auto* part = session.tracks->find(owner);
-                        valid = selected_ == owner && part && part->engine.plugin_uri == previous &&
-                            instrument::lv2_instruments()[plugin_index_].uri == uri;
-                    });
-                    if (valid) browser_action("enter", true);
-                });
-            dialog_.scope_label = "Instrument and its patterns";
-            return;
-        }
         if (browser_ == Browser::Add) {
             slot = s.add_plugin(choice.uri, error);
             if (slot < 0) { status_ = std::move(error); return; }
             s.capture_mode(s.seq.project.tracks[slot].id, 0, new_quantized_);
             s.history.describe("Add LV2 track");
-        } else if (slot < 0 || !s.replace_plugin(slot, choice.uri, discard, error)) {
-            status_ = error.empty() ? "Track unavailable" : std::move(error);
-            return;
-        } else s.history.describe("Assign LV2 instrument");
+        } else return;
         for (auto& held : held_)
             if (held.track == s.seq.project.tracks[slot].id) held = {};
         select(s.seq.project, slot);
@@ -1158,9 +1136,9 @@ void TrackViewModel::action(std::string_view key, bool shift) {
             return;
         }
         if (page_ != Screen::Eng && page_ != Screen::Tracks && page_ != Screen::RouteFx) return;
-        if (key == "p" || key == "b") {
+        if (key == "p") {
             if (!editing || s.track_transport.pending_take()) { status_ = "Stop before changing instruments"; return; }
-            browser_ = key == "p" ? Browser::Add : Browser::Assign;
+            browser_ = Browser::Add;
             new_quantized_ = false;
             detail_offset_ = 0;
             return;
@@ -1511,17 +1489,21 @@ TrackView TrackViewModel::snapshot() {
         v.status = std::string("Scope: ") + scopes[static_cast<unsigned>(scope_)];
         if (range_.end) v.status += " " + musical_position(range_.first) + " - " + musical_position(range_.end);
     }
-    if ((browser_ == Browser::NativeEngine || browser_ == Browser::NativeVoice) && !confirming()) {
+    if (browser_ == Browser::EngBrowser) {
+        eng_browser_view(v);
+        if (confirming()) dialog_view(v);
+        return v;
+    }
+    if (browser_ == Browser::NativeVoice && !confirming()) {
         native_picker_view(v);
         return v;
     }
     if (browsing() && browser_ != Browser::Fx && browser_ != Browser::Macro && !confirming()) {
         const auto& list = instrument::lv2_instruments();
-        const bool eng_picker = browser_ == Browser::Assign && page_ == Screen::Eng;
-        v.title = browser_ == Browser::Add ? "Add LV2 track" : "Assign LV2 instrument";
+        v.title = "Add LV2 track";
         if (list.empty()) {
             v.rows[2] = "No installed LV2 instruments";
-            v.rows[6] = eng_picker ? "Bksp engines   Space play/stop" : "Esc returns";
+            v.rows[6] = "Esc returns";
             return v;
         }
         const auto& item = list[plugin_index_];
@@ -1531,10 +1513,9 @@ TrackView TrackViewModel::snapshot() {
         const auto& detail = item.unavailable.empty() ? item.uri : item.unavailable;
         v.rows[3] = detail.substr(std::min(size_t(detail_offset_), detail.size()), 42);
         if (detail.size() > size_t(detail_offset_) + 42) v.rows[4] = detail.substr(detail_offset_ + 42, 42);
-        v.rows[5] = "F/X browse  Z/C scroll details";
-        if (browser_ == Browser::Add) v.rows[5] = std::string(new_quantized_ ? "Quantized" : "Unquantized") +
+        v.rows[5] = std::string(new_quantized_ ? "Quantized" : "Unquantized") +
             "  Ctrl+Shift+G capture  F/X browse";
-        v.rows[6] = eng_picker ? "Enter select   Bksp engines   Space play/stop" : "Enter select   Esc returns";
+        v.rows[6] = "Enter select   Esc returns";
         return v;
     }
     std::optional<SequenceStepValues> sequence_step;

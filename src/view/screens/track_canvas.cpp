@@ -356,6 +356,13 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
         c.badge(261, 20, 55, v.pager, p.card, p.borderStrong);
         return;
     }
+    if (v.eng_browser.visible) {
+        const auto& eb = v.eng_browser;
+        c.label(5, 21, 228, eb.breadcrumb, p.cyan);
+        c.badge(236, 20, 80, eb.details_expanded ? "TAB COLUMNS" : "TAB DETAILS",
+                eb.details_expanded ? p.cyanDim : p.card, p.cyan, focus_outline(p.cyan));
+        return;
+    }
     if (v.engine.valid) {
         const auto& engine = v.engine;
         const bool drum = v.mode == model::SeqViewMode::Drum;
@@ -438,7 +445,12 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
     const auto& p = c.p;
     auto keys = base_keys[int(v.screen)];
     if (v.files.audition) keys[3] = "7 STOP";
-    if (v.engine.valid && v.type == model::TrackType::Plugin)
+    if (v.eng_browser.visible) {
+        if (v.eng_browser.details_expanded)
+            keys = {"F/X SCR", "TAB COL", "SPC PLY", "OK SEL", "ESC BCK"};
+        else
+            keys = {"Z PAR", "C CHD", "TAB DTL", "OK SEL", "ESC BCK"};
+    } else if (v.engine.valid && v.type == model::TrackType::Plugin)
         keys = {"4 PLG", "5 VCE", "6 LRN", "7 SMP", "8 INT"};
     else if (v.engine.valid) keys = {v.mode == model::SeqViewMode::Drum ? "4 KIT" : "4 ENG",
         "5 VCE", "6 LRN", "7 INT", "8 RTE"};
@@ -972,6 +984,82 @@ void slider(const Canvas& c, const EngineView::Control& control, int x, int y, i
     const int tick = std::min(bar_width - 2, int(std::lround(bar_width * control.effective)));
     if (control.effective_marker)
         c.gfx.fillRect(x + 5 + tick, y + 15, 2, 9, control.active ? p.text : p.muted);
+}
+
+void eng_browser_screen(const Canvas& c, const EngBrowserView& eb) {
+    const auto& p = c.p;
+    const auto accent = focus_outline(p.cyan);
+    if (eb.details_expanded) {
+        c.box(4, 35, 312, 117, p.panel, accent);
+        c.box(5, 36, 310, 15, p.cyanDim, p.border);
+        const auto fam_ink = eb.detail_family == "DRM" ? p.peach :
+            eb.detail_family == "LV2" ? p.mint :
+            eb.detail_family == "MID" ? p.purple : p.cyan;
+        c.badge(7, 37, 26, eb.detail_family, p.card, fam_ink);
+        c.label(36, 38, 222, eb.detail_title, p.text, GfxFont::kDinaBold);
+        const auto status_ink = !eb.detail_available ? p.red :
+            eb.detail_status == "CURRENT" || eb.detail_status == "OK" ? p.mint : p.cyan;
+        c.badge(260, 37, 52, eb.detail_status, p.card, status_ink);
+
+        constexpr int visible = 7;
+        const int total = int(eb.detail_lines.size());
+        for (int i = 0; i < visible && eb.detail_scroll + i < total; ++i) {
+            const auto& line = eb.detail_lines[eb.detail_scroll + i];
+            auto ink = p.text;
+            if (line.rfind("Impact:", 0) == 0) ink = eb.detail_available ? p.peach : p.red;
+            else if (line.rfind("Health:", 0) == 0)
+                ink = !eb.detail_available ? p.red :
+                    line.find("Verified") != std::string::npos ? p.mint : p.yellow;
+            else if (line.rfind("URI:", 0) == 0 || line.rfind("Desc:", 0) == 0) ink = p.muted;
+            c.label(9, 54 + i * 12, 297, line, ink, GfxFont::kDinaCompact);
+        }
+        if (eb.detail_scroll > 0) c.label(308, 54, 6, "^", p.peach);
+        if (eb.detail_scroll + visible < total) c.label(308, 126, 6, "v", p.peach);
+        c.gfx.fillRect(5, 138, 310, 1, p.border);
+        c.label(9, 140, 302, "F/X Scroll   TAB Columns   ENTER Select   ESC Back", p.muted, GfxFont::kDinaCompact);
+        return;
+    }
+
+    constexpr int col_x[3] = {4, 72, 178};
+    constexpr int col_w[3] = {66, 104, 138};
+    for (int ci = 0; ci < 3; ++ci) {
+        const auto& col = eb.columns[ci];
+        const int x = col_x[ci], w = col_w[ci];
+        c.box(x, 35, w, 90, p.panel, col.active ? accent : p.border);
+        const int pos_w = ci == 2 ? 48 : ci == 1 ? 36 : 26;
+        c.label(x + 3, 36, w - pos_w - 6, col.title, col.active ? p.cyan : p.muted, GfxFont::kDinaCompact);
+        c.label(x + w - pos_w - 3, 36, pos_w, col.position, p.muted, GfxFont::kDinaCompact, Align::Right);
+        c.gfx.fillRect(x + 1, 47, w - 2, 1, p.border);
+        if (col.count == 0) {
+            c.label(x + 4, 54, w - 8, "(empty)", p.muted, GfxFont::kDinaCompact);
+            continue;
+        }
+        for (int r = 0; r < col.count; ++r) {
+            const auto& row = col.rows[r];
+            const int ry = 49 + r * 12;
+            if (row.selected) {
+                c.box(x + 2, ry, w - 4, 11, col.active ? p.cyanDim : p.card,
+                      col.active ? accent : p.borderStrong);
+            }
+            const int badge_w = row.badge.empty() ? 0 : std::min(30, int(row.badge.size()) * 6 + 2);
+            const auto ink = !row.available ? p.red :
+                row.selected ? p.text :
+                row.current ? p.mint : p.muted;
+            c.label(x + 4, ry + 1, w - 8 - badge_w, row.label, ink, GfxFont::kDinaCompact);
+            if (!row.badge.empty()) {
+                const auto b_ink = row.badge == "!" ? p.red :
+                    row.current ? p.mint : p.peach;
+                c.label(x + w - 4 - badge_w, ry + 1, badge_w, row.badge, b_ink,
+                        GfxFont::kDinaCompact, Align::Right);
+            }
+        }
+        if (col.more_above) c.gfx.fillRect(x + w - 3, 49, 2, 4, p.peach);
+        if (col.more_below) c.gfx.fillRect(x + w - 3, 119, 2, 4, p.peach);
+    }
+
+    c.box(4, 126, 312, 26, p.card, p.borderStrong);
+    c.label(8, 128, 304, eb.summary_line1, p.text, GfxFont::kDinaCompact);
+    c.label(8, 139, 304, eb.summary_line2, eb.detail_available ? p.peach : p.red, GfxFont::kDinaCompact);
 }
 
 void engine_cards(const Canvas& c, const EngineView& v, bool drum) {
@@ -1587,6 +1675,7 @@ void draw_tracks(IGfx& gfx, const TrackView& v, bool dark) {
     else if (v.setup.visible) setup_screen(c, v);
     else if (v.files.visible) files_screen(c, v.files);
     else if (v.routing.visible) routing_cards(c, v.routing);
+    else if (v.eng_browser.visible) eng_browser_screen(c, v.eng_browser);
     else if (v.engine.valid) engine_cards(c, v.engine, v.mode == model::SeqViewMode::Drum);
     else if (v.macros.focus >= 0) macro_cards(c, v);
     else if (v.fx.visible) fx_rack(c, v.fx);

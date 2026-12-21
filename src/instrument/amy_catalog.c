@@ -3,9 +3,93 @@
 #include <stddef.h>
 #include "amy_catalog.h"
 
-static const InstrumentPatch patches[] = {
-    {31,"Synth Bass I"}, {18,"Xylophone"}, {4,"Moving Strings"},
-    {14,"Juno Elect Piano I"}, {129,"DX7 Brass 2"}, {135,"DX7 Piano 1"},
+static const InstrumentPatch patches[AMY_PATCH_COUNT] = {
+    {0, "A11 Brass Set 1"}, {1, "A12 Brass Swell"}, {2, "A13 Trumpet"},
+    {3, "A14 Flutes"}, {4, "A15 Moving Strings"}, {5, "A16 Brass & Strings"},
+    {6, "A17 Choir"}, {7, "A18 Piano I"}, {8, "A21 Organ I"},
+    {9, "A22 Organ II"}, {10, "A23 Combo Organ"}, {11, "A24 Calliope"},
+    {12, "A25 Donald Pluck"}, {13, "A26 Celeste* (1 oct.up)"}, {14, "A27 Elect. Piano I"},
+    {15, "A28 Elect. Piano II"}, {16, "A31 Clock Chimes* (1 oct. up)"}, {17, "A32 Steel Drums"},
+    {18, "A33 Xylophone"}, {19, "A34 Brass III"}, {20, "A35 Fanfare"},
+    {21, "A36 String III"}, {22, "A37 Pizzicato"}, {23, "A38 High Strings"},
+    {24, "A41 Bass clarinet"}, {25, "A42 English Horn"}, {26, "A43 Brass Ensemble"},
+    {27, "A44 Guitar"}, {28, "A45 Koto"}, {29, "A46 Dark Pluck"},
+    {30, "A47 Funky I"}, {31, "A48 Synth Bass I (unison)"}, {32, "A51 Lead I"},
+    {33, "A52 Lead II"}, {34, "A53 Lead III"}, {35, "A54 Funky II"},
+    {36, "A55 Synth Bass II"}, {37, "A56 Funky III"}, {38, "A57 Thud Wah"},
+    {39, "A58 Going Up"}, {40, "A61 Piano II"}, {41, "A62 Clav"},
+    {42, "A63 Frontier Organ"}, {43, "A64 Snare Drum (unison)"}, {44, "A65 Tom Toms (unison)"},
+    {45, "A66 Timpani (unison)"}, {46, "A67 Shaker"}, {47, "A68 Synth Pad"},
+    {48, "A71 Sweep I"}, {49, "A72 Pluck Sweep"}, {50, "A73 Repeater"},
+    {51, "A74 Sweep II"}, {52, "A75 Pluck Bell"}, {53, "A76 Dark Synth Piano"},
+    {54, "A77 Sustainer"}, {55, "A78 Wah Release"}, {56, "A81 Gong (play low chords)"},
+    {57, "A82 Resonance Funk"}, {58, "A83 Drum Booms* (1 oct. down)"}, {59, "A84 Dust Storm"},
+    {60, "A85 Rocket Men"}, {61, "A86 Hand Claps"}, {62, "A87 FX Sweep"},
+    {63, "A88 Caverns"}, {64, "B11 Strings"}, {65, "B12 Violin"},
+    {66, "B13 Chorus Vibes"}, {67, "B14 Organ 1"}, {68, "B15 Harpsichord 1"},
+    {69, "B16 Recorder"}, {70, "B17 Perc. Pluck"}, {71, "B18 Noise Sweep"},
+    {72, "B21 Space Chimes"}, {73, "B22 Nylon Guitar"}, {74, "B23 Orchestral Pad"},
+    {75, "B24 Bright Pluck"}, {76, "B25 Organ Bell"}, {77, "B26 Accordion"},
+    {78, "B27 FX Rise 1"}, {79, "B28 FX Rise 2"}, {80, "B31 Brass"},
+    {81, "B32 Helicopter"}, {82, "B33 Lute"}, {83, "B34 Chorus Funk"},
+    {84, "B35 Tomita"}, {85, "B36 FX Sweep 1"}, {86, "B37 Sharp Reed"},
+    {87, "B38 Bass Pluck"}, {88, "B41 Resonant Rise"}, {89, "B42 Harpsichord 2"},
+    {90, "B43 Dark Ensemble"}, {91, "B44 Contact Wah"}, {92, "B45 Noise Sweep 2"},
+    {93, "B46 Glassy Wah"}, {94, "B47 Phase Ensemble"}, {95, "B48 Chorused Bell"},
+    {96, "B51 Clav"}, {97, "B52 Organ 2"}, {98, "B53 Bassoon"},
+    {99, "B54 Auto Release Noise Sweep"}, {100, "B55 Brass Ensemble"}, {101, "B56 Ethereal"},
+    {102, "B57 Chorus Bell 2"}, {103, "B58 Blizzard"}, {104, "B61 E. Piano with Tremolo"},
+    {105, "B62 Clarinet"}, {106, "B63 Thunder"}, {107, "B64 Reedy Organ"},
+    {108, "B65 Flute / Horn"}, {109, "B66 Toy Rhodes"}, {110, "B67 Surf's Up"},
+    {111, "B68 OW Bass"}, {112, "B71 Piccolo"}, {113, "B72 Melodic Taps"},
+    {114, "B73 Meow Brass"}, {115, "B74 Violin (high)"}, {116, "B75 High Bells"},
+    {117, "B76 Rolling Wah"}, {118, "B77 Ping Bell"}, {119, "B78 Brassy Organ"},
+    {120, "B81 Low Dark Strings"}, {121, "B82 Piccolo Trumpet"}, {122, "B83 Cello"},
+    {123, "B84 High Strings"}, {124, "B85 Rocket Men"}, {125, "B86 Forbidden Planet"},
+    {126, "B87 Froggy"}, {127, "B88 Owgan"}, {128, "DX7 BRASS 1"},
+    {129, "DX7 BRASS 2"}, {130, "DX7 BRASS 3"}, {131, "DX7 STRINGS 1"},
+    {132, "DX7 STRINGS 2"}, {133, "DX7 STRINGS 3"}, {134, "DX7 ORCHESTRA"},
+    {135, "DX7 PIANO 1"}, {136, "DX7 PIANO 2"}, {137, "DX7 PIANO 3"},
+    {138, "DX7 E.PIANO 1"}, {139, "DX7 GUITAR 1"}, {140, "DX7 GUITAR 2"},
+    {141, "DX7 SYN-LEAD 1"}, {142, "DX7 BASS 1"}, {143, "DX7 BASS 2"},
+    {144, "DX7 E.ORGAN 1"}, {145, "DX7 PIPES 1"}, {146, "DX7 HARPSICH 1"},
+    {147, "DX7 CLAV 1"}, {148, "DX7 VIBE 1"}, {149, "DX7 MARIMBA"},
+    {150, "DX7 KOTO"}, {151, "DX7 FLUTE 1"}, {152, "DX7 ORCH-CHIME"},
+    {153, "DX7 TUB BELLS"}, {154, "DX7 STEEL DRUM"}, {155, "DX7 TIMPANI"},
+    {156, "DX7 REFS WHISL"}, {157, "DX7 VOICE 1"}, {158, "DX7 TRAIN"},
+    {159, "DX7 TAKE OFF"}, {160, "DX7 PIANO 4"}, {161, "DX7 PIANO 5"},
+    {162, "DX7 E.PIANO 2"}, {163, "DX7 E.PIANO 3"}, {164, "DX7 E.PIANO 4"},
+    {165, "DX7 PIANO 5THS"}, {166, "DX7 CELESTE"}, {167, "DX7 TOY PIANO"},
+    {168, "DX7 HARPSICH 2"}, {169, "DX7 HARPSICH 3"}, {170, "DX7 CLAV 2"},
+    {171, "DX7 CLAV 3"}, {172, "DX7 E.ORGAN 2"}, {173, "DX7 E.ORGAN 3"},
+    {174, "DX7 E.ORGAN 4"}, {175, "DX7 E.ORGAN 5"}, {176, "DX7 PIPES 2"},
+    {177, "DX7 PIPES 3"}, {178, "DX7 PIPES 4"}, {179, "DX7 CALIOPE"},
+    {180, "DX7 ACCORDION"}, {181, "DX7 SITAR"}, {182, "DX7 GUITAR 3"},
+    {183, "DX7 GUITAR 4"}, {184, "DX7 GUITAR 5"}, {185, "DX7 GUITAR 6"},
+    {186, "DX7 LUTE"}, {187, "DX7 BANJO"}, {188, "DX7 HARP 1"},
+    {189, "DX7 HARP 2"}, {190, "DX7 BASS 3"}, {191, "DX7 BASS 4"},
+    {192, "DX7 PICCOLO"}, {193, "DX7 FLUTE 2"}, {194, "DX7 OBOE"},
+    {195, "DX7 CLARINET"}, {196, "DX7 SAX BC"}, {197, "DX7 BASSOON"},
+    {198, "DX7 STRINGS 4"}, {199, "DX7 STRINGS 5"}, {200, "DX7 STRINGS 6"},
+    {201, "DX7 STRINGS 7"}, {202, "DX7 STRINGS 8"}, {203, "DX7 BRASS 4"},
+    {204, "DX7 BRASS 5"}, {205, "DX7 BRASS 6 BC"}, {206, "DX7 BRASS 7"},
+    {207, "DX7 BRASS 8"}, {208, "DX7 RECORDER"}, {209, "DX7 HARMONICA1"},
+    {210, "DX7 HRMNCA2 BC"}, {211, "DX7 VOICE 2"}, {212, "DX7 VOICE 3"},
+    {213, "DX7 GLOKENSPL"}, {214, "DX7 VIBE 2"}, {215, "DX7 XYLOPHONE"},
+    {216, "DX7 CHIMES"}, {217, "DX7 GONG 1"}, {218, "DX7 GONG 2"},
+    {219, "DX7 BELLS"}, {220, "DX7 COW BELL"}, {221, "DX7 BLOCK"},
+    {222, "DX7 FLEXATONE"}, {223, "DX7 LOG DRUM"}, {224, "DX7 SYN-LEAD 2"},
+    {225, "DX7 SYN-LEAD 3"}, {226, "DX7 SYN-LEAD 4"}, {227, "DX7 SYN-LEAD 5"},
+    {228, "DX7 SYN-CLAV 1"}, {229, "DX7 SYN-CLAV 2"}, {230, "DX7 SYN-CLAV 3"},
+    {231, "DX7 SYN-PIANO"}, {232, "DX7 SYNBRASS 1"}, {233, "DX7 SYNBRASS 2"},
+    {234, "DX7 SYNORGAN 1"}, {235, "DX7 SYNORGAN 2"}, {236, "DX7 SYN-VOX"},
+    {237, "DX7 SYN-ORCH"}, {238, "DX7 SYN-BASS 1"}, {239, "DX7 SYN-BASS 2"},
+    {240, "DX7 HARP-FLUTE"}, {241, "DX7 BELL-FLUTE"}, {242, "DX7 E.P-BRS BC"},
+    {243, "DX7 T.BL-EXPA"}, {244, "DX7 CHIME-STRG"}, {245, "DX7 B.DRM-SNAR"},
+    {246, "DX7 SHIMMER"}, {247, "DX7 EVOLUTION"}, {248, "DX7 WATER GDN"},
+    {249, "DX7 WASP STING"}, {250, "DX7 LASER GUN"}, {251, "DX7 DESCENT"},
+    {252, "DX7 OCTAVE WAR"}, {253, "DX7 GRAND PRIX"}, {254, "DX7 ST.HELENS"},
+    {255, "DX7 EXPLOSION"}, {256, "DPWE Piano"}, {257, "AMYBoard Default"},
 };
 static const unsigned patch_count = sizeof patches / sizeof *patches;
 
@@ -107,6 +191,16 @@ static const AmyPanel juno_panels[] = {
     {"VCA/Output", 1, {NULL}, {{CARD(AMY_JUNO_AMP_MODE), CARD(AMY_JUNO_GAIN), CARD(AMY_PARAM_LEVEL), CARD(AMY_PARAM_PAN)}}},
 };
 
+static const AmyPanel amyboard_panels[] = {
+    {"DCO", 1, {NULL}, {{CARD(AMY_PARAM_WAVE), CARD(AMY_JUNO_RANGE), CARD(AMY_JUNO_PULSE), CARD(AMY_JUNO_SAW),
+        CARD(AMY_JUNO_WIDTH), CARD(AMY_JUNO_PWM)}}},
+    {"VCF", 1, {NULL}, {{CARD(AMY_PARAM_CUTOFF), CARD(AMY_PARAM_RESONANCE), CARD(AMY_JUNO_KEY_FOLLOW),
+        CARD(AMY_JUNO_FILTER_ENV), CARD(AMY_JUNO_FILTER_LFO), CARD(AMY_JUNO_HPF)}}},
+    {"ENV", 1, {NULL}, {{CARD(AMY_PARAM_ATTACK), CARD(AMY_PARAM_DECAY), CARD(AMY_PARAM_SUSTAIN), CARD(AMY_PARAM_RELEASE)}}},
+    {"LFO", 1, {NULL}, {{CARD(AMY_JUNO_RATE), CARD(AMY_JUNO_DELAY), CARD(AMY_JUNO_PITCH_LFO)}}},
+    {"VCA/Output", 1, {NULL}, {{CARD(AMY_JUNO_AMP_MODE), CARD(AMY_JUNO_GAIN), CARD(AMY_PARAM_LEVEL), CARD(AMY_PARAM_PAN)}}},
+};
+
 static const AmyPanel dx_panels[] = {
     {"Algorithm", 1, {NULL}, {{CARD(AMY_DX_ALGORITHM), CARD(AMY_PARAM_FM_FEEDBACK), CARD(AMY_PARAM_FM_ENVELOPE)}}},
     OP_PANEL(1), OP_PANEL(2), OP_PANEL(3), OP_PANEL(4), OP_PANEL(5), OP_PANEL(6),
@@ -118,10 +212,35 @@ static const AmyPanel dx_panels[] = {
     {"Output", 1, {NULL}, {{CARD(AMY_PARAM_LEVEL), CARD(AMY_PARAM_PAN)}}},
 };
 
+static const AmyPanel piano_panels[] = {
+    {"Output", 1, {NULL}, {{CARD(AMY_PARAM_LEVEL), CARD(AMY_PARAM_PAN)}}},
+};
+
+AmyFamily amy_patch_family(int patch)
+{
+    if (patch >= 128 && patch < 256) return AMY_FAMILY_DX7;
+    if (patch == 256) return AMY_FAMILY_PIANO;
+    if (patch == 257) return AMY_FAMILY_AMYBOARD;
+    return AMY_FAMILY_JUNO;
+}
+
 const AmyPanel *amy_panels(int patch, unsigned *count)
 {
-    *count = patch < 128 ? sizeof juno_panels / sizeof *juno_panels : sizeof dx_panels / sizeof *dx_panels;
-    return patch < 128 ? juno_panels : dx_panels;
+    switch (amy_patch_family(patch)) {
+    case AMY_FAMILY_DX7:
+        *count = sizeof dx_panels / sizeof *dx_panels;
+        return dx_panels;
+    case AMY_FAMILY_PIANO:
+        *count = sizeof piano_panels / sizeof *piano_panels;
+        return piano_panels;
+    case AMY_FAMILY_AMYBOARD:
+        *count = sizeof amyboard_panels / sizeof *amyboard_panels;
+        return amyboard_panels;
+    case AMY_FAMILY_JUNO:
+    default:
+        *count = sizeof juno_panels / sizeof *juno_panels;
+        return juno_panels;
+    }
 }
 
 int amy_parameter_precision(int parameter)
@@ -148,10 +267,21 @@ int amy_parameter_default(int patch, int parameter)
 bool amy_parameter_available(int patch, int parameter)
 {
     if (parameter == AMY_PARAM_LEVEL || parameter == AMY_PARAM_PAN) return true;
-    if (patch < 128) return (parameter >= AMY_PARAM_CUTOFF && parameter <= AMY_PARAM_WAVE) ||
-        (parameter >= AMY_JUNO_RANGE && parameter < AMY_DX_ALGORITHM);
-    return (parameter >= AMY_PARAM_FM_FEEDBACK && parameter <= AMY_PARAM_FM_ENVELOPE) ||
-        (parameter >= AMY_DX_ALGORITHM && parameter < AMY_PARAMS);
+    switch (amy_patch_family(patch)) {
+    case AMY_FAMILY_JUNO:
+        return (parameter >= AMY_PARAM_CUTOFF && parameter <= AMY_PARAM_WAVE) ||
+            (parameter >= AMY_JUNO_RANGE && parameter < AMY_DX_ALGORITHM);
+    case AMY_FAMILY_AMYBOARD:
+        return ((parameter >= AMY_PARAM_CUTOFF && parameter <= AMY_PARAM_WAVE) ||
+            (parameter >= AMY_JUNO_RANGE && parameter < AMY_DX_ALGORITHM)) &&
+            parameter != AMY_JUNO_SUB && parameter != AMY_JUNO_NOISE;
+    case AMY_FAMILY_DX7:
+        return (parameter >= AMY_PARAM_FM_FEEDBACK && parameter <= AMY_PARAM_FM_ENVELOPE) ||
+            (parameter >= AMY_DX_ALGORITHM && parameter < AMY_PARAMS);
+    case AMY_FAMILY_PIANO:
+    default:
+        return false;
+    }
 }
 
 const char *amy_parameter_group(int parameter)
@@ -174,17 +304,21 @@ const InstrumentDescriptor *amy_descriptor(void)
 
 const InstrumentPatch *lab_patch(int id)
 {
-    for (unsigned i = 0; i < patch_count; ++i)
-        if (patches[i].id == id) return &patches[i];
-    return NULL;
+    return id >= 0 && (unsigned)id < patch_count ? &patches[id] : NULL;
 }
 
-/* Counts come from patch_oscs in the pinned ROM. */
+/* Counts come from patch_oscs in the pinned AMY ROM. */
 int amy_patch_oscs(int id)
 {
-    static const int costs[] = {6, 6, 6, 6, 8, 8};
-    const InstrumentPatch *patch = lab_patch(id);
-    return patch ? costs[patch - patches] : 0;
+    if (id >= 0 && id < 128) return 6;
+    if (id >= 128 && id < 256) return 8;
+    if (id == 256) return 25;
+    if (id == 257) return 4;
+    return 0;
 }
 
-int lab_default_patch(int track) { return patches[track].id; }
+int lab_default_patch(int track)
+{
+    static const int defaults[] = {31, 18, 4, 14, 129, 135};
+    return defaults[track >= 0 && track < (int)(sizeof defaults / sizeof *defaults) ? track : 0];
+}

@@ -30,7 +30,7 @@ public:
         if (!valid_track(track) || !lab_voice_count_valid(voices) || !lab_patch(id)) return false;
         unsigned oscs = amy_patch_oscs(id) * voices, total = voices;
         for (int t = 0; t < LAB_TRACKS; ++t) {
-            if (t == track || !patches_[t]) continue;
+            if (t == track || !allocated_[t]) continue;
             oscs += amy_patch_oscs(patches_[t]) * voices_[t];
             total += voices_[t];
         }
@@ -40,14 +40,16 @@ public:
     bool allocate(int track, int id, int voices) override {
         if (!can_allocate(track, id, voices) || !amy_driver_patch(track, id, voices)) return false;
         patches_[track] = id;
+        allocated_[track] = true;
         voices_[track] = voices;
         return true;
     }
 
     void unallocate(int track) override {
-        if (!valid_track(track) || !patches_[track]) return;
+        if (!valid_track(track) || !allocated_[track]) return;
         amy_driver_unallocate(track);
         patches_[track] = voices_[track] = 0;
+        allocated_[track] = false;
     }
 
     void note_on(int track, int pitch, int velocity) override {
@@ -67,7 +69,7 @@ public:
     }
 
     void parameter(int track, int index, int value) override {
-        if (!valid_track(track) || !patches_[track] || !amy_parameter_available(patches_[track], index)) return;
+        if (!valid_track(track) || !allocated_[track] || !amy_parameter_available(patches_[track], index)) return;
         const auto& control = descriptor().parameters[index];
         if (value == (index < AMY_LEGACY_PARAMS ? -1 : AMY_UNSET_EDIT) ||
             (value >= control.minimum && value <= control.maximum))
@@ -92,6 +94,7 @@ private:
     static bool valid_track(int track) { return track >= 0 && track < LAB_TRACKS; }
     bool prepared_ = false;
     std::array<int, LAB_TRACKS> patches_{}, voices_{};
+    std::array<bool, LAB_TRACKS> allocated_{};
 };
 }
 std::unique_ptr<Instrument> make_amy() { return std::make_unique<Amy>(); }
