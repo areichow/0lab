@@ -18,6 +18,7 @@ public:
     void describe_native_base(TrackId owner, std::vector<int> controls, std::string label, std::string gesture = {});
     void describe_performance(std::shared_ptr<const PerformanceState> before,
                               std::shared_ptr<const PerformanceState> after);
+    void save_plugin_state(int slot, const instrument::Lv2State&);
     void save_state(const PolyphonicSession&);
     void save_fx_state(const PolyphonicSession&, int track, int first, int end);
     std::shared_ptr<const PerformanceState> performance_target(bool redo) const;

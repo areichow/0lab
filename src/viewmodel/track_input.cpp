@@ -21,8 +21,8 @@ app::InputContext TrackViewModel::input_context() {
             dialog_.action == PatternAction::Clear,
             bool(plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_ ||
                  tools_chooser_ || scale_picker_ || browser_ == Browser::EngBrowser ||
-                 browser_ == Browser::LearnManager),
-            page_ == Screen::Files, app_.wav_audition().active(), browser_ == Browser::LearnManager};
+                 browser_ == Browser::LearnManager || browser_ == Browser::PatchManager),
+            page_ == Screen::Files, app_.wav_audition().active(), browser_ == Browser::LearnManager, browser_ == Browser::PatchManager};
 }
 
 void TrackViewModel::show(Screen screen) {
@@ -1727,6 +1727,10 @@ void TrackViewModel::input(app::InputCommand command) {
 void TrackViewModel::dispatch_input(app::InputCommand command) {
     if (command.action != InputAction::NoteUp && command.action != InputAction::System)
         seq_notice_.clear();
+    if (command.action == InputAction::Project && command.value == 'p' && !naming() && !confirming()) {
+        open_patch_manager();
+        return;
+    }
     if (plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_ || tools_chooser_ || scale_picker_) {
         const auto close = [this] {
             plugin_category_.reset();
@@ -1775,7 +1779,7 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
         file_notice_ = "Audition stopped";
         return;
     }
-    if (learn_manager_input(command) || eng_browser_input(command) || fx_input(command)) return;
+    if (patch_manager_input(command) || learn_manager_input(command) || eng_browser_input(command) || fx_input(command)) return;
     if (browsing() && !(browser_ == Browser::LearnManager && command.action == InputAction::Project && command.value == 's') &&
         (command.action == InputAction::Project || command.action == InputAction::Pane ||
          command.action == InputAction::PageStep)) return;

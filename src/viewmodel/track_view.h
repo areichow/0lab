@@ -284,6 +284,15 @@ struct SetupView {
     std::array<int32_t, 4> cpu_cores{-1, -1, -1, -1};
 };
 
+struct PatchManagerView {
+    bool visible = false;
+    std::string heading, status, hint;
+    std::array<std::string, 4> tabs;
+    std::array<std::string, 6> rows;
+    std::array<std::string_view, 5> keys;
+    int tab = 0, focus = -1;
+};
+
 struct LearnManagerView {
     struct Row {
         int channel = 1;
@@ -405,6 +414,7 @@ struct TrackView {
     FxRackView fx;
     RoutingView routing;
     LearnManagerView learn_manager;
+    PatchManagerView patch_manager;
     SetupView setup;
     FilesView files;
     TracksView tracks;

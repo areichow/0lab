@@ -166,6 +166,12 @@ void TrackHistory::save_state(const PolyphonicSession& session) {
     update_state_bytes();
 }
 
+void TrackHistory::save_plugin_state(int slot, const instrument::Lv2State& state) {
+    if (entries_.empty()) return;
+    entries_[cursor_].project.parts[slot].plugin_state = state;
+    update_state_bytes();
+}
+
 void TrackHistory::save_fx_state(const PolyphonicSession& session, int track, int first, int end) {
     if (entries_.empty()) return;
     auto& saved = entries_[cursor_].project.parts[track].fx_slots;

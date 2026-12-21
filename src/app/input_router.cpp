@@ -393,7 +393,7 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
             emit(InputAction::PatternTool, key);
             return;
         }
-        if (!event.repeat && index("sonrcxvzy", key) >= 0) emit(InputAction::Project, key);
+        if (!event.repeat && index("sonrcxvzyp", key) >= 0) emit(InputAction::Project, key);
         return;
     }
     if (key == ' ') {
@@ -410,7 +410,9 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
             emit(InputAction::PageStep, key == '3' || key == int(kKeyPageUp) ? -1 : 1);
             return;
         }
-        if (context.learn_manager) {
+        if (context.patch_manager && shift_down_ && !shift_suppressed_until_release_ &&
+            music_key(key, token, event.repeat, context.drums)) return;
+        if (context.learn_manager || context.patch_manager) {
             if (key >= '4' && key <= '8') { if (!event.repeat) emit(InputAction::Softkey, key - '0'); return; }
             if (index("kbnm", key) >= 0) { emit(InputAction::Property, key); return; }
         }

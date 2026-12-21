@@ -335,6 +335,7 @@ bool TrackProject::assign(TrackId owner, EngineAssignment engine, bool discard) 
     part->engine = std::move(engine);
     part->plugin_controls.clear();
     part->plugin_state = {};
+    part->dx7_voice.reset();
     part->plugin_bank = 0;
     for (auto& macro : part->macros) if (macro.source == MacroBinding::Source::Engine) macro = {};
     part->cc_routes.remove_if([](const CcRoute& r) { return r.address < track_engine_parameters_max; });
@@ -431,6 +432,8 @@ bool TrackProject::valid(const LabProject& settings) const {
             unsigned(part.input_quantize) > unsigned(TrackInputQuantize::ThirtySecond) ||
             !part.find(part.selected) || !part.find(part.launch) || part.patterns.size() > track_patterns_max ||
             part.chain.size() > track_chain_max || (part.use_chain && part.chain.empty())) return false;
+        if (part.dx7_voice && (track.engine != ENGINE_AMY || amy_patch_family(track.patch) != AMY_FAMILY_DX7 ||
+            std::any_of(part.dx7_voice->begin(), part.dx7_voice->end(), [](uint8_t b) { return b > 127; }))) return false;
         if (part.engine.type == TrackType::Plugin) {
             if (part.plugin_controls.size() > track_engine_parameters_max || part.plugin_bank >= track_engine_parameters_max / LAB_ENCODERS) return false;
             std::set<std::string> symbols;

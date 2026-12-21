@@ -214,6 +214,16 @@
       <p>Focus the LCD preview and use Tab, Z/C and Enter to explore the AMY categories. Use 3/9 to page. F/X moves through an open list. The parameter values shown are examples. <a class="underline" href="v2-implementation-plan.md#4-native-amy-parameter-panels">Parameter coverage and behavior</a> · <a class="underline" href="0lab-navigation-map.html#wp410-keys">Navigation</a></p>
     </section>
 
+    <section id="patch-manager" class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-3 text-sm">
+      <h2 class="font-semibold">Patch Manager · Ctrl+P</h2>
+      <p>The active audio track's library opens over the workspace. The tabs occupy y=35–46. Six scrolling rows show user presets, factory presets or DX-7 banks and voices. The two lines above the footer show controls and operation status.</p>
+      <ul class="list-disc pl-5 space-y-2">
+        <li><strong>USER.</strong> Enter recalls. 4 SAVE captures the current sound, 5 REN and 6 DUP enter a new name, and 7 DEL opens the confirmation dialog. Confirming an overwrite or deletion replaces or removes that preset's sound and embedded sample assets. Ctrl+Z/Y applies to project sound recalls.</li>
+        <li><strong>FACTORY.</strong> Enter recalls a ROM patch or installed read-only LV2 preset. 4 SAVE captures the recalled sound as a new user preset. Recall preserves the track's patterns, routing and FX.</li>
+        <li><strong>DX-7.</strong> IMPORT .SYX shows the bundled banks and files in the user data <code>0lab/patches/dx7</code> directory. 4 PATH opens a file by path. In MIDI, Enter opens the latest valid dump. Inside a bank, Enter recalls a voice, Shift+keys audition it and 4 SAVE stores it in USER. 8 EXPORT writes the current or selected voice, the imported bank, or a bank assembled by adding 32 voices with 6 ADD. AMY ignores Yamaha oscillator and LFO key sync and Yamaha transpose. The import also approximates Yamaha tuning, envelopes and modulation in AMY units. Original supported SysEx fields are retained for re-export.</li>
+      </ul>
+    </section>
+
     <!-- 3. CONTACT SHEET -->
     <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-4">
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-[var(--card-border)] pb-3">

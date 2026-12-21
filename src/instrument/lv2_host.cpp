@@ -2053,6 +2053,10 @@ bool Lv2Instance::save(Lv2State& output, std::string& error) {
     return save_state(output, error, false);
 }
 
+bool Lv2Instance::save_instrument_state(Lv2State& output, std::string& error) {
+    return save_state(output, error, true);
+}
+
 bool Lv2Instance::save_effect_state(Lv2State& output, std::string& error) {
     if (!impl_->info.is_effect || impl_->isolated) {
         error = "FX state capture unavailable";
@@ -2063,7 +2067,7 @@ bool Lv2Instance::save_effect_state(Lv2State& output, std::string& error) {
     return save_state(output, error, true);
 }
 
-bool Lv2Instance::save_state(Lv2State& output, std::string& error, bool effect) {
+bool Lv2Instance::save_state(Lv2State& output, std::string& error, bool concurrent) {
     error.clear();
     auto& host = *impl_;
     if (host.isolated) {
@@ -2077,7 +2081,7 @@ bool Lv2Instance::save_state(Lv2State& output, std::string& error, bool effect) 
         return false;
     }
     if (!host.state || !host.state->save) return true;
-    if ((!effect && !host.sample_request.empty()) || (host.worker && (!host.worker->requests.empty() || !host.worker->responses.empty()))) {
+    if ((!concurrent && !host.sample_request.empty()) || (host.worker && (!host.worker->requests.empty() || !host.worker->responses.empty()))) {
         error = "LV2 work pending. Retry when ready.";
         return false;
     }
@@ -2353,6 +2357,7 @@ void Lv2Instance::all_notes_off() {}
 void Lv2Instance::run(float*, float*, const Lv2Position&) {}
 void Lv2Instance::run_effect(float*, float*, const Lv2Position&) {}
 bool Lv2Instance::save(Lv2State&, std::string&) { return false; }
+bool Lv2Instance::save_instrument_state(Lv2State&, std::string&) { return false; }
 bool Lv2Instance::save_effect_state(Lv2State&, std::string&) { return false; }
 bool Lv2Instance::restore(const Lv2State&, std::string&) { return false; }
 bool Lv2Instance::apply_preset(const std::string&, std::vector<std::pair<std::string, float>>&, Lv2State&, std::string&, const std::string&) { return false; }

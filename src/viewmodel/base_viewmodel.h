@@ -90,6 +90,7 @@ public:
     bool apply_learn_all_channels(bool all_channels, bool persist, std::string& error);
     bool save_user_config(std::string& error);
     void revert_user_config();
+    std::vector<uint8_t> take_dx7_dump() { return io_ ? io_->take_dx7_dump() : std::vector<uint8_t>{}; }
     void rescan_external_io() { if (io_) io_->rescan(); }
     platform::ExternalStatus external_status() const { return io_->status(); }
     platform::PlaybackState playback_state() const { return playback_->state(); }

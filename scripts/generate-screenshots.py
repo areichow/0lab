@@ -47,6 +47,8 @@ def capture_gallery(trial, screenshot):
         shot("seq-mono")
         shot("pat", "p")
         shot("eng-synth", "e")
+        shot("patch-manager", "ctrl+p")
+        keys("escape")
         shot("eng-category", "tab", "return")
         keys("escape", "tab")
         shot("eng-instrument", "4")

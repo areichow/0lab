@@ -89,6 +89,6 @@ rm -rf "$scratch/cache/0lab"
 "$scratch/wp51-test" --warmup
 
 # 9. Multi-phase progress, cancel atomicity, broken/missing LV2, and off-lock SampleStage
-"$scratch/wp51-test" --atomicity "$scratch"
+LV2_PATH="$LV2_PATH${ZEROACID_TEST_SYSTEM_LV2:+:$ZEROACID_TEST_SYSTEM_LV2}" "$scratch/wp51-test" --atomicity "$scratch"
 
 echo "WP 5.1 LV2 catalog cache, warmup, off-lock sample staging, and progress tests passed"

@@ -2,6 +2,7 @@
 #include "external_io.h"
 #include "audio_thread_priority.h"
 #include "pattern.h"
+#include "polyphonic/dx7_patch.h"
 #include <chrono>
 #include <condition_variable>
 #include <cstdlib>
@@ -64,8 +65,51 @@ ExternalStatus ExternalIo::status() const {
     return status_;
 }
 
+std::vector<uint8_t> ExternalIo::take_dx7_dump() {
+    std::lock_guard lock(mutex_);
+    std::vector<uint8_t> bytes;
+    bytes.swap(dx7_dump_);
+    return bytes;
+}
+
 #if defined(__linux__)
 namespace {
+class Dx7Input {
+public:
+    template<class Receive>
+    size_t split(uint8_t* bytes, size_t count, Receive received) {
+        size_t musical = 0;
+        for (size_t i = 0; i < count; ++i) {
+            const uint8_t b = bytes[i];
+            if (b >= 0xf8) {
+                bytes[musical++] = b; // Realtime can appear inside a SysEx frame.
+                continue;
+            }
+            if (b == 0xf0) {
+                length_ = 1;
+                frame_[0] = b;
+                collecting_ = true;
+            } else if (collecting_ && b < 0x80) {
+                if (length_ < frame_.size()) frame_[length_++] = b;
+                continue;
+            } else if (collecting_) {
+                if (b == 0xf7 && length_ >= 2 && length_ < frame_.size() && frame_[1] == 0x43) {
+                    frame_[length_++] = b;
+                    received(frame_.data(), length_);
+                }
+                collecting_ = false;
+            }
+            // Keep status bytes, including F0/F7, to reset audio-side running status.
+            bytes[musical++] = b;
+        }
+        return musical;
+    }
+private:
+    std::array<uint8_t, model::dx7_bank_bytes> frame_{};
+    size_t length_ = 0;
+    bool collecting_ = false;
+};
+
 namespace fs = std::filesystem;
 using namespace std::chrono_literals;
 
@@ -433,9 +477,11 @@ void ExternalIo::run() {
     bool polyphonic = false;
     std::array<int32_t,8> counters{};
     std::array<std::array<uint8_t,3>,8> colors{};
+    Dx7Input primary_dx7;
     struct ExtraInput {
         std::string id;
         Fd fd;
+        Dx7Input dx7;
     };
     std::vector<ExtraInput> extra_inputs;
     const auto close_extra_inputs = [&] {
@@ -478,12 +524,17 @@ void ExternalIo::run() {
     };
     const auto disconnect = [&] {
         input.close();
+        primary_dx7 = {};
         close_extra_inputs();
         state.input_name.clear();
         if (polyphonic) {
             pattern_.external_midi.push(nullptr, 0, {});
             pattern_.audio_wake.signal();
         }
+    };
+    const auto received_dx7 = [this](const uint8_t* bytes, size_t length) {
+        std::lock_guard lock(mutex_);
+        dx7_dump_.assign(bytes, bytes + length);
     };
     while (!quitting_) {
         bool changed = false;
@@ -581,8 +632,11 @@ void ExternalIo::run() {
             if (received > 0) {
                 if (polyphonic) {
                     const auto read_us = trace_midi ? performance_trace::now_us() : 0;
-                    pattern_.external_midi.push(bytes, received, state.input_name, read_us);
-                    pattern_.audio_wake.signal();
+                    const auto musical = primary_dx7.split(bytes, received, received_dx7);
+                    if (musical) {
+                        pattern_.external_midi.push(bytes, musical, state.input_name, read_us);
+                        pattern_.audio_wake.signal();
+                    }
                 }
             } else if (received == 0 || (errno != EAGAIN && errno != EINTR) ||
                        (poll_fds[0].revents & (POLLERR | POLLHUP | POLLNVAL))) disconnect();
@@ -594,11 +648,15 @@ void ExternalIo::run() {
             const auto received = ::read(extra.fd.value, bytes, sizeof(bytes));
             if (received > 0) {
                 const auto read_us = trace_midi ? performance_trace::now_us() : 0;
-                pattern_.external_midi.push(bytes, received, extra.id, read_us);
-                pattern_.audio_wake.signal();
+                const auto musical = extra.dx7.split(bytes, received, received_dx7);
+                if (musical) {
+                    pattern_.external_midi.push(bytes, musical, extra.id, read_us);
+                    pattern_.audio_wake.signal();
+                }
             } else if (received == 0 || (errno != EAGAIN && errno != EINTR) ||
                        (poll_fds[p].revents & (POLLERR | POLLHUP | POLLNVAL))) {
                 extra.fd.close();
+                extra.dx7 = {};
             }
         }
     }

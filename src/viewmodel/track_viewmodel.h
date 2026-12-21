@@ -31,6 +31,7 @@ public:
     void paste_text(std::string_view = {});
     bool naming() const { return prompt_ != Prompt::None; }
     void name_key(int);
+    void set_dx7_factory(std::filesystem::path folder) { dx7_factory_ = std::move(folder); }
     void set_file_templates(std::filesystem::path folder) { template_folder_ = std::move(folder); }
     void action(std::string_view, bool shift = false);
     app::InputContext input_context();
@@ -47,8 +48,8 @@ public:
     TrackView snapshot();
     void refresh();
 private:
-    enum class Browser { None, Add, EngBrowser, NativeVoice, Fx, Macro, LearnManager };
-    enum class Prompt { None, Open, Save, RenameFile, Pattern, Duplicate, RenamePattern, RenameTrack, RenameSection, Synth, Drum, Midi, Sample };
+    enum class Browser { None, Add, EngBrowser, NativeVoice, Fx, Macro, LearnManager, PatchManager };
+    enum class Prompt { None, Open, Save, RenameFile, Pattern, Duplicate, RenamePattern, RenameTrack, RenameSection, Synth, Drum, Midi, Sample, Patch };
     bool install(LabProject&, model::TrackProject, std::string name, bool clean,
                  ProgressPresenter startup_progress = {});
     void example(bool dense, bool blank = false, bool mc101 = false, bool sparse_long = false,
@@ -92,6 +93,34 @@ private:
     void delete_file();
     bool file_unchanged(const FileEntry&);
     const FileEntry* selected_file() const;
+    void open_patch_manager();
+    void refresh_patch_list();
+    void refresh_patch_midi();
+    bool patch_manager_input(app::InputCommand);
+    void patch_manager_view(TrackView&) const;
+    void patch_prompt(std::string title, std::string initial, bool path, std::function<void(std::string)>);
+    void load_dx7_file(const std::filesystem::path&);
+    void recall_patch(const model::PatchPreset&, const std::string& factory_uri = {});
+    void store_patch(model::PatchPreset, std::optional<FileEntry> rename = {});
+    void export_patch(std::vector<model::Dx7Voice>);
+    struct PatchManager {
+        enum class Tab { User, Factory, Files, Midi };
+        enum class Mode { List, Voices, Export };
+        struct Entry { std::string name, detail, uri; int rom = -1; FileEntry file; };
+        model::TrackId owner = 0;
+        std::string engine, label, notice, source;
+        std::filesystem::path folder;
+        std::vector<Entry> user, factory, files;
+        std::vector<model::Dx7Voice> imported, bank;
+        Tab tab = Tab::User;
+        Mode mode = Mode::List, export_return = Mode::List;
+        int row = 0, file_row = 0;
+        std::string prompt_title;
+        std::function<void(std::string)> accept;
+        bool path_prompt = false;
+    } patches_;
+    std::filesystem::path dx7_factory_;
+    std::vector<model::Dx7Voice> midi_dx7_;
     std::filesystem::path template_folder_, active_file_;
     std::optional<FileStamp> active_file_stamp_;
     std::vector<FileEntry> files_;

@@ -51,6 +51,17 @@ int main() {
     using A = InputAction;
     {
         Fixture f;
+        f.key('p', 0, false, false, false, true); f.expect(A::Project, 'p');
+        f.context.overlay = f.context.patch_manager = true;
+        f.key('4'); f.expect(A::Softkey, 4);
+        f.context.confirming = true;
+        f.key('p', 0, false, false, false, true); f.idle();
+        f.context.confirming = false;
+        f.context.naming = true;
+        f.key('p', 0, false, false, false, true); f.idle();
+    }
+    {
+        Fixture f;
         f.key('3', 0, false, false, false, true); f.idle();
         f.context.seq_grid = true;
         f.key('3', 0, false, false, false, true); f.expect(A::PitchPage, 12);

@@ -1949,7 +1949,97 @@ static void verify_live_midi_ring(model::PolyphonicSession& session) {
     std::puts("Live MIDI input wrap, burst, source change, running status, overflow and release passed");
 }
 
+static void verify_dx7_patches(const std::filesystem::path& scratch) {
+    using namespace model;
+    auto session = std::make_unique<PolyphonicSession>(instrument::make_amy());
+    assert(session->prepare());
+    LabProject settings{};
+    lab_project_init(&settings);
+    auto timeline = track_project_blank(settings);
+    assert(session->install_tracks(settings, std::move(timeline)));
+    const int slot = session->seq.project.order[0];
+    const auto owner = session->seq.project.tracks[slot].id;
+    assert(session->change_track_patch(slot, 129, false));
+    auto& part = session->tracks->parts[slot];
+    const auto pattern = part.selected;
+    part.find(pattern)->notes.push_back({0, LAB_STEP, 60, 100});
+    part.find(pattern)->prepare();
+    session->seq.project.tracks[slot].pan = 9;
+    session->seq.project.tracks[slot].channel = 6;
+    session->history.reset(*session, true);
+    size_t banks = 0;
+    std::string error;
+    for (const auto& entry : std::filesystem::directory_iterator("assets/patches/dx7")) {
+        if (entry.path().extension() != ".syx") continue;
+        ++banks;
+        std::ifstream file(entry.path(), std::ios::binary);
+        const std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(file), {}};
+        const auto voices = read_dx7(bytes.data(), bytes.size());
+        assert(voices.size() == 32);
+        const auto packed = write_dx7(voices);
+        assert(packed.size() == dx7_bank_bytes && read_dx7(packed.data(), packed.size()) == voices);
+        auto damaged = bytes;
+        damaged[30] ^= 1;
+        assert(read_dx7(damaged.data(), damaged.size()).empty());
+        damaged = bytes;
+        damaged[3] = 0;
+        assert(read_dx7(damaged.data(), damaged.size()).empty());
+        assert(read_dx7(bytes.data(), bytes.size() - 1).empty());
+        for (const auto& voice : voices) {
+            const auto single = write_dx7({voice});
+            assert(single.size() == 163 && read_dx7(single.data(), single.size()) == std::vector<Dx7Voice>{voice});
+            const auto base = dx7_base(voice);
+            assert(dx7_voice(base, dx7_name(voice), &voice) == voice);
+            auto invalid = single;
+            invalid[6] |= 0x80;
+            assert(read_dx7(invalid.data(), invalid.size()).empty());
+            const auto patch = dx7_preset(voice);
+            if (!session->recall_native_patch(owner, patch, error)) std::fprintf(stderr, "%s: %s\n", patch.name.c_str(), error.c_str());
+            assert(part.dx7_voice == voice);
+            assert(part.selected == pattern && part.find(pattern)->notes.size() == 1);
+            assert(session->seq.project.tracks[slot].pan == 9 && session->seq.project.tracks[slot].channel == 6);
+        }
+    }
+    assert(banks == 11);
+    const auto original = part.dx7_voice;
+    auto preset = session->capture_patch(owner, "amy-dx7", error);
+    assert(preset && preset->finish(error));
+    preset->preset.name = "Portable DX7";
+    const auto path = scratch / "Portable.patch";
+    assert(write_patch(path, preset->preset, false));
+    assert(!write_patch(path, preset->preset, false));
+    const auto stored = read_patch(path);
+    assert(stored && stored->base == preset->preset.base && stored->dx7 == original);
+    session->history.collect(*session);
+    assert(session->history.restore(*session, false, error));
+    assert(!session->tracks->parts[slot].dx7_voice && session->seq.project.tracks[slot].patch == 129);
+    assert(session->history.restore(*session, true, error));
+    assert(session->tracks->parts[slot].dx7_voice == original);
+    const auto project_path = scratch / "DX7.0tr";
+    assert(!track_file_save(project_path, session->seq.project, *session->tracks, false));
+    TrackProject reopened;
+    assert(!track_file_load(project_path, settings, reopened));
+    assert(reopened.parts[slot].dx7_voice == original && reopened.parts[slot].find(pattern)->notes.size() == 1);
+    lab_project_clear(&settings);
+
+    // First Yamaha ROM voice has a sustained brass tone. Check real AMY output.
+    std::ifstream rom("assets/patches/dx7/rom1a.syx", std::ios::binary);
+    const std::vector<uint8_t> data{std::istreambuf_iterator<char>(rom), {}};
+    assert(session->recall_native_patch(owner, dx7_preset(read_dx7(data.data(), data.size()).front()), error));
+    session->keys(slot, 60, 100);
+    int peak = 0;
+    for (int block = 0; block < 64; ++block) {
+        int16_t audio[2 * PHRASE_BLOCK]{};
+        session->render(audio, PHRASE_BLOCK, 2);
+        for (const int sample : audio) peak = std::max(peak, std::abs(sample));
+    }
+    assert(peak > 100);
+    std::puts("WP 5.11: 11 DX7 banks, 352 single voices, recall, undo, v17 reopen and AMY audio passed");
+}
+
 int main(int argc, char** argv) {
+    assert(argc == 2);
+    verify_dx7_patches(argv[1]);
     track_history_and_clipboard();
     verify_track_transpose();
     verify_polyphonic_conversion_default();

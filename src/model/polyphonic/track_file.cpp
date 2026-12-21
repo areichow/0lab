@@ -13,6 +13,7 @@
 namespace model {
 namespace {
 constexpr char header[] = "ZEROACID TRACKS 16\n";
+constexpr char dx7_header[] = "ZEROACID TRACKS 17\n";
 constexpr char input_quantize_header[] = "ZEROACID TRACKS 15\n";
 constexpr char master_header[] = "ZEROACID TRACKS 14\n";
 constexpr char keyboard_header[] = "ZEROACID TRACKS 13\n";
@@ -27,9 +28,13 @@ constexpr char legacy_header[] = "ZEROACID TRACKS 6\n";
 class Reader {
 public:
     explicit Reader(FILE* file) : file_(file) { line_.imbue(std::locale::classic()); }
+    template<class Bytes>
+    bool blob(Bytes& bytes) {
+        return std::fread(bytes.data(), 1, bytes.size(), file_) == bytes.size() && std::fgetc(file_) == '\n';
+    }
     bool blob(std::vector<uint8_t>& bytes, size_t size) {
         bytes.resize(size);
-        return std::fread(bytes.data(), 1, size, file_) == size && std::fgetc(file_) == '\n';
+        return blob(bytes);
     }
     bool row(const char* tag) {
         char line[1024];
@@ -148,7 +153,7 @@ bool read_fx(Reader& r, TrackPart& part, size_t& asset_bytes, bool macro_cc, boo
 
 bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool legacy, bool expressive,
                 bool fx, bool macro_cc, bool drum_out, bool transpose_field, bool keyboard_field, bool master_field,
-                bool input_quantize_field, bool routes_field) {
+                bool input_quantize_field, bool routes_field, bool dx7_field) {
     Reader r(file);
     int song, loop;
     if (!r.row("timeline") || !r.fields(p.next_pattern, song, loop) || song < 0 || song > 1 || loop < 0 || loop > 1) return false;
@@ -197,6 +202,11 @@ bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool le
             if (!r.row("part_quantize") || !r.fields(part_iq) ||
                 part_iq < 0 || part_iq > int(TrackInputQuantize::ThirtySecond)) return false;
             part.input_quantize = static_cast<TrackInputQuantize>(part_iq);
+        }
+        if (dx7_field) {
+            bool has_voice = false;
+            if (!r.row("dx7_voice") || !r.fields(has_voice)) return false;
+            if (has_voice && !r.blob(part.dx7_voice.emplace())) return false;
         }
         if (!r.row("drum_input") || !r.midi_map(part.drum_input)) return false;
         if (drum_out) {
@@ -267,7 +277,7 @@ bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool le
     return r.row("end") && r.fields() && std::fgetc(file) == EOF && !std::ferror(file);
 }
 
-bool write_parts(FILE* file, const LabProject& settings, const TrackProject& p) {
+bool write_parts(FILE* file, const LabProject& settings, const TrackProject& p, bool dx7_field) {
     std::ostringstream out;
     out.imbue(std::locale::classic());
     out << std::setprecision(std::numeric_limits<float>::max_digits10);
@@ -304,6 +314,10 @@ bool write_parts(FILE* file, const LabProject& settings, const TrackProject& p) 
         out << "capture " << part.quantized << '\n';
         out << "transpose " << int(part.transpose) << '\n';
         out << "part_quantize " << int(part.input_quantize) << '\n';
+        if (dx7_field) {
+            out << "dx7_voice " << bool(part.dx7_voice) << '\n';
+            if (part.dx7_voice && !blob(*part.dx7_voice)) return false;
+        }
         out << "drum_input";
         for (auto input : part.drum_input) out << ' ' << int(input);
         out << "\ndrum_port " << std::quoted(part.drum_route.port.data()) << ' ' << int(part.drum_route.channel);
@@ -365,7 +379,8 @@ const char* track_file_load(const std::filesystem::path& path, LabProject& setti
     TrackProject timeline;
     if (!std::fgets(first, sizeof first, file.get())) return "Empty track project";
     const bool legacy = !std::strcmp(first, legacy_header);
-    const bool routes_field = !std::strcmp(first, header);
+    const bool dx7_field = !std::strcmp(first, dx7_header);
+    const bool routes_field = dx7_field || !std::strcmp(first, header);
     const bool input_quantize_field = routes_field || !std::strcmp(first, input_quantize_header);
     const bool master_field = input_quantize_field || !std::strcmp(first, master_header);
     const bool keyboard_field = master_field || !std::strcmp(first, keyboard_header);
@@ -374,10 +389,10 @@ const char* track_file_load(const std::filesystem::path& path, LabProject& setti
     const bool macro_cc = drum_out || !std::strcmp(first, macro_header);
     const bool fx = macro_cc || !std::strcmp(first, fx_header);
     const bool expressive = fx || !std::strcmp(first, expressive_header);
-    if (!legacy && !expressive && std::strcmp(first, lv2_header)) return "Expected a v6 through v16 track project";
+    if (!legacy && !expressive && std::strcmp(first, lv2_header)) return "Expected a v6 through v17 track project";
     if (!lab_read_track_settings(file.get(), &candidate) ||
         !read_parts(file.get(), candidate, timeline, legacy, expressive, fx, macro_cc, drum_out, transpose_field,
-                    keyboard_field, master_field, input_quantize_field, routes_field) ||
+                    keyboard_field, master_field, input_quantize_field, routes_field, dx7_field) ||
         (track_cc_migrate(candidate, timeline), !timeline.valid(candidate))) return "Invalid track project";
     timeline.prepare();
     if (!lab_project_copy(&settings, &candidate)) return "Out of memory";
@@ -392,8 +407,9 @@ const char* track_file_save(const std::filesystem::path& path, const LabProject&
     const int fd = mkstemp(temp.data());
     if (fd < 0) return "Cannot create track save";
     FILE* file = fdopen(fd, "w");
-    bool ok = file && std::fputs(header, file) >= 0 && lab_write_track_settings(file, &settings) &&
-        write_parts(file, settings, p) && !std::fflush(file) && !fsync(fd);
+    const bool dx7_field = std::any_of(p.parts.begin(), p.parts.end(), [](const auto& part) { return part.dx7_voice.has_value(); });
+    bool ok = file && std::fputs(dx7_field ? dx7_header : header, file) >= 0 && lab_write_track_settings(file, &settings) &&
+        write_parts(file, settings, p, dx7_field) && !std::fflush(file) && !fsync(fd);
     if (file ? std::fclose(file) : close(fd)) ok = false;
     const char* error = nullptr;
     if (!ok) error = "Could not write track project";

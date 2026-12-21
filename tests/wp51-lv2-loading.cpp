@@ -154,6 +154,7 @@ static void check_progress_and_atomicity(const std::filesystem::path& scratch) {
         std::string err;
         const int slot = session->add_plugin("http://samplv1.sourceforge.net/lv2", err);
         assert(slot >= 0);
+        session->history.reset(*session, true);
 
         const auto wav1 = scratch / "stage1.wav";
         write_wav(wav1, 11025, 16000);
@@ -189,7 +190,45 @@ static void check_progress_and_atomicity(const std::filesystem::path& scratch) {
         assert(std::any_of(messages.begin(), messages.end(), [](const std::string& m) {
             return m == "Restoring state...";
         }));
-        std::cout << "Off-lock SampleStage + Restoring state progress passed (samplv1)\n";
+        // Save a portable patch, replace the sampler sound, then recall after
+        // the original WAV has been removed. State and Base are one history edit.
+        const auto owner = session->seq.project.tracks[slot].id;
+        const auto engine = session->patch_engine_id(slot);
+        assert(session->set_control(slot, 0, session->control_adjust(slot, 0, session->control_base(slot, 0), 1)));
+        session->history.collect(*session);
+        auto capture = session->capture_patch(owner, engine, err);
+        assert(capture && capture->finish(err));
+        capture->preset.name = "Portable sample";
+        const auto preset_path = scratch / "Sample.patch";
+        assert(write_patch(preset_path, capture->preset, false));
+        const auto stored = read_patch(preset_path);
+        assert(stored && stored->state.assets[0].bytes == bytes);
+        const auto recall = [&](PatchPreset patch) {
+            PolyphonicSession::PatchStage pending;
+            assert(session->begin_patch_stage(owner, std::move(patch), {}, pending, err));
+            if (!pending.prepare(err)) { std::cerr << "Patch preparation: " << err << "\n"; assert(false); }
+            assert(session->commit_patch_stage(pending, err));
+            session->history.collect(*session);
+        };
+        PatchPreset initial;
+        initial.engine = engine;
+        recall(initial);
+        assert(std::filesystem::remove(wav1));
+        assert(session->tracks->parts[slot].plugin_state.assets.empty());
+        const auto revision = session->seq.revision;
+        PolyphonicSession::PatchStage invalid;
+        assert(session->begin_patch_stage(owner, initial, "urn:0lab:test:missing-preset", invalid, err));
+        assert(!invalid.prepare(err) && session->seq.revision == revision);
+        recall(*stored);
+        assert(session->tracks->parts[slot].plugin_state.assets[0].bytes == bytes);
+        assert(session->control_base(slot, 0) == stored->base.at(session->tracks->parts[slot].plugin_controls[0].symbol));
+        if (!session->history.restore(*session, false, err)) {
+            std::cerr << "Patch undo: " << err << "\n";
+            assert(false);
+        }
+        assert(session->tracks->parts[slot].plugin_state.assets.empty());
+        assert(session->history.restore(*session, true, err) && session->tracks->parts[slot].plugin_state.assets[0].bytes == bytes);
+        std::cout << "samplv1 sample staging and portable patch recall/undo/redo passed\n";
     }
     std::cout << "Progress callbacks, cancel atomicity, broken/missing LV2 and WAV caps passed\n";
 }

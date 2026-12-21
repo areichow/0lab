@@ -4,6 +4,7 @@
 #include "midi_route.h"
 #include "track_transport.h"
 #include "track_commands.h"
+#include "patch_store.h"
 #include "../../instrument/instrument.h"
 #include <array>
 #include <atomic>
@@ -93,6 +94,30 @@ public:
     bool replace_plugin(int, const std::string&, bool discard, std::string&, const std::string& preset_uri = {});
     bool reset_plugin_state(int, std::string&);
     bool capture_plugin_state(int, instrument::Lv2State&, std::string&);
+    struct PatchCapture {
+        PatchPreset preset;
+        bool finish(std::string& error);
+    private:
+        friend class PolyphonicSession;
+        std::shared_ptr<instrument::Lv2Instance> source;
+    };
+    class PatchStage {
+    public:
+        PatchStage();
+        ~PatchStage();
+        bool prepare(std::string& error);
+    private:
+        friend class PolyphonicSession;
+        struct Impl;
+        std::unique_ptr<Impl> impl_;
+    };
+    std::string patch_engine_id(int slot) const;
+    std::optional<PatchCapture> capture_patch(TrackId owner, const std::string& engine, std::string& error) const;
+    std::optional<Dx7Voice> export_dx7(TrackId owner, Dx7Base& base, std::string& name) const;
+    bool recall_native_patch(TrackId owner, const PatchPreset&, std::string& error);
+    bool begin_patch_stage(TrackId owner, PatchPreset, const std::string& factory_uri, PatchStage&, std::string& error) const;
+    bool commit_patch_stage(PatchStage&, std::string& error);
+
     std::string sample_status(int t) const { return t == sample_status_slot_ ? sample_status_ : std::string{}; }
     bool sample_pending() const { return sample_slot_ >= 0; }
     void cache_plugin_states(const TrackProject&);
@@ -346,7 +371,7 @@ private:
     static void amy_bus_fx(int track, float*, float*, uint16_t, void*);
 
     struct PluginSlot {
-        std::unique_ptr<instrument::Lv2Instance> instance;
+        std::shared_ptr<instrument::Lv2Instance> instance;
         std::vector<int> ports;
         std::string error;
     };

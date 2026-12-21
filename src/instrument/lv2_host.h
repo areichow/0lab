@@ -86,6 +86,8 @@ public:
     void run(float* left, float* right, const Lv2Position&);
     void run_effect(float* left, float* right, const Lv2Position&);
     bool save(Lv2State&, std::string& error);
+    // Caller excludes pending sample loads. LV2 State permits save during run.
+    bool save_instrument_state(Lv2State&, std::string& error);
     bool save_effect_state(Lv2State&, std::string& error);
     bool restore(const Lv2State&, std::string& error);
     bool apply_preset(const std::string& preset_uri, std::vector<std::pair<std::string, float>>& controls,
@@ -96,7 +98,7 @@ public:
 
 private:
     friend std::unique_ptr<Lv2Instance> make_lv2(const std::string&, std::string&, bool);
-    bool save_state(Lv2State&, std::string&, bool effect);
+    bool save_state(Lv2State&, std::string&, bool concurrent);
     struct Impl;
     explicit Lv2Instance(std::unique_ptr<Impl>);
     std::unique_ptr<Impl> impl_;

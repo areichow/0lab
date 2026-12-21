@@ -461,7 +461,9 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
     const auto& p = c.p;
     auto keys = base_keys[int(v.screen)];
     if (v.files.audition) keys[3] = "7 STOP";
-    if (v.learn_manager.visible) {
+    if (v.patch_manager.visible) {
+        keys = v.patch_manager.keys;
+    } else if (v.learn_manager.visible) {
         keys = {"4 CHN", "5 LRN", "6 DEL", "7 SCP", "8 FLD"};
     } else if (v.eng_browser.visible) {
         if (v.eng_browser.details_expanded)
@@ -1614,6 +1616,26 @@ void song_screen(const Canvas& c, const TrackView& v) {
     }
 }
 
+void patch_manager_screen(const Canvas& c, const PatchManagerView& view) {
+    const auto& p = c.p;
+    for (size_t i = 0; i < view.tabs.size(); ++i) {
+        if (view.tabs[i].empty()) continue;
+        const bool active = int(i) == view.tab;
+        const int x = 4 + 79 * int(i);
+        c.box(x, 35, 76, 12, active ? p.cyanDim : p.panel, active ? focus_outline(p.cyan) : p.border);
+        c.label(x + 1, 36, 74, view.tabs[i], active ? p.cyan : p.muted, GfxFont::kDinaCompact, Align::Center);
+    }
+    c.label(7, 49, 306, view.heading, p.muted);
+    for (size_t i = 0; i < view.rows.size(); ++i) {
+        const int y = 61 + 11 * int(i);
+        const bool active = view.focus == int(i);
+        if (active) c.box(4, y - 1, 312, 11, p.cyanDim, focus_outline(p.cyan));
+        c.label(8, y, 304, view.rows[i], active ? p.cyan : p.text);
+    }
+    c.label(7, 129, 306, view.hint, p.muted);
+    c.label(7, 142, 306, view.status, p.peach);
+}
+
 void learn_manager_screen(const Canvas& c, const TrackView& v) {
     const auto& p = c.p;
     const auto& lm = v.learn_manager;
@@ -1787,7 +1809,8 @@ void draw_tracks(IGfx& gfx, const TrackView& v, const model::ThemeColors& colors
     gfx.clear(c.p.bg);
     header(c, v, top, ribbon);
     context(c, v, top, ribbon);
-    if (v.learn_manager.visible) learn_manager_screen(c, v);
+    if (v.patch_manager.visible) patch_manager_screen(c, v.patch_manager);
+    else if (v.learn_manager.visible) learn_manager_screen(c, v);
     else if (v.body_ready && v.screen == Screen::Seq) {
         if (v.mode == model::SeqViewMode::Drum) drums(c, v.seq);
         else if (v.mode == model::SeqViewMode::Mono) mono(c, v.seq);

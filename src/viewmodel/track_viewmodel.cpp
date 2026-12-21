@@ -590,11 +590,26 @@ void TrackViewModel::name_key(int key) {
         return;
     }
     text_cursor_ = std::min(text_cursor_, typed_.size());
-    if (key == 27) { prompt_ = Prompt::None; text_cursor_ = std::string::npos; return; }
+    if (key == 27) {
+        if (prompt_ == Prompt::Patch) patches_.accept = {};
+        prompt_ = Prompt::None;
+        text_cursor_ = std::string::npos;
+        return;
+    }
     if (key == LV_KEY_LEFT) { if (text_cursor_) --text_cursor_; return; }
     if (key == LV_KEY_RIGHT) { if (text_cursor_ < typed_.size()) ++text_cursor_; return; }
     if (key == '\b') { if (text_cursor_) typed_.erase(--text_cursor_, 1); return; }
     if (key == LV_KEY_DEL) { if (text_cursor_ < typed_.size()) typed_.erase(text_cursor_, 1); return; }
+    if (prompt_ == Prompt::Patch) {
+        if (key == '\n') {
+            auto accept = std::move(patches_.accept);
+            prompt_ = Prompt::None;
+            if (accept) accept(typed_);
+        } else if (key >= 32 && key < 127 && typed_.size() < (patches_.path_prompt ? 4095u : 48u)) {
+            typed_.insert(text_cursor_++, 1, char(key));
+        }
+        return;
+    }
     if (key != '\n') {
         if (prompt_ == Prompt::Sample) {
             status_.clear();
@@ -719,7 +734,7 @@ void TrackViewModel::name_key(int key) {
 void TrackViewModel::action(std::string_view key, bool shift) {
     if (confirming()) return;
     if (key == "help" && browsing()) { browser_ = Browser::None; return; }
-    if (browsing() && !(browser_ == Browser::LearnManager && (key == "undo" || key == "redo" || key == "save"))) {
+    if (browsing() && !((browser_ == Browser::LearnManager || browser_ == Browser::PatchManager) && (key == "undo" || key == "redo" || key == "save"))) {
         browser_action(key, false);
         return;
     }
@@ -771,6 +786,7 @@ void TrackViewModel::action(std::string_view key, bool shift) {
             }
             if (page_ == Screen::RouteFx) fx_notice_ = status_;
             if (browser_ == Browser::LearnManager) learn_manager_.notice = status_;
+            if (browser_ == Browser::PatchManager) patches_.notice = status_;
             return;
         }
         const bool selection = page_ == Screen::Seq || page_ == Screen::Mixer || page_ == Screen::Tracks;
@@ -1251,12 +1267,14 @@ void TrackViewModel::arm_take(PolyphonicSession& session, TrackId owner, Pattern
 }
 
 void TrackViewModel::note(int token, int key_index) {
-    if (help_ || browsing() || confirming() || naming() || tools_chooser_ || scale_picker_ ||
+    if (help_ || (browsing() && browser_ != Browser::PatchManager) || confirming() || naming() || tools_chooser_ || scale_picker_ ||
         unsigned(key_index) >= musical_keys.size()) return;
     const auto key = musical_keys[key_index];
     app_.with_polyphonic([&](auto& s) {
         const int slot = lab_track_find(&s.seq.project, selected_);
         if (slot < 0) return;
+        if (browser_ == Browser::PatchManager &&
+            (selected_ != patches_.owner || s.patch_engine_id(slot) != patches_.engine || s.playing())) return;
         const auto& d = s.descriptor(slot);
         if (d.kind == TRACK_DRUM && unsigned(key.lane()) >= d.voice_count) return;
         const auto& keyboard = s.tracks->keyboard;
@@ -1284,7 +1302,7 @@ void TrackViewModel::note(int token, int key_index) {
             *h = {token, pitch, key_index, selected_, play, true};
             s.keys_for_track(selected_, pitch, velocity, key_slot, play);
         }
-        if (play || live_dub || body != Screen::Seq || s.sample_pending() || s.track_transport.protects(pattern.id)) return;
+        if (browser_ == Browser::PatchManager || play || live_dub || body != Screen::Seq || s.sample_pending() || s.track_transport.protects(pattern.id)) return;
         if (!s.tracks->content_room()) { status_ = "Project content capacity reached"; return; }
         cursor_pitch_ = pitch;
         if (d.kind == TRACK_DRUM) lane_ = key.lane();
@@ -1335,6 +1353,7 @@ void TrackViewModel::release_all() {
 }
 
 void TrackViewModel::refresh() {
+    refresh_patch_midi();
     if (page_ == Screen::Files) {
         if (file_tab_ == FileTab::Wav && files_recording_busy_ != app_.recording_busy()) refresh_files();
         if (!audition_failed_ && app_.wav_audition().failed()) {
@@ -1584,6 +1603,12 @@ TrackView TrackViewModel::snapshot() {
         v.master_meter.right = meters.master_right;
         v.master_meter.clip_latched = master_clip_latch_until_ > std::chrono::steady_clock::now();
     };
+    if (browser_ == Browser::PatchManager) {
+        app_.inspect_polyphonic(populate_master_meter);
+        patch_manager_view(v);
+        if (confirming()) dialog_view(v);
+        return v;
+    }
     if (browser_ == Browser::LearnManager) {
         app_.inspect_polyphonic(populate_master_meter);
         learn_manager_view(v);

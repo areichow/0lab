@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #pragma once
+#include "dx7_patch.h"
 #include "project.h"
 #include "master_limiter.h"
 #include "musical_keys.h"
@@ -245,6 +246,7 @@ struct TrackPart {
     EngineAssignment engine;
     std::vector<PluginControl> plugin_controls;
     instrument::Lv2State plugin_state;
+    std::optional<Dx7Voice> dx7_voice;
     unsigned plugin_bank = 0;
     VoiceMode voice = VoiceMode::Poly;
     int8_t transpose = 0;

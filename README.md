@@ -1,11 +1,12 @@
 # 0lab
 
-0lab is a pocket music laboratory and keyboard-operated groovebox for CardputerZero, with a Linux desktop simulator. It combines a multitrack sequencer, instruments, effects, MIDI routing, and stereo WAV recording in a 320×170 interface. The current test build is **0.3.0-rev62**. [Implementation and verification status](docs/v2-implementation-plan.md)
+0lab is a pocket music laboratory and keyboard-operated groovebox for CardputerZero, with a Linux desktop simulator. It combines a multitrack sequencer, instruments, effects, MIDI routing, and stereo WAV recording in a 320×170 interface. The current test build is **0.3.0-rev63**. [Implementation and verification status](docs/v2-implementation-plan.md)
 
 ## What you can do
 
 - **Sequence and arrange.** Use polyphonic (with `0.25×`–`4×` zoom and destructive pattern transpose under `8:TLS`), monophonic, or drum editing in SEQ, build independent patterns and chains in PAT, and arrange them into polyrhythmic sections in SONG. On SEQ and PAT, `Ctrl+D` doubles and `Ctrl+H` halves the current pattern (`Ctrl+H` asks for confirmation). TRACKS shows track order, nondestructive transpose, and start patterns. MIXER gives you level, pan, mutes, solos, and stereo metering. Press Tab in MIXER to adjust the saved master level. The stereo limiter protects playback and master WAV captures.
 - **Build sounds.** Use AMY Juno and DX-7 instruments, Schwung and built-in drum kits, installed LV2 instruments, and external MIDI across up to 32 tracks. Each audio track has four insert slots for built-in effects or installed LV2 effects. AUTO edits parameter and MIDI CC automation. ROUTE/FX also handles macros, multi-destination Track/Global MIDI Learn assignments, MIDI routing, and Grove 8Encoder bindings.
+- **Manage presets.** Press `Ctrl+P` to recall factory and user patches, save the current instrument, or manage your local library. DX-7 tracks can import Yamaha single voices and banks from files or MIDI and export `.syx` files.
 - **Play and record.** Press `L` for the cyan PLAY keyboard or drum pads, and `Tab` then `Enter` on the scale/root strip for the two-column Scale Picker. Melodic PLAY captures held-note lengths in DUB and TAKE. The project remembers the keyboard key, scale, and octave. Shift opens the step-entry keyboard, Alt opens performance controls, and `W` opens the tempo, metronome, and count-in panel.
 - **Manage projects and audio.** FILES opens and saves `.0tr` projects, reads legacy `.ztrack` files, loads templates, and auditions WAV recordings. Record the stereo master with `Ctrl+R`. SETUP manages audio, MIDI, and the configurable display theme (`Default` built-in dark or `User` `[theme]` block in `~/.0lab.conf`, including a ready-to-uncomment Legacy Light example — see [Theming](docs/THEMING.md)).
 
@@ -26,6 +27,8 @@ cmake --build --preset linux-x86-64-dbg
 The user manual will be available soon. For controls and screen layouts, open or download the canonical HTML guides and view them in a browser. [Navigation map](docs/0lab-navigation-map.html) · [Screen layouts](docs/0lab-screen-layouts.html) · [Hotkey reference](HOTKEYS.md)
 
 ## Screenshots
+
+![Factory voices in the Patch Manager](screenshot/patch-manager.png)
 
 | Polyphonic SEQ | ENG synth |
 | --- | --- |

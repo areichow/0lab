@@ -167,6 +167,7 @@ bool PolyphonicSession::change_track_patch(int t, int patch, bool discard) {
         return std::any_of(pattern.points.begin(), pattern.points.end(), incompatible);
     })) return false;
     if (!lab_change_patch(&seq, t, patch)) return false;
+    part.dx7_voice.reset();
     if (learn_track_ == seq.project.tracks[t].id) {
         learn_track_ = 0;
         learn_conflict_ = {};
