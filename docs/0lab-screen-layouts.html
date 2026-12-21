@@ -45,7 +45,7 @@
             <span class="text-xs font-mono px-2 py-0.5 rounded border border-[var(--primary)] text-[var(--primary)]">v2 · Engine-Aligned</span>
           </div>
           <p class="text-sm text-[var(--muted-foreground)]">
-            Moves the Track Ribbon into compact Row-1 pips (<span class="font-mono text-[var(--foreground)]">·[Q]····</span>) to reclaim all 320 px of Row 2 for musical state, voice scopes, odd-length loop walls, and LV2/MIDI routing.
+            Displays a persistent global stereo master meter in Row 1 and expands the Track Ribbon in Row 2 on <span class="font-mono text-[var(--foreground)]">Tab/G</span>, reclaiming all 320 px of Row 2 for musical state, voice scopes, odd-length loop walls, live per-core CPU readout, and LV2/MIDI routing.
           </p>
         </div>
 
@@ -66,10 +66,10 @@
       <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 text-xs pt-2 border-t border-[var(--card-border)]">
         <div class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] p-3 space-y-1">
           <div class="flex items-center justify-between font-mono font-semibold">
-            <span>1. Header + Ribbon Pips</span>
+            <span>1. Header + Master Meter</span>
             <span class="text-[var(--primary)]">y = 0..17 (18 px)</span>
           </div>
-          <p class="text-[var(--muted-foreground)]">Track stripe, ID, compact 6-pip Ribbon (<span class="font-mono text-[var(--foreground)]">P[Q]AERL</span>), <span class="font-mono text-[var(--foreground)]">0 ●DUB/TAKE</span>, <span class="font-mono text-[var(--foreground)]">PAT/SNG ▶124.0</span>, <span class="font-mono text-[var(--foreground)]">REC</span> while the master WAV is recording. During pre-roll show DUB or TAKE with the remaining beats in the record indicator.</p>
+          <p class="text-[var(--muted-foreground)]">Track stripe, ID, global stereo master meter (stacked L/R bars with transient red clip latch), <span class="font-mono text-[var(--foreground)]">0 ●DUB/TAKE</span>, <span class="font-mono text-[var(--foreground)]">PAT/SNG ▶124.0</span>, <span class="font-mono text-[var(--foreground)]">REC</span> while the master WAV is recording, and right-aligned battery badge. During pre-roll show DUB or TAKE with the remaining beats in the record indicator.</p>
         </div>
 
         <div class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] p-3 space-y-1">
@@ -589,7 +589,7 @@
         props: ['TRN:+3', '14/32V'],
         softkeys: ['4 +ADD', '5 DUP', '6 MUT', '7 SLO', '8 ORD'],
         desc: '32-track workspace showing engine type, start-pattern indicator, nondestructive track transpose (OD-5.6), resource/LV2 asset usage, and live polyrhythmic loop progress bars per track (e.g. 11/15 vs 48/64).',
-        regions: 'Row 2 shows [ALL N] DRM SYN PLG MID + VCE/LV2 summary + [PROP: TRN] + <3 PG 1/6 9>. Rows show Track #, Mute/Solo dot, Name, Type badge, Engine, start-pattern cue (▶A1/CH:A1/S:A1), Transpose badge (+3/-12/!), live progress bar, and step count.',
+        regions: 'Row 2 shows [ALL N] DRM SYN PLG MID + VCE/LV2 summary + [PROP: TRN] + <3 PG 1/6 9>. Rows show Track #, Mute/Solo dot, Name, Type badge, Engine, start-pattern cue (▶A1/CH:A1/S:A1), Transpose badge (+3/-12/!), live progress bar, compact horizontal audio peak meter, and step count.',
         controls: [
           '<strong>F / X</strong>: Select track row (or move in 8 ORD); <strong>Z / C</strong>: Switch type filter.',
           '<strong>B / M</strong>: Transpose ±1 st; <strong>K / N</strong>: Transpose ±12 st (drums excluded).',
@@ -659,7 +659,7 @@
         props: ['32 TRK', 'USB-C2'],
         softkeys: ['4 LOD', '5 SAV', '6 TMP', '7 WAV', '8 DEV'],
         desc: 'Browse .0tr projects, project templates, and recorded master WAV takes with audition, alongside Audio/MIDI/Grove 8Encoder hardware setup.',
-        regions: 'Row 1 includes right-aligned battery chrome (98% / +85% / non-modal 15%! per OD-5.7). FILES [O] shows [.0tr] TEMPLATES · WAV AUDITION · SETUP[U]. SETUP [U] shows 11 scrollable hardware/system rows (Theme [Default / User with fallback notice], USB Audio, Sink, MIDI In/Source, MIDI Out/Dest, 8Encoder, I2C Bus, LRN CH [Track Ch / All Ch], CC MAP Manager) on the left and live Diagnostics (Battery, CPU temp/load, Audio, MIDI, 8Encoder) on the right.',
+        regions: 'Row 1 displays the global stereo master meter (L/R bars with transient red clip latch) and right-aligned battery chrome (98% / +85% / non-modal 15%! per OD-5.7). FILES [O] shows [.0tr] TEMPLATES · WAV AUDITION · SETUP[U]. SETUP [U] Row 2 displays the live 4-core system CPU readout (CPU c0 c1 c2 c3) beside HARDWARE & SYSTEM SETUP / unsaved notice and the SAVED/UNSAVED badge; the canvas shows 11 scrollable hardware/system rows (Theme [Default / User with fallback notice], USB Audio, Sink, MIDI In/Source, MIDI Out/Dest, 8Encoder, I2C Bus, LRN CH [Track Ch / All Ch], CC MAP Manager) on the left and live Diagnostics (Battery, CPU temp/load, Audio, MIDI, 8Encoder) on the right.',
         controls: [
           '<strong>FILES [O]</strong>: <strong>Tab</strong> switches focus; <strong>Z / C</strong> switches tabs; <strong>F / X</strong> selects an entry; <strong>↵ OK</strong> opens or auditions. <strong>D</strong> renames and <strong>Backspace</strong> deletes user files. <strong>Esc</strong> stops audition.',
           '<strong>SETUP [U]</strong>: <strong>F / X</strong> selects setting row (scrolls to LRN CH &amp; CC MAP); <strong>Z / C</strong> or <strong>B / M / K / N</strong> edits; <strong>Tab</strong> or <strong>↵ OK</strong> on CC MAP opens Learn Assignment Manager; <strong>4 THM (Default/User) · 5 AUD · 6 MID · 7 SAV / Ctrl+S · 8 RST</strong>; <strong>Esc</strong> returns.'
@@ -815,20 +815,12 @@
       rRect(ctx, 0, 2, 3, 14, p[scr.trackColor] || p.cyan);
       txt(ctx, scr.trackName, 6, 4, p.text, 9, true);
 
-      // Compact JIANT-style 6-pip Track Ribbon in Row 1 (frees Row 2!)
-      const pipKeys = ['P','Q','A','E','R','L'];
-      let px = 86;
-      pipKeys.forEach((pk, idx) => {
-        const active = idx === scr.ribbonIdx;
-        if (active) {
-          rRect(ctx, px, 3, 12, 12, p.peachDim, true, p.peach);
-          txt(ctx, pk, px + 6, 5, p.peach, 8, true, 'center');
-          px += 14;
-        } else {
-          rRect(ctx, px, 7, 4, 4, scr.ribbonIdx >= 0 ? p.muted : p.border);
-          px += 6;
-        }
-      });
+      // Global stereo master meter in the former 6-pip ribbon footprint (x=76..117, y=3..14)
+      rRect(ctx, 76, 3, 42, 12, p.bg, true, p.border);
+      if (playing) {
+        rRect(ctx, 78, 5, 28, 3, p.mint);
+        rRect(ctx, 78, 10, 32, 3, p.yellow);
+      }
 
       // Lock / Overlay Pill
       if (overlay === 'shift') {
@@ -1415,9 +1407,15 @@
           rRect(ctx, 185, y + 3, 28, 11, warn ? p.yellowDim : p.cyanDim, true, warn ? p.yellow : p.cyan);
           txt(ctx, r[9], 199, y + 5, warn ? p.yellow : p.cyan, 7, true, 'center');
         }
-        // Live polyrhythmic progress bar
-        rRect(ctx, 216, y + 5, 54, 6, p.bg);
-        rRect(ctx, 216, y + 5, Math.round(54 * (r[6] / r[7])), 6, r[4]);
+        // Live polyrhythmic progress bar + per-track peak meter
+        rRect(ctx, 215, y + 5, 32, 6, p.bg);
+        rRect(ctx, 215, y + 5, Math.round(32 * (r[6] / r[7])), 6, r[4]);
+        rRect(ctx, 249, y + 7, 21, 3, p.bg);
+        if (r[5] && r[2] !== 'MID') {
+          const lvl = [0.72, 0.54, 0.88, 0.0, 0.45, 0.62][i] || 0;
+          const mw = Math.round(21 * Math.sqrt(lvl));
+          if (mw > 0) rRect(ctx, 249, y + 7, mw, 3, lvl >= 0.98 ? p.red : lvl >= 0.7 ? p.yellow : p.mint);
+        }
         txt(ctx, `${String(r[6]).padStart(2,'0')}/${r[7]}`, 314, y + 4, sel ? p.peach : p.muted, 8, sel, 'right');
       });
     }

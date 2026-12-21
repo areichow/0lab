@@ -198,7 +198,7 @@
               <span class="ml-2 text-xs font-mono font-normal text-[var(--muted-foreground)]">PAT [P] ↔ SEQ [Q] ↔ AUTO [A] ↔ ENG [E] ↔ FX [R] · PLAY popover [L]</span>
             </h2>
             <p class="text-xs text-[var(--muted-foreground)]">
-              Ctrl+R shows a red REC badge in Row 1 while the master WAV is recording. Row 1 always displays compact <strong>Ribbon Pips</strong> (<span class="font-mono text-[var(--foreground)]">·[Q]····</span>) for orientation, expanding full labels (<span class="font-mono text-[var(--foreground)]">P:PAT · Q:SEQ · A:AUTO · E:ENG · R:FX · L:PLAY</span>) in Row 2 when <span class="font-mono text-[var(--foreground)]">G</span> or <span class="font-mono text-[var(--foreground)]">Tab</span>-to-ribbon is active. PAT &amp; AUTO flank SEQ in 1 step; bare 1-key letters jump directly from anywhere except PLAY.
+              Ctrl+R shows a red REC badge in Row 1 while the master WAV is recording. Row 1 displays the persistent <strong>Global Stereo Master Meter</strong> (stacked L/R bars with transient red clip latch), while pressing <span class="font-mono text-[var(--foreground)]">G</span> or <span class="font-mono text-[var(--foreground)]">Tab</span>-to-ribbon expands full Track Ribbon labels (<span class="font-mono text-[var(--foreground)]">P:PAT · Q:SEQ · A:AUTO · E:ENG · R:FX · L:PLAY</span>) in Row 2. PAT &amp; AUTO flank SEQ in 1 step; bare 1-key letters jump directly from anywhere except PLAY.
             </p>
           </div>
           <span class="text-xs font-mono px-2 py-1 rounded border tone-home self-start">SEQ [Q] = Boot Home</span>
@@ -449,7 +449,7 @@
         chain: [
           { label: 'ALL · DRM · SYN · PLG · MID', dashed: false, note: 'Esc from SEQ [Q] lands here; 6 rows/page' }
         ],
-        details: '1-key jump [T]. F/X selects track; Z/C switches filter; B/M (±1 st) and K/N (±12 st) edit nondestructive track transpose (drums excluded); ↵ OK dives straight into that track’s SEQ [Q]. 4 +ADD opens Synth/Drum/LV2/MIDI chooser; 8 ORD toggles reorder/rename/delete (4 UP, 5 DN, 6 REN, 7 DEL, 8 DONE).'
+        details: '1-key jump [T]. F/X selects track; Z/C switches filter; B/M (±1 st) and K/N (±12 st) edit nondestructive track transpose (drums excluded); ↵ OK dives straight into that track’s SEQ [Q]. Each track row shows a compact horizontal audio peak meter to the right of its live progress bar. 4 +ADD opens Synth/Drum/LV2/MIDI chooser; 8 ORD toggles reorder/rename/delete (4 UP, 5 DN, 6 REN, 7 DEL, 8 DONE).'
       },
       {
         id: 'mixer', axis: 'B', keyBadge: 'I', name: 'MIXER', subtitle: '8-Channel Console', bootHome: false,
@@ -490,7 +490,7 @@
           { label: 'FILES [O]', dashed: false, note: '.0tr / .ztrack · Templates · WAV audition · Tab focus · F/X select · D rename · Backspace delete' },
           { label: 'SETUP [U]', dashed: false, note: 'Theme (Default / User) · Audio Sink · MIDI I/O · 8Encoder · LRN CH (Track/All) · CC MAP Manager · Diagnostics' }
         ],
-        details: '1-key jump [O] (Files) or [U] (Setup). In SETUP [U]: F/X selects row (scrolls through LRN CH [Track Ch / All Ch] and CC MAP Manager), Z/C or B/M/K/N edits, Tab or Enter on CC MAP opens MIDI Learn Assignment Manager, 4 THM toggles Default (built-in dark) vs User ([theme] block in ~/.0lab.conf, falling back to Default with reason on invalid/missing block), 5 AUD tests/reapplies audio sink with rollback, 6 MID rescans/applies MIDI ports with rollback, 7 SAV / Ctrl+S persists ~/.0lab.conf (including application.theme and external.midi_learn_all_channels while preserving [theme] blocks), 8 RST reverts unsaved edits and restores the saved palette. Row 1 displays right-aligned battery chrome with non-modal <=15% warning (OD-5.7). Esc cleanly returns to your workspace.'
+        details: '1-key jump [O] (Files) or [U] (Setup). In SETUP [U]: Row 2 shows live system-wide per-core CPU percentages (CPU c0 c1 c2 c3) beside HARDWARE & SYSTEM SETUP / unsaved notice and the SAVED/UNSAVED badge. F/X selects row (scrolls through LRN CH [Track Ch / All Ch] and CC MAP Manager), Z/C or B/M/K/N edits, Tab or Enter on CC MAP opens MIDI Learn Assignment Manager, 4 THM toggles Default (built-in dark) vs User ([theme] block in ~/.0lab.conf, falling back to Default with reason on invalid/missing block), 5 AUD tests/reapplies audio sink with rollback, 6 MID rescans/applies MIDI ports with rollback, 7 SAV / Ctrl+S persists ~/.0lab.conf (including application.theme and external.midi_learn_all_channels while preserving [theme] blocks), 8 RST reverts unsaved edits and restores the saved palette. Row 1 displays the global stereo master meter and right-aligned battery chrome with non-modal <=15% warning (OD-5.7). Esc cleanly returns to your workspace.'
       }
     ];
 

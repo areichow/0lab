@@ -136,17 +136,21 @@ void header(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
     const std::string_view title = ribbon < 0 ? screen_names[int(v.screen)] : std::string_view(v.track_label);
     c.label(5, 2, v.dirty ? 63 : 70, title, p.text, GfxFont::kDinaBold);
     if (v.dirty) c.label(68, 3, 7, "*", p.peach);
-    int x = 76;
-    for (int i = 0; i < 6; ++i) {
-        if (i == ribbon) {
-            const char key = "PQAERL"[i];
-            c.badge(x, 3, 12, std::string_view(&key, 1), p.peachDim, p.peach);
-            x += 14;
-        } else {
-            c.gfx.fillRect(x, 7, 4, 4, ribbon >= 0 ? p.muted : p.border);
-            x += 6;
+    // Global stereo master meter in the former 6-pip ribbon footprint (x=76..117, y=3..14, 42x12).
+    const bool clip_latched = v.master_meter.clip_latched;
+    c.box(76, 3, 42, 12, p.bg, clip_latched ? p.red : p.border);
+    const auto draw_header_bar = [&](int y, float peak) {
+        if (peak <= 1e-4f) return;
+        const float norm = std::clamp(std::sqrt(peak), 0.0f, 1.0f);
+        const int w = int(std::lround(38.0f * norm));
+        if (w > 0) {
+            const auto col = (clip_latched || peak >= 0.98f) ? p.red
+                : peak >= 0.7f ? p.yellow : p.mint;
+            c.gfx.fillRect(78, y, w, 3, col);
         }
-    }
+    };
+    draw_header_bar(5, v.master_meter.left);
+    draw_header_bar(10, v.master_meter.right);
     if (top == Layer::Shift) c.badge(121, 3, 32, "KEYB", p.purpleDim, p.purple);
     else if (top == Layer::Alt) c.badge(121, 3, 44, v.alt == app::AltMode::Locked ? "PERFLCK" : "PERF", p.mintDim, p.mint);
     else if (top == Layer::Go && v.go) c.badge(121, 3, 44, "GO:" + v.go_buffer + "_", p.yellowDim, p.yellow);
@@ -322,10 +326,22 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
     }
     if (v.setup.visible) {
         const bool has_notice = !v.setup.notice.empty();
-        c.label(6, 21, 248, has_notice ? v.setup.notice :
-                (v.setup.dirty ? "UNSAVED CONFIG  7 SAV / 8 RST" : "HARDWARE & SYSTEM SETUP"),
+        c.label(6, 21, 138, has_notice ? v.setup.notice :
+                (v.setup.dirty ? "UNSAVED  7 SAV / 8 RST" : "HARDWARE & SYSTEM SETUP"),
                 has_notice ? p.peach : (v.setup.dirty ? p.yellow : p.muted));
-        c.badge(258, 20, 58, v.setup.dirty ? "UNSAVED" : "SAVED",
+        std::string cpu_text = "CPU";
+        bool any_cpu = false;
+        for (int i = 0; i < 4; ++i) {
+            cpu_text.push_back(' ');
+            if (v.setup.cpu_cores[i] >= 0) {
+                cpu_text += std::to_string(v.setup.cpu_cores[i]);
+                any_cpu = true;
+            } else {
+                cpu_text += "--";
+            }
+        }
+        c.label(148, 21, 114, cpu_text, any_cpu ? p.text : p.muted, GfxFont::kDinaCompact, Align::Right);
+        c.badge(264, 20, 52, v.setup.dirty ? "UNSAVED" : "SAVED",
                 v.setup.dirty ? p.yellowDim : p.mintDim,
                 v.setup.dirty ? p.yellow : p.mint);
         return;
@@ -1407,10 +1423,20 @@ void tracks_screen(const Canvas& c, const TrackView& v) {
             c.label(186, y + 4, 26, badge, warn ? p.yellow : p.cyan, GfxFont::kDinaCompact, Align::Center);
         }
 
-        c.gfx.fillRect(216, y + 5, 54, 6, p.bg);
+        c.gfx.fillRect(215, y + 5, 32, 6, p.bg);
         if (row.steps > 0 && row.step > 0) {
-            const int fill_w = std::clamp(int(std::lround(54.0 * double(row.step) / double(row.steps))), 1, 54);
-            c.gfx.fillRect(216, y + 5, fill_w, 6, accent);
+            const int fill_w = std::clamp(int(std::lround(32.0 * double(row.step) / double(row.steps))), 1, 32);
+            c.gfx.fillRect(215, y + 5, fill_w, 6, accent);
+        }
+
+        c.gfx.fillRect(249, y + 7, 21, 3, p.bg);
+        if (row.peak > 1e-4f) {
+            const float norm = std::clamp(std::sqrt(row.peak), 0.0f, 1.0f);
+            const int mw = int(std::lround(21.0f * norm));
+            if (mw > 0) {
+                const auto mcol = row.peak >= 0.98f ? p.red : row.peak >= 0.7f ? p.yellow : p.mint;
+                c.gfx.fillRect(249, y + 7, mw, 3, mcol);
+            }
         }
 
         const std::string step_str = (row.step < 10 ? "0" : "") + std::to_string(row.step) + "/" +

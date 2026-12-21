@@ -212,6 +212,12 @@ struct BatteryView {
     int percent = -1;
 };
 
+struct MasterMeterView {
+    float left = 0.0f;
+    float right = 0.0f;
+    bool clip_latched = false;
+};
+
 enum class TrackFilter : uint8_t { All, Drums, Synth, Plugin, Midi };
 
 struct TracksView {
@@ -235,6 +241,7 @@ struct TracksView {
         int skipped_notes = 0;
         int step = 0;
         int steps = 16;
+        float peak = 0.0f;
     };
     static constexpr int kRowsPerPage = 6;
     std::array<Row, kRowsPerPage> rows;
@@ -274,6 +281,7 @@ struct SetupView {
     std::string diag_audio;
     std::string diag_midi;
     std::string diag_encoder;
+    std::array<int32_t, 4> cpu_cores{-1, -1, -1, -1};
 };
 
 struct LearnManagerView {
@@ -403,6 +411,7 @@ struct TrackView {
     MixerView mixer;
     SongView song_matrix;
     BatteryView battery;
+    MasterMeterView master_meter;
     struct {
         std::array<EngineView::Control, LAB_ENCODERS> cards;
         std::array<std::string, LAB_ENCODERS> cc;

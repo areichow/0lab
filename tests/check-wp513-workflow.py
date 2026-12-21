@@ -47,9 +47,11 @@ def capture_surface_bundle(root, binary, name, conf_text, capture_splash=True):
 
     old_bat = os.environ.get("LAB_BATTERY_OVERRIDE_FILE")
     old_poll = os.environ.get("LAB_BATTERY_POLL_MS")
+    old_cpu = os.environ.get("LAB_CPU_STAT_FILE")
     old_splash = os.environ.get("OLAB_CAPTURE_SPLASH")
     os.environ["LAB_BATTERY_OVERRIDE_FILE"] = str(battery_file)
     os.environ["LAB_BATTERY_POLL_MS"] = "100"
+    os.environ["LAB_CPU_STAT_FILE"] = str(sub / "nonexistent_proc_stat")
     if capture_splash:
         os.environ["OLAB_CAPTURE_SPLASH"] = "1"
     else:
@@ -91,6 +93,7 @@ def capture_surface_bundle(root, binary, name, conf_text, capture_splash=True):
     finally:
         for k, v in (("LAB_BATTERY_OVERRIDE_FILE", old_bat),
                      ("LAB_BATTERY_POLL_MS", old_poll),
+                     ("LAB_CPU_STAT_FILE", old_cpu),
                      ("OLAB_CAPTURE_SPLASH", old_splash)):
             if v is None:
                 os.environ.pop(k, None)

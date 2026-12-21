@@ -1362,6 +1362,13 @@ void TrackViewModel::refresh() {
     int conflict_eff_channel = 1;
     app_.with_polyphonic([&](auto& s) {
         if (!s.tracks) return;
+        const uint32_t clips = s.meters().clip_count;
+        if (clips > last_master_clip_count_) {
+            master_clip_latch_until_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(1000);
+        } else if (clips < last_master_clip_count_) {
+            master_clip_latch_until_ = {};
+        }
+        last_master_clip_count_ = clips;
         if (take_serial_ != s.take_serial) {
             take_serial_ = s.take_serial;
             status_ = "Recorded take";
@@ -1516,6 +1523,7 @@ void TrackViewModel::setup_view(TrackView& v, const PolyphonicSession& session) 
     else if (ext.output) s.diag_midi = "OUT(" + std::to_string(ext.midi_ports.size()) + ")";
     else s.diag_midi = std::to_string(ext.midi_ports.size()) + " PORTS";
     s.diag_encoder = ext.encoder ? "LINKED" : (draft.encoder ? "WAIT" : "OFF");
+    s.cpu_cores = device_status_.cpu_core_percent;
 }
 
 TrackView TrackViewModel::snapshot() {
@@ -1570,21 +1578,31 @@ TrackView TrackViewModel::snapshot() {
         v.status = std::string("Scope: ") + scopes[static_cast<unsigned>(scope_)];
         if (range_.end) v.status += " " + musical_position(range_.first) + " - " + musical_position(range_.end);
     }
+    const auto populate_master_meter = [&](const PolyphonicSession& s) {
+        const auto meters = s.meters();
+        v.master_meter.left = meters.master_left;
+        v.master_meter.right = meters.master_right;
+        v.master_meter.clip_latched = master_clip_latch_until_ > std::chrono::steady_clock::now();
+    };
     if (browser_ == Browser::LearnManager) {
+        app_.inspect_polyphonic(populate_master_meter);
         learn_manager_view(v);
         if (confirming()) dialog_view(v);
         return v;
     }
     if (browser_ == Browser::EngBrowser) {
+        app_.inspect_polyphonic(populate_master_meter);
         eng_browser_view(v);
         if (confirming()) dialog_view(v);
         return v;
     }
     if (browser_ == Browser::NativeVoice && !confirming()) {
+        app_.inspect_polyphonic(populate_master_meter);
         native_picker_view(v);
         return v;
     }
     if (browsing() && browser_ != Browser::Fx && browser_ != Browser::Macro && !confirming()) {
+        app_.inspect_polyphonic(populate_master_meter);
         const auto& list = instrument::lv2_instruments();
         v.title = "Add LV2 track";
         if (list.empty()) {
@@ -1606,6 +1624,7 @@ TrackView TrackViewModel::snapshot() {
     }
     std::optional<SequenceStepValues> sequence_step;
     app_.inspect_polyphonic([&](const auto& s) {
+        populate_master_meter(s);
         if (!s.tracks) return;
         const auto& p = *s.tracks;
         v.octave = p.keyboard.octave;

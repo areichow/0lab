@@ -6,6 +6,7 @@
 #include "track_view.h"
 #include "../app/input_router.h"
 #include "polyphonic/track_file.h"
+#include <chrono>
 #include <string_view>
 #include <functional>
 #include <unordered_map>
@@ -355,6 +356,8 @@ private:
     std::optional<model::PolyphonicSession::SampleStage> sample_stage_;
     platform::DeviceStatus device_status_{};
     bool battery_low_ = false;
+    uint32_t last_master_clip_count_ = 0;
+    std::chrono::steady_clock::time_point master_clip_latch_until_{};
     int setup_row_ = 0;
     bool setup_draft_loaded_ = false;
     model::ExternalSettings setup_draft_{};

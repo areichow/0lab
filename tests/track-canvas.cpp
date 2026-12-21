@@ -101,7 +101,25 @@ static void chrome(bool dark) {
         assert(base.at(x - 1, 156) == panel && base.at(x + 55, 167) == panel);
     }
     assert(base.at(1, 156) == border && base.at(318, 167) == border);
-    assert(base.at(92, 3) == (dark ? 0xf4a27e : 0xc2410c));
+    // Global stereo master meter replaces Row-1 ribbon pips in x=76..117, y=3..14.
+    const uint32_t bg = dark ? 0x0f131a : 0xffffff;
+    const uint32_t mint = dark ? 0x35c99a : 0x18a058;
+    const uint32_t yellow = dark ? 0xfacc15 : 0xb45309;
+    const uint32_t red = dark ? 0xef4444 : 0xd03050;
+    assert(base.at(76, 3) == border && base.at(117, 14) == border);
+    assert(base.at(78, 6) == bg && base.at(78, 11) == bg);
+    {
+        Framebuffer metered, clipped;
+        view.master_meter = {0.25f, 0.80f, false};
+        screen::draw_tracks(metered, view, dark);
+        assert(metered.at(76, 3) == border);
+        assert(metered.at(78, 6) == mint && metered.at(95, 6) == mint && metered.at(115, 6) == bg);
+        assert(metered.at(78, 11) == yellow && metered.at(110, 11) == yellow);
+        view.master_meter = {0.25f, 0.25f, true};
+        screen::draw_tracks(clipped, view, dark);
+        assert(clipped.at(76, 3) == red && clipped.at(78, 6) == red && clipped.at(78, 11) == red);
+        view.master_meter = {};
+    }
     Framebuffer recording;
     view.recording_master = view.overdub = true;
     screen::draw_tracks(recording, view, dark);

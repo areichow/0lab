@@ -321,6 +321,7 @@ void TrackViewModel::tracks_view(TrackView& view, const PolyphonicSession& s, in
         return {};
     };
 
+    const auto meters = s.meters();
     const int first = tv.page * TracksView::kRowsPerPage;
     tv.row_count = std::min(TracksView::kRowsPerPage, std::max(0, int(filtered.size()) - first));
     for (int i = 0; i < tv.row_count; ++i) {
@@ -329,6 +330,7 @@ void TrackViewModel::tracks_view(TrackView& view, const PolyphonicSession& s, in
         const auto& part = project.parts[row_slot];
         const auto& cursor = s.track_transport.cursor(row_slot);
         auto& row = tv.rows[i];
+        row.peak = part.engine.type == TrackType::Midi ? 0.0f : meters.track_peak[row_slot];
         row.track_number = lab_track_position(&settings, row_slot) + 1;
         row.name = track.name;
         row.type = part.engine.type;

@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <string>
 
@@ -26,6 +27,10 @@
 
 #ifndef APP_WIRELESS_STATUS_PATH
 #define APP_WIRELESS_STATUS_PATH "/proc/net/wireless"
+#endif
+
+#ifndef APP_PROC_STAT_PATH
+#define APP_PROC_STAT_PATH "/proc/stat"
 #endif
 
 namespace platform {
@@ -159,7 +164,143 @@ bool apply_battery_env_override(DeviceStatus& status) {
     return false;
 }
 
+uint64_t saturating_add(uint64_t a, uint64_t b) {
+    return (std::numeric_limits<uint64_t>::max() - a < b)
+        ? std::numeric_limits<uint64_t>::max()
+        : (a + b);
+}
+
+CpuStatSnapshot read_proc_stat_snapshot() {
+    const char* path = APP_PROC_STAT_PATH;
+    if (const char* override_path = std::getenv("LAB_CPU_STAT_FILE"); override_path && *override_path) {
+        path = override_path;
+    }
+    std::ifstream file(path);
+    if (!file) {
+        return {};
+    }
+    std::string content;
+    std::string line;
+    while (std::getline(file, line)) {
+        if (line.size() >= 5 && line.compare(0, 3, "cpu") == 0 &&
+            line[3] >= '0' && line[3] <= '3' &&
+            (line[4] == ' ' || line[4] == '\t')) {
+            content += line;
+            content.push_back('\n');
+        }
+    }
+    CpuStatSnapshot snap{};
+    parse_proc_stat_text(content, snap);
+    return snap;
+}
+
 } // namespace
+
+bool parse_proc_stat_text(std::string_view text, CpuStatSnapshot& out) {
+    out = CpuStatSnapshot{};
+    bool any = false;
+    size_t pos = 0;
+    while (pos < text.size()) {
+        size_t eol = text.find('\n', pos);
+        if (eol == std::string_view::npos) {
+            eol = text.size();
+        }
+        std::string_view line = text.substr(pos, eol - pos);
+        pos = eol < text.size() ? eol + 1 : text.size();
+
+        while (!line.empty() && (line.front() == ' ' || line.front() == '\t')) {
+            line.remove_prefix(1);
+        }
+        if (line.size() < 5 || line.substr(0, 3) != "cpu") {
+            continue;
+        }
+        const char digit = line[3];
+        if (digit < '0' || digit > '3') {
+            continue;
+        }
+        if (line[4] != ' ' && line[4] != '\t') {
+            continue;
+        }
+        const int core_idx = digit - '0';
+        std::string_view rest = line.substr(4);
+
+        uint64_t fields[8]{};
+        int count = 0;
+        bool bad = false;
+        while (!rest.empty() && count < 8) {
+            while (!rest.empty() && (rest.front() == ' ' || rest.front() == '\t' || rest.front() == '\r')) {
+                rest.remove_prefix(1);
+            }
+            if (rest.empty()) {
+                break;
+            }
+            uint64_t val = 0;
+            const auto parsed = std::from_chars(rest.data(), rest.data() + rest.size(), val);
+            if (parsed.ec != std::errc{}) {
+                bad = true;
+                break;
+            }
+            if (parsed.ptr < rest.data() + rest.size() &&
+                *parsed.ptr != ' ' && *parsed.ptr != '\t' && *parsed.ptr != '\r') {
+                bad = true;
+                break;
+            }
+            fields[count++] = val;
+            rest.remove_prefix(static_cast<size_t>(parsed.ptr - rest.data()));
+        }
+        if (bad || count < 4) {
+            continue;
+        }
+        uint64_t total = 0;
+        for (int i = 0; i < count; ++i) {
+            total = saturating_add(total, fields[i]);
+        }
+        const uint64_t idle = saturating_add(fields[3], count >= 5 ? fields[4] : 0);
+        out.cores[core_idx] = {true, total, idle};
+        any = true;
+    }
+    return any;
+}
+
+std::array<int32_t, 4> CpuLoadTracker::update(const CpuStatSnapshot& current) {
+    for (int i = 0; i < 4; ++i) {
+        const auto& cur = current.cores[i];
+        auto& prev = prev_.cores[i];
+        if (!cur.valid) {
+            prev.valid = false;
+            percent_[i] = -1;
+            continue;
+        }
+        if (!prev.valid) {
+            prev = cur;
+            percent_[i] = -1;
+            continue;
+        }
+        if (cur.total <= prev.total) {
+            prev = cur;
+            continue;
+        }
+        const uint64_t total_delta = cur.total - prev.total;
+        const uint64_t idle_delta = cur.idle > prev.idle ? (cur.idle - prev.idle) : 0;
+        const uint64_t busy_delta = total_delta > idle_delta ? (total_delta - idle_delta) : 0;
+        int32_t pct = 0;
+        if (busy_delta >= total_delta) {
+            pct = 100;
+        } else if (busy_delta <= (std::numeric_limits<uint64_t>::max() - total_delta / 2) / 100) {
+            pct = static_cast<int32_t>((busy_delta * 100 + total_delta / 2) / total_delta);
+        } else {
+            pct = static_cast<int32_t>((busy_delta / (total_delta / 100)));
+        }
+        percent_[i] = std::clamp(pct, int32_t{0}, int32_t{100});
+        prev = cur;
+    }
+    return percent_;
+}
+
+void CpuLoadTracker::reset() {
+    prev_ = CpuStatSnapshot{};
+    percent_ = {-1, -1, -1, -1};
+}
 
 bool parse_battery_override(std::string_view text, DeviceStatus& status) {
     std::string clean = trim(std::string(text));
@@ -246,14 +387,23 @@ bool BatteryAlertState::update(const DeviceStatus& status) {
     return false;
 }
 
-DeviceStatusMonitor::DeviceStatusMonitor(int poll_interval_ms)
-    : poll_interval_ms_(std::max(100, poll_interval_ms)) {
+DeviceStatusMonitor::DeviceStatusMonitor(int poll_interval_ms, int cpu_poll_interval_ms)
+    : poll_interval_ms_(std::max(100, poll_interval_ms)),
+      cpu_poll_interval_ms_(std::max(50, cpu_poll_interval_ms)) {
     if (const char* env_ms = std::getenv("LAB_BATTERY_POLL_MS"); env_ms && *env_ms) {
         int override_ms = 0;
         const std::string_view sv(env_ms);
         const auto parsed = std::from_chars(sv.data(), sv.data() + sv.size(), override_ms);
         if (parsed.ec == std::errc{} && parsed.ptr == sv.data() + sv.size()) {
             poll_interval_ms_ = std::max(100, override_ms);
+        }
+    }
+    if (const char* env_cpu_ms = std::getenv("LAB_CPU_POLL_MS"); env_cpu_ms && *env_cpu_ms) {
+        int override_ms = 0;
+        const std::string_view sv(env_cpu_ms);
+        const auto parsed = std::from_chars(sv.data(), sv.data() + sv.size(), override_ms);
+        if (parsed.ec == std::errc{} && parsed.ptr == sv.data() + sv.size()) {
+            cpu_poll_interval_ms_ = std::max(50, override_ms);
         }
     }
     worker_ = std::thread(&DeviceStatusMonitor::run, this);
@@ -284,16 +434,44 @@ void DeviceStatusMonitor::refresh_now() {
 }
 
 void DeviceStatusMonitor::run() {
+    using Clock = std::chrono::steady_clock;
+    auto next_device_poll = Clock::now();
+    auto next_cpu_poll = Clock::now();
+    DeviceStatus device_state{};
+    CpuLoadTracker cpu_tracker{};
+    std::array<int32_t, 4> cpu_percents{-1, -1, -1, -1};
+    bool force_poll = true;
+
     while (true) {
-        const auto sample = read_device_status();
+        const auto now = Clock::now();
+        if (force_poll || now >= next_device_poll) {
+            device_state = read_device_status();
+            next_device_poll = now + std::chrono::milliseconds(poll_interval_ms_);
+        }
+        if (force_poll || now >= next_cpu_poll) {
+            cpu_percents = cpu_tracker.update(read_proc_stat_snapshot());
+            next_cpu_poll = now + std::chrono::milliseconds(cpu_poll_interval_ms_);
+        }
+        force_poll = false;
+        device_state.cpu_core_percent = cpu_percents;
+
         std::unique_lock lock(mutex_);
-        latest_ = sample;
-        wake_ = false;
-        cv_.wait_for(lock, std::chrono::milliseconds(poll_interval_ms_), [this] {
+        latest_ = device_state;
+        if (wake_) {
+            wake_ = false;
+            force_poll = true;
+            continue;
+        }
+        const auto next_wake = std::min(next_device_poll, next_cpu_poll);
+        cv_.wait_until(lock, next_wake, [this] {
             return quitting_ || wake_;
         });
         if (quitting_) {
             break;
+        }
+        if (wake_) {
+            wake_ = false;
+            force_poll = true;
         }
     }
 }
