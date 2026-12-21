@@ -89,6 +89,8 @@ The owner should be able to begin hardware acceptance immediately without manual
 - Retain reusable specifications, acceptance procedures, architectural decisions, current build identity and unresolved findings.
 - Consolidate resolved findings and superseded verification records. Use Git history for historical implementation and test evidence.
 - Do not duplicate detailed test logs or chat handoffs in the implementation plan.
+- Update `config/0lab.conf` whenever a supported setting or its default changes. List all options the current application uses, remove entries it no longer uses, and show each option at its actual default with the assignment commented out.
+- When a feature, screen, or UI element introduces a semantic color choice, add a configurable role and document its default and purpose in both the commented Default (dark) example in `config/0lab.conf` and `docs/THEMING.md`. Keep the legacy Light example complete for the same set of roles.
 
 
 ## Roles and authority

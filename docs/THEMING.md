@@ -2,11 +2,15 @@
 
 0lab (formerly ZeroAcid v2) has separate palettes for the track canvas, LVGL widgets, and the desktop simulator. The 320×170 track canvas paints its own background every frame. Changing the LVGL screen background alone leaves SEQ, PAT, AUTO, and the track overlays unchanged.
 
+## Current support and WP 5.13
+
+The current release ships `[application] dark_mode=yes`, supports Dark and Light in SETUP, and uses Light when both configuration files omit `dark_mode`. The colors below come from the renderer. WP 5.13 will make its semantic colors configurable under `[theme]`. See the [implementation plan](v2-implementation-plan.md#wp-513--theme-configuration-and-factory-config-cleanup).
+
 ## Track canvas
 
 The live palette is defined in [track_canvas.cpp](../src/view/screens/track_canvas.cpp). [The screen layouts](zeroacid-screen-layouts.html) provide the design reference. Colors are RGB888 hex values.
 
-| Token | Dark | Light | Use |
+| WP 5.13 key | Default (dark) | Legacy Light | Use |
 |---|---|---|---|
 | `bg` | `#0F131A` | `#FFFFFF` | Canvas and sub-header |
 | `panel` | `#171D27` | `#F1F5F9` | Header, softkeys, inspectors, chain, HUDs, modal bodies, disabled steps |
@@ -29,29 +33,43 @@ The live palette is defined in [track_canvas.cpp](../src/view/screens/track_canv
 | `red` | `#EF4444` | `#D03050` | DUB and TAKE, automation write, muted markers, destructive confirmation |
 | `redDim` | `#4A1B1F` | `#FFE4E6` | DUB, muted performance badges, and destructive confirmation fills |
 | `blackKey` | `#131822` | `#E2E8F0` | Sharp pitch rows |
-| Fixed white | `#FFFFFF` | `#FFFFFF` | TAKE text and recording marker on solid red |
+| `white` | `#FFFFFF` | `#FFFFFF` | Foreground on solid red for TAKE and the critical-battery badge (currently fixed) |
+
+The splash canvas shares the corresponding track-canvas colors. Its waveform and zero glyph use the planned `splashWaveInk` role (`#000000` in both examples). The edit-focus outline derives its shade from the active accent.
 
 ## LVGL surfaces and widgets
 
 [UI color constants](../src/view/ui_const.h) feed [the LVGL palette](../src/view/theme.cpp) and [reactive theme bindings](../src/reactive/bindings.cpp). These colors cover the screen beneath the canvas and LVGL surfaces such as the help popup, titlebar, and navbar where present.
 
-| Role | Dark | Light |
+| WP 5.13 key | Default (dark) | Legacy Light | Use |
+|---|---|---|---|
+| `lvglBg` | `#101014` | `#FFFFFF` | Screen background beneath the canvas |
+| `lvglSurface` | `#18181C` | `#FFFFFF` | Widget surface and help popup |
+| `lvglBar` | `#0F0F0F` | `#FAFAFC` | Titlebar and navbar |
+| `lvglButton` | `#141414` | `#F5F5F5` | Button surface |
+| `lvglBorder` | `#3D3D3D` | `#E0E0E6` | Widget outlines |
+| `lvglText` | `#E6E6E6` | `#1F2225` | Primary widget text |
+| `lvglTextDisabled` | `#616161` | `#C2C2C2` | Disabled widget text and help footer |
+| `lvglPrimary` | `#63E2B7` | `#18A058` | Primary accent and help key labels |
+| `lvglSuccess` | `#63E2B7` | `#18A058` | Success accent |
+| `lvglInfo` | `#70C0E8` | `#2080F0` | Information accent |
+| `lvglWarning` | `#F2C97D` | `#F0A020` | Warning accent |
+| `lvglError` | `#E88080` | `#D03050` | Error accent |
+| `helpScrim` | `#000000` | `#000000` | Help overlay behind the popup |
+| `helpShadow` | `#000000` | `#000000` | Help popup shadow |
+
+[Toasts](../src/view/widgets/toast.cpp) currently use fixed [MiniAcid colors](../third_party/miniacid/src/ui/ui_colors.h). Their planned keys use the same starting values in both examples.
+
+| WP 5.13 key | Default (dark) and Legacy Light | Use |
 |---|---|---|
-| Background | `#101014` | `#FFFFFF` |
-| Surface | `#18181C` | `#FFFFFF` |
-| Bar | `#0F0F0F` | `#FAFAFC` |
-| Button | `#141414` | `#F5F5F5` |
-| Border | `#3D3D3D` | `#E0E0E6` |
-| Primary text | `#E6E6E6` | `#1F2225` |
-| Disabled text | `#616161` | `#C2C2C2` |
-| Primary and success | `#63E2B7` | `#18A058` |
-| Info | `#70C0E8` | `#2080F0` |
-| Warning | `#F2C97D` | `#F0A020` |
-| Error | `#E88080` | `#D03050` |
+| `toastPanel` | `#232632` | Body |
+| `toastText` | `#ECEAF0` | Body text |
+| `toastSuccess` | `#9CDEC4` | Success highlight and outline |
+| `toastWarning` | `#F2BC9F` | Warning highlight and outline |
+| `toastError` | `#F3A6B8` | Error highlight and outline |
+| `toastNeutral` | `#A9A9BB` | Neutral highlight and outline |
 
-The help popup also uses black for the scrim and shadow. Icon buttons can take separate light and dark icon colors and use the palette's disabled text when disabled.
-
-[Toasts](../src/view/widgets/toast.cpp) use fixed colors from [MiniAcid's palette](../third_party/miniacid/src/ui/ui_colors.h). The panel is `#232632` with `#ECEAF0` text. Highlights are `#9CDEC4` for success, `#F2BC9F` for warning, `#F3A6B8` for error, and `#A9A9BB` for neutral. The older [polyphonic card renderer](../src/view/screens/polyphonic_card.cpp) also imports that palette. The v2 editor draws through the track canvas.
+The older [polyphonic card renderer](../src/view/screens/polyphonic_card.cpp) imports the MiniAcid palette. The current workspace uses the track canvas.
 
 ## Desktop simulator
 
@@ -66,7 +84,7 @@ The help popup also uses black for the scrim and shadow. Icon buttons can take s
 | Alt | `#35C99A` | 77/255 |
 | Pressed key | `#FFFFFF` | 51/255 |
 
-These overlays blend with the shell artwork, so their final pixel colors vary with the shell.
+These overlays blend with the shell artwork, so their final pixel colors vary with the shell. WP 5.13 covers the 320×170 app framebuffer. The desktop shell artwork, keyboard overlays, and image assets are outside the `[theme]` schema.
 
 ## Dark-background review
 
@@ -81,4 +99,6 @@ Ratios use opaque sRGB source values and relative luminance. They do not measure
 
 ## Startup and preferences
 
-[Startup](../src/app/app.cpp) loads the factory configuration first, then the per-user configuration. The [configuration loader](../src/app/application_config.cpp) uses `~/.0lab.conf` and seeds it from `$XDG_CONFIG_HOME/0lab/0lab.conf` or the factory settings on first run (after one-way migration of any legacy ZeroAcid config). The [shipped configuration](../config/0lab.conf) and [compiled fallback](../src/app/application_config.h) currently default to light. A future default change should update both and preserve explicit existing choices. SETUP key 4 toggles the current session's theme.
+[Startup](../src/app/app.cpp) loads the factory configuration first, then the per-user configuration. The [configuration loader](../src/app/application_config.cpp) uses `~/.0lab.conf` and seeds it from `$XDG_CONFIG_HOME/0lab/0lab.conf` or the factory settings on first run (after one-way migration of any legacy ZeroAcid config). The shipped configuration is [config/0lab.conf](../config/0lab.conf). SETUP key 4 currently toggles the session's theme.
+
+After WP 5.13, use `theme=default` or `theme=user` under `[application]`. **Default** is the built-in dark palette and applies when the setting is omitted. To configure **User**, uncomment one complete `[theme]` example in the config and set `theme=user` or choose **User** in SETUP. Each role takes one `#RRGGBB` value. The per-user block takes precedence over the factory block as a whole. A missing, incomplete, or invalid selected block falls back to Default and SETUP reports the fallback. The saved preference can still be User, so correcting the block takes effect the next time the config is loaded or User is selected. Use the legacy Light example under User to restore the former Light app colors.
