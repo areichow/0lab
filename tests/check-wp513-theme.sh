@@ -7,7 +7,7 @@ scratch="$(mktemp -d)"
 trap 'rm -rf -- "$scratch"' EXIT
 
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror \
-    -Isrc/app -Isrc/model -Isrc/view -Isrc/view/screens -Isrc/viewmodel -Ithird_party/miniacid \
+    -Isrc/app -Isrc/model -Isrc/view -Isrc/view/screens -Isrc/viewmodel \
     tests/wp513-theme.cpp \
     src/model/theme_palette.cpp \
     src/app/application_config.cpp \

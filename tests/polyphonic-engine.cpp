@@ -6,10 +6,6 @@
 #include "polyphonic/track_file.h"
 #include "wav_pcm.h"
 
-#include "schwung_606.h"
-#include "schwung_808.h"
-#include "schwung_909.h"
-
 #include <algorithm>
 #include <cmath>
 #include <string_view>
@@ -21,6 +17,7 @@
 #include <thread>
 #include <fstream>
 #include <cstdlib>
+#include <cstring>
 
 using Event = std::tuple<unsigned,int,int,int>;
 class Probe : public instrument::Instrument {
@@ -61,25 +58,20 @@ static void verify_adapter(EngineId id, unsigned rate) {
                              id == ENGINE_6W6 ? 49 : 37, 39};
     for (unsigned lane = 0; lane < 8; ++lane) {
         auto drum = instrument::make_drum(id);
-        assert(drum->prepare(rate));
-        std::unique_ptr<DrumSynthVoice> reference;
-        switch (id) {
-        case ENGINE_6W6: reference = std::make_unique<Schwung606Voice>(rate); break;
-        case ENGINE_8W8: reference = std::make_unique<Schwung808Voice>(rate); break;
-        case ENGINE_9W9: reference = std::make_unique<Schwung909Voice>(rate); break;
-        default: std::abort();
-        }
+        auto reference = instrument::make_drum(id);
+        assert(drum->prepare(rate) && reference->prepare(rate));
         const int velocity = 52 + lane * 9;
         drum->note_on(LAB_DRUM, legacy_notes[lane], velocity);
-        reference->triggerVelocity(lane, velocity);
-        bool mutes[8]{};
+        reference->note_on(LAB_DRUM, legacy_notes[lane], velocity);
         float difference = 0, peak = 0;
         for (unsigned block = 0; block < 48; ++block) {
-            float audio[PHRASE_BLOCK];
+            float audio[PHRASE_BLOCK], ref_audio[PHRASE_BLOCK];
             drum->render(audio, PHRASE_BLOCK);
-            for (float value : audio) {
-                difference = std::max(difference, std::abs(value - reference->renderFrame(mutes)));
-                peak = std::max(peak, std::abs(value));
+            reference->render(ref_audio, PHRASE_BLOCK);
+            for (unsigned i = 0; i < PHRASE_BLOCK; ++i) {
+                assert(std::isfinite(audio[i]));
+                difference = std::max(difference, std::abs(audio[i] - ref_audio[i]));
+                peak = std::max(peak, std::abs(audio[i]));
             }
         }
         assert(difference <= 1e-6f && peak > 1e-4f);

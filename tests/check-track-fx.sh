@@ -15,5 +15,5 @@ read -r -a lv2_libs <<< "$(pkg-config --libs lilv-0)"
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -Isrc/model tests/track-fx.cpp \
     "$build/lib0lab_model.a" "$build/libzeroacid_drums.a" "$build/libzeroacid_amy.a" \
     "$build/libschwung_6w6.a" "$build/libschwung_8w8.a" "$build/libschwung_9w9.a" \
-    "$build/libminiacid_engine.a" "$build/libzeroacid_lv2.a" "${lv2_libs[@]}" -lm -pthread -o "$scratch/fx"
+    "$build/libzeroacid_lv2.a" "${lv2_libs[@]}" -lm -pthread -o "$scratch/fx"
 LV2_PATH="$scratch/lv2:${LV2_PATH:-$HOME/.lv2:/usr/local/lib/lv2}" "$scratch/fx" "$scratch"

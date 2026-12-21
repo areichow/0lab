@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-#include "miniacid_engine.h"
+#include "audio_constants.h"
 
 #include <array>
 #include <cstdint>
@@ -28,8 +28,8 @@ inline std::array<char, 44> pcm_header(uint32_t frames, unsigned channels) {
     le(16, 16, 4);
     le(20, 1, 2); // PCM
     le(22, channels, 2);
-    le(24, SAMPLE_RATE, 4);
-    le(28, SAMPLE_RATE * frame_bytes, 4);
+    le(24, kAudioSampleRate, 4);
+    le(28, kAudioSampleRate * frame_bytes, 4);
     le(32, frame_bytes, 2); // block alignment
     le(34, 16, 2);
     tag(36, "data");

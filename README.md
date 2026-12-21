@@ -60,7 +60,7 @@ bash tests/check-track-canvas.sh
 
 ## Attribution and Licenses
 
-0lab uses CardputerZero Template and the miniacid editor, engine and default scene by Hector Urtubia. The vendored sources, revision and applicable license notices are included in the repository, with notices in the package. [miniacid source and notices](third_party/miniacid/README.md)
+0lab uses CardputerZero Template, AMY, LVGL, and the Schwung drum models. The vendored sources and applicable license notices are included in the repository and installed in the package documentation directory.
 
 The combined executable includes GPL-3.0-only code and is distributed under GPL-3.0-only, with the additional attribution and modified-port terms in [the 6W6 notice](third_party/schwung-6w6/NOTICE), [the 8W8 notice](third_party/schwung-8w8/NOTICE), and [the 9W9 notice](third_party/schwung-9w9/NOTICE). Other components retain their own licenses.
 

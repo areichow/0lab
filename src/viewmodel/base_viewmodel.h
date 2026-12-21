@@ -9,7 +9,6 @@
 #include "master_recording.h"
 #include "external_io.h"
 #include "pattern.h"
-#include "scene_session.h"
 #include "pattern_playback.h"
 #include "subjects.h"
 
@@ -42,18 +41,6 @@ public:
                               std::string reason);
     void select_theme(model::ThemeSelection selection);
     void toggle_theme_selection();
-    template <typename Action>
-    decltype(auto) with_engine(Action action
-#ifdef ZEROACID_PERF_TRACE
-                              , performance_trace::LockSite site = performance_trace::LockSite::current()
-#endif
-                              ) {
-#ifdef ZEROACID_PERF_TRACE
-        return pattern_.with_engine(action, site);
-#else
-        return pattern_.with_engine(action);
-#endif
-    }
     bool polyphonic() const { return pattern_.polyphonic(); }
     bool activate_polyphonic(bool);
     bool install_polyphonic(const LabProject&);
@@ -92,9 +79,6 @@ public:
     platform::PlaybackState refresh_playback_status();
     void request_quit();
     void shutdown_audio();
-    void publish_controls(const model::SynthControls& before, const model::SynthControls& after) {
-        io_->publish_controls(before, after);
-    }
     using ConfigSaver = std::function<bool(model::ThemeSelection theme, const model::ExternalSettings&, std::string& error)>;
     void configure_external(const model::ExternalSettings& settings);
     void set_config_context(model::ThemeSelection saved_theme, const model::ExternalSettings& saved_external, ConfigSaver saver);
@@ -124,9 +108,6 @@ public:
     bool capture_song();
     void stop_recording() { song_capture_pending_ = false; recording_.stop(); }
     std::optional<platform::MasterRecording::Result> recording_result() { return recording_.take_result(); }
-    bool recovered_at_startup() const { return scenes_.recovered_at_startup(); }
-    model::SceneSession::Flush flush_scenes();
-    bool groove_dirty();
 
 private:
     model::BaseModel model_;
@@ -135,8 +116,7 @@ private:
     reactive::PointerSubject<model::ThemeColors> theme_subject_{model_.mutable_theme_colors()};
     reactive::BoolSubject quit_requested_subject_{false};
     platform::PlaybackState last_status_ = platform::PlaybackState::Stopped;
-    model::SceneSession scenes_;
-    model::Pattern pattern_{&scenes_, !USE_DESKTOP};
+    model::Pattern pattern_{!USE_DESKTOP};
     platform::MasterRecording recording_;
     bool song_capture_pending_ = false;
     model::ExternalSettings external_settings_;
@@ -145,7 +125,6 @@ private:
     ThemeResolver theme_resolver_;
     ConfigSaver config_saver_;
     std::optional<platform::ExternalIo> io_{std::in_place, pattern_};
-    std::string groove_baseline_;
     std::optional<platform::PatternPlayback> playback_{std::in_place, pattern_, recording_};
 };
 

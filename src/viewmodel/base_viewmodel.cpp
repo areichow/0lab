@@ -9,19 +9,6 @@
 
 namespace viewmodel {
 
-model::SceneSession::Flush BaseViewModel::flush_scenes() {
-    const auto flush = scenes_.flush();
-    if (flush == model::SceneSession::Flush::Saved || flush == model::SceneSession::Flush::Selected)
-        groove_baseline_ = with_engine([](MiniAcid& e) { return e.sceneSnapshot(); });
-    return flush;
-}
-
-bool BaseViewModel::groove_dirty() {
-    bool dirty = false;
-    pattern_.with_prepared_legacy([&](MiniAcid& e) { dirty = groove_baseline_ != e.sceneSnapshot(); });
-    return dirty;
-}
-
 lv_subject_t* BaseViewModel::title_subject() {
     return title_subject_.native();
 }
@@ -103,8 +90,6 @@ bool BaseViewModel::activate_polyphonic(bool active) {
     }
     io_.emplace(pattern_);
     io_->configure(external_settings_);
-    if (!active && groove_baseline_.empty())
-        groove_baseline_ = with_engine([](MiniAcid& e) { return e.sceneSnapshot(); });
     last_status_ = platform::PlaybackState::Stopped;
     playback_->set_playing(pattern_.needs_audio());
     return changed;
@@ -144,14 +129,7 @@ void BaseViewModel::toggle_playback() {
     if (polyphonic()) {
         pattern_.with_polyphonic([](model::PolyphonicSession& session) { session.toggle_transport(); });
         set_playing(pattern_.is_playing());
-        return;
     }
-    const bool playing = with_engine([](MiniAcid& engine) {
-        if (engine.isPlaying()) engine.stop();
-        else engine.start();
-        return engine.isPlaying();
-    });
-    set_playing(playing);
 }
 
 bool BaseViewModel::start_polyphonic_entry(int entry) {
@@ -301,8 +279,7 @@ platform::PlaybackState BaseViewModel::refresh_playback_status() {
         case PlaybackState::Error:
             wav_audition().stop();
             stop_recording();
-            pattern_.with_active([](MiniAcid& engine) { if (engine.isPlaying()) engine.stop(); },
-                                 [](model::PolyphonicSession& session) { session.panic(); });
+            pattern_.with_polyphonic([](model::PolyphonicSession& session) { session.panic(); });
 #if USE_DESKTOP
             status_subject_.set("Audio unavailable. Check the default output, then press Space to retry.");
 #else

@@ -2,7 +2,7 @@
 #include "wav_audition.h"
 
 #include "wav_take.h"
-#include "miniacid_engine.h"
+#include "audio_constants.h"
 #include <algorithm>
 #include <chrono>
 #include <fstream>
@@ -64,7 +64,7 @@ void WavAudition::run() {
 
         std::ifstream file(path, std::ios::binary);
         const auto take = model::read_wav_take(file);
-        bool error = !take || take->rate != SAMPLE_RATE;
+        bool error = !take || take->rate != model::kAudioSampleRate;
         if (!error) {
             auto write = write_.load(std::memory_order_relaxed);
             const auto pause = [] { std::this_thread::sleep_for(2ms); };

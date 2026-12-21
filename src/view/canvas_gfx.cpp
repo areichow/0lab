@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "canvas_gfx.h"
 
-#include "fonts/Adafruit5x7.h"
 #include "font_roles.h"
 
 #include <algorithm>
@@ -11,12 +10,12 @@
 namespace view {
 namespace {
 
-const fonts::Face* role_face(GfxFont font) {
+const fonts::Face& role_face(GfxFont font) {
     switch (font) {
-        case GfxFont::kDinaCompact: return &fonts::compact;
-        case GfxFont::kDinaRegular: return &fonts::regular;
-        case GfxFont::kDinaBold: return &fonts::bold;
-        default: return nullptr;
+        case GfxFont::kDinaRegular: return fonts::regular;
+        case GfxFont::kDinaBold: return fonts::bold;
+        case GfxFont::kDinaCompact:
+        default: return fonts::compact;
     }
 }
 
@@ -137,59 +136,38 @@ void CanvasGfx::drawImage(int x, int y, const uint16_t* pixels, int w, int h) {
 }
 
 void CanvasGfx::drawText(int x, int y, const char* text) {
-    if (const auto* face = role_face(font_)) {
-        const int height = face->ascent + face->descent;
-        const uint32_t ink = 0xff000000u | text_color_.color24();
-        int cursor = x;
-        for (; text && *text; ++text) {
-            unsigned char c = *text;
-            if (c == '\n') {
-                cursor = x;
-                y += height;
-                continue;
-            }
-            if (c < 32 || c > 126) c = '?';
-            const auto* bitmap = face->rows + (c - 32) * height;
-            const int left = std::max(0, -cursor);
-            const int right = std::min(face->advance, width_ - cursor);
-            if (left < right) {
-                const int bottom = std::min(height, height_ - y);
-                for (int dy = std::max(0, -y); dy < bottom; ++dy) {
-                    const uint8_t bits = bitmap[dy];
-                    if (!bits) continue;
-                    auto* pixels = row(y + dy);
-                    for (int dx = left; dx < right; ++dx) {
-                        if (bits & (0x80u >> dx)) pixels[cursor + dx] = ink;
-                    }
-                }
-            }
-            cursor += face->advance;
-        }
-        return;
-    }
-    using namespace adafruit_5x7;
+    const auto& face = role_face(font_);
+    const int height = face.ascent + face.descent;
+    const uint32_t ink = 0xff000000u | text_color_.color24();
     int cursor = x;
     for (; text && *text; ++text) {
         unsigned char c = *text;
         if (c == '\n') {
             cursor = x;
-            y += kFont5x7GlyphHeight;
+            y += height;
             continue;
         }
-        if (c < 0x20 || c > 0x7f) c = '?';
-        const auto& bitmap = kFont5x7[c - 0x20];
-        for (int col = 0; col < 5; ++col) {
-            for (int yy = 0; yy < 7; ++yy) {
-                if (bitmap[col] & (1 << yy)) drawPixel(cursor + col, y + yy, text_color_);
+        if (c < 32 || c > 126) c = '?';
+        const auto* bitmap = face.rows + (c - 32) * height;
+        const int left = std::max(0, -cursor);
+        const int right = std::min(face.advance, width_ - cursor);
+        if (left < right) {
+            const int bottom = std::min(height, height_ - y);
+            for (int dy = std::max(0, -y); dy < bottom; ++dy) {
+                const uint8_t bits = bitmap[dy];
+                if (!bits) continue;
+                auto* pixels = row(y + dy);
+                for (int dx = left; dx < right; ++dx) {
+                    if (bits & (0x80u >> dx)) pixels[cursor + dx] = ink;
+                }
             }
         }
-        cursor += kFont5x7GlyphWidth;
+        cursor += face.advance;
     }
 }
 
 int CanvasGfx::textWidth(const char* text) const {
-    const auto* face = role_face(font_);
-    const int advance = face ? face->advance : adafruit_5x7::kFont5x7GlyphWidth;
+    const int advance = role_face(font_).advance;
     int widest = 0;
     int line = 0;
     for (; text && *text; ++text) {
@@ -204,8 +182,8 @@ int CanvasGfx::textWidth(const char* text) const {
 }
 
 int CanvasGfx::fontHeight() const {
-    if (const auto* face = role_face(font_)) return face->ascent + face->descent;
-    return adafruit_5x7::kFont5x7GlyphHeight;
+    const auto& face = role_face(font_);
+    return face.ascent + face.descent;
 }
 
 void CanvasGfx::endWrite() {

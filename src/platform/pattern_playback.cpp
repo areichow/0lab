@@ -2,6 +2,7 @@
 #include "pattern_playback.h"
 
 #include "pattern.h"
+#include "audio_constants.h"
 #include "audio_queue_depth.h"
 #include "audio_residency.h"
 #include "audio_thread_priority.h"
@@ -85,7 +86,7 @@ public:
         }
         if (trace_midi()) {
             const auto& notes = performance_trace::midi_notes;
-            auto& stamp = midi_notes_[index / AUDIO_BUFFER_SAMPLES];
+            auto& stamp = midi_notes_[index / model::kAudioBlockFrames];
             stamp.count = notes.count;
             std::copy_n(notes.read_us.begin(), notes.count, stamp.read_us.begin());
 #ifdef ZEROACID_PERF_TRACE
@@ -118,7 +119,7 @@ public:
         performance_trace::value(performance_trace::MissingFrames, missing);
 #endif
         if (trace_midi()) {
-            constexpr uint32_t block = AUDIO_BUFFER_SAMPLES;
+            constexpr uint32_t block = model::kAudioBlockFrames;
             for (uint32_t offset = (block - read % block) % block; offset < count; offset += block) {
                 const auto& stamp = midi_notes_[((read + offset) % kCapacity) / block];
                 if (!stamp.count) continue;
@@ -205,7 +206,7 @@ private:
     std::atomic<uint32_t> capture_frame_{0}, capture_generation_{0};
     std::atomic<uint32_t> write_{0};
     std::atomic<uint32_t> missing_frames_{0};
-    std::array<performance_trace::MidiNotes, kCapacity / AUDIO_BUFFER_SAMPLES> midi_notes_{};
+    std::array<performance_trace::MidiNotes, kCapacity / model::kAudioBlockFrames> midi_notes_{};
     const bool measure_;
     unsigned callbacks_ = 0;
     Clock::duration callback_peak_{};
@@ -223,7 +224,7 @@ public:
         initialized_ = SDL_InitSubSystem(SDL_INIT_AUDIO) == 0;
         if (initialized_) {
             SDL_AudioSpec requested{}, callback{};
-            requested.freq = SAMPLE_RATE;
+            requested.freq = model::kAudioSampleRate;
             requested.format = AUDIO_S16SYS;
             requested.channels = queue.channels;
             requested.samples = kPeriodFrames;
@@ -294,7 +295,7 @@ public:
             context.pLog = &log_;
         }
         auto config = ma_device_config_init(ma_device_type_playback);
-        config.sampleRate = SAMPLE_RATE;
+        config.sampleRate = model::kAudioSampleRate;
         config.playback.format = ma_format_s16;
         config.playback.channels = queue.channels;
         ma_device_id device_id{};
@@ -342,7 +343,7 @@ public:
             if (result == MA_SUCCESS) {
                 const auto& format = device_.playback;
                 std::fprintf(stderr, "0lab engine: %d Hz, S16, %u channels. %s stream: %u Hz, %s, %u channels.\n",
-                             SAMPLE_RATE, queue.channels, alsa ? "ALSA" : "PulseAudio", format.internalSampleRate, ma_get_format_name(format.internalFormat),
+                             model::kAudioSampleRate, queue.channels, alsa ? "ALSA" : "PulseAudio", format.internalSampleRate, ma_get_format_name(format.internalFormat),
                              format.internalChannels);
                 return true;
             }
@@ -489,7 +490,7 @@ std::vector<std::string> PatternPlayback::available_sinks() {
 }
 
 void PatternPlayback::run() {
-    constexpr uint32_t block_frames = AUDIO_BUFFER_SAMPLES;
+    constexpr uint32_t block_frames = model::kAudioBlockFrames;
     AudioThreadPriority priority;
     std::unique_lock lock(mutex_);
     while (!quitting_) {
@@ -510,7 +511,7 @@ void PatternPlayback::run() {
         uint32_t last_target = 0;
         bool was_playing = false;
         bool retry = false;
-        const auto block_budget = std::chrono::microseconds(block_frames * 1000000u / SAMPLE_RATE);
+        const auto block_budget = std::chrono::microseconds(block_frames * 1000000u / model::kAudioSampleRate);
         uint32_t opening_floor = 0;
         const auto target_frames = [&] {
             return adaptive ? std::max(depth.blocks(), opening_floor) * block_frames : kQueueTargetFrames;

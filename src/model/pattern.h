@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-#include "miniacid_engine.h"
 #include "midi_timeline.h"
 #include "midi_input_ring.h"
 #include "polyphonic/session.h"
@@ -10,6 +9,7 @@
 #include "../platform/audio_event_trace.h"
 #include "../platform/performance_trace.h"
 
+#include <memory>
 #include <mutex>
 
 #ifdef ZEROACID_PERF_TRACE
@@ -24,33 +24,8 @@ namespace model {
 
 class Pattern {
 public:
-    explicit Pattern(SceneStorage* storage = nullptr, bool device_wake = false);
-    void start();
-    void stop();
-    void render(int16_t* samples, size_t frames);
-    unsigned frames_per_loop() const;
+    explicit Pattern(bool device_wake = false);
 
-    // Entire instrument interactions are serialized, including reads that return
-    // pointers into the engine. The DSP producer skips a busy lock.
-    template <typename Action>
-    decltype(auto) with_engine(Action action PATTERN_TRACE_SITE) {
-#ifdef ZEROACID_PERF_TRACE
-        const auto before = performance_trace::Clock::now();
-#endif
-        std::lock_guard lock(mutex_);
-        PATTERN_TRACE_HOLD;
-#ifdef ZEROACID_PERF_TRACE
-        performance_trace::elapsed(performance_trace::LockWait, before);
-        performance_trace::Scope hold(performance_trace::LockHold);
-#endif
-        return action(*engine_);
-    }
-    template <typename Action>
-    void with_prepared_legacy(Action action PATTERN_TRACE_SITE) {
-        std::lock_guard lock(mutex_);
-        PATTERN_TRACE_HOLD;
-        if (engine_) action(*engine_);
-    }
     bool activate_polyphonic(bool active);
     bool polyphonic() const { return poly_active_.load(); }
     bool needs_audio();
@@ -75,13 +50,6 @@ public:
         std::lock_guard lock(mutex_);
         PATTERN_TRACE_HOLD;
         if (poly_) action(static_cast<const PolyphonicSession&>(*poly_));
-    }
-    template <typename Legacy, typename Poly>
-    void with_active(Legacy legacy, Poly polyphonic PATTERN_TRACE_SITE) {
-        std::lock_guard lock(mutex_);
-        PATTERN_TRACE_HOLD;
-        if (poly_) polyphonic(*poly_);
-        else if (engine_) legacy(*engine_);
     }
     template <typename Action>
     bool try_midi_output(Action action PATTERN_TRACE_SITE) {
@@ -136,10 +104,7 @@ private:
     };
 #endif
     std::mutex mutex_;
-    void prepare_legacy();
     void stage_external_midi();
-    SceneStorage* storage_;
-    std::unique_ptr<MiniAcid> engine_;
     std::unique_ptr<PolyphonicSession> poly_;
     std::atomic<bool> poly_active_{false};
     std::atomic<uint32_t> audio_transition_{0};

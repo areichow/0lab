@@ -395,8 +395,6 @@ endif()
 
 
 
-set(MINIACID_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/miniacid")
-file(GLOB MINIACID_DSP_SOURCES CONFIGURE_DEPENDS "${MINIACID_SOURCE_DIR}/src/dsp/*.cpp")
 add_library(schwung_9w9 STATIC "${CMAKE_CURRENT_SOURCE_DIR}/third_party/schwung-9w9/src/dsp/9w9_engine.c")
 set_target_properties(schwung_9w9 PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES)
 target_include_directories(schwung_9w9 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/schwung-9w9/src/dsp")
@@ -408,31 +406,11 @@ set_target_properties(schwung_6w6 PROPERTIES CXX_STANDARD 14 CXX_STANDARD_REQUIR
 target_include_directories(schwung_6w6 PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/schwung-6w6/src/dsp"
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/schwung-6w6/src/vendor/606")
-add_library(miniacid_engine STATIC
-    ${MINIACID_DSP_SOURCES}
-    "${MINIACID_SOURCE_DIR}/json_evented.cpp"
-    "${MINIACID_SOURCE_DIR}/scenes.cpp"
-)
-target_link_libraries(miniacid_engine PUBLIC schwung_6w6 schwung_8w8 schwung_9w9)
 if(NOT USE_DESKTOP)
     foreach(target schwung_6w6 schwung_8w8 schwung_9w9)
         target_include_directories(${target} SYSTEM BEFORE PRIVATE ${CM0_MULTIARCH_INCLUDE_DIRS})
     endforeach()
 endif()
-if(USE_DESKTOP)
-    target_compile_definitions(miniacid_engine PUBLIC ZEROACID_W9_ASSETS="${CMAKE_CURRENT_SOURCE_DIR}/third_party/schwung-9w9")
-endif()
-if(NOT USE_DESKTOP)
-    target_include_directories(miniacid_engine SYSTEM BEFORE PUBLIC ${CM0_MULTIARCH_INCLUDE_DIRS})
-endif()
-target_include_directories(miniacid_engine PUBLIC
-    "${MINIACID_SOURCE_DIR}"
-    "${MINIACID_SOURCE_DIR}/src/dsp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/schwung-6w6/src/dsp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/schwung-6w6/src/vendor/606"
-    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/schwung-8w8/src/dsp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/schwung-9w9/src/dsp"
-)
 
 find_package(Threads REQUIRED)
 if(NOT USE_DESKTOP)
@@ -566,8 +544,11 @@ target_include_directories(${PROJECT_NAME}_model
     PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/src/model"
 )
+if(NOT USE_DESKTOP)
+    target_include_directories(${PROJECT_NAME}_model SYSTEM BEFORE PUBLIC ${CM0_MULTIARCH_INCLUDE_DIRS})
+endif()
 
-target_link_libraries(${PROJECT_NAME}_model PUBLIC miniacid_engine zeroacid_amy zeroacid_drums zeroacid_lv2)
+target_link_libraries(${PROJECT_NAME}_model PUBLIC zeroacid_amy zeroacid_drums zeroacid_lv2)
 target_link_libraries(${PROJECT_NAME}_platform PRIVATE ${PROJECT_NAME}_model Threads::Threads)
 if(NOT USE_DESKTOP)
     target_include_directories(${PROJECT_NAME}_platform SYSTEM PRIVATE "${miniaudio_SOURCE_DIR}")
@@ -605,22 +586,16 @@ file(GLOB_RECURSE UI_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/view/*.cpp"  
 )
 
-file(GLOB_RECURSE MINIACID_UI_SOURCES CONFIGURE_DEPENDS "${MINIACID_SOURCE_DIR}/src/ui/*.cpp")
-
 add_library(${PROJECT_NAME}_view
     STATIC
     ${UI_SOURCES}
-    ${MINIACID_UI_SOURCES}
 )
-
-target_compile_definitions(${PROJECT_NAME}_view PRIVATE MINIACID_DISABLE_FOCUS_PRINTF=1)
 
 target_include_directories(${PROJECT_NAME}_view
     PUBLIC
         ${LVGL_INCLUDE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/src/view
         ${CMAKE_CURRENT_SOURCE_DIR}/src/view/screens
-        ${MINIACID_SOURCE_DIR}/src/ui
         ${CMAKE_CURRENT_SOURCE_DIR}/src/view/widgets
         ${CMAKE_CURRENT_SOURCE_DIR}/src/app
         ${CMAKE_CURRENT_SOURCE_DIR}/src/reactive

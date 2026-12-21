@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 #include "external_io.h"
 #include "audio_thread_priority.h"
-#include "midi_input.h"
 #include "pattern.h"
 #include <chrono>
 #include <condition_variable>
 #include <cstdlib>
+#include <cstring>
 
 #if defined(__linux__)
 #include <cerrno>
@@ -57,15 +57,6 @@ bool ExternalIo::midi_port_available(const std::string& id, const std::vector<st
     (void)for_write;
 #endif
     return std::find(discovered.begin(), discovered.end(), id) != discovered.end();
-}
-
-void ExternalIo::publish_controls(const model::SynthControls& before, const model::SynthControls& after) {
-    if (before == after) return;
-    std::lock_guard lock(mutex_);
-    if (!settings_.midi_out) return;
-    for (int voice = 0; voice < 2; ++voice)
-        for (size_t i = 0; i < before[voice].size(); ++i)
-            if (before[voice][i] != after[voice][i]) pending_cc_[voice][i] = after[voice][i];
 }
 
 ExternalStatus ExternalIo::status() const {
@@ -401,27 +392,12 @@ int32_t signed_counter(const uint8_t* bytes) {
 }
 
 bool poll_encoder(int fd, model::Pattern& pattern, bool& seeded,
-                  std::array<int32_t,8>& previous, std::array<std::array<uint8_t,3>,8>& colors,
-                  model::SynthControls& before, model::SynthControls& after) {
+                  std::array<int32_t,8>& previous, std::array<std::array<uint8_t,3>,8>& colors) {
     uint8_t counters[32];
     for (int i = 0; i < 8; ++i)
         if (!encoder_register(fd, static_cast<uint8_t>(i * 4), counters + i * 4, 4)) return false;
     auto next = colors;
-    constexpr unsigned tint[4][3] = {{242,188,159},{169,202,239},{197,181,244},{156,222,196}};
-    pattern.with_active([&](MiniAcid& engine) {
-        before = model::synth_controls(engine);
-        for (int i = 0; i < 8; ++i) {
-            const auto counter = signed_counter(counters + i * 4);
-            const auto delta = int64_t(counter) - previous[i];
-            previous[i] = counter;
-            auto parameter = static_cast<TB303ParamId>(i % 4);
-            if (seeded && delta) engine.adjust303Parameter(parameter, std::clamp<int64_t>(delta,-32,32), i / 4);
-            const auto brightness = std::log1p(9.f * engine.parameter303(parameter, i / 4).normalized()) /
-                                    std::log(10.f);
-            for (int ch = 0; ch < 3; ++ch) next[i][ch] = std::lround(tint[i % 4][ch] * brightness);
-        }
-        after = model::synth_controls(engine);
-    }, [&](model::PolyphonicSession& session) {
+    pattern.with_polyphonic([&](model::PolyphonicSession& session) {
         session.encoder_frame(counters, previous, seeded);
         next.fill({80, 130, 170});
     });
@@ -434,7 +410,7 @@ bool poll_encoder(int fd, model::Pattern& pattern, bool& seeded,
 }
 
 void ExternalIo::run() {
-    Fd input, output, encoder;
+    Fd input, encoder;
     DeviceDiscovery discovery;
     AudioThreadPriority priority;
     if (pattern_.polyphonic()) priority.raise("External I/O", 4);
@@ -447,8 +423,6 @@ void ExternalIo::run() {
     unsigned devices = 0;
     GrooveOutputs groove(pattern_);
     std::vector<Port> ports;
-    model::MidiInput router;
-    model::MidiParser parser;
     model::ExternalSettings settings;
     ExternalStatus state;
     unsigned revision = ~0u;
@@ -459,29 +433,6 @@ void ExternalIo::run() {
     bool polyphonic = false;
     std::array<int32_t,8> counters{};
     std::array<std::array<uint8_t,3>,8> colors{};
-    std::array<int,2> sounding{-1,-1};
-    uint8_t drum_sounding = 0;
-    bool write_failed = false;
-    const auto send = [&](int kind, int channel, int note, int velocity) {
-        if (output.value < 0) return;
-        const uint8_t bytes[] = {static_cast<uint8_t>(kind | (channel - 1)),
-                                 static_cast<uint8_t>(note), static_cast<uint8_t>(velocity)};
-        if (::write(output.value, bytes, sizeof(bytes)) != sizeof(bytes)) write_failed = true;
-    };
-    const auto bass_off = [&](int voice) {
-        if (sounding[voice] >= 0) send(0x80, settings.send[voice], sounding[voice], 0);
-        sounding[voice] = -1;
-    };
-    const auto drum_off = [&](int lane) {
-        if (!(drum_sounding & (1u << lane))) return;
-        const auto& route = settings.drums[lane];
-        send(0x80, route.send ? route.send : settings.send[2], route.send_note, 0);
-        drum_sounding &= ~(1u << lane);
-    };
-    const auto release = [&] {
-        for (int voice = 0; voice < 2; ++voice) bass_off(voice);
-        for (int lane = 0; lane < 8; ++lane) drum_off(lane);
-    };
     struct ExtraInput {
         std::string id;
         Fd fd;
@@ -529,22 +480,16 @@ void ExternalIo::run() {
         input.close();
         close_extra_inputs();
         state.input_name.clear();
-        parser = {};
         if (polyphonic) {
             pattern_.external_midi.push(nullptr, 0, {});
             pattern_.audio_wake.signal();
-        } else pattern_.with_active([&](MiniAcid& engine) {
-            router.panic(engine);
-            engine.setExternalMonitor(false);
-        }, [](model::PolyphonicSession&) {});
+        }
     };
     while (!quitting_) {
-        decltype(pending_cc_) controls;
         bool changed = false;
         model::ExternalSettings next;
         {
             std::lock_guard lock(mutex_);
-            controls.swap(pending_cc_);
             if (revision != revision_) {
                 changed = true;
                 revision = revision_;
@@ -558,21 +503,16 @@ void ExternalIo::run() {
         }
         const bool active_polyphonic = pattern_.polyphonic();
         if (active_polyphonic != polyphonic) {
-            release();
             disconnect();
             polyphonic = active_polyphonic;
-            output.close();
             groove.shutdown();
             encoder.close();
             seeded = false;
             scan = {};
         }
         if (changed) {
-            controls = {};
-            release();
             settings = std::move(next);
             disconnect();
-            output.close();
             encoder.close();
             seeded = false;
             scan = {};
@@ -590,12 +530,8 @@ void ExternalIo::run() {
                     state.input_name = settings.source.empty() ?
                         (ports.empty() ? "MIDI" : ports.front().id) : settings.source;
                     if (polyphonic) std::fprintf(stderr, "Polyphonic MIDI input opened: %s\n", state.input_name.c_str());
-                    else pattern_.with_active([](MiniAcid& e) { e.setExternalMonitor(true); },
-                                         [](model::PolyphonicSession&) {});
                 }
             }
-            if (!polyphonic && settings.midi_out && output.value < 0)
-                output.value = open_port(ports, settings.destination, O_WRONLY);
             if (settings.encoder && encoder.value < 0 && settings.encoder_bus.rfind("/dev/i2c-",0) == 0 &&
                 settings.encoder_bus.size() > 9 && settings.encoder_bus.find_first_not_of("0123456789",9) == std::string::npos) {
                 encoder.value = ::open(settings.encoder_bus.c_str(), O_RDWR | O_CLOEXEC);
@@ -609,59 +545,11 @@ void ExternalIo::run() {
             }
             scan = now + 1s;
         }
-        if (!pattern_.midi.playing.load() || pattern_.midi.overflow.exchange(false)) release();
-        model::MidiStep step;
-        std::array<bool,10> muted{};
-        if (output.value >= 0) {
-            pattern_.with_active([&](MiniAcid& e) {
-                muted = {e.is303Muted(0), e.is303Muted(1), e.isKickMuted(), e.isSnareMuted(),
-                         e.isHatMuted(), e.isOpenHatMuted(), e.isMidTomMuted(), e.isHighTomMuted(),
-                         e.isRimMuted(), e.isClapMuted()};
-            }, [](model::PolyphonicSession&) {});
-            for (int i = 0; i < 2; ++i) if (muted[i]) bass_off(i);
-            for (int i = 0; i < 8; ++i) if (muted[i+2]) drum_off(i);
-            pollfd probe{output.value, POLLOUT, 0};
-            if (poll(&probe, 1, 0) > 0 && (probe.revents & (POLLERR | POLLHUP | POLLNVAL))) write_failed = true;
-        }
-        while (pattern_.midi.pop(step)) {
-            if (output.value < 0) continue;
-            for (int voice = 0; voice < 2; ++voice) {
-                const int note = muted[voice] ? -1 : step.note[voice];
-                const bool legato = step.slide[voice] && note >= 0 && sounding[voice] >= 0;
-                if (legato && sounding[voice] == note) continue;
-                if (!legato) bass_off(voice);
-                if (note >= 0) send(0x90, settings.send[voice], note, step.accent[voice] ? 115 : 85);
-                if (legato) bass_off(voice);
-                sounding[voice] = note;
-            }
-            for (int lane = 0; lane < 8; ++lane) {
-                drum_off(lane);
-                if (!(step.drums & (1u << lane)) || muted[lane + 2]) continue;
-                const auto& route = settings.drums[lane];
-                send(0x90, route.send ? route.send : settings.send[2], route.send_note,
-                     step.drum_accent ? 115 : 85);
-                drum_sounding |= 1u << lane;
-            }
-        }
-        for (int voice = 0; voice < 2; ++voice)
-            for (size_t i = 0; i < std::size(model::synth_cc); ++i)
-                if (controls[voice][i])
-                    send(0xb0, settings.send[voice], model::synth_cc[i], *controls[voice][i]);
-        if (write_failed) {
-            release();
-            if (output.value >= 0) {
-                for (int channel = 1; channel <= 16; ++channel) send(0xb0, channel, 123, 0);
-            }
-            output.close();
-            write_failed = false;
-        }
         if (encoder.value >= 0 && now >= encoder_wake) {
-            model::SynthControls before{}, after{};
-            if (!poll_encoder(encoder.value, pattern_, seeded, counters, colors, before, after)) {
+            if (!poll_encoder(encoder.value, pattern_, seeded, counters, colors)) {
                 seeded = false;
                 encoder.close();
             }
-            publish_controls(before, after);
             encoder_wake = now + 35ms;
         }
         if (polyphonic) {
@@ -670,7 +558,7 @@ void ExternalIo::run() {
         } else state.groove_outputs.clear();
         state.input = input.value >= 0 || std::any_of(extra_inputs.begin(), extra_inputs.end(),
             [](const ExtraInput& item) { return item.fd.value >= 0; });
-        state.output = output.value >= 0 || !state.groove_outputs.empty();
+        state.output = !state.groove_outputs.empty();
         state.encoder = encoder.value >= 0;
         {
             std::lock_guard lock(mutex_);
@@ -695,10 +583,7 @@ void ExternalIo::run() {
                     const auto read_us = trace_midi ? performance_trace::now_us() : 0;
                     pattern_.external_midi.push(bytes, received, state.input_name, read_us);
                     pattern_.audio_wake.signal();
-                } else pattern_.with_active([&](MiniAcid& engine) {
-                    for (ssize_t i = 0; i < received; ++i)
-                        parser.byte(bytes[i], [&](auto message) { router.receive(engine, settings, message); });
-                }, [](model::PolyphonicSession&) {});
+                }
             } else if (received == 0 || (errno != EAGAIN && errno != EINTR) ||
                        (poll_fds[0].revents & (POLLERR | POLLHUP | POLLNVAL))) disconnect();
         }
@@ -721,7 +606,6 @@ void ExternalIo::run() {
 #ifdef ZEROACID_PERF_TRACE
     scheduling.report("external_io");
 #endif
-    release();
     groove.shutdown();
     disconnect();
 }

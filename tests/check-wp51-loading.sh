@@ -26,11 +26,11 @@ read -r -a lv2_libs <<< "$(pkg-config --libs lilv-0)"
 "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -fPIC -shared "${lv2_cflags[@]}" \
     tests/lv2-effect-fixture.c -o "$scratch/lv2/lv2-effect.lv2/fixture.so"
 
-"${CXX:-c++}" -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/model -Ithird_party/miniacid/src/dsp -Ithird_party/miniacid \
+"${CXX:-c++}" -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/model \
     -Ithird_party/schwung-6w6/src/dsp -Ithird_party/schwung-8w8/src/dsp -Ithird_party/schwung-9w9/src/dsp \
     tests/wp51-lv2-loading.cpp "$build/lib0lab_model.a" "$build/libzeroacid_drums.a" \
     "$build/libzeroacid_amy.a" "$build/libschwung_6w6.a" "$build/libschwung_8w8.a" \
-    "$build/libschwung_9w9.a" "$build/libminiacid_engine.a" "$build/libzeroacid_lv2.a" \
+    "$build/libschwung_9w9.a" "$build/libzeroacid_lv2.a" \
     "${lv2_libs[@]}" -lm -pthread -o "$scratch/wp51-test"
 
 export XDG_CACHE_HOME="$scratch/cache"

@@ -41,7 +41,7 @@ private:
     int height_;
     lv_obj_t* canvas_;
     lv_draw_buf_t* buffer_;
-    GfxFont font_ = GfxFont::kFont5x7;
+    GfxFont font_ = GfxFont::kDinaCompact;
     IGfxColor text_color_ = IGfxColor::White();
 };
 

@@ -5,8 +5,8 @@ Source: See README.md and the component provenance files.
 Files: *
 License: MIT and component licenses
  The original 0lab (formerly ZeroAcid) source retains the MIT license in 0lab-license.txt.
- MiniAcid and other third-party components retain their own licenses, installed
- alongside this file. The combined executable contains GPL-3.0-only code and
+ Third-party components retain their own licenses, installed alongside this file.
+ The combined executable contains GPL-3.0-only code and
  is distributed under GPL-3.0-only, subject to the additional terms below.
 
 Files: third_party/amy/*
