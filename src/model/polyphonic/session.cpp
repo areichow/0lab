@@ -1654,11 +1654,17 @@ bool PolyphonicSession::install_tracks(const LabProject& settings, PreparedTrack
 }
 
 bool PolyphonicSession::edit_track_pattern(TrackId owner, PatternId id, PatternAction action,
-                                           std::string& status, PatternRange range, QuantizeOptions options, int length) {
+                                           std::string& status, PatternRange range, QuantizeOptions options,
+                                           int length, TransposeOptions transpose) {
     const int slot = lab_track_find(&seq.project, owner);
     if (!tracks || slot < 0) return false;
-    auto* pattern = tracks->parts[slot].find(id);
+    auto& part = tracks->parts[slot];
+    auto* pattern = part.find(id);
     if (!pattern) return false;
+    if (action == PatternAction::Transpose && part.engine.type == TrackType::Drums) {
+        status = "Drums cannot transpose";
+        return false;
+    }
     if (track_transport.protects(id) || sample_pending()) {
         status = sample_pending() ? "Finish the sample load first" : "Finish or cancel the take first";
         return false;
@@ -1666,7 +1672,7 @@ bool PolyphonicSession::edit_track_pattern(TrackId owner, PatternId id, PatternA
     int swing = seq.project.tracks[slot].swing;
     if (!swing) swing = seq.project.swing;
     auto candidate = *pattern;
-    if (const auto* error = edit_pattern(candidate, action, tracks->content_room(), swing, range, options, length)) {
+    if (const auto* error = edit_pattern(candidate, action, tracks->content_room(), swing, range, options, length, transpose)) {
         status = error; return false;
     }
     if (candidate.steps == pattern->steps && candidate.straight_time == pattern->straight_time &&
@@ -1681,6 +1687,10 @@ bool PolyphonicSession::edit_track_pattern(TrackId owner, PatternId id, PatternA
     case PatternAction::Halve: status = "Halve pattern"; break;
     case PatternAction::Trim: status = "Trim pattern"; break;
     case PatternAction::Quantize: status = "Quantize pattern"; break;
+    case PatternAction::Transpose:
+        status = "Transpose pattern " + std::string(transpose.semitones > 0 ? "+" : "") +
+            std::to_string(transpose.semitones) + " st";
+        break;
     }
     history.describe(status);
     ++seq.revision;

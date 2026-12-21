@@ -112,7 +112,7 @@ constexpr std::string_view screen_names[]{"PAT", "SEQ", "AUTO", "ENG", "FX", "PL
                                            "TIME", "FILES", "SETUP"};
 using Keys = std::array<std::string_view, 5>;
 constexpr Keys base_keys[] = {
-    {"4 NEW","5 DUP","6 H/D","7 CHN","8 CLR"},
+    {"4 NEW","5 DUP","6 H/D","7 CHN","8 TLS"},
     {"4 MOD","5 QNT","6 PRP","7 FLW","8 TLS"},
     {"4 PRM","5 WRT","6 RSM","7 FLW","8 CC"},
     {"4 PLG","5 VCE","6 RTE","7 SMP","8 RTE"},
@@ -419,7 +419,9 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
             x += 29;
         }
     }
-    c.label(x, 21, 210 - x, v.context.empty() ? v.title : v.context, p.muted);
+    const bool notice = (v.screen == Screen::Seq || v.screen == Screen::Pat) && !v.seq_notice.empty();
+    c.label(x, 21, 210 - x, notice ? v.seq_notice : (v.context.empty() ? v.title : v.context),
+            notice ? p.peach : p.muted);
     if (!v.property.empty()) {
         const auto label = v.property.size() <= 5 ? "[" + v.property + "]" : v.property;
         c.badge(214, 20, 44, label, p.cyanDim, p.cyan);
@@ -582,14 +584,65 @@ void play_panel(const Canvas& c, const PlayView& play) {
     }
 }
 
+void scale_picker(const Canvas& c, const ScalePickerView& picker) {
+    const auto& p = c.p;
+    const auto outline = focus_outline(p.cyan);
+    const int root = std::clamp(picker.root, 0, int(model::pitch_names.size()) - 1);
+    const int scale = std::clamp(picker.scale, 0, int(std::size(model::play_scales)) - 1);
+    const int root_first = std::clamp(picker.root_first, 0, int(model::pitch_names.size()) - 7);
+    const int scale_first = std::clamp(picker.scale_first, 0, int(std::size(model::play_scales)) - 7);
+    const bool root_col = picker.column == 0;
+
+    c.box(18, 36, 284, 116, p.panel, p.cyan);
+    c.badge(20, 38, 280, std::string("SCALE PICKER  ") + model::pitch_names[root] + " " +
+            model::play_scales[scale].name, p.cyanDim, p.cyan);
+    c.label(24, 51, 88, "ROOT (12)", root_col ? p.cyan : p.muted, GfxFont::kDinaCompact);
+    c.label(118, 51, 178, "SCALE (14)", !root_col ? p.cyan : p.muted, GfxFont::kDinaCompact);
+
+    c.box(24, 62, 88, 76, p.bg, root_col ? outline : p.border);
+    for (int i = 0; i < 7; ++i) {
+        const int idx = root_first + i;
+        const int ry = 64 + i * 10;
+        const bool selected = idx == root;
+        if (selected) c.box(26, ry, 80, 10, root_col ? p.cyanDim : p.card, root_col ? outline : p.borderStrong);
+        c.label(29, ry, 74, std::string(selected ? "> " : "  ") + model::pitch_names[idx],
+                selected ? (root_col ? p.cyan : p.text) : p.muted);
+    }
+    c.gfx.fillRect(108, 64, 2, 72, p.border);
+    c.gfx.fillRect(108, 64 + 72 * root_first / int(model::pitch_names.size()), 2,
+                   72 * 7 / int(model::pitch_names.size()), root_col ? p.cyan : p.borderStrong);
+
+    c.box(118, 62, 178, 76, p.bg, !root_col ? outline : p.border);
+    for (int i = 0; i < 7; ++i) {
+        const int idx = scale_first + i;
+        const int ry = 64 + i * 10;
+        const bool selected = idx == scale;
+        if (selected) c.box(120, ry, 170, 10, !root_col ? p.cyanDim : p.card, !root_col ? outline : p.borderStrong);
+        c.label(123, ry, 164, std::string(selected ? "> " : "  ") + model::play_scales[idx].name,
+                selected ? (!root_col ? p.cyan : p.text) : p.muted);
+    }
+    c.gfx.fillRect(292, 64, 2, 72, p.border);
+    c.gfx.fillRect(292, 64 + 72 * scale_first / int(std::size(model::play_scales)), 2,
+                   72 * 7 / int(std::size(model::play_scales)), !root_col ? p.cyan : p.borderStrong);
+
+    c.label(22, 140, 276, "Z/C Col  F/X Select  ENTER Apply  ESC Cancel", p.muted,
+            GfxFont::kDinaCompact, Align::Center);
+}
+
 int steps_in_bar(const SequencerView& seq) {
     return std::clamp(seq.steps - int(seq.first_tick / LAB_STEP), 0, 16);
 }
+int steps_in_view(const SequencerView& seq) {
+    const int visible = poly_zoom_steps(seq.zoom);
+    return std::clamp(seq.steps - int(seq.first_tick / LAB_STEP), 0, visible);
+}
 int tick_x(uint32_t tick, const SequencerView& seq, int x, int width) {
-    const auto offset = std::clamp<int64_t>(int64_t(tick) - seq.first_tick, 0, LAB_BAR);
-    return x + int(offset * width / LAB_BAR);
+    const uint32_t span = seq.visible_ticks ? seq.visible_ticks : uint32_t(LAB_BAR);
+    const auto offset = std::clamp<int64_t>(int64_t(tick) - seq.first_tick, 0, span);
+    return x + int(offset * width / span);
 }
 int row_y(int row) { return 36 + row * 17 / 2; }
+int poly_row_y(int row, int rows) { return rows == 12 ? row_y(row) : 36 + row * 102 / rows; }
 int play_column(const SequencerView& seq) {
     const int local = seq.play_step - int(seq.first_tick / LAB_STEP);
     return local >= 0 && local < steps_in_bar(seq) ? local : -1;
@@ -599,8 +652,8 @@ std::string pitch_label(int pitch, bool short_sharp = false) {
     const auto name = pitches[pitch % 12];
     return std::string(name) + (short_sharp && name.size() == 2 ? "" : std::to_string(pitch / 12 - 1));
 }
-void loop_wall(const Canvas& c, int x, int right, int y, int height, int steps, bool count = false) {
-    if (steps >= 16 || right <= x) return;
+void loop_wall(const Canvas& c, int x, int right, int y, int height, int steps, bool count = false, int visible_steps = 16) {
+    if (steps >= visible_steps || right <= x) return;
     c.gfx.fillRect(x, y, right - x, height, c.p.panel);
     for (int yy = y + 3; yy < y + height; yy += 5)
         c.gfx.fillRect(x + 3, yy, right - x - 3, 1, c.p.border);
@@ -613,7 +666,8 @@ void loop_wall(const Canvas& c, int x, int right, int y, int height, int steps, 
 }
 
 void scope_box(const Canvas& c, const SequencerView& seq, int gx, int width, int y, int h) {
-    if (h <= 0 || seq.scope.end <= seq.first_tick || seq.scope.first >= seq.first_tick + LAB_BAR) return;
+    const uint32_t span = seq.visible_ticks ? seq.visible_ticks : uint32_t(LAB_BAR);
+    if (h <= 0 || seq.scope.end <= seq.first_tick || seq.scope.first >= seq.first_tick + span) return;
     const int first = tick_x(seq.scope.first, seq, gx, width);
     const int end = tick_x(seq.scope.end, seq, gx, width);
     c.gfx.drawRect(first, y, std::max(1, end - first), h, c.p.yellow);
@@ -622,41 +676,96 @@ void scope_box(const Canvas& c, const SequencerView& seq, int gx, int width, int
 void piano(const Canvas& c, const SequencerView& seq) {
     const auto& p = c.p;
     constexpr int gx = 24, width = 290;
-    const int high = std::clamp(seq.pitch + 5, 11, 127);
+    const int visible_steps = poly_zoom_steps(seq.zoom);
+    const int rows = poly_zoom_rows(seq.zoom);
+    const int first_step = int(seq.first_tick / LAB_STEP);
+    const int high = std::clamp(seq.pitch + (rows / 2 - 1), rows - 1, 127);
     const int cursor_row = high - seq.pitch;
-    const int local = seq.step % 16;
-    for (int row = 0; row < 12; ++row) {
-        const auto name = pitch_label(high - row, true);
-        const bool sharp = name.find('#') != std::string::npos;
-        const int y = row_y(row);
-        c.gfx.fillRect(gx, y, width, row_y(row + 1) - y - 1, sharp ? p.blackKey : p.cellOff);
-        c.label(4, y - 1, 19, name, row == cursor_row ? p.peach : sharp ? p.muted : p.text);
+    const int local = std::clamp(seq.step - first_step, 0, visible_steps - 1);
+    if (rows == 12) {
+        for (int row = 0; row < 12; ++row) {
+            const auto name = pitch_label(high - row, true);
+            const bool sharp = name.find('#') != std::string::npos;
+            const int y = row_y(row);
+            c.gfx.fillRect(gx, y, width, row_y(row + 1) - y - 1, sharp ? p.blackKey : p.cellOff);
+            c.label(4, y - 1, 19, name, row == cursor_row ? p.peach : sharp ? p.muted : p.text);
+        }
+    } else {
+        for (int row = 0; row < rows; ++row) {
+            const int pitch = high - row;
+            const bool sharp = model::black_key(pitch);
+            const int y = poly_row_y(row, rows);
+            const int rh = poly_row_y(row + 1, rows) - y;
+            c.gfx.fillRect(gx, y, width, rh > 2 ? rh - 1 : rh, sharp ? p.blackKey : p.cellOff);
+            if (pitch % 12 == 0 && row + 1 < rows)
+                c.gfx.fillRect(gx, poly_row_y(row + 1, rows) - 1, width, 1, p.border);
+        }
+        const int cursor_label_y = std::clamp(poly_row_y(cursor_row, rows) - 3, 35, 128);
+        for (int row = 0; row < rows; ++row) {
+            const int pitch = high - row;
+            if (pitch % 12 != 0) continue;
+            const int oy = std::clamp(poly_row_y(row, rows) - 3, 35, 128);
+            if (std::abs(oy - cursor_label_y) < 10) continue;
+            c.label(4, oy, 19, pitch_label(pitch, true), p.muted);
+        }
+        c.label(4, cursor_label_y, 19, pitch_label(seq.pitch, true), p.peach);
     }
-    for (int step = 0; step < 16; step += 4)
-        c.gfx.fillRect(gx + step * width / 16, 36, 1, 102, p.border);
-    c.gfx.drawRect(gx + local * width / 16, row_y(cursor_row), width / 16, 8, p.peach);
+
+    if (seq.zoom == PolyZoom::Normal) {
+        for (int step = 0; step < 16; step += 4)
+            c.gfx.fillRect(gx + step * width / 16, 36, 1, 102, p.border);
+    } else if (seq.zoom == PolyZoom::Half || seq.zoom == PolyZoom::Quarter) {
+        for (int step = 0; step < visible_steps; step += 4) {
+            const bool bar = (first_step + step) % 16 == 0;
+            c.gfx.fillRect(gx + step * width / visible_steps, 36, 1, 102, bar ? p.borderStrong : p.border);
+        }
+    } else {
+        for (int step = 0; step < visible_steps; ++step) {
+            const bool beat = (first_step + step) % 4 == 0;
+            c.gfx.fillRect(gx + step * width / visible_steps, 36, 1, 102, beat ? p.borderStrong : p.border);
+            const int hx = gx + (2 * step + 1) * width / (2 * visible_steps);
+            for (int yy = 37; yy < 138; yy += 4) c.gfx.fillRect(hx, yy, 1, 2, p.border);
+            if (seq.zoom == PolyZoom::Quad) {
+                for (int q : {4 * step + 1, 4 * step + 3}) {
+                    const int qx = gx + q * width / (4 * visible_steps);
+                    for (int row = 0; row < 12; ++row) c.gfx.drawPixel(qx, row_y(row), p.border);
+                }
+            }
+        }
+    }
+
+    const int cx = gx + local * width / visible_steps;
+    const int cx_end = gx + (local + 1) * width / visible_steps;
+    const int cw = seq.zoom == PolyZoom::Normal ? width / 16 : std::max(3, cx_end - cx);
+    const int ch = rows == 12 ? 8 : std::max(3, poly_row_y(cursor_row + 1, rows) - poly_row_y(cursor_row, rows));
+    c.gfx.drawRect(cx, poly_row_y(cursor_row, rows), cw, ch, p.peach);
     for (const auto& note : seq.notes) {
         const int row = high - note.pitch;
-        if (row < 0 || row >= 12) continue;
+        if (row < 0 || row >= rows) continue;
         const int x = tick_x(note.start, seq, gx, width);
         const int end = tick_x(note.start + note.duration, seq, gx, width);
         if (end <= x && x >= gx + width) continue;
         const bool skipped = seq.track_transpose != 0 &&
             model::transposed_pitch(note.pitch, seq.track_transpose) < 0;
         const bool selected = note.start / LAB_STEP == unsigned(seq.step) && note.pitch == seq.pitch;
-        const int y = row_y(row) + 1;
-        const int w = std::max(1, end - x);
-        c.gfx.fillRect(x, y, w, 6, skipped ? p.redDim : selected || note.velocity >= 100 ? p.peach : p.cyan);
-        if (skipped) c.gfx.drawRect(x, y, w, 6, p.yellow);
-        else if (selected) c.gfx.drawRect(x, y, w, 6, p.text);
+        const int y0 = poly_row_y(row, rows);
+        const int rh = poly_row_y(row + 1, rows) - y0;
+        const int y = rows == 12 ? y0 + 1 : y0 + (rh > 3 ? 1 : 0);
+        const int nh = rows == 12 ? 6 : std::max(2, rh - (rh > 3 ? 2 : 1));
+        const int w = std::min(gx + width - x, std::max(1, end - x));
+        if (w <= 0) continue;
+        c.gfx.fillRect(x, y, w, nh, skipped ? p.redDim : selected || note.velocity >= 100 ? p.peach : p.cyan);
+        if (skipped) c.gfx.drawRect(x, y, w, nh, p.yellow);
+        else if (selected) c.gfx.drawRect(x, y, w, nh, p.text);
     }
     const int top = std::max(0, high - int(seq.scope.high_pitch));
-    const int bottom = std::min(12, high - int(seq.scope.low_pitch) + 1);
-    const auto steps = steps_in_bar(seq);
-    loop_wall(c, gx + steps * width / 16, gx + width, 36, 102, steps);
-    if (top < bottom) scope_box(c, seq, gx, width, row_y(top), row_y(bottom) - row_y(top));
-    if (const int playing = play_column(seq); playing >= 0)
-        c.gfx.fillRect(gx + playing * width / 16, 36, 1, 102, p.mint);
+    const int bottom = std::min(rows, high - int(seq.scope.low_pitch) + 1);
+    const auto steps = steps_in_view(seq);
+    loop_wall(c, gx + steps * width / visible_steps, gx + width, 36, 102, steps, false, visible_steps);
+    if (top < bottom) scope_box(c, seq, gx, width, poly_row_y(top, rows), poly_row_y(bottom, rows) - poly_row_y(top, rows));
+    const int local_play = seq.play_step - first_step;
+    if (seq.play_step >= 0 && local_play >= 0 && local_play < steps)
+        c.gfx.fillRect(gx + local_play * width / visible_steps, 36, 1, 102, p.mint);
     c.box(4, 140, 312, 12, p.panel, p.border);
     std::string inspector = seq.inspector;
     if (seq.skipped_notes > 0)
@@ -1083,8 +1192,9 @@ void hud(const Canvas& c, const TrackView& v, Layer top) {
 void modal(const Canvas& c, const TrackModalView& view) {
     const auto& p = c.p;
     const bool fields = view.kind == ModalKind::Clear || view.kind == ModalKind::Quantize;
-    const auto ink = view.kind == ModalKind::Confirm ? p.red : view.kind == ModalKind::Clear ? p.yellow : p.cyan;
-    const auto dim = view.kind == ModalKind::Confirm ? p.redDim : view.kind == ModalKind::Clear ? p.yellowDim : p.cyanDim;
+    const bool warning = view.kind == ModalKind::Clear || view.kind == ModalKind::Transpose;
+    const auto ink = view.kind == ModalKind::Confirm ? p.red : warning ? p.yellow : p.cyan;
+    const auto dim = view.kind == ModalKind::Confirm ? p.redDim : warning ? p.yellowDim : p.cyanDim;
     c.box(24, 38, 272, 111, p.panel, ink);
     c.box(24, 38, 272, 16, dim, ink);
     c.label(32, 39, 256, view.kind == ModalKind::Confirm ? "CONFIRM " + view.title : view.title, ink, GfxFont::kDinaBold);
@@ -1100,6 +1210,16 @@ void modal(const Canvas& c, const TrackModalView& view) {
             c.label(33, 110, 180, view.loss, p.peach);
             c.label(214, 110, 74, view.hint, p.muted, GfxFont::kDinaCompact, Align::Right);
         } else c.label(33, 121, 185, "SCOPE " + view.hint, p.muted);
+    } else if (view.kind == ModalKind::Transpose) {
+        c.label(32, 55, 256, view.target, p.text);
+        for (int i = 0; i < 2 && !view.fields[i].empty(); ++i) {
+            const int y = 68 + 14 * i;
+            const bool selected = i == view.field;
+            c.box(32, y, 256, 12, p.card, selected ? ink : p.border);
+            c.label(35, y + 1, 250, (selected ? "> " : "  ") + view.fields[i], selected ? ink : p.text);
+        }
+        c.label(33, 98, 254, view.loss, p.peach);
+        c.label(33, 111, 254, view.hint, p.muted);
     } else if (view.kind == ModalKind::EngineReset) {
         c.label(32, 55, 256, view.target + " / " + view.scope, p.text);
         for (int i = 0; i < 3 && !view.fields[i].empty(); ++i)
@@ -1472,6 +1592,10 @@ void draw_tracks(IGfx& gfx, const TrackView& v, bool dark) {
     else if (v.fx.visible) fx_rack(c, v.fx);
     else fallback(c, v);
     if (v.modal.kind != ModalKind::None) modal(c, v.modal);
+    else if (v.play_drawer && v.keyboard.picker.visible) {
+        play_panel(c, v.keyboard);
+        scale_picker(c, v.keyboard.picker);
+    } else if (v.tools_chooser.total) control_chooser(c, v.tools_chooser);
     else if (v.tracks.add_chooser.total) control_chooser(c, v.tracks.add_chooser);
     else if (v.engine.categories.total) control_chooser(c, v.engine.categories);
     else if (v.auto_chooser.total) control_chooser(c, v.auto_chooser);

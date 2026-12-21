@@ -18,7 +18,7 @@ enum class Scope { None, Beat, Bar, Pattern };
 enum class InputAction {
     System, Reset, Panic, QuitRequested, Unwind, Confirm, Text, Project,
     Screen, PreviousScreen, Go, ScopeChanged, ScopeEdit,
-    TrackStep, PageStep, PitchPage, ClearOptions, Softkey, Steer, Property, Pane, Transport, Edit,
+    TrackStep, PageStep, PitchPage, Zoom, ClearOptions, Softkey, Steer, Property, Pane, Transport, Edit,
     NoteDown, NoteUp, Music, MusicSoftkey, Dub, Take,
     TrackMute, PadMute, UnmuteAll, Macro, PatternQueue, LaunchMode,
     Tempo, TapTempo, CaptureSnapshot, RecallSnapshot

@@ -184,7 +184,7 @@ struct PatternRange {
     bool contains(uint32_t tick) const { return tick >= first && tick < end; }
 };
 struct PatternCounts { size_t notes = 0, automation = 0; };
-enum class PatternAction { Clear, Double, Halve, Trim, Quantize };
+enum class PatternAction { Clear, Double, Halve, Trim, Quantize, Transpose };
 enum class QuantizeSwing { Straight, Track, Explicit };
 struct QuantizeOptions {
     uint32_t grid = LAB_STEP;
@@ -193,9 +193,21 @@ struct QuantizeOptions {
     int swing = 60;
     bool ends = false;
 };
+constexpr int pattern_transpose_min = -36;
+constexpr int pattern_transpose_max = 36;
+struct TransposeOptions {
+    int semitones = 0;
+    bool drop_out_of_range = false;
+};
+struct TransposeSummary {
+    size_t total = 0;
+    size_t out_of_range = 0;
+};
 PatternCounts pattern_counts(const TrackPattern&, PatternRange);
+TransposeSummary pattern_transpose_summary(const TrackPattern&, int semitones);
 const char* edit_pattern(TrackPattern&, PatternAction, size_t room, int track_swing,
-                         PatternRange = {}, QuantizeOptions = {}, int length = 0);
+                         PatternRange = {}, QuantizeOptions = {}, int length = 0,
+                         TransposeOptions = {});
 struct StartPatternInfo {
     enum class Source : uint8_t { None, Pattern, Chain, SongPattern, SongChain, Take };
     PatternId start_pattern = 0;

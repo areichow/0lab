@@ -383,6 +383,49 @@ int main(int argc, char** argv) {
     assert(edits.resize(1024, false) && edit_pattern(edits, PatternAction::Double, track_content_max, 50));
     assert(edits.steps == 1024 && edits.notes.size() == 2);
 
+    // WP 5.7: Destructive pattern transpose (bounds, clamp/drop, zero no-op, summary).
+    {
+        TrackPattern tr;
+        tr.steps = 16;
+        tr.notes = {{0, LAB_STEP, 6, 90}, {LAB_STEP, LAB_STEP * 2, 60, 100}, {4 * LAB_STEP, LAB_STEP, 120, 80}};
+        tr.points = {{LAB_STEP, AMY_PARAM_PAN, 64}};
+        tr.prepare();
+        const auto s_up = pattern_transpose_summary(tr, 12);
+        assert(s_up.total == 3 && s_up.out_of_range == 1);
+        const auto s_dn = pattern_transpose_summary(tr, -12);
+        assert(s_dn.total == 3 && s_dn.out_of_range == 1);
+        const auto s_zero = pattern_transpose_summary(tr, 0);
+        assert(s_zero.total == 3 && s_zero.out_of_range == 0);
+        assert(edit_pattern(tr, PatternAction::Transpose, track_content_max, 50, {}, {}, 0, {37, false}) != nullptr);
+        assert(edit_pattern(tr, PatternAction::Transpose, track_content_max, 50, {}, {}, 0, {-37, false}) != nullptr);
+
+        const auto orig_notes = tr.notes;
+        const auto orig_points = tr.points;
+        assert(!edit_pattern(tr, PatternAction::Transpose, track_content_max, 50, {}, {}, 0, {0, false}));
+        assert(tr.notes == orig_notes && tr.points == orig_points);
+
+        auto clamped = tr;
+        assert(!edit_pattern(clamped, PatternAction::Transpose, track_content_max, 50, {}, {}, 0, {12, false}));
+        assert(clamped.notes.size() == 3);
+        assert(clamped.notes[0].pitch == 18 && clamped.notes[1].pitch == 72 && clamped.notes[2].pitch == 127);
+        assert(clamped.notes[0].start == 0 && clamped.notes[1].duration == LAB_STEP * 2 && clamped.points == orig_points);
+
+        auto clamped_low = tr;
+        assert(!edit_pattern(clamped_low, PatternAction::Transpose, track_content_max, 50, {}, {}, 0, {-12, false}));
+        assert(clamped_low.notes.size() == 3);
+        assert(clamped_low.notes[0].pitch == 0 && clamped_low.notes[1].pitch == 48 && clamped_low.notes[2].pitch == 108);
+
+        auto dropped = tr;
+        assert(!edit_pattern(dropped, PatternAction::Transpose, track_content_max, 50, {}, {}, 0, {-12, true}));
+        assert(dropped.notes.size() == 2);
+        assert(dropped.notes[0].pitch == 48 && dropped.notes[1].pitch == 108 && dropped.points == orig_points);
+
+        auto dropped_high = tr;
+        assert(!edit_pattern(dropped_high, PatternAction::Transpose, track_content_max, 50, {}, {}, 0, {12, true}));
+        assert(dropped_high.notes.size() == 2);
+        assert(dropped_high.notes[0].pitch == 18 && dropped_high.notes[1].pitch == 72);
+    }
+
     auto& bass = p.parts[0];
     const auto origin = bass.launch;
     const auto alt = bass.chain.back().pattern;

@@ -253,7 +253,7 @@
                 <span class="badge-ctrl">CTRL (Yellow) · PROJECT &amp; UNDO</span>
                 <span class="font-mono text-[var(--muted-foreground)]">Project + SEQ chords</span>
               </div>
-              <p class="text-[var(--muted-foreground)] mt-1">Ctrl+Esc MIDI/Audio Panic, Ctrl+Q Quit, Ctrl+S Save, Ctrl+O Files, Ctrl+N New, Ctrl+C/X/V Clipboard, Ctrl+R Master WAV, Ctrl+Z/Y Undo/Redo, Ctrl+Backspace SEQ Clear options, Ctrl+3/9 POLY SEQ pitch pages.</p>
+              <p class="text-[var(--muted-foreground)] mt-1">Ctrl+Esc MIDI/Audio Panic, Ctrl+Q Quit, Ctrl+S Save, Ctrl+O Files, Ctrl+N New, Ctrl+C/X/V Clipboard, Ctrl+R Master WAV, Ctrl+Z/Y Undo/Redo, Ctrl+Backspace SEQ Clear options, Ctrl+3/9 POLY SEQ pitch pages, Ctrl+B/M POLY SEQ zoom out/in.</p>
             </div>
 
             <div class="p-2.5 rounded-lg border tone-fn">
@@ -349,7 +349,7 @@
     <section id="wp410-keys" class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-3 text-sm">
       <h2 class="font-semibold">WP 4.10 · Screen shortcuts and focus</h2>
       <ul class="list-disc pl-5 space-y-2">
-        <li><strong>SEQ.</strong> Backspace clears the focused pitch/lane and step automation/CC according to the remembered toggles. Ctrl+Backspace opens Clear options. Either key opens scoped Clear with an active range. F/X selects the toggle, Z/C changes it, Enter applies, and Esc cancels. GATE uses K/N for ±1/16 note and M/B for ±1/64 note. In the base unscoped POLY SEQ grid, Ctrl+3/9 moves pitch up/down one octave. F/X still moves one row and 3/9 moves bars.</li>
+        <li><strong>SEQ.</strong> Backspace clears the focused pitch/lane and step automation/CC according to the remembered toggles. Ctrl+Backspace opens Clear options. Either key opens scoped Clear with an active range. F/X selects the toggle, Z/C changes it, Enter applies, and Esc cancels. GATE uses K/N for ±1/16 note and M/B for ±1/64 note. In the base unscoped POLY SEQ grid, Ctrl+3/9 moves pitch up/down one octave and Ctrl+B/M zooms out/in across 0.25× (4 bars/36 rows), 0.5× (2 bars/24 rows), 1× (1 bar/12 rows), 2× (8 steps/1/32), and 4× (4 steps/1/64) without mutating notes; 3/9 pages the active viewport window. 8 TLS opens SEQ Tools (Zoom, undoable destructive Pattern Transpose [-36..+36 st] with clamp/drop confirmation, Clear, Double, Halve, Rotate).</li>
         <li><strong>ENG.</strong> Tab alternates cards and the category strip. On the strip, Z/C steps categories and Enter opens the list. F/X highlights a row, Enter selects, and Esc returns with the original scope/page/focus. 3/9 crosses category boundaries on AMY, native drums and LV2. Native ENG shows adjacent categories and counts pages across the engine. Space retains transport in the chooser. Juno categories are DCO, VCF, ENV, LFO and VCA/Output. DX-7 categories are Algorithm, OP1 through OP6, Pitch EG, LFO and Output.</li>
         <li><strong>AUTO.</strong> Bare A from ENG opens the active automatable card on the same track and ED pattern. An unavailable target leaves the prior valid lane or an empty selection with feedback. Tab shifts the active highlight between selector and curve. 4 PRM or Enter on the selector browses all eligible engine, FX and MIDI CC lanes. F/X moves, Enter selects, and Esc cancels. In the curve K/N raises/lowers by ten descriptor steps and M/B by one.</li>
         <li><strong>TIME.</strong> 5 MTR cycles OFF, REC, ON, CNT IN and ALWAYS. CNT IN clicks only during pre-roll; ALWAYS also runs while stopped. 6 CNT sets OFF, 1 BAR or 2 BARS for a stopped DUB or TAKE start. Live notes sound during the count. Capture takes fresh attacks from the boundary. Space stops immediately, including during the count.</li>
@@ -379,12 +379,12 @@
       {
         id: 'pat', axis: 'A', keyBadge: 'P', name: 'PAT', subtitle: '8 Banks & Track Chain', bootHome: false,
         pager: '<3 BNK A 9>', tabTarget: 'Pattern Grid ↔ Chain Repeats',
-        softkeys: ['4 NEW', '5 DUP', '6 ½/2×', '7 CHN', '8 CLR'],
+        softkeys: ['4 NEW', '5 DUP', '6 ½/2×', '7 CHN', '8 TLS'],
         chain: [
           { label: 'PATTERN BANK (A–H)', dashed: false, note: 'Up to 32 patterns, 1–1024 steps' },
           { label: 'TRACK CHAIN', dashed: false, note: 'Ordered pattern chain + repeat counts' }
         ],
-        details: 'Sits right before SEQ [Q] on the ribbon. ↵ OK launches/queues pattern (respects IMM/BEAT/BAR). In the pattern bank, K adds 16 steps, N removes 16, M adds one and B removes one. In the chain pane, these keys edit repeat counts.'
+        details: 'Sits right before SEQ [Q] on the ribbon. ↵ OK launches/queues pattern (respects IMM/BEAT/BAR). In the pattern bank, K adds 16 steps, N removes 16, M adds one and B removes one. In the chain pane, these keys edit repeat counts. 8 TLS opens PAT Tools (Clear, undoable destructive Pattern Transpose [-36..+36 st], Double, Halve, Quantize, Rotate).'
       },
       {
         id: 'seq', axis: 'A', keyBadge: 'Q', name: 'SEQ', subtitle: 'Track Sequencer', bootHome: true,
@@ -395,7 +395,7 @@
           { label: 'MONO SEQ', dashed: true, note: '16-step Pitch, Octave, Slide & Accent for any mono synth/MIDI/LV2' },
           { label: 'POLY SEQ', dashed: true, note: 'Polyphonic piano roll, micro-timing & chord durations' }
         ],
-        details: 'Supports decoupled ▶Playing vs ED:Editing (edit ED:A2 silently while ▶A1 loops, then launch when ready). 4:MOD toggles POLY SEQ ↔ MONO SEQ; K/B N M edits [PROP]; 7:FLW toggles Follow; Shift enters music. Backspace immediately clears the step using the remembered options. Ctrl+Backspace opens options. With a range, either opens scoped Clear. Ctrl+Z undoes a clear. K/N changes GATE by ±1/16 note, M/B by ±1/64. Ctrl+3/9 pages pitch up/down in the unscoped base POLY grid.'
+        details: 'Supports decoupled ▶Playing vs ED:Editing (edit ED:A2 silently while ▶A1 loops, then launch when ready). 4:MOD toggles POLY SEQ ↔ MONO SEQ; K/B N M edits [PROP]; 7:FLW toggles Follow; Shift enters music. Backspace immediately clears the step using the remembered options. Ctrl+Backspace opens options. With a range, either opens scoped Clear. Ctrl+Z undoes a clear. K/N changes GATE by ±1/16 note, M/B by ±1/64. Ctrl+3/9 pages pitch up/down and Ctrl+B/M zooms 0.25×..4× in the unscoped base POLY grid (read-only). 8:TLS opens SEQ Tools (Zoom, destructive ED: Pattern Transpose [-36..+36 st], Clear, Double, Halve, Rotate).'
       },
       {
         id: 'auto', axis: 'A', keyBadge: 'A', name: 'AUTO', subtitle: 'Parameter & CC Lanes', bootHome: false,
@@ -439,7 +439,7 @@
           { label: 'SCALE / CHROMATIC KEYS', dashed: true, note: 'Scale degrees ascend A–L, then Q–P. Chromatic keeps naturals below sharps and moves the gaps with the root.' },
           { label: '16-PAD DRUM MATRIX', dashed: true, note: 'A..K pads 1–8, Q..I pads 9–16' }
         ],
-        details: 'Press L to open the cyan PLAY popover, then Esc to return to the same screen and focus. The Shift tiles show the default C Chromatic map. 5 ROT moves the root and gaps. The project stores key, scale and octave. The sounding pitch/octave is the primary label and the letter is secondary. Mint marks the root pitch class. Drum PLAY has no octave paging. Tap 0 for DUB or hold 0 for TAKE. Melodic PLAY capture measures the time the key is held.'
+        details: 'Press L to open the cyan PLAY popover, then Esc to return to the same screen and focus. 4 SCL / 5 ROT cycle scale and root directly; pressing Tab to focus the scale/root strip and Enter opens the two-column Scale Picker (left: 12 roots C..B, right: 14 scales; Z/C switches column, F/X selects, Enter applies, Esc cancels without mutating, preserving held-note release ownership). The project stores key, scale and octave. The sounding pitch/octave is the primary label and the letter is secondary. Mint marks the root pitch class. Drum PLAY has no octave paging. Tap 0 for DUB or hold 0 for TAKE. Melodic PLAY capture measures the time the key is held.'
       },
       // Axis B: Global Views + Time Drawer
       {

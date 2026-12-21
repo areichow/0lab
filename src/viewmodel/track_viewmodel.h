@@ -121,6 +121,12 @@ private:
     void play_view(TrackView&, const model::PolyphonicSession&, int slot) const;
     void change_octave(int delta);
     void play_softkey(int key);
+    void open_scale_picker();
+    void scale_picker_input(int key);
+    void open_tools_chooser(model::Screen screen);
+    void tools_chooser_input(int key);
+    void open_transpose_pattern();
+    void step_poly_zoom(int delta);
     void release_play_keys(bool only_latched);
     void release_key(model::PolyphonicSession&, int key_slot);
     int musical_velocity() const { return accent_ && velocity_ < 100 ? 100 : velocity_; }
@@ -256,6 +262,29 @@ private:
     int velocity_ = 95, length_ = LAB_STEP;
     int play_control_ = 4;
     bool play_latch_ = false, play_controls_ = false, play_meters_ = true;
+    PolyZoom poly_zoom_ = PolyZoom::Normal;
+    struct ScalePicker {
+        int column = 1; // 0 = root (left), 1 = scale (right)
+        int root = 0;
+        int scale = 0;
+    };
+    std::optional<ScalePicker> scale_picker_;
+    enum class ToolAction : uint8_t {
+        ZoomOut, ZoomIn, ZoomReset,
+        Transpose, Clear, Double, Halve, Quantize, RotateLeft, RotateRight
+    };
+    struct ToolItem {
+        ToolAction action;
+        std::string label;
+    };
+    struct ToolsChooser {
+        std::string title;
+        std::vector<ToolItem> items;
+        model::Screen screen = model::Screen::Seq;
+        int row = 0;
+    };
+    std::optional<ToolsChooser> tools_chooser_;
+    std::string seq_notice_;
     bool help_ = false, confirmed_ = false, new_quantized_ = false;
     unsigned take_serial_ = 0;
     bool clear_notes_ = true, clear_automation_ = true;
@@ -268,6 +297,7 @@ private:
         model::PatternId pattern = 0;
         model::PatternRange range;
         model::QuantizeOptions quantize;
+        model::TransposeOptions transpose;
         uint32_t end = 0;
         int field = 0, unit = 2, grid = 2;
         bool remember_clear = false, step_clear = false;

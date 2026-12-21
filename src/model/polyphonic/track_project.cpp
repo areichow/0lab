@@ -119,8 +119,19 @@ PatternCounts pattern_counts(const TrackPattern& pattern, PatternRange range) {
     };
 }
 
+TransposeSummary pattern_transpose_summary(const TrackPattern& pattern, int semitones) {
+    TransposeSummary summary{pattern.notes.size(), 0};
+    if (semitones == 0) return summary;
+    for (const auto& note : pattern.notes) {
+        const int shifted = int(note.pitch) + semitones;
+        if (shifted < 0 || shifted > 127) ++summary.out_of_range;
+    }
+    return summary;
+}
+
 const char* edit_pattern(TrackPattern& pattern, PatternAction action, size_t room, int track_swing,
-                         PatternRange range, QuantizeOptions options, int length) {
+                         PatternRange range, QuantizeOptions options, int length,
+                         TransposeOptions transpose) {
     const uint32_t end = pattern.duration();
     switch (action) {
     case PatternAction::Clear:
@@ -200,6 +211,23 @@ const char* edit_pattern(TrackPattern& pattern, PatternAction action, size_t roo
             if (range.automation && range.contains(point.tick))
                 point.tick = store(move(phrase_warp(point.tick, previous), false), end - 1);
         if (!partial) pattern.straight_time = bake;
+        break;
+    }
+    case PatternAction::Transpose: {
+        if (transpose.semitones < pattern_transpose_min || transpose.semitones > pattern_transpose_max)
+            return "Invalid transpose range";
+        if (transpose.semitones == 0) return nullptr;
+        if (transpose.drop_out_of_range) {
+            pattern.notes.erase(std::remove_if(pattern.notes.begin(), pattern.notes.end(), [&](const TrackNote& note) {
+                const int shifted = int(note.pitch) + transpose.semitones;
+                return shifted < 0 || shifted > 127;
+            }), pattern.notes.end());
+            for (auto& note : pattern.notes)
+                note.pitch = static_cast<uint8_t>(int(note.pitch) + transpose.semitones);
+        } else {
+            for (auto& note : pattern.notes)
+                note.pitch = static_cast<uint8_t>(std::clamp(int(note.pitch) + transpose.semitones, 0, 127));
+        }
         break;
     }
     }

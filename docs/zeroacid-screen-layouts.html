@@ -301,16 +301,16 @@
           '<strong>Backspace</strong> clears the step using remembered options. <strong>Ctrl+Backspace</strong> opens Clear options. With an active range, either opens scoped Clear.',
           '<strong>F / Z X C</strong>: Steer pitch row (▲/▼) and step (◀/▶); <strong>Tab</strong>: Cycle chord tones on step or hop to Ribbon.',
           '<strong>K / B N M</strong>: GATE: K/N ±1/16 note, M/B ±1/64 note. MICRO remains independent.',
-          '<strong>Ctrl+3/9</strong> pages pitch up/down by twelve rows in the unscoped grid. Plain 3/9 moves bars.',
+          '<strong>Ctrl+3/9</strong> pages pitch up/down by twelve rows; <strong>Ctrl+B/M</strong> zooms out/in across 0.25× (4 bars/36 rows), 0.5× (2 bars/24 rows), 1× (1 bar/12 rows), 2× (8 steps/1/32), and 4× (4 steps/1/64) without mutating notes. Plain 3/9 pages the visible viewport.',
           '<strong>Shift Lock [🎹]</strong>: A..K & Q..I write pitches; N stacks chord; M ties +1; ↵ OK auditions.'
         ],
         softkeyHelp: [
-          ['<3 / 9>', 'Step Bar ◀ / ▶ (1..8) across 1–1024 steps'],
+          ['<3 / 9>', 'Page active viewport ◀ / ▶ across 1–1024 steps (scales with zoom)'],
           ['4 MOD', 'Toggle POLY SEQ ↔ MONO SEQ view'],
           ['5 QNT', 'Open Quantize overlay (Grid, Strength, Swing, Ends)'],
           ['6 PRP', 'Cycle [PROP]: G:Gate → V:Vel → P:Pitch → μ:Micro-offset'],
           ['7 FLW', 'Toggle Playhead Follow (auto-scrolls when ED == ▶)'],
-          ['8 TLS', 'Tools: Clear Range, Half/Double, Rotate, Transpose']
+          ['8 TLS', 'SEQ Tools: Zoom (0.25×–4×), Destructive Pattern Transpose (−36..+36 st), Clear, Double, Halve, Rotate']
         ]
       },
       {
@@ -364,7 +364,7 @@
         trackName: 'T-03 JUNO-Z', trackColor: 'cyan',
         pagerBase: 'BNK', pagerCur: 1, pagerMax: 8,
         props: ['LEN:64', 'REP:2', 'CAP:Q16'],
-        softkeys: ['4 NEW', '5 DUP', '6 ½/2×', '7 CHN', '8 CLR'],
+        softkeys: ['4 NEW', '5 DUP', '6 ½/2×', '7 CHN', '8 TLS'],
         desc: '8 banks (up to 32 patterns, 1–1024 steps) with capture timing flags (Q16 / FREE) and per-track Pattern Chain builder.',
         regions: 'Row 2 shows [CHAIN ON] vs [PAT LOOP] + total chain steps. Upper 2×4 Bank Grid marks ▶ Playing, ED Editing, » Queued, step counts, and Q16/FREE. Lower Chain Strip shows [A1×2] → [A2×1] → [A5×4].',
         controls: [
@@ -378,7 +378,7 @@
           ['5 DUP', 'Duplicate pattern (notes + timed automation)'],
           ['6 ½/2×', 'Halve / Double / Trim-to-cursor'],
           ['7 CHN', 'Append / Replace pattern in Chain + toggle Chain Launch'],
-          ['8 CLR', 'Open Clear Range dialog (Notes / Auto / Both)']
+          ['8 TLS', 'PAT Tools: Clear, Destructive Pattern Transpose (−36..+36 st), Double, Halve, Quantize, Rotate']
         ]
       },
       {
@@ -569,6 +569,7 @@
         regions: 'The current screen keeps its header and context. The popover starts below them with a cyan PLAY label, then key, scale, velocity, sounding notes and octave. Eight live macro meters sit above the two rows of keys. Melodic keys show pitch above the physical letter. Key, scale and octave are saved with the project.',
         controls: [
           '<strong>Q–P &amp; A–L (Bare)</strong>: Play notes / 16 drum pads immediately on press.',
+          '<strong>Tab + ↵ OK (on 4 SCL / 5 ROT)</strong>: Open two-column Scale Picker (Left: 12 roots C..B, Right: 14 scales; Z/C switches column, F/X selects, ↵ OK applies, Esc cancels without mutating).',
           '<strong>&lt;3 / 9&gt;</strong>: Octave −/+. <strong>0 (REC)</strong>: Tap for DUB or hold for TAKE. Melodic note gates follow time held.',
           '<strong>Esc</strong>: Close PLAY and return to the same screen.'
         ],

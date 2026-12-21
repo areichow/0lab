@@ -784,6 +784,89 @@ static void song_matrix(bool dark) {
     assert(frame.at(6, 71) == peach_focus);
 }
 
+static void wp57_zoom_transpose_scale_picker(bool dark) {
+    using namespace viewmodel;
+    const auto cyan = dark ? 0x22d3eeu : 0x0284c7u;
+    const auto cyan_focus = dark ? 0x199eb2u : 0x016395u;
+    const auto yellow = dark ? 0xfacc15u : 0xb45309u;
+    const auto border = dark ? 0x2e384bu : 0xcbd5e1u;
+
+    // 1. All 5 POLY SEQ zoom levels (0.25x, 0.5x, 1x, 2x, 4x), including extreme pitches 0 and 127.
+    std::array<Framebuffer, 5> frames;
+    const std::array<PolyZoom, 5> zooms{PolyZoom::Quarter, PolyZoom::Half, PolyZoom::Normal, PolyZoom::Double, PolyZoom::Quad};
+    for (size_t i = 0; i < zooms.size(); ++i) {
+        TrackView view;
+        view.body_ready = true;
+        view.screen = model::Screen::Seq;
+        view.mode = model::SeqViewMode::Poly;
+        view.context = std::string("64st FREE ") + poly_zoom_label(zooms[i]);
+        view.pager = "B1-4/4";
+        view.seq.zoom = zooms[i];
+        view.seq.visible_ticks = unsigned(poly_zoom_steps(zooms[i])) * LAB_STEP;
+        view.seq.steps = 32;
+        view.seq.step = 2;
+        view.seq.pitch = 60;
+        view.seq.play_step = 1;
+        view.seq.scope = {0, 4 * LAB_STEP};
+        view.seq.notes = {
+            {LAB_STEP / 4, LAB_STEP, 48, 95},
+            {LAB_STEP, LAB_STEP * 2, 60, 105},
+            {2 * LAB_STEP, LAB_STEP, 72, 90},
+        };
+        screen::draw_tracks(frames[i], view, dark);
+        if (i > 0) assert(frames[i].pixels != frames[i - 1].pixels);
+        // Verify pitch extremes (0 and 127) never draw out of bounds.
+        view.seq.pitch = 0;
+        screen::draw_tracks(frames[i], view, dark);
+        view.seq.pitch = 127;
+        screen::draw_tracks(frames[i], view, dark);
+    }
+
+    // 2. Destructive pattern transpose modal.
+    {
+        TrackView view;
+        view.body_ready = true;
+        view.screen = model::Screen::Seq;
+        view.confirmation = true;
+        view.modal.kind = ModalKind::Transpose;
+        view.modal.title = "Transpose pattern";
+        view.modal.target = "Synth / A1 (16st)";
+        view.modal.fields[0] = "Semitones  +12 st";
+        view.modal.fields[1] = "Out of range  Clamp 0..127";
+        view.modal.field = 0;
+        view.modal.loss = "3 notes (1 clamped 0..127)";
+        view.modal.hint = "Z/C +/-1  K/N +/-12  F/X field";
+        Framebuffer modal_frame;
+        screen::draw_tracks(modal_frame, view, dark);
+        assert(modal_frame.at(24, 38) == yellow);
+        assert(modal_frame.says("Transpose pattern") && modal_frame.says("ESC  CANCEL") && modal_frame.says("OK  DO IT"));
+        assert(modal_frame.says("3 notes (1 clamped 0..127)"));
+    }
+
+    // 3. PLAY [L] two-column Scale Picker (both column 0 = Root and column 1 = Scale focus).
+    {
+        TrackView view;
+        view.body_ready = true;
+        view.screen = model::Screen::Seq;
+        view.play_drawer = true;
+        view.input_overlay = true;
+        view.keyboard.scale = "Dorian";
+        view.keyboard.root = "D";
+        view.keyboard.picker = {true, 0, 2, 4, 0, 1};
+        Framebuffer left_col, right_col;
+        screen::draw_tracks(left_col, view, dark);
+        assert(left_col.at(18, 36) == cyan);
+        assert(left_col.at(24, 62) == cyan_focus && left_col.at(118, 62) == border);
+        assert(left_col.says("ROOT (12)") && left_col.says("SCALE (14)"));
+        assert(left_col.says("> D") && left_col.says("> Dorian"));
+
+        view.keyboard.picker.column = 1;
+        screen::draw_tracks(right_col, view, dark);
+        assert(right_col.at(24, 62) == border && right_col.at(118, 62) == cyan_focus);
+        assert(left_col.pixels != right_col.pixels);
+    }
+}
+
 int main() {
     chrome(true);
     chrome(false);
@@ -807,5 +890,7 @@ int main() {
     mixer_console(false);
     song_matrix(true);
     song_matrix(false);
-    std::cout << "Both palettes, chrome, three sequencer grids, PAT, AUTO, ENG, FX, PLAY, TRACKS, MIXER, SONG, HUDs and all four modals passed\n";
+    wp57_zoom_transpose_scale_picker(true);
+    wp57_zoom_transpose_scale_picker(false);
+    std::cout << "Both palettes, chrome, three sequencer grids, PAT, AUTO, ENG, FX, PLAY, TRACKS, MIXER, SONG, HUDs, WP 5.7 views and all modals passed\n";
 }

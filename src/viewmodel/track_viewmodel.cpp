@@ -75,7 +75,8 @@ std::string musical_position(uint32_t tick) {
 void TrackViewModel::confirm_pattern(TrackId owner, const TrackPattern& pattern, PatternAction command, int value) {
     const char* title = command == PatternAction::Clear ? "Clear pattern" :
         command == PatternAction::Halve ? "Halve pattern" :
-        command == PatternAction::Trim ? "Trim pattern" : "Quantize pattern";
+        command == PatternAction::Trim ? "Trim pattern" :
+        command == PatternAction::Transpose ? "Transpose pattern" : "Quantize pattern";
     const int new_length = command == PatternAction::Halve ? (pattern.steps + 1) / 2 : value;
     std::string detail;
     if (command == PatternAction::Trim || command == PatternAction::Halve) {
@@ -94,6 +95,21 @@ void TrackViewModel::confirm_pattern(TrackId owner, const TrackPattern& pattern,
             });
         dialog_.range.first = clipped;
         dialog_.action = command;
+        return;
+    }
+    if (command == PatternAction::Transpose) {
+        ask(title, pattern.name + " (" + std::to_string(pattern.steps) + "st)", "",
+            [this, owner, id = pattern.id] {
+                const auto options = dialog_.transpose;
+                app_.with_polyphonic([&](auto& s) {
+                    s.edit_track_pattern(owner, id, PatternAction::Transpose, status_, {}, {}, 0, options);
+                });
+            });
+        dialog_.action = PatternAction::Transpose;
+        dialog_.track = owner;
+        dialog_.pattern = pattern.id;
+        dialog_.transpose = {std::clamp(value, pattern_transpose_min, pattern_transpose_max), false};
+        dialog_.field = 0;
         return;
     }
     ask(title, pattern.name + " (" + std::to_string(pattern.steps) + " steps)", "",
@@ -152,6 +168,17 @@ void TrackViewModel::confirm_key(std::string_view key) {
             d.quantize.swing = std::clamp(d.quantize.swing + delta, 50, 75);
         }
         if (d.field == 4) d.quantize.ends = !d.quantize.ends;
+    } else if (d.action == PatternAction::Transpose) {
+        if (field) d.field = wrap(d.field + field, 2);
+        if (d.field == 0) {
+            const int step = key == "k" ? 12 : key == "n" ? -12 :
+                (key == "c" || key == "m" || key == "8") ? 1 :
+                (key == "z" || key == "b" || key == "7") ? -1 : 0;
+            if (step) d.transpose.semitones = std::clamp(d.transpose.semitones + step,
+                pattern_transpose_min, pattern_transpose_max);
+        } else if (delta) {
+            d.transpose.drop_out_of_range = !d.transpose.drop_out_of_range;
+        }
     }
 }
 
@@ -201,6 +228,32 @@ void TrackViewModel::dialog_view(TrackView& v) const {
         modal.fields[3] = "Selected swing " + std::to_string(q.swing) + "%";
         modal.fields[4] = std::string("Note ends ") + (q.ends ? "On" : "Off / keep duration");
         modal.hint = musical_position(d.range.first) + " - " + musical_position(d.range.end);
+    } else if (d.action == PatternAction::Transpose) {
+        const int st = d.transpose.semitones;
+        modal.kind = ModalKind::Transpose;
+        modal.field = d.field;
+        modal.fields[0] = "Semitones  " + std::string(st > 0 ? "+" : "") + std::to_string(st) + " st";
+        modal.fields[1] = std::string("Out of range  ") + (d.transpose.drop_out_of_range ? "Drop" : "Clamp 0..127");
+        modal.hint = "Z/C +/-1  K/N +/-12  F/X field";
+        app_.inspect_polyphonic([&](const auto& s) {
+            const auto* part = s.tracks ? s.tracks->find(d.track) : nullptr;
+            if (const auto* pattern = part ? part->find(d.pattern) : nullptr) {
+                const auto summary = pattern_transpose_summary(*pattern, st);
+                const int t = lab_track_find(&s.seq.project, d.track);
+                if (t >= 0) modal.target = std::string(s.seq.project.tracks[t].name) + " / " + d.target;
+                if (st == 0) {
+                    modal.loss = "0 st: no change (" + std::to_string(summary.total) + " notes)";
+                } else if (summary.total == 0) {
+                    modal.loss = "Pattern has 0 notes";
+                } else if (summary.out_of_range == 0) {
+                    modal.loss = std::to_string(summary.total) + " notes (all in 0..127)";
+                } else {
+                    modal.loss = std::to_string(summary.total) + " notes (" +
+                        std::to_string(summary.out_of_range) +
+                        (d.transpose.drop_out_of_range ? " dropped)" : " clamped 0..127)");
+                }
+            }
+        });
     }
 }
 
@@ -850,8 +903,10 @@ void TrackViewModel::action(std::string_view key, bool shift) {
         }
         if (page_ == Screen::Seq || page_ == Screen::Auto) {
             if (direction || key == "s" || key == "home" || key == "end" || key == "jump_back" || key == "jump_forward") {
-                if (key == "s" && (shift ? step_ < 16 : step_ / 16 >= (pattern.steps - 1) / 16)) return;
-                const int move = key == "s" ? (shift ? -16 : 16) : key == "jump_back" ? -128 :
+                const int page_steps = (page_ == Screen::Seq && part.engine.type != TrackType::Drums &&
+                                        part.voice == VoiceMode::Poly) ? poly_zoom_steps(poly_zoom_) : 16;
+                if (key == "s" && (shift ? step_ < page_steps : step_ / page_steps >= (pattern.steps - 1) / page_steps)) return;
+                const int move = key == "s" ? (shift ? -page_steps : page_steps) : key == "jump_back" ? -128 :
                     key == "jump_forward" ? 128 : key == "home" ? -1024 : key == "end" ? 1024 : direction;
                 step_ = lab_clamp(step_ + move, 0, pattern.steps - 1);
                 return;
@@ -1189,7 +1244,8 @@ void TrackViewModel::arm_take(PolyphonicSession& session, TrackId owner, Pattern
 }
 
 void TrackViewModel::note(int token, int key_index) {
-    if (help_ || browsing() || confirming() || naming() || unsigned(key_index) >= musical_keys.size()) return;
+    if (help_ || browsing() || confirming() || naming() || tools_chooser_ || scale_picker_ ||
+        unsigned(key_index) >= musical_keys.size()) return;
     const auto key = musical_keys[key_index];
     app_.with_polyphonic([&](auto& s) {
         const int slot = lab_track_find(&s.seq.project, selected_);
@@ -1423,7 +1479,8 @@ TrackView TrackViewModel::snapshot() {
     v.recording_master = app_.recording_master();
     if (!help_ && body_screen() == Screen::Files)
         files_view(v);
-    v.input_overlay = browsing() || help_ || fx_destination_ >= 0 || plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_;
+    v.input_overlay = browsing() || help_ || fx_destination_ >= 0 || plugin_category_ || native_category_ ||
+        auto_chooser_ || tracks_add_choice_ || tools_chooser_ || scale_picker_;
     v.time_drawer = page_ == Screen::TimeDrawer;
     v.play_drawer = page_ == Screen::Play;
     v.screen = body_screen();
@@ -1438,6 +1495,17 @@ TrackView TrackViewModel::snapshot() {
     v.ribbon_selection = ribbon_selection_;
     v.ribbon_focus = ribbon_selection_ >= 0;
     v.status = status_;
+    v.seq_notice = seq_notice_;
+    if (tools_chooser_) {
+        const auto& chooser = *tools_chooser_;
+        auto& popup = v.tools_chooser;
+        popup.title = chooser.title;
+        popup.total = int(chooser.items.size());
+        popup.focus = chooser.row;
+        popup.first = std::clamp(popup.focus - 3, 0, std::max(0, popup.total - int(popup.names.size())));
+        for (int i = 0; i < int(popup.names.size()) && popup.first + i < popup.total; ++i)
+            popup.names[i] = chooser.items[popup.first + i].label;
+    }
     if (scope_ != app::Scope::None) {
         constexpr const char* scopes[] = {"", "Beat", "Bar", "Pattern"};
         v.status = std::string("Scope: ") + scopes[static_cast<unsigned>(scope_)];
@@ -1504,9 +1572,38 @@ TrackView TrackViewModel::snapshot() {
         v.context = std::to_string(pattern.steps) + "st" + (pattern.steps % 16 ? " ODD" : "") +
             (pattern.quantized ? " Q16" : " FREE");
         if (v.screen == Screen::Auto || v.screen == Screen::Seq) {
-            v.pager = "B" + std::to_string(step_ / 16 + 1) + "/" + std::to_string((pattern.steps + 15) / 16);
-            v.page_back = step_ >= 16;
-            v.page_forward = step_ / 16 < (pattern.steps - 1) / 16;
+            const int page_steps = (v.screen == Screen::Seq && v.mode == SeqViewMode::Poly)
+                ? poly_zoom_steps(poly_zoom_) : 16;
+            const int first_step = (step_ / page_steps) * page_steps;
+            const int total_bars = (pattern.steps + 15) / 16;
+            if (v.screen == Screen::Seq && v.mode == SeqViewMode::Poly && poly_zoom_ != PolyZoom::Normal) {
+                v.context += std::string(" ") + poly_zoom_label(poly_zoom_);
+                if (poly_zoom_ == PolyZoom::Double) {
+                    const int bar = first_step / 16 + 1;
+                    const int half = (first_step % 16) / 8;
+                    v.pager = "B" + std::to_string(bar) + (half ? ".3-4" : ".1-2");
+                } else if (poly_zoom_ == PolyZoom::Quad) {
+                    const int bar = first_step / 16 + 1;
+                    const int beat = (first_step % 16) / 4 + 1;
+                    auto label = "B" + std::to_string(bar) + "." + std::to_string(beat);
+                    const auto suffix = "/" + std::to_string(total_bars);
+                    if (label.size() + suffix.size() <= 7) label += suffix;
+                    v.pager = std::move(label);
+                } else {
+                    const int first_bar = first_step / 16 + 1;
+                    const int last_bar = std::min(total_bars, (first_step + page_steps - 1) / 16 + 1);
+                    auto label = last_bar > first_bar
+                        ? ("B" + std::to_string(first_bar) + "-" + std::to_string(last_bar))
+                        : ("B" + std::to_string(first_bar));
+                    const auto suffix = "/" + std::to_string(total_bars);
+                    if (label.size() + suffix.size() <= 7) label += suffix;
+                    v.pager = std::move(label);
+                }
+            } else {
+                v.pager = "B" + std::to_string(step_ / 16 + 1) + "/" + std::to_string(total_bars);
+            }
+            v.page_back = step_ >= page_steps;
+            v.page_forward = step_ / page_steps < (pattern.steps - 1) / page_steps;
         }
         if (v.screen == Screen::Mixer) {
             v.page_back = (position - 1) / 8 > 0;
@@ -1564,7 +1661,7 @@ TrackView TrackViewModel::snapshot() {
                       "F Z X C steer    K B N M adjust", "G GO   V scope   0 DUB / TAKE",
                       "Shift KEYB    Alt PERF", "Ctrl+Esc panic    Hold Esc to quit", "Esc returns"};
             if (v.screen == Screen::Seq && v.mode == SeqViewMode::Poly)
-                v.rows[4] = "Ctrl+3/9 pitch page    Shift KEYB";
+                v.rows[4] = "Ctrl+3/9 pitch  Ctrl+B/M zoom";
             return;
         }
         if (v.screen == Screen::Eng) {

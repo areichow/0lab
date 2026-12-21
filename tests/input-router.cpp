@@ -383,5 +383,30 @@ int main() {
         f.router.route(reset, f.context); f.expect(A::ScopeChanged); f.expect(A::Reset);
         f.key('a', 620, true); f.idle();
     }
+    {
+        // WP 5.7: Ctrl+B / Ctrl+M zoom chords on unscoped melodic SEQ grid only,
+        // without colliding with 3/9 bar paging or Ctrl+3/9 pitch paging.
+        Fixture f;
+        f.context.seq_grid = true;
+        f.key('b', 10, false, false, false, true); f.expect(A::Zoom, -1);
+        f.key('m', 20, false, false, false, true); f.expect(A::Zoom, 1);
+        f.key('3', 30, false, false, false, true); f.expect(A::PitchPage, 12);
+        f.key('9', 40, false, false, false, true); f.expect(A::PitchPage, -12);
+        f.key('3', 50); f.expect(A::PageStep, -1);
+        f.key('9', 60); f.expect(A::PageStep, 1);
+        f.context.drums = true;
+        f.key('b', 70, false, false, false, true); f.idle();
+        f.key('m', 80, false, false, false, true); f.idle();
+        f.context.drums = false;
+        f.key('v', 90); f.expect(A::ScopeChanged, int(Scope::Beat));
+        f.key('b', 100, false, false, false, true); f.idle();
+        f.key('m', 110, false, false, false, true); f.idle();
+        f.context.overlay = true;
+        f.key(kKeyUp, 120); f.expect(A::Steer, 'f');
+        f.key(kKeyDown, 130); f.expect(A::Steer, 'x');
+        f.key(kKeyLeft, 140); f.expect(A::Steer, 'z');
+        f.key(kKeyRight, 150); f.expect(A::Steer, 'c');
+        f.idle();
+    }
     std::cout << "Input router transitions passed\n";
 }

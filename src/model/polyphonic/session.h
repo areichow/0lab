@@ -201,7 +201,8 @@ public:
     TrackHistory history;
     unsigned take_serial = 0;
     bool edit_track_pattern(TrackId, PatternId, PatternAction, std::string&,
-                            PatternRange = {}, QuantizeOptions = {}, int length = 0);
+                            PatternRange = {}, QuantizeOptions = {}, int length = 0,
+                            TransposeOptions = {});
     bool capture_mode(TrackId, PatternId, bool quantized);
 
     int add_track(EngineId, const char*, int source = -1);

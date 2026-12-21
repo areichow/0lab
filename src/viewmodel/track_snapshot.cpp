@@ -20,6 +20,14 @@ void TrackViewModel::play_view(TrackView& view, const PolyphonicSession& s, int 
     play.scale = play.drums ? descriptor.name : play_scales[int(keyboard.scale)].name;
     play.root = pitch_names[keyboard.root];
     play.octave = keyboard.octave;
+    if (scale_picker_ && !play.drums) {
+        play.picker.visible = true;
+        play.picker.column = scale_picker_->column;
+        play.picker.root = scale_picker_->root;
+        play.picker.scale = scale_picker_->scale;
+        play.picker.root_first = std::clamp(scale_picker_->root - 3, 0, int(pitch_names.size()) - 7);
+        play.picker.scale_first = std::clamp(scale_picker_->scale - 3, 0, int(std::size(play_scales)) - 7);
+    }
     if (play.meters) for (int i = 0; i < int(play.levels.size()); ++i) {
         const int index = s.macro_control(slot, i);
         play.levels[i] = s.control_available(slot, index) ?
@@ -71,7 +79,10 @@ SequenceStepValues TrackViewModel::sequence_view(TrackView& view, const Polyphon
     const auto& part = s.tracks->parts[slot];
     const auto& pattern = *part.find(part.selected);
     const auto& cursor = s.track_transport.cursor(slot);
-    seq.first_tick = unsigned(step_ / 16) * LAB_BAR;
+    seq.zoom = view.mode == SeqViewMode::Poly ? poly_zoom_ : PolyZoom::Normal;
+    const int visible_steps = poly_zoom_steps(seq.zoom);
+    seq.visible_ticks = unsigned(visible_steps) * LAB_STEP;
+    seq.first_tick = unsigned((step_ / visible_steps) * visible_steps) * LAB_STEP;
     seq.step = step_;
     seq.steps = pattern.steps;
     seq.pitch = cursor_pitch_;
@@ -105,7 +116,7 @@ SequenceStepValues TrackViewModel::sequence_view(TrackView& view, const Polyphon
     const auto* captured = s.track_transport.captured_notes(slot, pattern.id);
     const auto& notes = captured && !captured->empty() ? *captured : pattern.notes;
     for (const auto& note : notes) {
-        if (note.start >= seq.first_tick + LAB_BAR) continue;
+        if (note.start >= seq.first_tick + seq.visible_ticks) continue;
         auto visible = note;
         if (!visible.duration) visible.duration = LAB_STEP;
         if (visible.start + visible.duration > seq.first_tick) seq.notes.push_back(visible);

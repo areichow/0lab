@@ -383,6 +383,10 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
                 emit(InputAction::PitchPage, key == '3' ? 12 : -12);
                 return;
             }
+            if (scope_ == Scope::None && !context.drums && (key == 'b' || key == 'm')) {
+                emit(InputAction::Zoom, key == 'b' ? -1 : 1);
+                return;
+            }
         }
         if (!event.repeat && index("sonrcxvzy", key) >= 0) emit(InputAction::Project, key);
         return;
@@ -392,6 +396,10 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
         return;
     }
     if (context.overlay) {
+        if (key == kKeyUp) { emit(InputAction::Steer, 'f'); return; }
+        if (key == kKeyDown) { emit(InputAction::Steer, 'x'); return; }
+        if (key == kKeyLeft) { emit(InputAction::Steer, 'z'); return; }
+        if (key == kKeyRight) { emit(InputAction::Steer, 'c'); return; }
         if (index("fzxc\n\b", key) >= 0 && (!event.repeat || (key != enter && key != '\b')))
             emit(InputAction::Steer, key);
         return;

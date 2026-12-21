@@ -11,11 +11,14 @@ using app::InputAction;
 using app::Scope;
 
 app::InputContext TrackViewModel::input_context() {
-    return {confirming(), naming(), browsing() || help_ || fx_destination_ >= 0 || plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_,
+    return {confirming(), naming(),
+            browsing() || help_ || fx_destination_ >= 0 || plugin_category_ || native_category_ ||
+            auto_chooser_ || tracks_add_choice_ || tools_chooser_ || scale_picker_,
             page_ == Screen::Play,
             seq_view_mode() == SeqViewMode::Drum, page_ == Screen::TimeDrawer,
             page_ == Screen::Seq && ribbon_selection_ < 0, dialog_.action == PatternAction::Clear,
-            bool(plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_),
+            bool(plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_ ||
+                 tools_chooser_ || scale_picker_),
             page_ == Screen::Files, app_.wav_audition().active()};
 }
 
@@ -68,6 +71,9 @@ void TrackViewModel::show(Screen screen) {
     tracks_filter_focus_ = false;
     tracks_add_choice_.reset();
     tracks_notice_.clear();
+    tools_chooser_.reset();
+    scale_picker_.reset();
+    seq_notice_.clear();
     song_header_focus_ = false;
     song_notice_.clear();
     field_ = 0;
@@ -415,7 +421,7 @@ void TrackViewModel::softkey(int key) {
             else cycle(mode == SeqViewMode::Drum ? drums : poly);
         }
         else if (key == 7) follow_ = !follow_;
-        else if (key == 8) scope_edit('\b');
+        else if (key == 8) open_tools_chooser(Screen::Seq);
     } else if (page_ == Screen::Pat) {
         if (key == 4) action("n");
         if (key == 5) action("j");
@@ -424,7 +430,7 @@ void TrackViewModel::softkey(int key) {
             if (second_pane_) action("h");
             else second_pane_ = true;
         }
-        if (key == 8) action("clear");
+        if (key == 8) open_tools_chooser(Screen::Pat);
     } else if (page_ == Screen::Auto) {
         if (key == 4) open_auto_chooser();
         if (key == 5) action("write_automation");
@@ -1410,12 +1416,196 @@ void TrackViewModel::music_softkey(int key) {
     }
 }
 
+void TrackViewModel::open_scale_picker() {
+    if (seq_view_mode() == SeqViewMode::Drum) return;
+    app_.inspect_polyphonic([&](const auto& s) {
+        if (!s.tracks) return;
+        const auto& keyboard = s.tracks->keyboard;
+        const int col = play_control_ == 5 ? 0 : 1;
+        scale_picker_ = ScalePicker{col, keyboard.root, int(keyboard.scale)};
+    });
+}
+
+void TrackViewModel::scale_picker_input(int key) {
+    if (!scale_picker_) return;
+    auto& picker = *scale_picker_;
+    if (key == 'z') { picker.column = 0; return; }
+    if (key == 'c') { picker.column = 1; return; }
+    if (key == 'f' || key == 'x') {
+        const int delta = key == 'x' ? 1 : -1;
+        if (picker.column == 0)
+            picker.root = std::clamp(picker.root + delta, 0, int(pitch_names.size()) - 1);
+        else
+            picker.scale = std::clamp(picker.scale + delta, 0, int(std::size(play_scales)) - 1);
+        return;
+    }
+    if (key != '\n') return;
+    const int root = picker.root;
+    const auto scale = static_cast<PlayScale>(picker.scale);
+    scale_picker_.reset();
+    app_.with_polyphonic([root, scale](auto& s) {
+        if (!s.tracks) return;
+        auto& keyboard = s.tracks->keyboard;
+        if (keyboard.root == root && keyboard.scale == scale) return;
+        keyboard.root = root;
+        keyboard.scale = scale;
+        s.history.describe("Change keyboard scale");
+        ++s.seq.revision;
+    });
+}
+
+void TrackViewModel::step_poly_zoom(int delta) {
+    if (seq_view_mode() != SeqViewMode::Poly) return;
+    const int current = int(poly_zoom_);
+    const int next = std::clamp(current + delta, int(PolyZoom::Quarter), int(PolyZoom::Quad));
+    poly_zoom_ = static_cast<PolyZoom>(next);
+    status_ = std::string("Zoom ") + poly_zoom_label(poly_zoom_);
+}
+
+void TrackViewModel::open_transpose_pattern() {
+    app_.with_polyphonic([&](auto& s) {
+        const auto* part = s.tracks ? s.tracks->find(selected_) : nullptr;
+        if (!part) return;
+        if (part->engine.type == TrackType::Drums) {
+            status_ = seq_notice_ = "Drums cannot transpose";
+            return;
+        }
+        const auto* pattern = part->find(part->selected);
+        if (!pattern) return;
+        if (s.sample_pending() || s.track_transport.protects(pattern->id)) {
+            status_ = seq_notice_ = "Pattern busy";
+            return;
+        }
+        confirm_pattern(selected_, *pattern, PatternAction::Transpose);
+    });
+}
+
+void TrackViewModel::open_tools_chooser(Screen screen) {
+    const auto mode = seq_view_mode();
+    const bool drum = mode == SeqViewMode::Drum;
+    ToolsChooser chooser;
+    chooser.screen = screen;
+    chooser.title = screen == Screen::Pat ? "PAT TOOLS" : "SEQ TOOLS";
+    if (screen == Screen::Seq && mode == SeqViewMode::Poly) {
+        const int cur = int(poly_zoom_);
+        if (cur > int(PolyZoom::Quarter)) {
+            const auto target = static_cast<PolyZoom>(cur - 1);
+            chooser.items.push_back({ToolAction::ZoomOut,
+                std::string("Zoom Out (") + poly_zoom_label(poly_zoom_) + " -> " + poly_zoom_label(target) + ")"});
+        } else {
+            chooser.items.push_back({ToolAction::ZoomOut, "Zoom Out (min 0.25x)"});
+        }
+        if (cur < int(PolyZoom::Quad)) {
+            const auto target = static_cast<PolyZoom>(cur + 1);
+            chooser.items.push_back({ToolAction::ZoomIn,
+                std::string("Zoom In (") + poly_zoom_label(poly_zoom_) + " -> " + poly_zoom_label(target) + ")"});
+        } else {
+            chooser.items.push_back({ToolAction::ZoomIn, "Zoom In (max 4x)"});
+        }
+        chooser.items.push_back({ToolAction::ZoomReset, "Zoom 1x (Default)"});
+    }
+    if (screen == Screen::Pat) {
+        chooser.items.push_back({ToolAction::Clear, "Clear Pattern..."});
+        chooser.items.push_back({ToolAction::Transpose, drum ? "Transpose (Drums N/A)" : "Transpose Pattern..."});
+        chooser.items.push_back({ToolAction::Double, "Double Pattern (2x)"});
+        chooser.items.push_back({ToolAction::Halve, "Halve Pattern (1/2x)"});
+        chooser.items.push_back({ToolAction::Quantize, "Quantize Pattern..."});
+        chooser.items.push_back({ToolAction::RotateLeft, "Rotate Left (-1 step)"});
+        chooser.items.push_back({ToolAction::RotateRight, "Rotate Right (+1 step)"});
+    } else {
+        chooser.items.push_back({ToolAction::Transpose, drum ? "Transpose (Drums N/A)" : "Transpose Pattern..."});
+        chooser.items.push_back({ToolAction::Clear, "Clear Range..."});
+        chooser.items.push_back({ToolAction::Double, "Double Pattern (2x)"});
+        chooser.items.push_back({ToolAction::Halve, "Halve Pattern (1/2x)"});
+        chooser.items.push_back({ToolAction::RotateLeft, "Rotate Left (-1 step)"});
+        chooser.items.push_back({ToolAction::RotateRight, "Rotate Right (+1 step)"});
+    }
+    tools_chooser_ = std::move(chooser);
+}
+
+void TrackViewModel::tools_chooser_input(int key) {
+    if (!tools_chooser_) return;
+    auto& chooser = *tools_chooser_;
+    if (key == 'f' || key == 'x') {
+        chooser.row = std::clamp(chooser.row + (key == 'x' ? 1 : -1), 0, int(chooser.items.size()) - 1);
+        return;
+    }
+    if (key != '\n') return;
+    const auto tool = chooser.items[chooser.row].action;
+    const auto origin = chooser.screen;
+    tools_chooser_.reset();
+    switch (tool) {
+        case ToolAction::ZoomOut: step_poly_zoom(-1); break;
+        case ToolAction::ZoomIn: step_poly_zoom(1); break;
+        case ToolAction::ZoomReset:
+            if (seq_view_mode() == SeqViewMode::Poly) {
+                poly_zoom_ = PolyZoom::Normal;
+                status_ = "Zoom 1x";
+            }
+            break;
+        case ToolAction::Transpose:
+            open_transpose_pattern();
+            break;
+        case ToolAction::Clear:
+            if (origin == Screen::Seq && scope_ != Scope::None) delete_seq(true);
+            else app_.with_polyphonic([&](auto& s) {
+                if (const auto* part = s.tracks ? s.tracks->find(selected_) : nullptr)
+                    if (const auto* pattern = part->find(part->selected))
+                        confirm_pattern(selected_, *pattern, PatternAction::Clear);
+            });
+            break;
+        case ToolAction::Double:
+            app_.with_polyphonic([&](auto& s) {
+                if (const auto* part = s.tracks ? s.tracks->find(selected_) : nullptr)
+                    s.edit_track_pattern(selected_, part->selected, PatternAction::Double, status_);
+            });
+            break;
+        case ToolAction::Halve:
+            app_.with_polyphonic([&](auto& s) {
+                if (const auto* part = s.tracks ? s.tracks->find(selected_) : nullptr)
+                    if (const auto* pattern = part->find(part->selected))
+                        confirm_pattern(selected_, *pattern, PatternAction::Halve);
+            });
+            break;
+        case ToolAction::Quantize:
+            app_.with_polyphonic([&](auto& s) {
+                if (const auto* part = s.tracks ? s.tracks->find(selected_) : nullptr)
+                    if (const auto* pattern = part->find(part->selected))
+                        confirm_pattern(selected_, *pattern, PatternAction::Quantize);
+            });
+            break;
+        case ToolAction::RotateLeft:
+        case ToolAction::RotateRight:
+            app_.with_polyphonic([&](auto& s) {
+                const int slot = lab_track_find(&s.seq.project, selected_);
+                if (slot < 0) return;
+                auto& part = s.tracks->parts[slot];
+                auto& pattern = *part.find(part.selected);
+                if (s.sample_pending() || s.track_transport.protects(pattern.id)) {
+                    status_ = seq_notice_ = "Pattern busy";
+                    return;
+                }
+                pattern.rotate(tool == ToolAction::RotateRight ? 1 : -1);
+                if (s.playing() && s.track_transport.cursor(slot).active == pattern.id)
+                    s.track_transport.refresh(*s.tracks, s.seq.project, slot);
+                s.history.describe("Rotate pattern");
+                ++s.seq.revision;
+            });
+            break;
+    }
+}
+
 void TrackViewModel::music(int key, bool shifted) {
     if (page_ == Screen::Play && play_controls_ && !shifted) {
         if (key == 'z' || key == 'c') { steer(key); return; }
         if (key == '\n') {
-            const int first = seq_view_mode() == SeqViewMode::Drum ? 6 : 4;
-            play_softkey(std::max(play_control_, first));
+            const bool drums = seq_view_mode() == SeqViewMode::Drum;
+            const int focused = std::max(play_control_, drums ? 6 : 4);
+            if (!drums && (focused == 4 || focused == 5)) {
+                open_scale_picker();
+                return;
+            }
+            play_softkey(focused);
             return;
         }
     }
@@ -1468,22 +1658,29 @@ void TrackViewModel::input(app::InputCommand command) {
     if (was_play && page_ != Screen::Play) {
         release_play_keys(false);
         play_controls_ = false;
+        scale_picker_.reset();
     }
     if (eng_owner && (body_screen() != Screen::Eng || selected_ != eng_owner))
         app_.with_polyphonic([&](auto& session) { session.leave_eng(eng_owner); });
 }
 
 void TrackViewModel::dispatch_input(app::InputCommand command) {
-    if (plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_) {
+    if (command.action != InputAction::NoteUp && command.action != InputAction::System)
+        seq_notice_.clear();
+    if (plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_ || tools_chooser_ || scale_picker_) {
         const auto close = [this] {
             plugin_category_.reset();
             native_category_.reset();
             auto_chooser_.reset();
             tracks_add_choice_.reset();
+            tools_chooser_.reset();
+            scale_picker_.reset();
         };
         switch (command.action) {
             case InputAction::Steer:
-                if (auto_chooser_) auto_chooser_input(command.value);
+                if (scale_picker_) scale_picker_input(command.value);
+                else if (tools_chooser_) tools_chooser_input(command.value);
+                else if (auto_chooser_) auto_chooser_input(command.value);
                 else if (tracks_add_choice_) tracks_add_chooser_input(command.value);
                 else if (!native_eng_input(command)) close();
                 return;
@@ -1604,6 +1801,9 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
         case InputAction::PitchPage:
             if (seq_view_mode() == SeqViewMode::Poly)
                 cursor_pitch_ = std::clamp(cursor_pitch_ + key, 0, 127);
+            break;
+        case InputAction::Zoom:
+            step_poly_zoom(key);
             break;
         case InputAction::ClearOptions: delete_seq(true); break;
         case InputAction::Steer: steer(key); break;

@@ -16,12 +16,46 @@ struct QuickControlView {
     float value = 0;
 };
 
+enum class PolyZoom : uint8_t { Quarter, Half, Normal, Double, Quad };
+
+constexpr int poly_zoom_steps(PolyZoom zoom) {
+    switch (zoom) {
+    case PolyZoom::Quarter: return 64;
+    case PolyZoom::Half: return 32;
+    case PolyZoom::Normal: return 16;
+    case PolyZoom::Double: return 8;
+    case PolyZoom::Quad: return 4;
+    }
+    return 16;
+}
+
+constexpr int poly_zoom_rows(PolyZoom zoom) {
+    switch (zoom) {
+    case PolyZoom::Quarter: return 36;
+    case PolyZoom::Half: return 24;
+    default: return 12;
+    }
+}
+
+constexpr const char* poly_zoom_label(PolyZoom zoom) {
+    switch (zoom) {
+    case PolyZoom::Quarter: return "0.25x";
+    case PolyZoom::Half: return "0.5x";
+    case PolyZoom::Normal: return "1x";
+    case PolyZoom::Double: return "2x";
+    case PolyZoom::Quad: return "4x";
+    }
+    return "1x";
+}
+
 struct SequencerView {
     std::vector<model::TrackNote> notes;
     std::array<DrumLaneView, 8> drums;
     std::array<QuickControlView, 4> controls;
     model::PatternRange scope;
     uint32_t first_tick = 0;
+    uint32_t visible_ticks = LAB_BAR;
+    PolyZoom zoom = PolyZoom::Normal;
     int step = 0, steps = 16, pitch = 60, play_step = -1;
     int lane_first = 0, lane_count = 0, lane = 0;
     int track_transpose = 0, skipped_notes = 0;
@@ -106,6 +140,15 @@ struct RoutingView {
     bool visible = false, drum_map = false, output_map = false;
 };
 
+struct ScalePickerView {
+    bool visible = false;
+    int column = 0; // 0 = root (left), 1 = scale (right)
+    int root = 0;
+    int scale = 0;
+    int root_first = 0;
+    int scale_first = 0;
+};
+
 struct PlayView {
     struct Key {
         std::string label;
@@ -116,9 +159,10 @@ struct PlayView {
     std::string scale, root, chord;
     int velocity = 95, focus = -1, octave = 3;
     bool drums = false, latch = false, meters = true;
+    ScalePickerView picker;
 };
 
-enum class ModalKind { None, EngineReset, Confirm, Clear, Quantize, Text, Loading };
+enum class ModalKind { None, EngineReset, Confirm, Clear, Quantize, Transpose, Text, Loading };
 struct TrackModalView {
     ModalKind kind = ModalKind::None;
     std::string title, target, scope, loss, hint;
@@ -277,6 +321,7 @@ struct TrackView {
     PatternBankView bank;
     AutomationView automation;
     ControlChooserView auto_chooser;
+    ControlChooserView tools_chooser;
     EngineView engine;
     PlayView keyboard;
     FxRackView fx;
@@ -305,7 +350,7 @@ struct TrackView {
     model::Screen screen = model::Screen::Seq;
     model::SeqViewMode mode = model::SeqViewMode::Poly;
     model::TrackType type = model::TrackType::Synth;
-    std::string title, track_label, status, playing_pattern, editing_pattern, queued_pattern;
+    std::string title, track_label, status, seq_notice, playing_pattern, editing_pattern, queued_pattern;
     std::string context, property, pager, go_buffer, go_destination;
     std::array<std::string, 7> rows;
     int bpm = 120;
