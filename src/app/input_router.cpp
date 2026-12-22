@@ -264,7 +264,7 @@ void InputRouter::tick(uint32_t now, InputContext context) {
         emit(InputAction::QuitRequested);
     }
     if (rec_down_ms_ && !rec_fired_ && !context.confirming && !context.naming &&
-        !context.overlay && now - *rec_down_ms_ >= take_ms) {
+        (!context.overlay || context.midi_monitor) && now - *rec_down_ms_ >= take_ms) {
         rec_fired_ = true;
         emit(InputAction::Take);
     }
@@ -284,6 +284,11 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
     if (event.released && token) {
         const auto note = std::find(notes_.begin(), notes_.end(), token);
         if (note != notes_.end()) { *note = 0; emit(InputAction::NoteUp, token); }
+    }
+    const int fn_nav = fn_down_ ? index("knlm", key) : -1;
+    if (fn_nav >= 0) {
+        constexpr uint32_t nav[]{kKeyHome, kKeyEnd, kKeyPageUp, kKeyPageDown};
+        key = nav[fn_nav];
     }
     const int fn_key = fn_down_ ? index("asdui", key) : -1;
     if (fn_key >= 0) {
@@ -331,7 +336,7 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
         if (rec_down_ms_ && token == rec_token_) {
             tick(event.timestamp_ms, context);
             rec_down_ms_.reset();
-            if (!rec_fired_ && !context.confirming && !context.naming && !context.overlay) emit(InputAction::Dub);
+            if (!rec_fired_ && !context.confirming && !context.naming && (!context.overlay || context.midi_monitor)) emit(InputAction::Dub);
         }
         return;
     }
@@ -356,7 +361,7 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
         if (!event.repeat && !esc_down_ms_ && !event.ctrl && !event.meta) {
             esc_down_ms_ = event.timestamp_ms;
             esc_can_quit_ = !event.alt && !event.shift && !alt_pressed_ &&
-                !context.control_chooser && !context.playing_keys;
+                (context.midi_monitor || (!context.control_chooser && !context.playing_keys));
             esc_quit_fired_ = false;
             esc_dismissed_shift_ = shift_active() && alt_mode_ == AltMode::Off && !context.overlay;
             if (context.wav_audition) {
@@ -376,6 +381,10 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
         return;
     }
     if (event.ctrl) {
+        if (key == 'l' && !event.alt && !event.shift) {
+            if (!event.repeat) emit(InputAction::MidiLog);
+            return;
+        }
         if (!event.repeat && context.seq_grid && !context.overlay && !go_active_ &&
             !shift_active() && !event.alt && alt_mode_ == AltMode::Off) {
             if (key == backspace) { emit(InputAction::ClearOptions); return; }
@@ -402,6 +411,14 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
     }
     const bool shifted_music = shift_down_ && !shift_suppressed_until_release_;
     const int place = index(screens, key);
+    if (context.midi_monitor && key == '0') {
+        if (!event.repeat && !rec_down_ms_) {
+            rec_down_ms_ = event.timestamp_ms;
+            rec_token_ = token;
+            rec_fired_ = false;
+        }
+        return;
+    }
     if (context.overlay) {
         if (context.patch_manager && !shifted_music && !event.alt && !event.repeat && place >= 0) {
             sink_({InputAction::Screen, 0, 0, places[place]});
@@ -418,7 +435,7 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
         }
         if (context.patch_manager && shifted_music &&
             music_key(key, token, event.repeat, context.drums)) return;
-        if (context.midi_monitor && (key == '4' || key == '5')) {
+        if (context.midi_monitor && key >= '4' && key <= '8') {
             if (!event.repeat) emit(InputAction::Softkey, key - '0');
             return;
         }
@@ -429,6 +446,13 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
         if (index("fzxc\n\b", key) >= 0 && (!event.repeat || (key != enter && key != '\b')))
             emit(InputAction::Steer, key);
         return;
+    }
+    if (context.seq_grid && !go_active_ && !shifted_music && !event.alt && alt_mode_ == AltMode::Off) {
+        if (key == kKeyHome || key == kKeyEnd) { emit(InputAction::BarEdge, key == kKeyHome ? -1 : 1); return; }
+        if (!context.drums && (key == int(kKeyPageUp) || key == int(kKeyPageDown))) {
+            emit(InputAction::PitchPage, key == int(kKeyPageUp) ? 12 : -12, 1);
+            return;
+        }
     }
     if (key == '0' && (!go_active_ || shifted_music || context.playing_keys || alt_mode_ != AltMode::Off)) {
         if (alt_mode_ != AltMode::Off && !event.repeat) {

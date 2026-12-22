@@ -253,7 +253,7 @@
                 <span class="badge-ctrl">CTRL (Yellow) · PROJECT &amp; UNDO</span>
                 <span class="font-mono text-[var(--muted-foreground)]">Project + SEQ/PAT chords</span>
               </div>
-              <p class="text-[var(--muted-foreground)] mt-1">Ctrl+Esc MIDI/Audio Panic, Ctrl+Q Quit, Ctrl+S Save, Ctrl+O Files, Ctrl+P Patch Manager, Ctrl+N New, Ctrl+C/X/V Clipboard, Ctrl+R Master WAV, Ctrl+Z/Y Undo/Redo, Ctrl+Backspace SEQ Clear options, Ctrl+3/9 POLY SEQ pitch pages, Ctrl+B/M POLY SEQ zoom out/in, Ctrl+D/Ctrl+H SEQ &amp; PAT double/halve full pattern (Ctrl+H confirms).</p>
+              <p class="text-[var(--muted-foreground)] mt-1">Ctrl+Esc MIDI/Audio Panic, Ctrl+Q Quit, Ctrl+S Save, Ctrl+O Files, Ctrl+P Patch Manager, Ctrl+L MIDI LOG, Ctrl+N New, Ctrl+C/X/V Clipboard, Ctrl+R Master WAV, Ctrl+Z/Y Undo/Redo, Ctrl+Backspace SEQ Clear options, Ctrl+3/9 POLY SEQ pitch pages, Ctrl+B/M POLY SEQ zoom out/in, Ctrl+D/Ctrl+H SEQ &amp; PAT double/halve full pattern (Ctrl+H confirms).</p>
             </div>
 
             <div class="p-2.5 rounded-lg border tone-fn">
@@ -261,7 +261,7 @@
                 <span class="badge-fn">FN (Orange) · HARDWARE</span>
                 <span class="font-mono text-[var(--muted-foreground)]">Shell Legends</span>
               </div>
-              <p class="text-[var(--muted-foreground)] mt-1">Fn+A/S/D Mute/Vol, Fn+U/I Brightness, Fn+H Help, Fn+J Screenshot, Fn+L/M Ribbon PgUp/PgDn, Fn+K/N Home/End.</p>
+              <p class="text-[var(--muted-foreground)] mt-1">Fn+A/S/D Mute/Vol, Fn+U/I Brightness, Fn+H Help, Fn+J Screenshot, Fn+L/M pitch octave up/down in POLY SEQ, Fn+K/N current bar start/end in SEQ.</p>
             </div>
 
             <div class="p-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)]">
@@ -491,7 +491,7 @@
           { label: 'FILES [O]', dashed: false, note: '.0tr / .ztrack · Templates · WAV audition · Tab focus · F/X select · D rename · Backspace delete' },
           { label: 'SETUP [U]', dashed: false, note: 'Theme (Default / User) · Audio Sink · MIDI I/O · 8Encoder · LRN CH (Track/All) · CC MAP Manager · MIDI Monitor · Diagnostics' }
         ],
-        details: '1-key jump [O] (Files) or [U] (Setup). In SETUP [U]: Row 2 shows live system-wide per-core CPU percentages (CPU c0 c1 c2 c3) beside HARDWARE & SYSTEM SETUP / unsaved notice and the SAVED/UNSAVED badge. F/X selects row (scrolls through LRN CH [Track Ch / All Ch], CC MAP, and MIDI MON), Z/C or B/M/K/N edits, Tab or Enter on CC MAP opens MIDI Learn Assignment Manager, Enter on MIDI MON opens the live MIDI Monitor, 4 THM toggles Default (built-in dark) vs User ([theme] block in ~/.0lab.conf, falling back to Default with reason on invalid/missing block), 5 AUD tests/reapplies audio sink with rollback, 6 MID rescans/applies MIDI ports with rollback, 7 SAV / Ctrl+S persists ~/.0lab.conf (including application.theme and external.midi_learn_all_channels while preserving [theme] blocks), 8 RST reverts unsaved edits and restores the saved palette. Row 1 displays the global stereo master meter and right-aligned battery chrome with non-modal <=15% warning (OD-5.7). In MIDI Monitor, F/X chooses DIR / ENDPOINT / SOURCE / CH / TYPE, Z/C changes its value, 4 PAUSE / LIVE freezes or resumes the rows, 5 CLEAR resets the log and dropped count, and Esc returns to SETUP during playback. Esc from SETUP returns to your workspace.'
+        details: '1-key jump [O] (Files) or [U] (Setup). In SETUP [U]: Row 2 shows live system-wide per-core CPU percentages (CPU c0 c1 c2 c3) beside HARDWARE & SYSTEM SETUP / unsaved notice and the SAVED/UNSAVED badge. F/X selects row (scrolls through LRN CH [Track Ch / All Ch], CC MAP, and MIDI MON), Z/C or B/M/K/N edits, Tab or Enter on CC MAP opens MIDI Learn Assignment Manager, Enter on MIDI MON opens the live MIDI Monitor, 4 THM toggles Default (built-in dark) vs User ([theme] block in ~/.0lab.conf, falling back to Default with reason on invalid/missing block), 5 AUD tests/reapplies audio sink with rollback, 6 MID rescans/applies MIDI ports with rollback, 7 SAV / Ctrl+S persists ~/.0lab.conf (including application.theme and external.midi_learn_all_channels while preserving [theme] blocks), 8 RST reverts unsaved edits and restores the saved palette. Row 1 displays the global stereo master meter and right-aligned battery chrome with non-modal <=15% warning (OD-5.7). Ctrl+L opens or closes the cyan MIDI LOG popover globally. Tab switches between the rows and filter strip. F/X and 3/9 scroll or page the list. On the strip, Z/C selects a field, F/X changes a value, and Enter opens the options. 4 pauses/resumes, 5 clears the log and filters, 6 resets filters, 7 cycles Type, and 8 cycles Direction. Ctrl+Z/Y undoes or redoes filter resets. Space and 0 retain transport and recording controls. Esc closes the popover and long Esc requests app quit. Esc from SETUP returns to your workspace.'
       }
     ];
 

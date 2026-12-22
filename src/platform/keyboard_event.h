@@ -21,6 +21,7 @@ constexpr uint32_t kKeyBrightnessUp = kSpecialKeyBase | 27U;
 
 // Control characters carried by the keyboard transport.
 constexpr uint32_t kKeyUp = 17, kKeyDown = 18, kKeyRight = 19, kKeyLeft = 20;
+constexpr uint32_t kKeyHome = 2, kKeyEnd = 3;
 constexpr uint32_t kKeyEscape = 27, kKeyDelete = 127;
 constexpr uint32_t kKeyBackspace = '\b', kKeyEnter = '\n', kKeyTab = '\t', kKeyBackTab = 11;
 

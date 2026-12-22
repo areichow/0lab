@@ -733,13 +733,14 @@ void TrackViewModel::name_key(int key) {
 
 void TrackViewModel::action(std::string_view key, bool shift) {
     if (confirming()) return;
+    const bool monitor_take = midi_monitor_.visible && key == "take";
     if (key == "help" && browsing()) { browser_ = Browser::None; return; }
-    if (browsing() && !((browser_ == Browser::LearnManager || browser_ == Browser::PatchManager) && (key == "undo" || key == "redo" || key == "save"))) {
+    if (!monitor_take && browsing() && !((browser_ == Browser::LearnManager || browser_ == Browser::PatchManager) && (key == "undo" || key == "redo" || key == "save"))) {
         browser_action(key, false);
         return;
     }
     if (key == "help") { help_ = !help_; return; }
-    if (help_) return;
+    if (help_ && !monitor_take) return;
     if (key == "files") { show(Screen::Files); return; }
     if (key == "automation") { show(Screen::Auto); return; }
     if (key == "sequencer") { show(Screen::Seq); return; }
@@ -1565,6 +1566,7 @@ TrackView TrackViewModel::snapshot() {
         v.input_overlay = true;
         return v;
     }
+    if (midi_monitor_.visible) midi_monitor_view(v);
     v.recording_master = app_.recording_master();
     if (!help_ && body_screen() == Screen::Files)
         files_view(v);
@@ -1606,11 +1608,6 @@ TrackView TrackViewModel::snapshot() {
         v.master_meter.right = meters.master_right;
         v.master_meter.clip_latched = master_clip_latch_until_ > std::chrono::steady_clock::now();
     };
-    if (browser_ == Browser::MidiMonitor) {
-        app_.inspect_polyphonic([&](const auto& s) { v.playing = s.playing(); populate_master_meter(s); });
-        midi_monitor_view(v);
-        return v;
-    }
     if (browser_ == Browser::PatchManager) {
         app_.inspect_polyphonic(populate_master_meter);
         patch_manager_view(v);

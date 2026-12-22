@@ -261,6 +261,8 @@ uint32_t map_evdev_key(uint16_t code, bool shift, bool caps) {
         case KEY_TAB: return LV_KEY_NEXT;
         case KEY_BACKSPACE: return LV_KEY_BACKSPACE;
         case KEY_DELETE: return LV_KEY_DEL;
+        case KEY_HOME: return kKeyHome;
+        case KEY_END: return kKeyEnd;
         case KEY_PAGEUP: return kKeyPageUp;
         case KEY_PAGEDOWN: return kKeyPageDown;
         case KEY_SYSRQ: return kKeyPrintScreen;

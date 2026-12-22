@@ -9,6 +9,7 @@
 #include <chrono>
 #include <string_view>
 #include <functional>
+#include <set>
 #include <unordered_map>
 
 namespace viewmodel {
@@ -48,7 +49,7 @@ public:
     TrackView snapshot();
     void refresh();
 private:
-    enum class Browser { None, Add, EngBrowser, NativeVoice, Fx, Macro, LearnManager, PatchManager, MidiMonitor };
+    enum class Browser { None, Add, EngBrowser, NativeVoice, Fx, Macro, LearnManager, PatchManager };
     enum class Prompt { None, Open, Save, RenameFile, Pattern, Duplicate, RenamePattern, RenameTrack, RenameSection, Synth, Drum, Midi, Sample, Patch };
     bool install(LabProject&, model::TrackProject, std::string name, bool clean,
                  ProgressPresenter startup_progress = {});
@@ -411,11 +412,21 @@ private:
     std::chrono::steady_clock::time_point master_clip_latch_until_{};
     struct MidiMonitor {
         std::vector<platform::MidiMonitorEvent> history, frozen;
-        // A disengaged port means ALL; an empty port means internal sequencer.
-        std::optional<std::string> port;
-        int direction = 0, source = 0, channel = 0, type = 0, focus = 0;
+        struct Filters {
+            std::set<std::string, std::less<>> ports; // Empty set means ALL. Empty ID denotes Sequencer.
+            std::bitset<17> channels;
+            int direction = 0, source = 0, type = 0;
+            bool matches(const platform::MidiMonitorEvent&) const;
+            bool is_default() const {
+                return ports.empty() && channels.none() && !direction && !source && !type;
+            }
+        } filters;
+        struct Reset { Filters before, after; };
+        std::vector<Reset> undo, redo;
+        std::vector<std::string> endpoints;
+        int field = 0, menu = -1, row = 0, older = 0;
         uint64_t dropped = 0;
-        bool paused = false;
+        bool visible = false, paused = false, filter_focus = false;
     } midi_monitor_;
     int setup_row_ = 0;
     bool setup_draft_loaded_ = false;

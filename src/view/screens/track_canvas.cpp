@@ -465,8 +465,12 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
     const auto& p = c.p;
     auto keys = base_keys[int(v.screen)];
     if (v.files.audition) keys[3] = "7 STOP";
-    if (v.midi_monitor.visible) {
-        keys = {v.midi_monitor.paused ? "4 LIVE" : "4 PAUSE", "5 CLEAR", "F/X FIELD", "Z/C SET", "ESC BACK"};
+    const bool midi = v.midi_monitor.visible && v.modal.kind == ModalKind::None;
+    std::string midi_type, midi_direction;
+    if (midi) {
+        midi_type = "7 T:" + (v.midi_monitor.type == "CC+Auto" ? std::string("CC+AU") : v.midi_monitor.type);
+        midi_direction = "8 DIR " + v.midi_monitor.direction;
+        keys = {"", "5 CLEAR", "6 RESET", midi_type, midi_direction};
     } else if (v.patch_manager.visible) {
         keys = v.patch_manager.keys;
     } else if (v.learn_manager.visible) {
@@ -532,11 +536,25 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
         (!v.time_drawer || v.go || top == Layer::Alt);
     const bool play_back = !v.keyboard.drums && v.keyboard.octave > 0;
     const bool play_forward = !v.keyboard.drums && v.keyboard.octave < model::KeyboardSettings::max_octave;
-    const bool back = page_keys && top != Layer::Alt && (v.go || (v.play_drawer ? play_back : v.page_back));
-    const bool forward = page_keys && (v.go || top == Layer::Alt || (v.play_drawer ? play_forward : v.page_forward));
+    const bool back = midi ? v.midi_monitor.back : page_keys && top != Layer::Alt && (v.go || (v.play_drawer ? play_back : v.page_back));
+    const bool forward = midi ? v.midi_monitor.forward : page_keys && (v.go || top == Layer::Alt || (v.play_drawer ? play_forward : v.page_forward));
     c.label(1, 157, 18, "<3", back ? p.peach : p.muted, GfxFont::kDinaCompact, Align::Center);
     for (int i = 0; i < 5; ++i) {
         const int x = 21 + i * 57;
+        if (midi && i == 0) {
+            const bool paused = v.midi_monitor.paused;
+            const auto ink = paused ? p.yellow : p.mint;
+            c.box(x, 156, 55, 12, paused ? p.yellowDim : p.mintDim, ink);
+            c.label(x + 17, 157, 8, "4", ink);
+            if (paused) {
+                for (int col = 0; col < 4; ++col)
+                    c.gfx.fillRect(x + 30 + col, 158 + col, 1, 8 - 2 * col, ink);
+            } else {
+                c.gfx.fillRect(x + 30, 158, 2, 8, ink);
+                c.gfx.fillRect(x + 34, 158, 2, 8, ink);
+            }
+            continue;
+        }
         const bool play = top == Layer::Play;
         const bool mixer_active = v.mixer.visible && top == Layer::Normal &&
             ((i == 2 && v.mixer.pan_focus) || (i == 4 && v.mixer.recording_wav));
@@ -1730,34 +1748,40 @@ void learn_manager_screen(const Canvas& c, const TrackView& v) {
 
 void midi_monitor_screen(const Canvas& c, const MidiMonitorView& v) {
     const auto& p = c.p;
-    c.box(4, 20, 312, 14, p.panel, p.border);
-    c.label(8, 22, 112, "MIDI MONITOR", p.text, GfxFont::kDinaBold);
-    c.label(122, 22, 68, v.paused ? "PAUSED" : "LIVE", v.paused ? p.yellow : p.muted);
-    c.label(190, 22, 122, "DROPPED " + std::to_string(v.dropped), v.dropped ? p.yellow : p.muted,
+    c.box(2, 34, 316, 119, p.panel, p.cyan);
+    c.label(8, 36, 112, "MIDI LOG", p.cyan, GfxFont::kDinaBold);
+    c.label(182, 36, 130, "DROPPED " + std::to_string(v.dropped), v.dropped ? p.yellow : p.muted,
             GfxFont::kDinaCompact, Align::Right);
 
-    constexpr const char* names[]{"DIR", "ENDPOINT", "SOURCE", "CH", "TYPE"};
-    constexpr int filter_x[]{4, 48, 157, 216, 256, 318};
-    for (int i = 0; i < 5; ++i) {
+    constexpr const char* names[]{"ENDPOINT", "SRC", "CH"};
+    constexpr int filter_x[]{6, 181, 235, 316};
+    for (int i = 0; i < 3; ++i) {
         const int x = filter_x[i], width = filter_x[i + 1] - x - 2;
         const bool focus = i == v.focus;
-        c.box(x, 36, width, 24, focus ? p.cyanDim : p.card, focus ? focus_outline(p.cyan) : p.border);
-        c.label(x + 3, 37, width - 6, names[i], focus ? p.cyan : p.muted);
-        c.label(x + 3, 48, width - 6, v.filters[i], p.text);
+        c.box(x, 50, width, 12, focus ? p.cyanDim : p.card, focus ? focus_outline(p.cyan) : p.border);
+        const auto value = std::string(names[i]) + " " + v.filters[i];
+        c.label(x + 3, 51, width - 6, value, focus ? p.cyan : p.text);
     }
-    c.label(6, 62, 308, v.focus == 1 && !v.endpoint.empty() ? v.endpoint : "Time in seconds since launch", p.muted);
-
+    c.gfx.drawRect(4, 64, 312, 87, v.focus < 0 ? focus_outline(p.cyan) : p.border);
     constexpr const char* columns[]{"TIME", "I/O", "PORT", "SRC", "CH", "TYPE", "DATA"};
-    constexpr int column_x[]{6, 56, 80, 164, 188, 208, 248, 319};
-    c.gfx.fillRect(4, 74, 312, 12, p.panel);
+    constexpr int column_x[]{8, 57, 81, 161, 185, 205, 244, 315};
     for (size_t col = 0; col < std::size(columns); ++col)
-        c.label(column_x[col], 75, column_x[col + 1] - column_x[col] - 1, columns[col], p.muted);
-    if (!v.row_count) c.label(6, 91, 307, "No matching events", p.muted);
+        c.label(column_x[col], 66, column_x[col + 1] - column_x[col] - 1, columns[col], p.muted);
+    if (!v.row_count) c.label(8, 84, 302, "No matching events", p.muted);
     for (int row = 0; row < v.row_count; ++row) {
-        const int y = 87 + row * 11;
-        if (row % 2 == 0) c.gfx.fillRect(4, y, 312, 11, p.card);
+        const int y = 77 + row * 12;
+        if (row % 2 == 0) c.gfx.fillRect(6, y, 308, 12, p.card);
         for (size_t col = 0; col < v.rows[row].size(); ++col)
             c.label(column_x[col], y + 1, column_x[col + 1] - column_x[col] - 1, v.rows[row][col], p.text);
+    }
+    if (!v.options.empty()) {
+        c.box(6, 63, 308, 88, p.panel, p.cyan);
+        c.label(10, 65, 270, v.menu_title, p.cyan, GfxFont::kDinaBold);
+        for (int i = 0; i < 6 && i + v.first_option < int(v.options.size()); ++i) {
+            const int option = i + v.first_option, y = 77 + i * 12;
+            if (option == v.option) c.box(8, y, 304, 12, p.cyanDim, focus_outline(p.cyan));
+            c.label(12, y + 1, 300, v.options[option], p.text);
+        }
     }
 }
 
@@ -1839,16 +1863,11 @@ void fallback(const Canvas& c, const TrackView& v) {
 void draw_tracks(IGfx& gfx, const TrackView& v, const model::ThemeColors& colors) {
     const Palette palette = make_palette(colors);
     const Canvas c{gfx, palette};
-    const bool overlay = v.input_overlay || v.fx.choice >= 0 || v.fx.destination >= 0 || v.modal.kind != ModalKind::None;
+    const bool overlay = v.midi_monitor.visible || v.input_overlay || v.fx.choice >= 0 || v.fx.destination >= 0 || v.modal.kind != ModalKind::None;
     const auto top = overlay ? Layer::Normal : layer(v);
     const int ribbon = v.screen <= Screen::Play ? int(v.screen) : -1;
     gfx.clear(c.p.bg);
     header(c, v, top, ribbon);
-    if (v.midi_monitor.visible) {
-        midi_monitor_screen(c, v.midi_monitor);
-        softkeys(c, v, top);
-        return;
-    }
     context(c, v, top, ribbon);
     if (v.patch_manager.visible) patch_manager_screen(c, v.patch_manager);
     else if (v.learn_manager.visible) learn_manager_screen(c, v);
@@ -1870,6 +1889,7 @@ void draw_tracks(IGfx& gfx, const TrackView& v, const model::ThemeColors& colors
     else if (v.fx.visible) fx_rack(c, v.fx);
     else fallback(c, v);
     if (v.modal.kind != ModalKind::None) modal(c, v.modal);
+    else if (v.midi_monitor.visible) midi_monitor_screen(c, v.midi_monitor);
     else if (v.play_drawer && v.keyboard.picker.visible) {
         play_panel(c, v.keyboard);
         scale_picker(c, v.keyboard.picker);

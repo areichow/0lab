@@ -12,7 +12,7 @@ using app::Scope;
 
 app::InputContext TrackViewModel::input_context() {
     return {confirming(), naming(),
-            browsing() || help_ || fx_destination_ >= 0 || plugin_category_ || native_category_ ||
+            midi_monitor_.visible || browsing() || help_ || fx_destination_ >= 0 || plugin_category_ || native_category_ ||
             auto_chooser_ || tracks_add_choice_ || tools_chooser_ || scale_picker_,
             page_ == Screen::Play,
             seq_view_mode() == SeqViewMode::Drum, page_ == Screen::TimeDrawer,
@@ -21,9 +21,10 @@ app::InputContext TrackViewModel::input_context() {
             dialog_.action == PatternAction::Clear,
             bool(plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_ ||
                  tools_chooser_ || scale_picker_ || browser_ == Browser::EngBrowser ||
-                 browser_ == Browser::LearnManager || browser_ == Browser::PatchManager || browser_ == Browser::MidiMonitor),
-            page_ == Screen::Files, app_.wav_audition().active(), browser_ == Browser::LearnManager, browser_ == Browser::PatchManager,
-            browser_ == Browser::MidiMonitor};
+                 browser_ == Browser::LearnManager || browser_ == Browser::PatchManager),
+            page_ == Screen::Files, !midi_monitor_.visible && app_.wav_audition().active(),
+            browser_ == Browser::LearnManager, !midi_monitor_.visible && browser_ == Browser::PatchManager,
+            midi_monitor_.visible};
 }
 
 void TrackViewModel::show(Screen screen) {
@@ -685,7 +686,7 @@ bool TrackViewModel::setup_input(app::InputCommand command) {
             return false;
         case InputAction::Edit:
             if (command.value == '\n') {
-                if (setup_row_ == SetupView::kRowCount - 1) browser_ = Browser::MidiMonitor;
+                if (setup_row_ == SetupView::kRowCount - 1) midi_monitor_.visible = true;
                 else adjust_row(1);
                 return true;
             }
@@ -1731,13 +1732,15 @@ void TrackViewModel::input(app::InputCommand command) {
 
 void TrackViewModel::dispatch_input(app::InputCommand command) {
     if (midi_monitor_input(command)) return;
+    const bool monitor_performance = midi_monitor_.visible &&
+        (command.action == InputAction::Transport || command.action == InputAction::Dub || command.action == InputAction::Take);
     if (command.action != InputAction::NoteUp && command.action != InputAction::System)
         seq_notice_.clear();
     if (command.action == InputAction::Project && command.value == 'p' && !naming() && !confirming()) {
         open_patch_manager();
         return;
     }
-    if (plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_ || tools_chooser_ || scale_picker_) {
+    if (!monitor_performance && (plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_ || tools_chooser_ || scale_picker_)) {
         const auto close = [this] {
             plugin_category_.reset();
             native_category_.reset();
@@ -1785,7 +1788,7 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
         file_notice_ = "Audition stopped";
         return;
     }
-    if (patch_manager_input(command) || learn_manager_input(command) || eng_browser_input(command) || fx_input(command)) return;
+    if (!monitor_performance && (patch_manager_input(command) || learn_manager_input(command) || eng_browser_input(command) || fx_input(command))) return;
     const bool browser_project_shortcut = command.action == InputAction::Project &&
         ((browser_ == Browser::LearnManager && command.value == 's') ||
          (browser_ == Browser::PatchManager && command.value == 'o'));
@@ -1883,9 +1886,19 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
                 ribbon_selection_ = -1;
             }
             break;
+        case InputAction::BarEdge:
+            app_.inspect_polyphonic([&](const auto& s) {
+                const auto* part = s.tracks ? s.tracks->find(selected_) : nullptr;
+                const auto* pattern = part ? part->find(part->selected) : nullptr;
+                if (!pattern) return;
+                const int first = step_ / LAB_STEPS * LAB_STEPS;
+                step_ = key < 0 ? first : std::min(first + LAB_STEPS - 1, pattern->steps - 1);
+            });
+            break;
         case InputAction::PitchPage:
             if (seq_view_mode() == SeqViewMode::Poly)
                 cursor_pitch_ = std::clamp(cursor_pitch_ + key, 0, 127);
+            else if (command.argument) action("s", key > 0);
             break;
         case InputAction::Zoom:
             step_poly_zoom(key);

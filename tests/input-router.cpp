@@ -51,6 +51,36 @@ int main() {
     using A = InputAction;
     {
         Fixture f;
+        f.key('l', 0, false, false, false, true); f.expect(A::MidiLog);
+        f.context.overlay = f.context.midi_monitor = true;
+        f.context.control_chooser = f.context.playing_keys = true;
+        f.key(' '); f.expect(A::Transport);
+        f.key('0', 10); f.key('0', 100, true); f.expect(A::Dub);
+        f.key('0', 110); f.tick(600); f.expect(A::Take);
+        f.key('0', 620, true); f.idle();
+        f.key('8'); f.expect(A::Softkey, 8);
+        f.key(kKeyEscape, 630); f.key(kKeyEscape, 690, true); f.expect(A::Unwind);
+        f.key(kKeyEscape, 700); f.tick(1450); f.expect(A::QuitRequested);
+        f.key(kKeyEscape, 1500, true); f.idle();
+    }
+    {
+        Fixture f;
+        f.context.seq_grid = true;
+        f.key(kKeyHome); f.expect(A::BarEdge, -1);
+        f.key(kKeyEnd); f.expect(A::BarEdge, 1);
+        f.key(kKeyPageUp); f.expect(A::PitchPage, 12);
+        f.key(kKeyPageDown); f.expect(A::PitchPage, -12);
+        f.key('3'); f.expect(A::PageStep, -1);
+        f.key('9'); f.expect(A::PageStep, 1);
+        f.mod(ModKey::Fn, 10);
+        f.key('k'); f.expect(A::BarEdge, -1);
+        f.key('n'); f.expect(A::BarEdge, 1);
+        f.key('l'); f.expect(A::PitchPage, 12);
+        f.key('m'); f.expect(A::PitchPage, -12);
+        f.mod(ModKey::Fn, 20, true);
+    }
+    {
+        Fixture f;
         f.key('p', 0, false, false, false, true); f.expect(A::Project, 'p');
         f.context.overlay = f.context.patch_manager = true;
         f.key('4'); f.expect(A::Softkey, 4);

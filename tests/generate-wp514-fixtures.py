@@ -59,33 +59,37 @@ export ZEROACID_DATA_DIR="$dir/data"
 export ZEROACID_TRACE_AUDIO=1
 exec "${OLAB_BIN:-/usr/bin/0lab}" "$@"
 """,
-        "README.txt": """WP 5.14 MIDI Monitor acceptance (installed rev68)
+        "README.txt": """WP 5.14 MIDI LOG acceptance (rev69)
 
-Connect a USB MIDI controller and, for OUT verification, a separate MIDI
-destination. Run ./launch.sh from the Zero. It uses the isolated fixture
-home and project. Open MONITOR with Ctrl+O, 4 LOD, type MONITOR, Enter.
+Connect a USB MIDI controller and a separate MIDI destination for OUT.
+Run ./launch.sh on the Zero and open MONITOR with Ctrl+O, 4 LOD, type
+MONITOR, Enter. For OUT, select track 2 (G, 2), R, 9, 9, 4 PRT, then
+choose the USB output with Z/C. It sends on channel 4. If necessary,
+choose the controller in SETUP [U] under SOURCE.
 
-For OUT, go to track 2 (G, 2), R, 9, 9, 4 PRT and select your USB output
-using Z/C. The fixture sends on channel 4. If Auto chose the wrong MIDI
-input, use SETUP [U], SOURCE, and select the controller. The primary input
-defaults to Auto; dedicated ports assigned in CC MAP are also monitored.
+Press Space to start playback, then Ctrl+L to open MIDI LOG. Test opening
+from other screens and via SETUP [U], MIDI MON, Enter. Send notes, CC, and
+clock from USB. Check IN/EXT input, completed OUT/INT output, and internal
+Sequencer note and Auto dispatches. The fixture sends MIDI CC 74 over OUT
+and plays two stored cutoff points on track 1.
 
-Press Space to start the loop. Open U, use X to select MIDI MON at the
-bottom, then press Enter. Play a USB note and move a CC control, ideally
-on channel 3. With a clock source, send clock while the loop plays.
-Check IN/EXT messages, the OUT/INT USB port, and internal Sequencer
-Note+/Note- and Auto events. The OUT track sends a recorded MIDI CC 74
-and a note to the selected device. The internal automation changes Bass
-cutoff on track 1 twice per loop and is displayed as P1 47 T1 / P1 64 T1.
+Press Tab to focus the filter strip. Z/C moves across fields, and F/X
+cycles one option directly. Enter opens the options. F/X moves in the
+menu. Enter checks multiple Endpoint and Channel options. Esc returns
+to the log. Check the compact summaries for multiple selections.
+7 cycles TYPE and 8 cycles DIR. Press 6 RESET, Ctrl+Z, and Ctrl+Y and
+check the exact selections. 5 CLEAR clears rows, drops, and filters.
 
-Use F/X to choose DIR, ENDPOINT, SOURCE, CH, or TYPE and Z/C to change the
-value. Try IN + EXT + channel 3 + Notes, OUT + the output port + CC,
-and OUT + Sequencer + INT + channel 1 + Auto. TYPE offers CC+Auto,
-CC-only, Auto-only, and Other (includes clock).
-Press 4 PAUSE and continue sending MIDI. The rows freeze and the loop
-keeps playing. Press 4 LIVE and see the latest events. Press 5 CLEAR
-while frozen to inspect an empty log and reset DROPPED. Esc returns to
-SETUP while the loop keeps playing. Verify continuous sound throughout.
+Tab back to the list. Generate several pages of notes and CC. F/X scrolls
+by row, 3/9 by page. Check the dimmed arrows at the ends. Press 4 to
+freeze and resume. Space toggles transport and tap 0 toggles DUB while
+the log is open. Tap Esc to close while playback continues. Hold Esc to
+request app quit. Resolve the existing dirty-project prompt if shown.
+
+On SEQ, move into a bar and check Fn+K/N jumps to its first/last step.
+On POLY SEQ, verify Fn+L/M pages one octave each way and 3/9 still pages
+time horizontally.
+
 The launch trace reports engine missing_frames and the device PCM xrun
 counter. Evaluate steady playback after the opening transition.
 """,

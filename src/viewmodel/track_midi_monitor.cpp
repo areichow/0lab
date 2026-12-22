@@ -94,64 +94,160 @@ void TrackViewModel::update_midi_monitor() {
         monitor.history.erase(monitor.history.begin(), monitor.history.end() - MidiMonitorLog::history_capacity);
 }
 
+bool TrackViewModel::MidiMonitor::Filters::matches(const platform::MidiMonitorEvent& e) const {
+    return (!direction || direction == int(e.direction) + 1) &&
+           (ports.empty() || ports.count(e.port.data())) &&
+           (!source || source == int(e.source) + 1) &&
+           (channels.none() || channels[e.channel]) &&
+           type_matches(type, e.type);
+}
+
 bool TrackViewModel::midi_monitor_input(app::InputCommand command) {
-    if (browser_ != Browser::MidiMonitor) return false;
     auto& monitor = midi_monitor_;
+    auto& filters = monitor.filters;
+    const auto close = [&] {
+        monitor.visible = false;
+        monitor.menu = -1;
+        monitor.paused = false;
+        monitor.frozen.clear();
+        monitor.older = 0;
+    };
+    if (command.action == InputAction::MidiLog) {
+        if (monitor.visible) close();
+        else monitor.visible = true;
+        return true;
+    }
+    if (!monitor.visible || confirming() || naming()) return false;
+    const auto reset = [&] {
+        if (filters.is_default()) return;
+        if (monitor.undo.size() == 32) monitor.undo.erase(monitor.undo.begin());
+        monitor.undo.push_back({filters, {}});
+        monitor.redo.clear();
+        filters = {};
+        monitor.older = 0;
+    };
+    const auto edited = [&] { monitor.redo.clear(); monitor.older = 0; };
+    const auto endpoints = [&] {
+        const auto status = app_.external_status();
+        auto ids = filters.ports;
+        ids.insert("");
+        for (const auto& id : status.midi_ports) if (!id.empty()) ids.insert(id);
+        for (const auto& id : status.groove_outputs) ids.insert(id);
+        if (!status.input_name.empty()) ids.insert(status.input_name);
+        for (const auto& e : monitor.history) ids.insert(e.port.data());
+        for (const auto& e : monitor.frozen) ids.insert(e.port.data());
+        monitor.endpoints.assign(ids.begin(), ids.end());
+    };
+    const auto scroll = [&](int delta) {
+        const auto& events = monitor.paused ? monitor.frozen : monitor.history;
+        const int count = std::count_if(events.begin(), events.end(), [&](const auto& e) { return filters.matches(e); });
+        monitor.older = std::clamp(monitor.older + delta, 0, std::max(0, count - MidiMonitorView::page_size));
+    };
     switch (command.action) {
         case InputAction::Softkey:
-            if (command.value == 4) {
-                update_midi_monitor();
-                monitor.paused = !monitor.paused;
-                if (monitor.paused) monitor.frozen = monitor.history;
-                else monitor.frozen.clear();
-            } else if (command.value == 5) {
-                app_.midi_monitor().drain([](const auto&) {});
-                monitor.history.clear();
-                monitor.frozen.clear();
-                monitor.dropped = 0;
+            if (monitor.menu >= 0) return true;
+            switch (command.value) {
+                case 4:
+                    update_midi_monitor();
+                    monitor.paused = !monitor.paused;
+                    if (monitor.paused) monitor.frozen = monitor.history;
+                    else { monitor.frozen.clear(); monitor.older = 0; }
+                    break;
+                case 5:
+                    app_.midi_monitor().drain([](const auto&) {});
+                    monitor.history.clear();
+                    monitor.frozen.clear();
+                    monitor.dropped = 0;
+                    monitor.older = 0;
+                    reset();
+                    break;
+                case 6: reset(); break;
+                case 7: filters.type = cycle(filters.type, std::size(types), 1); edited(); break;
+                case 8: filters.direction = cycle(filters.direction, std::size(directions), 1); edited(); break;
             }
             return true;
-        case InputAction::Steer:
-            if (command.value == 'f' || command.value == 'x') {
-                monitor.focus = cycle(monitor.focus, 5, command.value == 'x' ? 1 : -1);
-                return true;
-            }
-            if (command.value == 'z' || command.value == 'c') {
-                const int delta = command.value == 'c' ? 1 : -1;
-                switch (monitor.focus) {
-                    case 0: monitor.direction = cycle(monitor.direction, std::size(directions), delta); break;
-                    case 1: {
-                        // Full endpoint IDs are compared, including when the displayed label is shortened.
-                        const auto status = app_.external_status();
-                        std::set<std::string> endpoints{""};
-                        for (const auto& id : status.midi_ports) if (!id.empty()) endpoints.insert(id);
-                        for (const auto& id : status.groove_outputs) endpoints.insert(id);
-                        if (!status.input_name.empty()) endpoints.insert(status.input_name);
-                        const auto add = [&](const auto& events) {
-                            for (const auto& e : events) endpoints.insert(e.port.data());
-                        };
-                        add(monitor.history);
-                        add(monitor.frozen);
-                        if (monitor.port) endpoints.insert(*monitor.port);
-                        std::vector<std::optional<std::string>> ports{std::nullopt};
-                        for (const auto& id : endpoints) ports.emplace_back(id);
-                        const int item = int(std::find(ports.begin(), ports.end(), monitor.port) - ports.begin());
-                        monitor.port = ports[cycle(item, ports.size(), delta)];
-                        break;
-                    }
-                    case 2: monitor.source = cycle(monitor.source, std::size(sources), delta); break;
-                    case 3: monitor.channel = cycle(monitor.channel, 17, delta); break;
-                    case 4: monitor.type = cycle(monitor.type, std::size(types), delta); break;
+        case InputAction::Project:
+            if (monitor.menu < 0 && (command.value == 'z' || command.value == 'y')) {
+                const bool redo = command.value == 'y';
+                auto& from = redo ? monitor.redo : monitor.undo;
+                auto& to = redo ? monitor.undo : monitor.redo;
+                if (!from.empty()) {
+                    const auto& change = from.back();
+                    filters = redo ? change.after : change.before;
+                    to.push_back(std::move(from.back()));
+                    from.pop_back();
+                    monitor.older = 0;
                 }
             }
             return true;
+        case InputAction::Pane:
+            if (monitor.menu < 0) monitor.filter_focus = !monitor.filter_focus;
+            return true;
+        case InputAction::PageStep:
+            if (monitor.menu < 0 && !monitor.filter_focus) scroll(-command.value * MidiMonitorView::page_size);
+            return true;
+        case InputAction::Steer: {
+            const int key = command.value;
+            const int delta = key == 'f' ? -1 : 1;
+            if (monitor.menu >= 0) {
+                const int count = monitor.menu == 0 ? int(monitor.endpoints.size()) + 1 :
+                                  monitor.menu == 1 ? int(std::size(sources)) : 17;
+                if (key == 'f' || key == 'x') monitor.row = std::clamp(monitor.row + delta, 0, count - 1);
+                if (key == '\n') {
+                    const int row = monitor.row;
+                    if (monitor.menu == 0) {
+                        if (!row) filters.ports.clear();
+                        else if (!filters.ports.erase(monitor.endpoints[row - 1])) filters.ports.insert(monitor.endpoints[row - 1]);
+                    } else if (monitor.menu == 1) {
+                        filters.source = row;
+                        monitor.menu = -1;
+                    } else if (!row) filters.channels.reset();
+                    else filters.channels.flip(row);
+                    edited();
+                }
+            } else if (!monitor.filter_focus) {
+                if (key == 'f' || key == 'x') scroll(-delta);
+            } else if (key == 'z' || key == 'c') {
+                monitor.field = cycle(monitor.field, 3, key == 'c' ? 1 : -1);
+            } else if (key == '\n') {
+                monitor.menu = monitor.field;
+                if (monitor.menu == 0) endpoints();
+                monitor.row = monitor.menu == 1 ? filters.source : 0;
+            } else if (key == 'f' || key == 'x') {
+                if (monitor.field == 0) {
+                    endpoints();
+                    int index = 0;
+                    if (filters.ports.size() == 1)
+                        index = int(std::find(monitor.endpoints.begin(), monitor.endpoints.end(), *filters.ports.begin()) -
+                                    monitor.endpoints.begin()) + 1;
+                    index = cycle(index, monitor.endpoints.size() + 1, delta);
+                    filters.ports.clear();
+                    if (index) filters.ports.insert(monitor.endpoints[index - 1]);
+                } else if (monitor.field == 1) {
+                    filters.source = cycle(filters.source, std::size(sources), delta);
+                } else {
+                    int channel = 0;
+                    if (filters.channels.count() == 1)
+                        while (!filters.channels[channel]) ++channel;
+                    channel = cycle(channel, 17, delta);
+                    filters.channels.reset();
+                    if (channel) filters.channels.set(channel);
+                }
+                edited();
+            }
+            return true;
+        }
         case InputAction::Unwind:
+            if (monitor.menu >= 0) monitor.menu = -1;
+            else close();
+            return true;
         case InputAction::Panic:
         case InputAction::QuitRequested:
-            browser_ = Browser::None;
-            monitor.paused = false;
-            monitor.frozen.clear();
-            return command.action == InputAction::Unwind;
+            close();
+            return false;
+        case InputAction::Transport:
+        case InputAction::Dub:
+        case InputAction::Take:
         case InputAction::Reset:
         case InputAction::System:
         case InputAction::NoteUp:
@@ -165,33 +261,60 @@ bool TrackViewModel::midi_monitor_input(app::InputCommand command) {
 
 void TrackViewModel::midi_monitor_view(TrackView& v) const {
     const auto& monitor = midi_monitor_;
+    const auto& filters = monitor.filters;
     auto& view = v.midi_monitor;
     view.visible = true;
     view.paused = monitor.paused;
-    view.focus = monitor.focus;
+    view.focus = monitor.filter_focus ? monitor.field : -1;
     view.dropped = monitor.dropped;
-    if (monitor.port) view.endpoint = monitor.port->empty() ? "Sequencer" : *monitor.port;
-    view.filters = {directions[monitor.direction], monitor.port ? compact_port(*monitor.port, 16) : "ALL",
-                    sources[monitor.source], monitor.channel ? std::to_string(monitor.channel) : "ALL",
-                    types[monitor.type]};
+    view.direction = directions[filters.direction];
+    view.type = types[filters.type];
+    std::string channels, first;
+    for (int ch = 1; ch <= 16; ++ch) if (filters.channels[ch]) {
+        if (first.empty()) first = std::to_string(ch);
+        else channels += ' ';
+        channels += std::to_string(ch);
+    }
+    if (channels.size() > 9) channels = first + " ...";
+    view.filters = {filters.ports.empty() ? "ALL" : filters.ports.size() == 1 ?
+                    compact_port(*filters.ports.begin(), 18) : "...", sources[filters.source],
+                    channels.empty() ? "ALL" : channels};
+    if (monitor.menu >= 0) {
+        constexpr const char* names[] = {"ENDPOINT", "SOURCE", "CHANNEL"};
+        view.menu_title = names[monitor.menu];
+        view.option = monitor.row;
+        const auto append = [&](std::string name, bool checked) {
+            view.options.push_back(std::string(checked ? "[x] " : "[ ] ") + name);
+        };
+        if (monitor.menu == 0) {
+            append("ALL", filters.ports.empty());
+            for (const auto& port : monitor.endpoints)
+                append(port.empty() ? "Sequencer" : port, filters.ports.count(port));
+        } else if (monitor.menu == 1) {
+            for (int i = 0; i < int(std::size(sources)); ++i) append(sources[i], filters.source == i);
+        } else {
+            append("ALL", filters.channels.none());
+            for (int ch = 1; ch <= 16; ++ch) append(std::to_string(ch), filters.channels[ch]);
+        }
+        view.first_option = std::clamp(view.option - 3, 0, std::max(0, int(view.options.size()) - 6));
+    }
 
     const auto& events = monitor.paused ? monitor.frozen : monitor.history;
-    for (auto event = events.rbegin(); event != events.rend() && view.row_count < int(view.rows.size()); ++event) {
-        const auto& e = *event;
-        const int direction = int(e.direction) + 1;
-        const int source = int(e.source) + 1;
-        if ((monitor.direction && monitor.direction != direction) ||
-            (monitor.port && *monitor.port != e.port.data()) ||
-            (monitor.source && monitor.source != source) ||
-            (monitor.channel && monitor.channel != e.channel) ||
-            !type_matches(monitor.type, e.type)) continue;
+    std::array<const MidiMonitorEvent*, MidiMonitorLog::history_capacity> matches;
+    int count = 0;
+    for (const auto& event : events) if (filters.matches(event)) matches[count++] = &event;
+    const int older = std::min(monitor.older, std::max(0, count - MidiMonitorView::page_size));
+    const int end = count - older, start = std::max(0, end - MidiMonitorView::page_size);
+    view.back = start > 0;
+    view.forward = older > 0;
+    for (int i = start; i < end; ++i) {
+        const auto& e = *matches[i];
         char timestamp[24];
         std::snprintf(timestamp, sizeof timestamp, "%llu.%03u",
                       static_cast<unsigned long long>(e.us / 1000000), unsigned(e.us / 1000 % 1000));
-        view.rows[view.row_count++] = {timestamp, directions[direction], compact_port(e.port.data(), 13), sources[source],
-                                      e.channel ? std::to_string(e.channel) : "--",
+        view.rows[view.row_count++] = {timestamp, directions[int(e.direction) + 1], compact_port(e.port.data(), 13),
+                                      sources[int(e.source) + 1], e.channel ? std::to_string(e.channel) : "--",
                                       e.type == MidiMonitorType::Automation ? "Auto" : label(e), detail(e)};
     }
-    std::reverse(view.rows.begin(), view.rows.begin() + view.row_count);
 }
 }

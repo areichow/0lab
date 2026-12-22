@@ -102,7 +102,7 @@ def capture_gallery(trial, screenshot):
         shot("help")
         keys("escape", "ctrl+o", "4", *"monitor", "return")
         trial.wait(lambda: "Tracks Opened MONITOR" in trial.log.read_text(), "open MIDI Monitor fixture")
-        keys("space", "u", *(["x"] * 11), "return")
+        keys("space", "q", "ctrl+l")
         time.sleep(1)
         shot("midi-monitor", "4")
         keys("escape", "space", "ctrl+q")

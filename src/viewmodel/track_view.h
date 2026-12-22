@@ -302,12 +302,15 @@ struct SetupView {
 };
 
 struct MidiMonitorView {
-    bool visible = false, paused = false;
-    int focus = 0, row_count = 0;
+    static constexpr int page_size = 6;
+    bool visible = false, paused = false, back = false, forward = false;
+    int focus = -1, row_count = 0;
     uint64_t dropped = 0;
-    std::string endpoint;
-    std::array<std::string, 5> filters;
-    std::array<std::array<std::string, 7>, 6> rows;
+    std::string direction, type, menu_title;
+    std::array<std::string, 3> filters;
+    std::vector<std::string> options;
+    int option = 0, first_option = 0;
+    std::array<std::array<std::string, 7>, page_size> rows;
 };
 
 struct PatchManagerView {
