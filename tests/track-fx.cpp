@@ -1431,7 +1431,113 @@ static void wp512_midi_ownership() {
     out = render();
     assert(count(out, {0x83, 0x48, 0x00}) == 1);
 
-    // 10. Blank and legacy (.zpoly) project loading cleanly resets all parked MIDI streams.
+    // 10. Primary disconnect & reconnect across both worker/render orderings:
+    // Ordering A: render consumes disconnect before the worker publishes the next primary.
+    session.set_primary_midi_source("Primary:0");
+    feed("Primary:0", {0x92, 0x50, 0x64, 0x92, 0x51}); // held note + partial Note On
+    feed("KnobBox:0", {0xb9, 20});                     // parks Primary:0; keeps partial CC
+    out = render();
+    assert(count(out, {0x93, 0x50, 0x64}) == 1);
+    session.disconnect_midi_source("Primary:0", false);
+    out = render();                                    // consumed before new primary is published
+    assert(count(out, {0x83, 0x50, 0x00}) == 1);
+    feed("KnobBox:0", {0});                            // dedicated parser survived primary disconnect
+    render();
+    assert(int(session.control_base(t0, AMY_PARAM_CUTOFF)) == d_cut.minimum);
+    session.set_primary_midi_source("OtherKeys:0");
+    feed("OtherKeys:0", {0x92, 0x52, 0x64});
+    out = render();
+    assert(count(out, {0x93, 0x52, 0x64}) == 1);
+    session.disconnect_midi_source("OtherKeys:0", false);
+    out = render();
+    assert(count(out, {0x83, 0x52, 0x00}) == 1);
+    session.set_primary_midi_source("Primary:0");
+    feed("Primary:0", {0x64});                         // lone byte must not complete old 92 51
+    feed("Primary:0", {0x53, 0x64});                   // must not use old running status
+    out = render();
+    assert(count(out, {0x93, 0x51, 0x64}) == 0 && count(out, {0x93, 0x53, 0x64}) == 0);
+    feed("Primary:0", {0x92, 0x54, 0x64, 0x82, 0x54, 0x00});
+    out = render();
+    assert(count(out, {0x93, 0x54, 0x64}) == 1 && count(out, {0x83, 0x54, 0x00}) == 1);
+
+    // Ordering B1: worker publishes OtherKeys:0 before render consumes Primary:0's named disconnect.
+    feed("Primary:0", {0x92, 0x50, 0x64, 0x92, 0x51}); // held note + partial Note On
+    feed("KnobBox:0", {0xb9, 20});                     // parks Primary:0; keeps partial CC
+    out = render();
+    assert(count(out, {0x93, 0x50, 0x64}) == 1);
+    session.disconnect_midi_source("Primary:0", false);
+    session.set_primary_midi_source("OtherKeys:0");    // published BEFORE render consumes disconnect
+    {
+        const uint8_t other_note[]{0x92, 0x52, 0x64};
+        session.midi(other_note, sizeof other_note, "OtherKeys:0", 0, false);
+        const uint8_t knob_val[]{127};
+        session.midi(knob_val, sizeof knob_val, "KnobBox:0", 0, true);
+    }
+    out = render();
+    assert(count(out, {0x83, 0x50, 0x00}) == 1);       // departing primary's held note released
+    assert(count(out, {0x93, 0x52, 0x64}) == 1);       // new primary note sounded
+    assert(count(out, {0x83, 0x52, 0x00}) == 0);       // new primary note still held
+    assert(int(session.control_base(t0, AMY_PARAM_CUTOFF)) == d_cut.maximum);
+    session.disconnect_midi_source("OtherKeys:0", false);
+    out = render();
+    assert(count(out, {0x83, 0x52, 0x00}) == 1);
+    session.set_primary_midi_source("Primary:0");
+    feed("Primary:0", {0x64});                         // must not complete stale 92 51
+    out = render();
+    assert(count(out, {0x93, 0x51, 0x64}) == 0);
+
+    // Ordering B2: unnamed primary disconnect ("") with early set_primary_midi_source —
+    // verifies both partial Note On (rev66 AR5-B repro) and running status are cleared.
+    feed("Primary:0", {0x92, 0x51});
+    feed("KnobBox:0", {0xb9, 20, 64});                 // parks Primary:0 with partial Note On
+    render();
+    session.disconnect_midi_source("");
+    session.set_primary_midi_source("OtherKeys:0");
+    feed("OtherKeys:0", {0x92, 0x52, 0x64});
+    out = render();
+    assert(count(out, {0x93, 0x52, 0x64}) == 1);
+    session.disconnect_midi_source("");
+    out = render();
+    assert(count(out, {0x83, 0x52, 0x00}) == 1);
+    session.set_primary_midi_source("Primary:0");
+    feed("Primary:0", {0x64});
+    out = render();
+    assert(count(out, {0x93, 0x51, 0x64}) == 0);
+
+    // Running status cleared on reconnect even when parked and OtherKeys:0 is published early.
+    feed("Primary:0", {0x92, 0x55, 0x64});             // complete Note On -> running status 0x92
+    feed("KnobBox:0", {0xb9, 20});                     // parks Primary:0; keeps partial CC
+    out = render();
+    assert(count(out, {0x93, 0x55, 0x64}) == 1);
+    session.disconnect_midi_source("");
+    session.set_primary_midi_source("OtherKeys:0");
+    feed("OtherKeys:0", {0x92, 0x56, 0x64});
+    feed("KnobBox:0", {0});
+    out = render();
+    assert(count(out, {0x83, 0x55, 0x00}) == 1 && count(out, {0x93, 0x56, 0x64}) == 1);
+    assert(int(session.control_base(t0, AMY_PARAM_CUTOFF)) == d_cut.minimum);
+    session.disconnect_midi_source("");
+    out = render();
+    assert(count(out, {0x83, 0x56, 0x00}) == 1);
+    session.set_primary_midi_source("Primary:0");
+    feed("Primary:0", {0x57, 0x64});                   // would trigger Note On if running status survived
+    out = render();
+    assert(count(out, {0x93, 0x57, 0x64}) == 0);
+
+    // Ordering B3: unrendered Primary:0 bytes + named disconnect drained after new primary is published.
+    session.set_primary_midi_source("OtherKeys:0");
+    {
+        const uint8_t partial[]{0x92, 0x58};
+        session.midi(partial, sizeof partial, "Primary:0", 0, false);
+        session.disconnect_midi_source("Primary:0", false);
+    }
+    render();
+    session.set_primary_midi_source("Primary:0");
+    feed("Primary:0", {0x64});
+    out = render();
+    assert(count(out, {0x93, 0x58, 0x64}) == 0);
+
+    // 11. Blank and legacy (.zpoly) project loading cleanly resets all parked MIDI streams.
     feed("Primary:0", {0x92, 0x4a});
     feed("KnobBox:0", {0xb9, 20});
     render();

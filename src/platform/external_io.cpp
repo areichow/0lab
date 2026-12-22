@@ -557,11 +557,13 @@ void ExternalIo::run() {
         }
     };
     const auto disconnect_primary = [&] {
+        const bool had_primary = input.value >= 0 || !state.input_name.empty();
+        const std::string disconnected = std::move(state.input_name);
+        state.input_name.clear();
         input.close();
         primary_dx7 = {};
-        state.input_name.clear();
-        if (polyphonic) {
-            pattern_.external_midi.push(nullptr, 0, {}, 0, false);
+        if (polyphonic && had_primary) {
+            pattern_.external_midi.push(nullptr, 0, disconnected, 0, false);
             pattern_.audio_wake.signal();
         }
     };

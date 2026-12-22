@@ -103,8 +103,9 @@ static bool has_msg(const std::vector<uint8_t>& wire, uint8_t a, uint8_t b, uint
 }
 
 int main() {
-    RawPty primary, ctl1, ctl2, ctl3, out_pty;
+    RawPty primary, other_primary, ctl1, ctl2, ctl3, out_pty;
     primary.open();
+    other_primary.open();
     ctl1.open();
     ctl2.open();
     ctl3.open();
@@ -251,6 +252,111 @@ int main() {
         return has_msg(wire, 0x83, 0x3c, 0x00);
     }));
 
-    std::cout << "ExternalIo descriptor ownership, missed-snapshot preservation, reallocation, removal and PTY reconnect passed\n";
+    // 5. Primary PTY disconnect & reconnect (Ordering A: render consumes disconnect before reopen).
+    wire.clear();
+    write_bytes(primary.master, {0x92, 0x46, 0x64, 0x92, 0x47}); // held note + partial Note On
+    std::this_thread::sleep_for(40ms);
+    write_bytes(ctl1.master, {0xb9, 20});                        // parks primary; keeps partial CC
+    assert(wait_for([&] {
+        render_once(pattern);
+        drain_wire(out_pty.master, wire);
+        return has_msg(wire, 0x93, 0x46, 0x64);
+    }));
+    const std::string primary_path = primary.path;
+    primary.close();
+    assert(wait_for([&] { return io.status().input_name.empty(); }));
+    assert(wait_for([&] {
+        render_once(pattern);
+        drain_wire(out_pty.master, wire);
+        return has_msg(wire, 0x83, 0x46, 0x00);
+    }));
+    // Dedicated controller retained its own partial CC parser across primary disconnect.
+    write_bytes(ctl1.master, {127});
+    assert(wait_for([&] { return control_is(t0, AMY_PARAM_CUTOFF, d_cut.maximum); }));
+    // Reattach primary on the same PTY node and verify partial Note On & running status are cleared.
+    bool reopened_primary = false;
+    for (int i = 0; i < 64; ++i) {
+        RawPty probe;
+        probe.open();
+        if (probe.path == primary_path) {
+            primary.master = std::exchange(probe.master, -1);
+            primary.slave = std::exchange(probe.slave, -1);
+            primary.path = std::move(probe.path);
+            reopened_primary = true;
+            break;
+        }
+        spare.push_back(std::move(probe));
+    }
+    assert(reopened_primary);
+    spare.clear();
+    io.rescan();
+    assert(wait_for([&] { return io.status().input_name == primary.path; }));
+    wire.clear();
+    write_bytes(primary.master, {0x64});       // lone byte must not complete old 92 47
+    write_bytes(primary.master, {0x48, 0x64}); // must not complete via old running status
+    std::this_thread::sleep_for(80ms);
+    render_once(pattern);
+    std::this_thread::sleep_for(40ms);
+    drain_wire(out_pty.master, wire);
+    assert(!has_msg(wire, 0x93, 0x47, 0x64) && !has_msg(wire, 0x93, 0x48, 0x64));
+    write_bytes(primary.master, {0x92, 0x49, 0x64, 0x82, 0x49, 0x00});
+    assert(wait_for([&] {
+        render_once(pattern);
+        drain_wire(out_pty.master, wire);
+        return has_msg(wire, 0x93, 0x49, 0x64) && has_msg(wire, 0x83, 0x49, 0x00);
+    }));
+
+    // 6. Primary switch (Ordering B: worker publishes new primary BEFORE render consumes disconnect).
+    wire.clear();
+    write_bytes(primary.master, {0x92, 0x4a, 0x64, 0x92, 0x4b}); // held note + partial Note On
+    std::this_thread::sleep_for(40ms);
+    write_bytes(ctl1.master, {0xb9, 20, 0});                     // parks primary
+    assert(wait_for([&] {
+        render_once(pattern);
+        drain_wire(out_pty.master, wire);
+        return has_msg(wire, 0x93, 0x4a, 0x64) && control_is(t0, AMY_PARAM_CUTOFF, d_cut.minimum);
+    }));
+    const unsigned overflows_before = pattern.external_midi.overflows();
+    model::ExternalSettings ext_other = ext;
+    ext_other.source = other_primary.path;
+    io.configure(ext_other);
+    // Wait until the worker has disconnected primary AND published other_primary before rendering!
+    assert(wait_for([&] { return io.status().input_name == other_primary.path; }));
+    std::this_thread::sleep_for(40ms);
+    write_bytes(other_primary.master, {0x92, 0x4c, 0x64});
+    std::this_thread::sleep_for(40ms);
+    assert(pattern.external_midi.overflows() == overflows_before);
+    wire.clear();
+    assert(wait_for([&] {
+        render_once(pattern);
+        drain_wire(out_pty.master, wire);
+        return has_msg(wire, 0x83, 0x4a, 0x00) && has_msg(wire, 0x93, 0x4c, 0x64);
+    }));
+    assert(!has_msg(wire, 0x83, 0x4c, 0x00));
+    // Switch back to primary without rendering other_primary's disconnect first, then send stale bytes.
+    io.configure(ext);
+    assert(wait_for([&] { return io.status().input_name == primary.path; }));
+    std::this_thread::sleep_for(40ms);
+    assert(pattern.external_midi.overflows() == overflows_before);
+    wire.clear();
+    write_bytes(primary.master, {0x64});       // lone byte must not complete parked 92 4b
+    write_bytes(primary.master, {0x4d, 0x64}); // must not reuse old running status
+    assert(wait_for([&] {
+        render_once(pattern);
+        drain_wire(out_pty.master, wire);
+        return has_msg(wire, 0x83, 0x4c, 0x00);
+    }));
+    std::this_thread::sleep_for(40ms);
+    render_once(pattern);
+    drain_wire(out_pty.master, wire);
+    assert(!has_msg(wire, 0x93, 0x4b, 0x64) && !has_msg(wire, 0x93, 0x4d, 0x64));
+    write_bytes(primary.master, {0x92, 0x4e, 0x64, 0x82, 0x4e, 0x00});
+    assert(wait_for([&] {
+        render_once(pattern);
+        drain_wire(out_pty.master, wire);
+        return has_msg(wire, 0x93, 0x4e, 0x64) && has_msg(wire, 0x83, 0x4e, 0x00);
+    }));
+
+    std::cout << "ExternalIo descriptor ownership, missed-snapshot preservation, reallocation, removal and primary/dedicated PTY reconnect passed\n";
     return 0;
 }
