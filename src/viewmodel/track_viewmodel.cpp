@@ -1353,6 +1353,7 @@ void TrackViewModel::release_all() {
 }
 
 void TrackViewModel::refresh() {
+    update_midi_monitor();
     refresh_patch_midi();
     if (page_ == Screen::Files) {
         if (file_tab_ == FileTab::Wav && files_recording_busy_ != app_.recording_busy()) refresh_files();
@@ -1513,6 +1514,8 @@ void TrackViewModel::setup_view(TrackView& v, const PolyphonicSession& session) 
                  draft.midi_learn_all_channels != saved.midi_learn_all_channels};
     s.rows[10] = {"CC MAP", "Manager (" + std::to_string(total_cc_routes) + ")", total_cc_routes > 0, false};
 
+    s.rows[11] = {"MIDI MON", "Enter to open", false, false};
+
     if (device_status_.battery_present && device_status_.battery_percent >= 0) {
         s.diag_battery = std::to_string(device_status_.battery_percent) + "%" +
             (device_status_.battery_charging ? " CHG" : (battery_low_ ? " LOW!" : " BAT"));
@@ -1603,6 +1606,11 @@ TrackView TrackViewModel::snapshot() {
         v.master_meter.right = meters.master_right;
         v.master_meter.clip_latched = master_clip_latch_until_ > std::chrono::steady_clock::now();
     };
+    if (browser_ == Browser::MidiMonitor) {
+        app_.inspect_polyphonic([&](const auto& s) { v.playing = s.playing(); populate_master_meter(s); });
+        midi_monitor_view(v);
+        return v;
+    }
     if (browser_ == Browser::PatchManager) {
         app_.inspect_polyphonic(populate_master_meter);
         patch_manager_view(v);

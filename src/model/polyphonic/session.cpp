@@ -86,8 +86,9 @@ void PolyphonicSession::take_retired(RetiredResources& out) {
     out.impl_ = std::move(retired_);
 }
 
-PolyphonicSession::PolyphonicSession(std::unique_ptr<instrument::Instrument> instrument)
-    : engine_(std::move(instrument)) {}
+PolyphonicSession::PolyphonicSession(std::unique_ptr<instrument::Instrument> instrument,
+                                     platform::MidiMonitorLog* monitor)
+    : midi_monitor_(monitor), engine_(std::move(instrument)) {}
 
 PolyphonicSession::~PolyphonicSession() {
     sample_stage_.reset();
@@ -187,8 +188,20 @@ instrument::Instrument& PolyphonicSession::active_drum(int track) {
     return *drums_[lab_kit_bank(&seq.project.tracks[track])];
 }
 
+void PolyphonicSession::track_automation(void* context, int slot, int address, float value) {
+    auto& self = *static_cast<PolyphonicSession*>(context);
+    const auto& track = self.seq.project.tracks[slot];
+    if (self.midi_monitor_) self.midi_monitor_->automation(track.id, track.channel, address, value);
+}
+
 void PolyphonicSession::track_output(void* context, LabSound event, int t, int item, int velocity) {
     auto& self = *static_cast<PolyphonicSession*>(context);
+    const auto& target = self.seq.project.tracks[t];
+    // Wire output is logged by the I/O worker after a complete message is sent.
+    if (self.sequence_dispatch_ && self.midi_monitor_ && (target.engine != ENGINE_MIDI || self.is_plugin(t))) {
+        const int kind = event == LAB_ATTACK ? 0x90 : event == LAB_RELEASE ? 0x80 : event == LAB_CC ? 0xb0 : 0;
+        if (kind) self.midi_monitor_->sequence(target.id, kind | (target.channel - 1), item, velocity);
+    }
     if (self.is_plugin(t)) {
         auto& plugin = self.plugins_[t].instance;
         if (!plugin) return;
@@ -3203,7 +3216,9 @@ bool PolyphonicSession::render(int16_t* output, size_t frames, unsigned channels
                         (PHRASE_BEAT / (44100.0 * 60)) * seq.project.bpm;
                     const bool preroll = track_transport.preroll();
                     const auto start = track_transport.section_start();
+                    sequence_dispatch_ = true;
                     const bool ended = track_transport.advance(*tracks, seq.project, seq.position);
+                    sequence_dispatch_ = false;
                     seq.entry = track_transport.section();
                     if (preroll && !track_transport.preroll()) {
                         transport_lead_in_ = track_transport.section_start() - start;

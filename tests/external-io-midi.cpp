@@ -102,7 +102,61 @@ static bool has_msg(const std::vector<uint8_t>& wire, uint8_t a, uint8_t b, uint
     return std::search(wire.begin(), wire.end(), needle, needle + 3) != wire.end();
 }
 
+static void midi_monitor_burst() {
+    using namespace platform;
+    MidiMonitorLog log;
+    MidiMonitorInput primary, dedicated;
+    const uint8_t first[] = {0x92, 60, 0xf8};
+    const uint8_t second[] = {0xb9, 74, 93};
+    const uint8_t rest[] = {96, 60, 0, 0xf2, 3, 1, 0xf0, 0x43, 0xf8, 0x01, 0xf7};
+    primary.record(log, "primary", first, sizeof first, 10);
+    dedicated.record(log, "dedicated", second, sizeof second, 11);
+    primary.record(log, "primary", rest, sizeof rest, 12);
+    std::vector<MidiMonitorEvent> messages;
+    assert(log.drain([&](const auto& event) { messages.push_back(event); }) == 0);
+    assert(messages.size() == 7);
+    assert(messages[0].status == 0xf8 && messages[0].channel == 0 && messages[0].us == 10);
+    assert(messages[1].type == MidiMonitorType::Cc && messages[1].channel == 10 &&
+           std::strcmp(messages[1].port.data(), "dedicated") == 0);
+    assert(messages[2].status == 0x92 && messages[2].first == 60 && messages[2].second == 96);
+    assert(messages[3].type == MidiMonitorType::Notes && messages[3].second == 0);
+    assert(messages[4].status == 0xf2 && messages[4].first == 3 && messages[4].second == 1);
+    assert(messages[5].status == 0xf8);
+    assert(messages[6].status == 0xf0 && messages[6].sysex_bytes == 4);
+
+    constexpr uint32_t sent = 10000;
+    std::thread wire([&] {
+        for (uint32_t i = 0; i < sent; ++i)
+            log.wire(MidiMonitorDirection::In, "burst", i, 0xb0, 74, i % 128);
+    });
+    std::thread sequence([&] {
+        for (uint32_t i = 0; i < sent; ++i) log.automation(1, 1, 2, float(i));
+    });
+    wire.join();
+    sequence.join();
+    uint32_t cc = 0, automation = 0;
+    const auto dropped = log.drain([&](const MidiMonitorEvent& e) {
+        if (e.source == MidiMonitorSource::External) {
+            assert(e.type == MidiMonitorType::Cc && e.us == cc && e.second == cc % 128);
+            ++cc;
+        } else {
+            assert(e.type == MidiMonitorType::Automation && e.value == float(automation));
+            ++automation;
+        }
+    });
+    assert(cc == MidiMonitorLog::capacity && automation == MidiMonitorLog::capacity);
+    assert(dropped == 2 * sent - cc - automation);
+    assert(log.drain([](const auto&) { assert(false); }) == 0);
+    log.sequence(1, 0xb0, 74, 63);
+    assert(log.drain([&](const auto& event) {
+        assert(event.type == MidiMonitorType::Cc && event.source == MidiMonitorSource::Internal);
+        ++cc;
+    }) == 0);
+    assert(cc == MidiMonitorLog::capacity + 1);
+}
+
 int main() {
+    midi_monitor_burst();
     RawPty primary, other_primary, ctl1, ctl2, ctl3, out_pty;
     primary.open();
     other_primary.open();
@@ -209,6 +263,18 @@ int main() {
         drain_wire(out_pty.master, wire);
         return has_msg(wire, 0x93, 0x3c, 0x64);
     }));
+    bool primary_in = false, dedicated_in = false, wire_out = false;
+    assert(pattern.midi_monitor.drain([&](const auto& event) {
+        const std::string_view port(event.port.data());
+        primary_in |= port == primary.path && event.direction == platform::MidiMonitorDirection::In &&
+                      event.status == 0x92 && event.first == 0x3c && event.second == 0x64;
+        dedicated_in |= port == ctl1.path && event.source == platform::MidiMonitorSource::External &&
+                        event.status == 0xb9 && event.first == 20;
+        wire_out |= port == out_pty.path && event.direction == platform::MidiMonitorDirection::Out &&
+                    event.status == 0x93 && event.first == 0x3c && event.second == 0x64;
+    }) == 0);
+    assert(primary_in && dedicated_in && wire_out);
+
     const std::string saved_path = ctl1.path;
     write_bytes(ctl1.master, {0xb9, 20}); // partial message before disconnect
     std::this_thread::sleep_for(50ms);

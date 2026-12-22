@@ -48,7 +48,7 @@ public:
     TrackView snapshot();
     void refresh();
 private:
-    enum class Browser { None, Add, EngBrowser, NativeVoice, Fx, Macro, LearnManager, PatchManager };
+    enum class Browser { None, Add, EngBrowser, NativeVoice, Fx, Macro, LearnManager, PatchManager, MidiMonitor };
     enum class Prompt { None, Open, Save, RenameFile, Pattern, Duplicate, RenamePattern, RenameTrack, RenameSection, Synth, Drum, Midi, Sample, Patch };
     bool install(LabProject&, model::TrackProject, std::string name, bool clean,
                  ProgressPresenter startup_progress = {});
@@ -235,6 +235,9 @@ private:
     bool learn_manager_input(app::InputCommand);
     void learn_manager_view(TrackView&) const;
     void show_routing(bool pads);
+    bool midi_monitor_input(app::InputCommand);
+    void update_midi_monitor();
+    void midi_monitor_view(TrackView&) const;
     bool setup_input(app::InputCommand);
     void setup_view(TrackView&, const model::PolyphonicSession&) const;
     bool setup_dirty() const;
@@ -406,6 +409,14 @@ private:
     bool battery_low_ = false;
     uint32_t last_master_clip_count_ = 0;
     std::chrono::steady_clock::time_point master_clip_latch_until_{};
+    struct MidiMonitor {
+        std::vector<platform::MidiMonitorEvent> history, frozen;
+        // A disengaged port means ALL; an empty port means internal sequencer.
+        std::optional<std::string> port;
+        int direction = 0, source = 0, channel = 0, type = 0, focus = 0;
+        uint64_t dropped = 0;
+        bool paused = false;
+    } midi_monitor_;
     int setup_row_ = 0;
     bool setup_draft_loaded_ = false;
     model::ExternalSettings setup_draft_{};

@@ -16,7 +16,7 @@ bool Pattern::activate_polyphonic(bool active) {
         return true;
     }
     if (active) {
-        auto session = std::make_unique<PolyphonicSession>(instrument::make_amy());
+        auto session = std::make_unique<PolyphonicSession>(instrument::make_amy(), &midi_monitor);
         if (!session->prepare()) return false;
         midi.transport(false);
         poly_ = std::move(session);

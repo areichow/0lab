@@ -2,6 +2,7 @@
 #pragma once
 #include "editor.h"
 #include "midi_route.h"
+#include "../../platform/midi_monitor_log.h"
 #include "track_transport.h"
 #include "track_commands.h"
 #include "patch_store.h"
@@ -63,7 +64,7 @@ struct GrooveMidiPacket {
 
 class PolyphonicSession {
 public:
-    explicit PolyphonicSession(std::unique_ptr<instrument::Instrument>);
+    explicit PolyphonicSession(std::unique_ptr<instrument::Instrument>, platform::MidiMonitorLog* = nullptr);
     ~PolyphonicSession();
     class RetiredResources {
     public:
@@ -222,7 +223,7 @@ public:
     bool set_voice_mode(TrackId, VoiceMode);
     bool set_track_transpose(TrackId, int transpose);
     std::unique_ptr<TrackProject> tracks;
-    TrackTransport track_transport{this, track_output};
+    TrackTransport track_transport{this, track_output, track_automation};
     TrackHistory history;
     unsigned take_serial = 0;
     bool edit_track_pattern(TrackId, PatternId, PatternAction, std::string&,
@@ -399,6 +400,7 @@ private:
     bool track_override(int slot, int index) const;
     void publish_overdub();
     static void transport_output(void*, bool, int);
+    static void track_automation(void*, int slot, int address, float value);
     void midi_clock();
     bool midi_output(const char* port, uint32_t track, uint64_t frame,
                      uint8_t status, uint8_t a = 0, uint8_t b = 0);
@@ -459,6 +461,8 @@ private:
     std::array<ParameterState, LAB_TRACKS> parameters_{};
     std::array<std::array<int, AMY_PARAMS>, LAB_TRACKS> synth_applied_{};
     std::array<std::array<int, DRUM_CONTROLS>, LAB_TRACKS> live_{};
+    platform::MidiMonitorLog* midi_monitor_;
+    bool sequence_dispatch_ = false;
     bool write_automation_ = false;
     uint64_t live_cycle_ = 0;
     int sample_slot_ = -1;

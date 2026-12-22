@@ -25,7 +25,9 @@ public:
         const TrackPattern* pattern = nullptr;
     };
     using Send = void (*)(void*, LabSound, int, int, int);
-    TrackTransport(void* context, Send send) : context_(context), send_(send) {}
+    using Automation = void (*)(void*, int, int, float);
+    TrackTransport(void* context, Send send, Automation automation = nullptr)
+        : context_(context), send_(send), automation_(automation) {}
     bool start(const TrackProject&, const LabProject&, int section,
                unsigned dub_count = 0, std::optional<unsigned> take_count = {});
     bool start_at(const TrackProject&, const LabProject&, int slot, PatternId, int step);
@@ -130,6 +132,7 @@ private:
     std::array<KeyboardGate, musical_keys.size()> keyboard_{};
     void* context_;
     Send send_;
+    Automation automation_;
     uint64_t order_ = 0, section_origin_ = 0;
     double now_ = 0;
     int section_ = -1, section_repeat_ = 0;

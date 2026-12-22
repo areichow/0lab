@@ -285,7 +285,7 @@ struct SetupView {
         bool active = false;
         bool modified = false;
     };
-    static constexpr int kRowCount = 11;
+    static constexpr int kRowCount = 12;
     static constexpr int kVisibleRows = 9;
     std::array<Row, kRowCount> rows;
     int focus = 0;
@@ -299,6 +299,15 @@ struct SetupView {
     std::string diag_midi;
     std::string diag_encoder;
     std::array<int32_t, 4> cpu_cores{-1, -1, -1, -1};
+};
+
+struct MidiMonitorView {
+    bool visible = false, paused = false;
+    int focus = 0, row_count = 0;
+    uint64_t dropped = 0;
+    std::string endpoint;
+    std::array<std::string, 5> filters;
+    std::array<std::array<std::string, 7>, 6> rows;
 };
 
 struct PatchManagerView {
@@ -433,6 +442,7 @@ struct TrackView {
     LearnManagerView learn_manager;
     PatchManagerView patch_manager;
     SetupView setup;
+    MidiMonitorView midi_monitor;
     FilesView files;
     TracksView tracks;
     MixerView mixer;

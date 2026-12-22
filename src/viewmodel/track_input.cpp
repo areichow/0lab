@@ -21,8 +21,9 @@ app::InputContext TrackViewModel::input_context() {
             dialog_.action == PatternAction::Clear,
             bool(plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_ ||
                  tools_chooser_ || scale_picker_ || browser_ == Browser::EngBrowser ||
-                 browser_ == Browser::LearnManager || browser_ == Browser::PatchManager),
-            page_ == Screen::Files, app_.wav_audition().active(), browser_ == Browser::LearnManager, browser_ == Browser::PatchManager};
+                 browser_ == Browser::LearnManager || browser_ == Browser::PatchManager || browser_ == Browser::MidiMonitor),
+            page_ == Screen::Files, app_.wav_audition().active(), browser_ == Browser::LearnManager, browser_ == Browser::PatchManager,
+            browser_ == Browser::MidiMonitor};
 }
 
 void TrackViewModel::show(Screen screen) {
@@ -683,7 +684,11 @@ bool TrackViewModel::setup_input(app::InputCommand command) {
             if (command.value == 'm' || command.value == 'k') { adjust_row(1); return true; }
             return false;
         case InputAction::Edit:
-            if (command.value == '\n') { adjust_row(1); return true; }
+            if (command.value == '\n') {
+                if (setup_row_ == SetupView::kRowCount - 1) browser_ = Browser::MidiMonitor;
+                else adjust_row(1);
+                return true;
+            }
             return false;
         case InputAction::Softkey:
             if (command.value == 4) {
@@ -1725,6 +1730,7 @@ void TrackViewModel::input(app::InputCommand command) {
 }
 
 void TrackViewModel::dispatch_input(app::InputCommand command) {
+    if (midi_monitor_input(command)) return;
     if (command.action != InputAction::NoteUp && command.action != InputAction::System)
         seq_notice_.clear();
     if (command.action == InputAction::Project && command.value == 'p' && !naming() && !confirming()) {

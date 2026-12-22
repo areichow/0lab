@@ -291,7 +291,7 @@ public:
                     std::fprintf(stderr, "Groovebox MIDI output opened: %s\n", name.c_str());
                 }
             }
-            if (route.fd.value >= 0 && !flush(route)) {
+            if (route.fd.value >= 0 && !flush(name, route)) {
                 route.fd.close();
                 route.queue.clear();
                 reset_session(name);
@@ -299,7 +299,7 @@ public:
             if (route.fd.value >= 0 && route.wanted) status.groove_outputs.push_back(name);
             if (!route.wanted && now >= route.expires) {
                 reset_queue(route);
-                flush(route);
+                flush(name, route);
                 it = routes_.erase(it);
             } else ++it;
         }
@@ -323,7 +323,7 @@ public:
         do {
             pending = false;
             for (auto& [name, route] : routes_)
-                if (route.fd.value >= 0 && flush(route) && !route.queue.empty()) pending = true;
+                if (route.fd.value >= 0 && flush(name, route) && !route.queue.empty()) pending = true;
             if (pending) std::this_thread::sleep_for(2ms);
         } while (pending && Clock::now() < deadline);
         routes_.clear();
@@ -393,7 +393,7 @@ private:
         }
     }
 
-    static bool flush(Route& route) {
+    bool flush(const std::string& port, Route& route) {
         if (route.fd.value < 0) return false;
         pollfd probe{route.fd.value, POLLOUT, 0};
         if (poll(&probe, 1, 0) > 0 && (probe.revents & (POLLERR | POLLHUP | POLLNVAL))) return false;
@@ -413,6 +413,9 @@ private:
             route.tokens -= sent;
             packet.offset += sent;
             if (packet.offset == packet.size) {
+                auto& monitor = pattern_.midi_monitor;
+                monitor.wire(MidiMonitorDirection::Out, port, monitor.timestamp(), status,
+                             packet.bytes[1], packet.bytes[2]);
                 if (status == 0xfc) route.transport = false;
                 route.queue.pop_front();
             }
@@ -489,17 +492,21 @@ void ExternalIo::run() {
     std::array<int32_t,8> counters{};
     std::array<std::array<uint8_t,3>,8> colors{};
     Dx7Input primary_dx7;
+    MidiMonitorInput primary_monitor;
     struct ExtraInput {
         std::string id;
         Fd fd;
         Dx7Input dx7;
+        MidiMonitorInput monitor;
     };
     std::vector<ExtraInput> extra_inputs;
+    auto& midi_monitor = pattern_.midi_monitor;
     // A dedicated controller leaving drops only its own parser state in the session.
     const auto lose_extra = [&](ExtraInput& item) {
         if (item.fd.value >= 0) pattern_.external_midi.push(nullptr, 0, item.id, 0, true);
         item.fd.close();
         item.dx7 = {};
+        item.monitor = {};
     };
     const auto close_extra_inputs = [&] {
         bool lost = false;
@@ -562,6 +569,7 @@ void ExternalIo::run() {
         state.input_name.clear();
         input.close();
         primary_dx7 = {};
+        primary_monitor = {};
         if (polyphonic && had_primary) {
             pattern_.external_midi.push(nullptr, 0, disconnected, 0, false);
             pattern_.audio_wake.signal();
@@ -672,6 +680,7 @@ void ExternalIo::run() {
             if (received > 0) {
                 if (polyphonic) {
                     const auto read_us = trace_midi ? performance_trace::now_us() : 0;
+                    primary_monitor.record(midi_monitor, state.input_name, bytes, received, midi_monitor.timestamp());
                     const auto musical = primary_dx7.split(bytes, received, received_dx7);
                     if (musical) {
                         pattern_.external_midi.push(bytes, musical, state.input_name, read_us);
@@ -688,6 +697,7 @@ void ExternalIo::run() {
             const auto received = ::read(extra.fd.value, bytes, sizeof(bytes));
             if (received > 0) {
                 const auto read_us = trace_midi ? performance_trace::now_us() : 0;
+                extra.monitor.record(midi_monitor, extra.id, bytes, received, midi_monitor.timestamp());
                 const auto musical = extra.dx7.split(bytes, received, received_dx7);
                 if (musical) {
                     pattern_.external_midi.push(bytes, musical, extra.id, read_us, true);

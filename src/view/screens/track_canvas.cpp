@@ -465,7 +465,9 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
     const auto& p = c.p;
     auto keys = base_keys[int(v.screen)];
     if (v.files.audition) keys[3] = "7 STOP";
-    if (v.patch_manager.visible) {
+    if (v.midi_monitor.visible) {
+        keys = {v.midi_monitor.paused ? "4 LIVE" : "4 PAUSE", "5 CLEAR", "F/X FIELD", "Z/C SET", "ESC BACK"};
+    } else if (v.patch_manager.visible) {
         keys = v.patch_manager.keys;
     } else if (v.learn_manager.visible) {
         keys = {"4 CHN", "5 LRN", "6 DEL", "7 SCP", "8 FLD"};
@@ -1726,6 +1728,39 @@ void learn_manager_screen(const Canvas& c, const TrackView& v) {
     }
 }
 
+void midi_monitor_screen(const Canvas& c, const MidiMonitorView& v) {
+    const auto& p = c.p;
+    c.box(4, 20, 312, 14, p.panel, p.border);
+    c.label(8, 22, 112, "MIDI MONITOR", p.text, GfxFont::kDinaBold);
+    c.label(122, 22, 68, v.paused ? "PAUSED" : "LIVE", v.paused ? p.yellow : p.muted);
+    c.label(190, 22, 122, "DROPPED " + std::to_string(v.dropped), v.dropped ? p.yellow : p.muted,
+            GfxFont::kDinaCompact, Align::Right);
+
+    constexpr const char* names[]{"DIR", "ENDPOINT", "SOURCE", "CH", "TYPE"};
+    constexpr int filter_x[]{4, 48, 157, 216, 256, 318};
+    for (int i = 0; i < 5; ++i) {
+        const int x = filter_x[i], width = filter_x[i + 1] - x - 2;
+        const bool focus = i == v.focus;
+        c.box(x, 36, width, 24, focus ? p.cyanDim : p.card, focus ? focus_outline(p.cyan) : p.border);
+        c.label(x + 3, 37, width - 6, names[i], focus ? p.cyan : p.muted);
+        c.label(x + 3, 48, width - 6, v.filters[i], p.text);
+    }
+    c.label(6, 62, 308, v.focus == 1 && !v.endpoint.empty() ? v.endpoint : "Time in seconds since launch", p.muted);
+
+    constexpr const char* columns[]{"TIME", "I/O", "PORT", "SRC", "CH", "TYPE", "DATA"};
+    constexpr int column_x[]{6, 56, 80, 164, 188, 208, 248, 319};
+    c.gfx.fillRect(4, 74, 312, 12, p.panel);
+    for (size_t col = 0; col < std::size(columns); ++col)
+        c.label(column_x[col], 75, column_x[col + 1] - column_x[col] - 1, columns[col], p.muted);
+    if (!v.row_count) c.label(6, 91, 307, "No matching events", p.muted);
+    for (int row = 0; row < v.row_count; ++row) {
+        const int y = 87 + row * 11;
+        if (row % 2 == 0) c.gfx.fillRect(4, y, 312, 11, p.card);
+        for (size_t col = 0; col < v.rows[row].size(); ++col)
+            c.label(column_x[col], y + 1, column_x[col + 1] - column_x[col] - 1, v.rows[row][col], p.text);
+    }
+}
+
 void setup_screen(const Canvas& c, const TrackView& v) {
     const auto& p = c.p;
     const auto& s = v.setup;
@@ -1809,6 +1844,11 @@ void draw_tracks(IGfx& gfx, const TrackView& v, const model::ThemeColors& colors
     const int ribbon = v.screen <= Screen::Play ? int(v.screen) : -1;
     gfx.clear(c.p.bg);
     header(c, v, top, ribbon);
+    if (v.midi_monitor.visible) {
+        midi_monitor_screen(c, v.midi_monitor);
+        softkeys(c, v, top);
+        return;
+    }
     context(c, v, top, ribbon);
     if (v.patch_manager.visible) patch_manager_screen(c, v.patch_manager);
     else if (v.learn_manager.visible) learn_manager_screen(c, v);

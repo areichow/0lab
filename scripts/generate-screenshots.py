@@ -41,6 +41,9 @@ def capture_gallery(trial, screenshot):
     trial.wavs.mkdir()
     shutil.copyfile(REPO / "docs/audio/filter-sweep.wav", trial.wavs / "Filter Sweep.wav")
 
+    monitor_fixture = runpy.run_path(str(TESTS / "generate-wp514-fixtures.py"))
+    (projects / "MONITOR.0tr").write_text(monitor_fixture["project"]())
+
     with trial.launch("gallery"):
         keys("ctrl+o", "4", *"groove", "return")
         trial.wait(lambda: "Tracks Opened GROOVE" in trial.log.read_text(), "open Groove")
@@ -97,7 +100,12 @@ def capture_gallery(trial, screenshot):
         event(0x4000003A, 0, 0)  # SDL F1
         event(0x4000003A, 0, 1)
         shot("help")
-        keys("escape", "ctrl+q")
+        keys("escape", "ctrl+o", "4", *"monitor", "return")
+        trial.wait(lambda: "Tracks Opened MONITOR" in trial.log.read_text(), "open MIDI Monitor fixture")
+        keys("space", "u", *(["x"] * 11), "return")
+        time.sleep(1)
+        shot("midi-monitor", "4")
+        keys("escape", "space", "ctrl+q")
 
 
 def main():

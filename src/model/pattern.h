@@ -63,6 +63,7 @@ public:
 
     MidiTimeline midi;
     MidiInputRing external_midi;
+    platform::MidiMonitorLog midi_monitor;
     platform::AudioWake audio_wake;
     void prepare_audio_transition() {
         audio_transition_.fetch_add(1, std::memory_order_relaxed);

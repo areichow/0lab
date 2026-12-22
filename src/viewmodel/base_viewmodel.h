@@ -42,6 +42,7 @@ public:
     void select_theme(model::ThemeSelection selection);
     void toggle_theme_selection();
     bool polyphonic() const { return pattern_.polyphonic(); }
+    platform::MidiMonitorLog& midi_monitor() { return pattern_.midi_monitor; }
     bool activate_polyphonic(bool);
     bool install_polyphonic(const LabProject&);
     bool install_track_project(const LabProject&, model::TrackProject,

@@ -418,6 +418,10 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
         }
         if (context.patch_manager && shifted_music &&
             music_key(key, token, event.repeat, context.drums)) return;
+        if (context.midi_monitor && (key == '4' || key == '5')) {
+            if (!event.repeat) emit(InputAction::Softkey, key - '0');
+            return;
+        }
         if (context.learn_manager || context.patch_manager) {
             if (key >= '4' && key <= '8') { if (!event.repeat) emit(InputAction::Softkey, key - '0'); return; }
             if (index("kbnm", key) >= 0) { emit(InputAction::Property, key); return; }

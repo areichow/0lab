@@ -431,6 +431,7 @@ void TrackTransport::track_until(TrackProject& p, const LabProject& settings, in
                 c.automation[e.item] = e.value;
                 c.has_automation.set(e.item);
                 c.automation_dirty = true;
+                if (automation_) automation_(context_, t, e.item, e.value);
                 send_(context_, LAB_PARAMETERS, t, int(e.tick / LAB_STEP), 0);
             } else if (!drums) {
                 if (e.kind == TrackEvent::Attack) {
