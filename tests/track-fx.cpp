@@ -1259,6 +1259,206 @@ static void wp512_midi_fanout(const std::filesystem::path& dir) {
     assert(mig_s.synth_controls[0].cc[AMY_PARAM_CUTOFF] == 0 && mig_p.parts[0].fx_cc[0][0] == 0);
 }
 
+// AR5-B rev65 regression: parser and held-note ownership belong to the input
+// that produced them. A dedicated controller is CC-only and must neither release
+// nor corrupt the primary input's notes, sustain, split messages or running status.
+static void wp512_midi_ownership() {
+    using namespace instrument;
+    using namespace model;
+    LabProject settings{};
+    auto project = track_project_example(settings);
+    settings.midi = 1;
+    PolyphonicSession session(make_amy());
+    assert(session.prepare() && session.install_tracks(settings, std::move(project)));
+    const int t0 = session.seq.project.order[0];
+    const int ext = session.add_track(ENGINE_MIDI, "ExtThru");
+    assert(ext >= 0);
+    assert(session.change_output(ext, "OutSynth:0", 4, true)); // MIDI Thru: receive 3 -> output 4
+    session.change_channel(ext, 3);
+    session.set_primary_midi_source("Primary:0");
+    session.set_learn_all_channels(true);
+    session.learn_cc(t0, AMY_PARAM_CUTOFF);
+    {
+        const uint8_t learn[]{0xb9, 20, 64};
+        session.midi(learn, sizeof learn, "KnobBox:0");
+        std::array<int16_t, PHRASE_BLOCK * 2> audio{};
+        session.render(audio.data(), PHRASE_BLOCK, 2);
+    }
+    CcRoute route{};
+    assert(session.control_route(t0, AMY_PARAM_CUTOFF, route) && route.cc == 20 &&
+           std::string(route.source.data()) == "KnobBox:0");
+    session.prepare_realtime();
+
+    struct Wire { std::string port; std::vector<uint8_t> bytes; };
+    const auto d_cut = session.descriptor(t0).parameters[AMY_PARAM_CUTOFF];
+    const auto feed = [&](const char* port, std::initializer_list<uint8_t> bytes) {
+        const std::vector<uint8_t> data(bytes);
+        session.midi(data.data(), data.size(), port);
+    };
+    const auto render = [&] {
+        std::array<int16_t, PHRASE_BLOCK * 2> audio{};
+        session.render(audio.data(), PHRASE_BLOCK, 2);
+        session.prepare_realtime();
+        std::vector<Wire> out;
+        GrooveMidiPacket packet{};
+        while (session.pop_midi_output(1000000u, packet))
+            if (std::string(packet.port.data()) == "OutSynth:0")
+                out.push_back({packet.port.data(), {packet.bytes.begin(), packet.bytes.begin() + packet.size}});
+        return out;
+    };
+    const auto count = [](const std::vector<Wire>& out, std::vector<uint8_t> bytes) {
+        return std::count_if(out.begin(), out.end(), [&](const Wire& w) { return w.bytes == bytes; });
+    };
+    render();
+
+    // 1. A secondary CC after a primary note-on does not release the note.
+    feed("Primary:0", {0x92, 0x3c, 0x64});
+    auto out = render();
+    assert(count(out, {0x93, 0x3c, 0x64}) == 1);
+    feed("KnobBox:0", {0xb9, 20, 127});
+    out = render();
+    assert(count(out, {0x83, 0x3c, 0x00}) == 0);
+    assert(int(session.control_base(t0, AMY_PARAM_CUTOFF)) == d_cut.maximum);
+    feed("Primary:0", {0x82, 0x3c, 0x00});
+    out = render();
+    assert(count(out, {0x83, 0x3c, 0x00}) == 1);
+
+    // 2. Split messages and running status survive interleaved sources.
+    feed("Primary:0", {0x92, 0x3e});
+    feed("KnobBox:0", {0xb9, 20});
+    feed("Primary:0", {0x64});
+    feed("KnobBox:0", {0});
+    out = render();
+    assert(count(out, {0x93, 0x3e, 0x64}) == 1);
+    assert(int(session.control_base(t0, AMY_PARAM_CUTOFF)) == d_cut.minimum);
+    feed("Primary:0", {0x40, 0x64});                 // running status, note-on
+    feed("KnobBox:0", {0xb9, 20, 127});
+    feed("Primary:0", {0x41, 0x64});                 // running status after the other source
+    feed("KnobBox:0", {20, 0});                      // the controller's own running status
+    out = render();
+    assert(count(out, {0x93, 0x40, 0x64}) == 1 && count(out, {0x93, 0x41, 0x64}) == 1);
+    assert(int(session.control_base(t0, AMY_PARAM_CUTOFF)) == d_cut.minimum);
+    assert(count(out, {0x83, 0x3e, 0x00}) == 0);
+
+    // 3. Note release at the originating source, even split and interleaved.
+    feed("Primary:0", {0x82, 0x3e});
+    feed("KnobBox:0", {0xb9, 20, 64});
+    feed("Primary:0", {0x00, 0x40, 0x00, 0x41, 0x00});
+    out = render();
+    assert(count(out, {0x83, 0x3e, 0x00}) == 1 && count(out, {0x83, 0x40, 0x00}) == 1 &&
+           count(out, {0x83, 0x41, 0x00}) == 1);
+
+    // 4. Secondary CC64 and CC123 never touch the primary sustain or notes.
+    feed("Primary:0", {0x92, 0x3c, 0x64, 0xb2, 0x40, 0x7f, 0x82, 0x3c, 0x00});
+    out = render();
+    assert(count(out, {0x93, 0x3c, 0x64}) == 1 && count(out, {0x83, 0x3c, 0x00}) == 0);
+    feed("KnobBox:0", {0xb2, 0x40, 0x00, 0xb2, 123, 0, 0xb9, 0x40, 0x00});
+    out = render();
+    assert(count(out, {0x83, 0x3c, 0x00}) == 0);
+    feed("Primary:0", {0xb2, 0x40, 0x00});
+    out = render();
+    assert(count(out, {0x83, 0x3c, 0x00}) == 1);
+
+    // 5. The dedicated input is CC-only for musical routing.
+    feed("KnobBox:0", {0x92, 0x30, 0x64, 0x82, 0x30, 0x00});
+    out = render();
+    assert(count(out, {0x93, 0x30, 0x64}) == 0 && count(out, {0x83, 0x30, 0x00}) == 0);
+
+    // 6. Disconnect isolation: a controller leaving drops only its own parser state.
+    feed("Primary:0", {0x92, 0x45, 0x64});
+    feed("KnobBox:0", {0xb9, 20});
+    render();
+    const int before_loss = int(session.control_base(t0, AMY_PARAM_CUTOFF));
+    session.disconnect_midi_source("KnobBox:0");
+    feed("KnobBox:0", {127});                        // stale data byte: must not complete the CC
+    out = render();
+    assert(count(out, {0x83, 0x45, 0x00}) == 0);
+    assert(int(session.control_base(t0, AMY_PARAM_CUTOFF)) == before_loss);
+    feed("KnobBox:0", {0xb9, 20, 127});              // reconnected controller works again
+    render();
+    assert(int(session.control_base(t0, AMY_PARAM_CUTOFF)) == d_cut.maximum);
+    // 7. The primary leaving releases its own notes and leaves the controller's partial message alone.
+    feed("KnobBox:0", {0xb9, 20});
+    render();
+    session.disconnect_midi_source("");
+    feed("KnobBox:0", {0});
+    out = render();
+    assert(count(out, {0x83, 0x45, 0x00}) == 1);
+    assert(int(session.control_base(t0, AMY_PARAM_CUTOFF)) == d_cut.minimum);
+
+    // 8. Dedicated flag enforces CC-only routing even when primary input is absent/cleared.
+    session.set_primary_midi_source("");
+    const uint8_t ded_note[]{0x92, 0x32, 0x64, 0x82, 0x32, 0x00};
+    session.midi(ded_note, sizeof ded_note, "KnobBox:0", 0, true);
+    out = render();
+    assert(count(out, {0x93, 0x32, 0x64}) == 0 && count(out, {0x83, 0x32, 0x00}) == 0);
+    const uint8_t ded_cc[]{0xb9, 20, 127};
+    session.midi(ded_cc, sizeof ded_cc, "KnobBox:0", 0, true);
+    render();
+    assert(int(session.control_base(t0, AMY_PARAM_CUTOFF)) == d_cut.maximum);
+
+    // 9. Multiple dedicated controllers maintain independent parsers alongside primary input.
+    session.set_primary_midi_source("Primary:0");
+    session.learn_cc(t0, AMY_PARAM_RESONANCE);
+    feed("FaderBox:0", {0xba, 21, 64});
+    render();
+    assert(session.control_route(t0, AMY_PARAM_RESONANCE, route) && route.cc == 21 &&
+           std::string(route.source.data()) == "FaderBox:0");
+    session.prepare_realtime();
+    const auto d_res = session.descriptor(t0).parameters[AMY_PARAM_RESONANCE];
+    feed("Primary:0", {0x92, 0x48});
+    feed("KnobBox:0", {0xb9, 20});
+    feed("FaderBox:0", {0xba, 21});
+    feed("KnobBox:0", {0});
+    feed("Primary:0", {0x64});
+    feed("FaderBox:0", {127});
+    out = render();
+    assert(count(out, {0x93, 0x48, 0x64}) == 1);
+    assert(int(session.control_base(t0, AMY_PARAM_CUTOFF)) == d_cut.minimum);
+    assert(int(session.control_base(t0, AMY_PARAM_RESONANCE)) == d_res.maximum);
+    // Disconnecting FaderBox:0 leaves both Primary:0 notes and KnobBox:0's parser intact.
+    feed("KnobBox:0", {0xb9, 20});
+    feed("FaderBox:0", {0xba, 21});
+    render();
+    session.disconnect_midi_source("FaderBox:0", true);
+    feed("FaderBox:0", {0});
+    feed("KnobBox:0", {127});
+    out = render();
+    assert(count(out, {0x83, 0x48, 0x00}) == 0);
+    assert(int(session.control_base(t0, AMY_PARAM_RESONANCE)) == d_res.maximum);
+    assert(int(session.control_base(t0, AMY_PARAM_CUTOFF)) == d_cut.maximum);
+    feed("Primary:0", {0x82, 0x48, 0x00});
+    out = render();
+    assert(count(out, {0x83, 0x48, 0x00}) == 1);
+
+    // 10. Blank and legacy (.zpoly) project loading cleanly resets all parked MIDI streams.
+    feed("Primary:0", {0x92, 0x4a});
+    feed("KnobBox:0", {0xb9, 20});
+    render();
+    LabProject blank_settings{};
+    lab_project_init(&blank_settings);
+    auto blank_project = track_project_blank(blank_settings);
+    blank_settings.midi = 1;
+    assert(session.install_tracks(blank_settings, std::move(blank_project)));
+    session.set_primary_midi_source("Primary:0");
+    feed("KnobBox:0", {0}); // stale byte after blank load must not fire
+    render();
+    LabProject legacy_settings{};
+    lab_project_demo(&legacy_settings);
+    legacy_settings.midi = 1;
+    assert(session.install(legacy_settings));
+    session.set_primary_midi_source("Primary:0");
+    // Dedicated input remains ignored in legacy mode; primary notes still work.
+    session.midi(ded_note, sizeof ded_note, "KnobBox:0", 0, true);
+    feed("Primary:0", {0x90, 0x3c, 0x64});
+    render();
+    assert(session.seq.playback[0].held[LAB_MIDI][0x3c] > 0);
+    assert(session.seq.playback[0].held[LAB_MIDI][0x32] == 0);
+    feed("Primary:0", {0x80, 0x3c, 0x00});
+    render();
+    assert(session.seq.playback[0].held[LAB_MIDI][0x3c] == 0);
+}
+
 int main(int argc, char** argv) {
     assert(argc == 2);
     built_ins();
@@ -1271,6 +1471,8 @@ int main(int argc, char** argv) {
     std::cout << "Eight macros, encoder seed/switch/undo, MIDI Learn and FX CC persistence passed\n";
     wp512_midi_fanout(argv[1]);
     std::cout << "WP 5.12 Track/Global macros, multi-destination CC fan-out, dedicated MIDI input & output relay, collision/undo and v16 migration passed\n";
+    wp512_midi_ownership();
+    std::cout << "WP 5.12 interleaved primary/dedicated MIDI parser, note, sustain and disconnect ownership passed\n";
     live_native_history();
     live_drum_control();
     metronome_pcm();

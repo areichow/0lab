@@ -7,6 +7,7 @@
 #include <condition_variable>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 
 #if defined(__linux__)
 #include <cerrno>
@@ -113,8 +114,18 @@ private:
 namespace fs = std::filesystem;
 using namespace std::chrono_literals;
 
+// Sole owner of a file descriptor; move-only so vector insertion, erase, and
+// reallocation transfer ownership instead of closing a live port.
 struct Fd {
     int value = -1;
+    Fd() = default;
+    Fd(const Fd&) = delete;
+    Fd& operator=(const Fd&) = delete;
+    Fd(Fd&& other) noexcept : value(std::exchange(other.value, -1)) {}
+    Fd& operator=(Fd&& other) noexcept {
+        if (this != &other) { close(); value = std::exchange(other.value, -1); }
+        return *this;
+    }
     ~Fd() { close(); }
     void close() { if (value >= 0) ::close(value); value = -1; }
 };
@@ -484,13 +495,27 @@ void ExternalIo::run() {
         Dx7Input dx7;
     };
     std::vector<ExtraInput> extra_inputs;
-    const auto close_extra_inputs = [&] {
-        extra_inputs.clear();
+    // A dedicated controller leaving drops only its own parser state in the session.
+    const auto lose_extra = [&](ExtraInput& item) {
+        if (item.fd.value >= 0) pattern_.external_midi.push(nullptr, 0, item.id, 0, true);
+        item.fd.close();
+        item.dx7 = {};
     };
-    const auto sync_extra_inputs = [&] {
+    const auto close_extra_inputs = [&] {
+        bool lost = false;
+        for (auto& item : extra_inputs) {
+            lost |= item.fd.value >= 0;
+            lose_extra(item);
+        }
+        extra_inputs.clear();
+        if (lost && polyphonic) pattern_.audio_wake.signal();
+    };
+    const auto sync_extra_inputs = [&](bool reopen) {
         if (!polyphonic) { close_extra_inputs(); return; }
         std::vector<std::string> wanted;
-        pattern_.try_midi_output([&](auto& session) {
+        // Preserve every open port when the render thread currently holds the
+        // pattern lock and a route snapshot is temporarily unavailable.
+        if (!pattern_.try_midi_output([&](auto& session) {
             session.set_primary_midi_source(state.input_name.c_str());
             if (!session.tracks) return;
             for (int t = 0; t < LAB_TRACKS; ++t) {
@@ -498,20 +523,29 @@ void ExternalIo::run() {
                 for (const auto& route : session.tracks->parts[t].cc_routes) {
                     if (!route.source[0]) continue;
                     const std::string id(route.source.data());
-                    if (id == state.input_name) continue;
+                    if (id == state.input_name || (!settings.source.empty() && id == settings.source)) continue;
                     if (std::find(wanted.begin(), wanted.end(), id) == wanted.end() && wanted.size() < 8)
                         wanted.push_back(id);
                 }
             }
-        });
-        extra_inputs.erase(std::remove_if(extra_inputs.begin(), extra_inputs.end(), [&](const ExtraInput& item) {
-            return std::find(wanted.begin(), wanted.end(), item.id) == wanted.end();
-        }), extra_inputs.end());
+        })) return;
+        bool dropped = false;
+        for (auto it = extra_inputs.begin(); it != extra_inputs.end();) {
+            if (std::find(wanted.begin(), wanted.end(), it->id) != wanted.end()) { ++it; continue; }
+            dropped |= it->fd.value >= 0;
+            lose_extra(*it);
+            it = extra_inputs.erase(it);
+        }
+        if (dropped) pattern_.audio_wake.signal();
         for (const auto& id : wanted) {
             const auto found = std::find_if(extra_inputs.begin(), extra_inputs.end(),
                 [&](const ExtraInput& item) { return item.id == id; });
             if (found != extra_inputs.end()) {
-                if (found->fd.value < 0) found->fd.value = open_port(ports, id, O_RDONLY);
+                if (found->fd.value < 0 && reopen) {
+                    found->fd.value = open_port(ports, id, O_RDONLY);
+                    if (found->fd.value >= 0)
+                        std::fprintf(stderr, "Polyphonic CC controller input opened: %s\n", id.c_str());
+                }
             } else {
                 ExtraInput next;
                 next.id = id;
@@ -522,15 +556,18 @@ void ExternalIo::run() {
             }
         }
     };
-    const auto disconnect = [&] {
+    const auto disconnect_primary = [&] {
         input.close();
         primary_dx7 = {};
-        close_extra_inputs();
         state.input_name.clear();
         if (polyphonic) {
-            pattern_.external_midi.push(nullptr, 0, {});
+            pattern_.external_midi.push(nullptr, 0, {}, 0, false);
             pattern_.audio_wake.signal();
         }
+    };
+    const auto disconnect = [&] {
+        disconnect_primary();
+        close_extra_inputs();
     };
     const auto received_dx7 = [this](const uint8_t* bytes, size_t length) {
         std::lock_guard lock(mutex_);
@@ -570,7 +607,8 @@ void ExternalIo::run() {
         }
         const auto now = std::chrono::steady_clock::now();
         const bool devices_changed = discovery.read(devices, ports, state.audio_sinks);
-        if (devices_changed || now >= scan) {
+        const bool rescan = devices_changed || now >= scan;
+        if (rescan) {
             state.midi_ports.clear();
             for (const auto& port : ports) state.midi_ports.push_back(port.id);
             if (settings.destination.rfind("/dev/pts/", 0) == 0)
@@ -605,7 +643,7 @@ void ExternalIo::run() {
         }
         if (polyphonic) {
             groove.tick(ports, state);
-            sync_extra_inputs();
+            sync_extra_inputs(rescan);
         } else state.groove_outputs.clear();
         state.input = input.value >= 0 || std::any_of(extra_inputs.begin(), extra_inputs.end(),
             [](const ExtraInput& item) { return item.fd.value >= 0; });
@@ -639,7 +677,7 @@ void ExternalIo::run() {
                     }
                 }
             } else if (received == 0 || (errno != EAGAIN && errno != EINTR) ||
-                       (poll_fds[0].revents & (POLLERR | POLLHUP | POLLNVAL))) disconnect();
+                       (poll_fds[0].revents & (POLLERR | POLLHUP | POLLNVAL))) disconnect_primary();
         }
         for (nfds_t p = 1; p < poll_count; ++p) {
             if (!poll_fds[p].revents) continue;
@@ -650,13 +688,13 @@ void ExternalIo::run() {
                 const auto read_us = trace_midi ? performance_trace::now_us() : 0;
                 const auto musical = extra.dx7.split(bytes, received, received_dx7);
                 if (musical) {
-                    pattern_.external_midi.push(bytes, musical, extra.id, read_us);
+                    pattern_.external_midi.push(bytes, musical, extra.id, read_us, true);
                     pattern_.audio_wake.signal();
                 }
             } else if (received == 0 || (errno != EAGAIN && errno != EINTR) ||
                        (poll_fds[p].revents & (POLLERR | POLLHUP | POLLNVAL))) {
-                extra.fd.close();
-                extra.dx7 = {};
+                lose_extra(extra);
+                pattern_.audio_wake.signal();
             }
         }
     }

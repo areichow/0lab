@@ -22,9 +22,11 @@ public:
         std::array<char, LAB_MIDI_PORT> source{};
         size_t size = 0; // A zero-size packet is a disconnect, in stream order.
         uint64_t read_us = 0;
+        bool dedicated = false;
     };
 
-    void push(const uint8_t* bytes, size_t size, std::string_view source, uint64_t read_us = 0) {
+    void push(const uint8_t* bytes, size_t size, std::string_view source, uint64_t read_us = 0,
+              bool dedicated = false) {
         const auto write = write_.load(std::memory_order_relaxed);
         if (size > packet_size || write - read_.load(std::memory_order_acquire) == capacity) {
             overflows_.fetch_add(1, std::memory_order_release);
@@ -37,6 +39,7 @@ public:
         if (length) std::copy_n(source.data(), length, packet.source.data());
         packet.source[length] = 0;
         packet.read_us = read_us;
+        packet.dedicated = dedicated;
         write_.store(write + 1, std::memory_order_release);
     }
 

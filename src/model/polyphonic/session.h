@@ -245,7 +245,7 @@ public:
     void set_dub(bool enabled) { dub_ = enabled; last_engine_write_.reset(); }
     void set_dub_length(unsigned ticks) { dub_length_ = ticks; }
     bool recording_control(int slot, int index) const;
-    void midi(const uint8_t*, size_t, const char* source = "", uint64_t read_us = 0);
+    void midi(const uint8_t*, size_t, const char* source = "", uint64_t read_us = 0, bool dedicated = false);
     void align_midi_output(uint32_t rendered);
     bool pop_midi_output(uint32_t presented, GrooveMidiPacket&);
     void reset_midi_output(const char* port);
@@ -262,6 +262,9 @@ public:
     const char* midi_destination(int track) const;
     bool change_sync(const char* port, int mode);
     void disconnect_midi();
+    // An empty non-dedicated source disconnects primary input and releases MIDI-owned notes;
+    // a named or dedicated source drops only that input's parser state.
+    void disconnect_midi_source(const char* source, bool dedicated = false);
     void enable_midi();
     int parameter_value(int track, int index) const;
     bool automated(int track, int index) const;
@@ -429,11 +432,16 @@ private:
         int key_slot = -1;
         bool pre_count = false;
         bool play_key = false;
+        bool dedicated = false;
         std::array<char, LAB_MIDI_PORT> source{};
         uint64_t read_us = 0;
     };
     void queue(Event);
-    void change_midi_source(const std::array<char, LAB_MIDI_PORT>& source);
+    void change_midi_source(const std::array<char, LAB_MIDI_PORT>& source, bool dedicated);
+    void lose_midi(const Event&);
+    void reset_active_midi_stream();
+    void clear_parked_midi_streams();
+    bool dedicated_midi_port(const char* port, bool dedicated) const;
     void consume();
     void parameters(int track, int step);
     bool prepare_kit(int instance, EngineId);
@@ -480,9 +488,20 @@ private:
     float synth_left_[PHRASE_BLOCK]{}, synth_right_[PHRASE_BLOCK]{}, drum_[PHRASE_BLOCK]{}, plugin_right_[PHRASE_BLOCK]{};
 
     std::unique_ptr<instrument::Instrument> engine_;
+    // Parser state belongs to the input that produced it. The active stream's
+    // fields live in the members below; other sources are parked in midi_streams_.
     MidiBytesParser parser_{};
     uint32_t midi_excluded_tracks_ = 0;
     bool midi_explicit_status_ = false, midi_pre_count_ = false;
+    bool midi_input_dedicated_ = false, staged_midi_dedicated_ = false;
+    struct MidiStream {
+        std::array<char, LAB_MIDI_PORT> port{};
+        MidiBytesParser parser{};
+        uint32_t excluded = 0;
+        bool explicit_status = false, pre_count = false, dedicated = false, used = false;
+    };
+    std::array<MidiStream, 12> midi_streams_{};
+    int midi_stream_ = 0;
     std::array<Event, 512> events_{};
     unsigned read_ = 0, write_ = 0, midi_written_ = 0, overflows_ = 0;
     bool recover_ = false;
