@@ -159,11 +159,11 @@ def main():
             time.sleep(0.15)
             s_def = shot_img(trial, "setup-default")
             assert s_def.getpixel((0, 0)) == default_panel, "Expected dark panel in Default"
-            # Toggle to User (4 THM) to verify immediate redraw with the custom panel role.
-            trial.keys("4")
+            # Toggle to User from the THEME row to verify immediate redraw with the custom panel role.
+            trial.keys("return")
             time.sleep(0.15)
             s_usr = shot_img(trial, "setup-user-preview")
-            assert s_usr.getpixel((0, 0)) == custom_panel, "4 THM did not immediately redraw User palette"
+            assert s_usr.getpixel((0, 0)) == custom_panel, "THEME did not immediately redraw User palette"
             # Preview MUST NOT write config!
             assert trial.config.read_text() == initial_conf, "Theme preview modified config file"
             assert trial.config.stat().st_mtime_ns == mtime_before, "Theme preview touched config mtime"
@@ -217,8 +217,7 @@ def main():
             trial.keys("u")
             time.sleep(0.15)
             fb_setup = shot_img(trial, "fallback-setup")
-            # Peach fallback notice should be rendered in Row 2 (x=6..254, y=20..31)
-            assert has_color(fb_setup, (6, 20, 254, 32), (244, 162, 126)), "Fallback reason not surfaced in SETUP Row 2"
+            assert has_color(fb_setup, (20, 24, 300, 64), (35, 38, 50)), "Missing fallback toast"
             # Save in fallback state -> preserves requested theme=user AND broken [theme] text!
             trial.keys("7")
             time.sleep(0.2)
@@ -236,13 +235,12 @@ def main():
         try:
             with trial.launch("interactive-save-fail"):
                 trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "save-fail boot")
-                trial.keys("u", "4")
+                trial.keys("u", "return")
                 time.sleep(0.15)
                 trial.keys("7")
-                time.sleep(0.2)
+                time.sleep(1.65)
                 ro_shot = shot_img(trial, "save-fail-setup")
-                # UNSAVED yellow badge at (258..316, 20..32) must remain after failed save!
-                assert has_color(ro_shot, (258, 20, 316, 32), (250, 204, 21)), "UNSAVED badge lost after failed save"
+                assert has_color(ro_shot, (274, 22, 314, 34), (244, 162, 126)), "Dirty asterisk lost after failed save"
                 trial.keys("escape", "ctrl+q")
         finally:
             os.chmod(trial.home, stat.S_IRWXU)

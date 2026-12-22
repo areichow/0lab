@@ -124,10 +124,10 @@ def exercise(root, binary):
             trial.keys("u")
             time.sleep(0.15)
             setup_img = shot(f"setup-{palette_name}")
-            assert has_color(setup_img, (4, 37, 198, 48), cyan_focus), f"Missing SETUP row 0 cyan focus in {palette_name}"
+            assert has_color(setup_img, (4, 20, 198, 31), cyan_focus), f"Missing SETUP row 0 cyan focus in {palette_name}"
 
-            # Toggle theme with 4 THM, verify 8 RST reverts it.
-            trial.keys("4")
+            # Toggle the focused THEME row, then verify RESET reverts it.
+            trial.keys("return")
             time.sleep(0.15)
             trial.keys("8")
             time.sleep(0.15)

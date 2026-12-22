@@ -69,7 +69,8 @@ void TrackViewModel::show(Screen screen) {
     if (page_ == Screen::Mixer) mixer_prop_ = PropTarget::Level;
     if (page_ == Screen::Setup) {
         if (!setup_draft_loaded_) setup_sync_draft();
-        setup_notice_.clear();
+        if (app_.theme_fallback() && !app_.theme_fallback_reason().empty())
+            setup_notice_ = SetupNotice{"Theme fallback: " + app_.theme_fallback_reason(), SetupNotice::Warning};
         app_.rescan_external_io();
     }
     tracks_reorder_ = false;
@@ -525,13 +526,11 @@ bool TrackViewModel::setup_input(app::InputCommand command) {
         if (!app_.apply_audio_settings(setup_draft_.usb_audio, setup_draft_.audio_sink, err)) {
             setup_draft_.usb_audio = app_.external_settings().usb_audio;
             setup_draft_.audio_sink = app_.external_settings().audio_sink;
-            setup_notice_ = err;
-            status_ = err;
+            setup_notice_ = SetupNotice{err, SetupNotice::Error};
             return false;
         }
-        setup_notice_ = setup_draft_.usb_audio && !setup_draft_.audio_sink.empty()
-            ? "Audio sink active" : "Default audio active";
-        status_ = setup_notice_;
+        setup_notice_ = SetupNotice{setup_draft_.usb_audio && !setup_draft_.audio_sink.empty()
+            ? "Audio sink active" : "Default audio active", SetupNotice::Success};
         return true;
     };
     const auto apply_midi = [&](bool rescan_msg) {
@@ -543,14 +542,13 @@ bool TrackViewModel::setup_input(app::InputCommand command) {
             setup_draft_.source = cur.source;
             setup_draft_.midi_out = cur.midi_out;
             setup_draft_.destination = cur.destination;
-            setup_notice_ = err;
-            status_ = err;
+            setup_notice_ = SetupNotice{err, SetupNotice::Error};
             return false;
         }
         if (rescan_msg) {
             const auto ext = app_.external_status();
-            setup_notice_ = "MIDI rescanned (" + std::to_string(ext.midi_ports.size()) + " ports)";
-            status_ = setup_notice_;
+            setup_notice_ = SetupNotice{"MIDI rescanned (" + std::to_string(ext.midi_ports.size()) + " ports)",
+                                        SetupNotice::Success};
         }
         return true;
     };
@@ -560,37 +558,31 @@ bool TrackViewModel::setup_input(app::InputCommand command) {
             const auto& cur = app_.external_settings();
             setup_draft_.encoder = cur.encoder;
             setup_draft_.encoder_bus = cur.encoder_bus;
-            setup_notice_ = err;
-            status_ = err;
+            setup_notice_ = SetupNotice{err, SetupNotice::Error};
             return false;
         }
-        setup_notice_ = setup_draft_.encoder ? "8Encoder enabled" : "8Encoder off";
-        status_ = setup_notice_;
+        setup_notice_ = SetupNotice{setup_draft_.encoder ? "8Encoder enabled" : "8Encoder off", SetupNotice::Success};
         return true;
     };
     const auto save_config = [&] {
         std::string err;
         if (!app_.save_user_config(err)) {
-            setup_notice_ = err;
-            status_ = err;
+            setup_notice_ = SetupNotice{err, SetupNotice::Error};
             return;
         }
-        setup_notice_ = "Saved ~/.0lab.conf";
-        status_ = setup_notice_;
+        setup_notice_ = SetupNotice{"Saved ~/.0lab.conf", SetupNotice::Success};
     };
     const auto toggle_theme = [&] {
         app_.toggle_theme_selection();
         if (app_.theme_selection() == model::ThemeSelection::Default) {
-            setup_notice_ = "Theme: Default";
+            setup_notice_ = SetupNotice{"Theme: Default", SetupNotice::Success};
         } else if (app_.theme_fallback()) {
-            setup_notice_ = "Theme fallback: " + app_.theme_fallback_reason();
+            setup_notice_ = SetupNotice{"Theme fallback: " + app_.theme_fallback_reason(), SetupNotice::Warning};
         } else {
-            setup_notice_ = "Theme: User";
+            setup_notice_ = SetupNotice{"Theme: User", SetupNotice::Success};
         }
-        status_ = setup_notice_;
     };
     const auto adjust_row = [&](int delta) {
-        setup_notice_.clear();
         const auto ext = app_.external_status();
         switch (setup_row_) {
             case 0:
@@ -660,8 +652,9 @@ bool TrackViewModel::setup_input(app::InputCommand command) {
                 setup_draft_.midi_learn_all_channels = !setup_draft_.midi_learn_all_channels;
                 std::string err;
                 app_.apply_learn_all_channels(setup_draft_.midi_learn_all_channels, false, err);
-                setup_notice_ = setup_draft_.midi_learn_all_channels ? "Learn: All channels" : "Learn: Track channel";
-                status_ = setup_notice_;
+                setup_notice_ = SetupNotice{
+                    setup_draft_.midi_learn_all_channels ? "Learn: All channels" : "Learn: Track channel",
+                    SetupNotice::Success};
                 break;
             }
             case 10:
@@ -673,8 +666,8 @@ bool TrackViewModel::setup_input(app::InputCommand command) {
 
     switch (command.action) {
         case InputAction::Steer:
-            if (command.value == 'f') { setup_row_ = std::max(0, setup_row_ - 1); setup_notice_.clear(); return true; }
-            if (command.value == 'x') { setup_row_ = std::min(SetupView::kRowCount - 1, setup_row_ + 1); setup_notice_.clear(); return true; }
+            if (command.value == 'f') { setup_row_ = std::max(0, setup_row_ - 1); return true; }
+            if (command.value == 'x') { setup_row_ = std::min(SetupView::kRowCount - 1, setup_row_ + 1); return true; }
             if (command.value == 'z' || command.value == 'c') { adjust_row(command.value == 'c' ? 1 : -1); return true; }
             return false;
         case InputAction::Pane:
@@ -692,18 +685,14 @@ bool TrackViewModel::setup_input(app::InputCommand command) {
             }
             return false;
         case InputAction::Softkey:
-            if (command.value == 4) {
-                toggle_theme();
-                return true;
-            }
+            if (command.value == 4) { midi_monitor_.visible = true; return true; }
             if (command.value == 5) { apply_audio(); return true; }
             if (command.value == 6) { apply_midi(true); return true; }
             if (command.value == 7) { save_config(); return true; }
             if (command.value == 8) {
                 app_.revert_user_config();
                 setup_sync_draft();
-                setup_notice_ = "Reverted unsaved setup";
-                status_ = setup_notice_;
+                setup_notice_ = SetupNotice{"Reverted unsaved setup", SetupNotice::Success};
                 return true;
             }
             return false;

@@ -286,13 +286,12 @@ struct SetupView {
         bool modified = false;
     };
     static constexpr int kRowCount = 12;
-    static constexpr int kVisibleRows = 9;
+    static constexpr int kVisibleRows = 11;
     std::array<Row, kRowCount> rows;
     int focus = 0;
     int first = 0;
     bool dirty = false;
     bool visible = false;
-    std::string notice;
     std::string diag_battery;
     std::string diag_cpu;
     std::string diag_audio;

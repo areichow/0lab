@@ -1469,10 +1469,6 @@ void TrackViewModel::setup_view(TrackView& v, const PolyphonicSession& session) 
     s.focus = std::clamp(setup_row_, 0, SetupView::kRowCount - 1);
     s.first = std::clamp(s.focus - (SetupView::kVisibleRows - 1), 0, SetupView::kRowCount - SetupView::kVisibleRows);
     s.dirty = setup_dirty();
-    s.notice = setup_notice_;
-    if (s.notice.empty() && app_.theme_fallback() && !app_.theme_fallback_reason().empty()) {
-        s.notice = "Theme fallback: " + app_.theme_fallback_reason();
-    }
     const auto& draft = setup_draft_loaded_ ? setup_draft_ : app_.external_settings();
     const auto& saved = app_.saved_external_settings();
     const auto ext = app_.external_status();

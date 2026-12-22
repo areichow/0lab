@@ -154,13 +154,11 @@ Included projects:
 
 Quick acceptance procedure on the Zero:
   1. Launch: ./launch.sh
-  2. SETUP Row-2 live per-core CPU readout:
-     - Press U (SETUP).
-     - Verify Row 2 displays `CPU c0 c1 c2 c3` (4 live per-core percentages,
-       updating at ~1 s cadence) to the left of the SAVED/UNSAVED badge without
-       overlapping `HARDWARE & SYSTEM SETUP`, dirty text, or notices.
-     - Toggle a setting (e.g. 5 AUD), verify UNSAVED badge + left text + CPU
-       numbers do not collide, then press 8 RST to discard cleanly.
+  2. SETUP Diagnostics live per-core CPU:
+     - Press U (SETUP). Verify four live CPU percentages at the bottom
+       of the Diagnostics box.
+     - Edit a setting and check the orange asterisk by DIAGNOSTICS.
+     - Press 6 SCN MIDI to check the brief toast and 8 RESET to discard the edit.
   3. TRACKS per-track meters:
      - Open 01METER.0tr (O -> select 01METER.0tr -> Enter).
      - Press T (TRACKS) and press Space to start playback.

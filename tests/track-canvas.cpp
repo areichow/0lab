@@ -1018,7 +1018,17 @@ static void midi_log() {
     view.setup.visible = true;
     view.setup.cpu_cores = log.cpu_cores;
     screen::draw_tracks(fb, view, model::default_theme_colors());
-    check_cpu_box(148, 20);
+    check_cpu_box(202, 136);
+    assert(fb.says("DIAGNOSTICS") && fb.says("LOG") && fb.says("AUDIO"));
+    assert(fb.says("SCN MIDI") && fb.says("SAVE") && fb.says("RESET"));
+    assert(!fb.says("*") && !fb.says("SAVED") && !fb.says("HARDWARE & SYSTEM SETUP"));
+    view.setup.dirty = true;
+    screen::draw_tracks(fb, view, model::default_theme_colors());
+    assert(fb.says("*") && !fb.says("UNSAVED"));
+    view.go = true;
+    view.go_places = true;
+    screen::draw_tracks(fb, view, model::default_theme_colors());
+    assert(fb.says("P:PAT") && fb.says("Q:SEQ"));
 }
 
 int main() {

@@ -159,12 +159,12 @@ Suggested Zero acceptance walkthrough:
    ./launch.sh --profile user-custom
    - Open 01THEME (Ctrl+O) and inspect SEQ/MIXER/PLAY/TIME/Help (Fn+H / F1) with the customized Default roles.
    - Press U (SETUP): verify row 0 shows "THEME  User".
-   - Press 4 (THM) or Z/C/Enter -> immediate redraw to Default (dark) with UNSAVED badge.
-   - Press 8 (RST) -> immediate redraw back to the saved User colors (SAVED badge).
+   - On the THEME row, press Z/C/Enter to redraw immediately with Default and mark unsaved settings.
+   - Press 8 RESET to restore the saved User colors and clear the asterisk.
    - Press 4 (THM) to switch to Default, press 7 (SAV) or Ctrl+S -> verify "Saved ~/.0lab.conf".
    - Hold Esc (>=700ms) to quit, then relaunch with ./launch.sh (no --profile) -> verify Default persists,
      and verify the [theme] block inside home/.0lab.conf was preserved intact.
-   - Press U -> 4 (THM) back to User -> 7 (SAV) -> quit and relaunch ./launch.sh -> verify the saved User colors persist.
+   - Press U, select User on the THEME row and press 7 SAVE -> quit and relaunch ./launch.sh -> verify the saved User colors persist.
 
 2. Fallback and preservation on invalid [theme]:
    ./launch.sh --profile user-invalid

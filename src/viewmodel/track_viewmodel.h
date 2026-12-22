@@ -9,6 +9,7 @@
 #include <chrono>
 #include <string_view>
 #include <functional>
+#include <utility>
 #include <set>
 #include <unordered_map>
 
@@ -46,6 +47,12 @@ public:
     void note(int token, int key_index);
     void release(int key);
     void release_all();
+    struct SetupNotice {
+        enum Tone { Success, Warning, Error };
+        std::string text;
+        Tone tone;
+    };
+    std::optional<SetupNotice> take_setup_notice() { return std::exchange(setup_notice_, std::nullopt); }
     TrackView snapshot();
     void refresh();
 private:
@@ -431,7 +438,7 @@ private:
     int setup_row_ = 0;
     bool setup_draft_loaded_ = false;
     model::ExternalSettings setup_draft_{};
-    std::string setup_notice_;
+    std::optional<SetupNotice> setup_notice_;
     TrackFilter tracks_filter_ = TrackFilter::All;
     bool tracks_filter_focus_ = false;
     bool tracks_reorder_ = false;

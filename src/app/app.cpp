@@ -223,6 +223,13 @@ private:
             return;
         }
         tracks_.input(command);
+        if (auto notice = tracks_.take_setup_notice()) {
+            using Notice = viewmodel::TrackViewModel::SetupNotice;
+            using Tone = view::widgets::ToastTone;
+            const auto tone = notice->tone == Notice::Error ? Tone::Error :
+                              notice->tone == Notice::Warning ? Tone::Warning : Tone::Success;
+            toast_.show(notice->text, tone, 1500);
+        }
     }
 
     static void keyboard_listener(const platform::KeyboardEvent& key, void* user_data) {

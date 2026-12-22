@@ -59,7 +59,7 @@ export ZEROACID_DATA_DIR="$dir/data"
 export ZEROACID_TRACE_AUDIO=1
 exec "${OLAB_BIN:-/usr/bin/0lab}" "$@"
 """,
-        "README.txt": """WP 5.14 MIDI LOG acceptance (rev71)
+        "README.txt": """WP 5.14 MIDI LOG acceptance (rev72)
 
 Connect a USB MIDI controller and a separate MIDI destination for OUT.
 Run ./launch.sh on the Zero and open MONITOR with Ctrl+O, 4 LOD, type
@@ -68,7 +68,7 @@ choose the USB output with Z/C. It sends on channel 4. If necessary,
 choose the controller in SETUP [U] under SOURCE.
 
 Press Space to start playback, then Ctrl+L to open MIDI LOG. Test opening
-from other screens and via SETUP [U], MIDI MON, Enter. Send notes, CC, and
+from other screens and via SETUP [U], 4 LOG, or MIDI MON and Enter. Send notes, CC, and
 clock from USB. Check IN/EXT input, completed OUT/INT output, and internal
 Sequencer note and Auto dispatches. The fixture sends MIDI CC 74 over OUT
 and plays two stored cutoff points on track 1.
@@ -85,6 +85,9 @@ Tab back to the list. Generate several pages of notes and CC. F/X scrolls
 by row, 3/9 by page. Check the dimmed arrows at the ends and the
 numberless action buttons. While playing, check that MIDI LOG and
 SETUP show a boxed CPU% label and four right-aligned core percentages.
+In SETUP the CPU% box is at the foot of DIAGNOSTICS. Press 6 SCN MIDI
+and watch the toast expire. Edit a setting to show the orange asterisk,
+then press 8 RESET to restore the saved value and clear the asterisk.
 The label and columns should stay in place as the values change.
 Press 4 to freeze and resume. Space toggles transport and tap 0 toggles DUB while
 the log is open. Tap Esc to close while playback continues. Hold Esc to

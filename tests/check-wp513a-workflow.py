@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Verify WP 5.13a: SETUP Row-2 per-core CPU readout, TRACKS per-track meters,
+"""Verify WP 5.13a: SETUP Diagnostics CPU readout, TRACKS per-track meters,
 and Row-1 global stereo master meter (with transient clip latch and preserved ribbon navigation)
 in the Default theme.
 """
@@ -145,6 +145,7 @@ def exercise(root, binary):
     yellow = (250, 204, 21)
     red = (239, 68, 68)
     peach = (244, 162, 126)
+    cyan = (34, 211, 238)
     meter_colors = (mint, yellow, red)
 
     keyboard = WORKFLOW["DesktopKeyboard"](sub, TESTS / "polyphonic-sdl-input.c")
@@ -201,20 +202,24 @@ def exercise(root, binary):
             trial.keys("escape")
             time.sleep(0.1)
 
-            # --- 2. SETUP Row-2 per-core CPU readout ---
+            # --- 2. SETUP Diagnostics CPU readout ---
             trial.keys("u")
             time.sleep(0.15)
             setup_na = shot(f"setup-cpu-na-{palette_name}")
             # Header meter present and silent on SETUP.
             assert setup_na.getpixel((76, 3)) == border
             assert all_color(setup_na, (78, 5, 116, 13), bg)
-            # CPU label and unavailable values use muted ink in the boxed SETUP readout.
-            assert setup_na.getpixel((148, 20)) == setup_na.getpixel((261, 31)) == border
-            assert has_color(setup_na, (148, 20, 262, 32), muted), f"CPU unavailable text missing ({palette_name})"
-            assert not has_color(setup_na, (148, 20, 262, 32), text), f"CPU unavailable should be muted ({palette_name})"
-            assert all_color(setup_na, (145, 20, 148, 32), bg), f"Left/CPU gap collided ({palette_name})"
-            assert all_color(setup_na, (262, 20, 264, 32), bg), f"CPU/SAVED gap collided ({palette_name})"
-            assert has_color(setup_na, (264, 20, 316, 32), mint), f"SAVED badge missing ({palette_name})"
+            cpu_box = (202, 136, 316, 148)
+            cpu_values = (230, 137, 313, 147)
+            cpu_label = (205, 137, 229, 147)
+            dirty_mark = (274, 22, 314, 34)
+            toast_area = (20, 24, 300, 60)
+            toast_panel = (35, 38, 50)
+            assert setup_na.getpixel((202, 136)) == setup_na.getpixel((315, 147)) == border
+            assert has_color(setup_na, cpu_box, muted), "Missing unavailable CPU readings"
+            assert not has_color(setup_na, cpu_values, text)
+            assert not has_color(setup_na, dirty_mark, peach), "Dirty mark shown on clean SETUP"
+            assert all_color(setup_na, (0, 18, 320, 20), bg), "SETUP still has a second header row"
 
             # Feed two synthetic /proc/stat samples -> cpu0=5, cpu1=30, cpu2=100, cpu3=10.
             cpu_file.write_text(
@@ -232,30 +237,30 @@ def exercise(root, binary):
             )
             time.sleep(0.20)
             setup_live = shot(f"setup-cpu-live-{palette_name}")
-            assert has_color(setup_live, (188, 21, 194, 31), text), "Single-digit core value not right-aligned"
-            assert not has_color(setup_live, (176, 21, 188, 31), text), "Single digit left its fixed-width field"
-            assert setup_live.crop((151, 21, 175, 31)).tobytes() == setup_na.crop((151, 21, 175, 31)).tobytes()
-            assert all_color(setup_live, (145, 20, 148, 32), bg), f"Live CPU collided with left label ({palette_name})"
-            assert all_color(setup_live, (262, 20, 264, 32), bg), f"Live CPU collided with SAVED badge ({palette_name})"
+            assert has_color(setup_live, (242, 137, 248, 147), text), "Single-digit core value not right-aligned"
+            assert not has_color(setup_live, (230, 137, 242, 147), text), "Single digit left its fixed-width field"
+            assert setup_live.crop(cpu_label).tobytes() == setup_na.crop(cpu_label).tobytes()
 
-            # Dirty state (toggle USB AUD then navigate to clear transient notice) -> yellow UNSAVED + yellow left text, no collision.
+            trial.keys("4")
+            log_overlay = shot("setup-log-shortcut")
+            assert log_overlay.getpixel((2, 34)) == cyan, "SETUP LOG did not open MIDI LOG"
+            trial.keys("escape")
+            trial.keys("6")
+            rescan = shot("setup-rescan-toast")
+            assert has_color(rescan, toast_area, toast_panel), "MIDI scan did not display a toast"
+            time.sleep(1.55)
+            no_toast = shot("setup-after-toast")
+            assert not has_color(no_toast, toast_area, toast_panel), "MIDI scan toast did not expire"
+
             trial.keys("x", "return", "f")
-            time.sleep(0.12)
-            setup_dirty = shot(f"setup-cpu-dirty-{palette_name}")
-            assert has_color(setup_dirty, (6, 20, 144, 32), yellow), f"Dirty SETUP text missing ({palette_name})"
-            assert has_color(setup_dirty, (148, 20, 262, 32), text), f"CPU readout missing in dirty state ({palette_name})"
-            assert all_color(setup_dirty, (145, 20, 148, 32), bg), f"Dirty text collided with CPU ({palette_name})"
-            assert all_color(setup_dirty, (262, 20, 264, 32), bg), f"CPU collided with UNSAVED badge ({palette_name})"
-            assert has_color(setup_dirty, (264, 20, 316, 32), yellow), f"UNSAVED badge missing ({palette_name})"
+            setup_dirty = shot("setup-dirty")
+            assert has_color(setup_dirty, dirty_mark, peach), "Missing dirty asterisk"
+            assert has_color(setup_dirty, cpu_values, text), "CPU readout missing in dirty state"
 
-            # Discard via '8' -> notice ("Config reloaded") in peach on left, SAVED badge, CPU intact.
             trial.keys("8")
-            time.sleep(0.12)
-            setup_notice = shot(f"setup-cpu-notice-{palette_name}")
-            assert has_color(setup_notice, (6, 20, 144, 32), peach), f"Notice text missing ({palette_name})"
-            assert has_color(setup_notice, (148, 20, 262, 32), text), f"CPU readout missing in notice state ({palette_name})"
-            assert all_color(setup_notice, (145, 20, 148, 32), bg), f"Notice text collided with CPU ({palette_name})"
-            assert all_color(setup_notice, (262, 20, 264, 32), bg), f"CPU collided with SAVED badge ({palette_name})"
+            setup_reset = shot("setup-reset")
+            assert not has_color(setup_reset, dirty_mark, peach), "RESET did not clear the asterisk"
+            assert has_color(setup_reset, cpu_values, text), "CPU readout missing after RESET"
 
             # --- 3. TRACKS per-track meters + Row-1 global stereo meter during playback ---
             trial.keys("t")
