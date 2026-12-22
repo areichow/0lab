@@ -27,11 +27,10 @@ def main() -> None:
     dest.mkdir(parents=True, exist_ok=True)
 
     factory_conf = (REPO / "config/0lab.conf").read_text()
-    dark_block = WORKFLOW["extract_theme_example"]("dark")
-    light_block = WORKFLOW["extract_theme_example"]("light")
+    default_block = WORKFLOW["extract_default_theme_example"]()
 
     custom_block = (
-        dark_block
+        default_block
         .replace("bg=#0F131A", "bg = #101A28")
         .replace("panel=#171D27", "panel = #18263A")
         .replace("peach=#F4A27E", "peach = #FF8844")
@@ -43,18 +42,6 @@ def main() -> None:
 
     configs = {
         "default.conf": factory_conf,
-        "user-dark.conf": (
-            "# WP 5.13 parity profile: copied Default (dark) [theme] block\n"
-            "[application]\n"
-            "theme=user\n\n"
-            + dark_block
-        ),
-        "user-light.conf": (
-            "# WP 5.13 Legacy Light User theme profile\n"
-            "[application]\n"
-            "theme=user\n\n"
-            + light_block
-        ),
         "user-custom.conf": (
             "# WP 5.13 visibly customized User theme profile (includes spaces around '=')\n"
             "[application]\n"
@@ -84,8 +71,7 @@ def main() -> None:
     for name, content in configs.items():
         write_file(dest / "configs" / name, content.encode("utf-8"))
 
-    # Seed initial isolated home/.0lab.conf with Legacy Light User theme (ready for toggle/discard/save tests).
-    write_file(dest / "home/.0lab.conf", configs["user-light.conf"].encode("utf-8"))
+    write_file(dest / "home/.0lab.conf", configs["default.conf"].encode("utf-8"))
 
     # Representative project for canvas, SEQ/PAT/AUTO/MIXER/SONG, and overlay comparisons.
     groove = (REPO / "assets/projects/templates/Groove.0tr").read_bytes()
@@ -104,8 +90,6 @@ Usage: ./launch.sh [--profile NAME | --list]
 
 Profiles (copy into isolated home/.0lab.conf before launching):
   default          Factory defaults (commented # theme=default -> built-in dark)
-  user-dark        Copied Example 1 Default (dark) [theme] block (parity check)
-  user-light       Copied Example 2 Legacy Light [theme] block (default initial profile)
   user-custom      Visibly customized [theme] block (spaces around '=', custom toast/bg)
   user-invalid     Incomplete [theme] block + valid external/hotkey settings (fallback check)
   legacy           Obsolete [application] dark_mode=no (ignored -> Default dark)
@@ -137,7 +121,12 @@ mkdir -p "$ROOT/home" "$ROOT/config" "$ROOT/data" "$ROOT/cache"
 if [ -n "$profile" ]; then
     case "$profile" in
         legacy) src="$ROOT/configs/legacy-dark-mode.conf" ;;
-        *) src="$ROOT/configs/${profile}.conf" ;;
+        default|user-custom|user-invalid) src="$ROOT/configs/${profile}.conf" ;;
+        *)
+            echo "Unknown profile: $profile" >&2
+            usage >&2
+            exit 2
+            ;;
     esac
     if [ ! -f "$src" ]; then
         echo "Unknown profile: $profile" >&2
@@ -147,7 +136,7 @@ if [ -n "$profile" ]; then
     cp "$src" "$ROOT/home/.0lab.conf"
     echo "Loaded WP 5.13 profile: $profile -> $ROOT/home/.0lab.conf"
 elif [ ! -f "$ROOT/home/.0lab.conf" ]; then
-    cp "$ROOT/configs/user-light.conf" "$ROOT/home/.0lab.conf"
+    cp "$ROOT/configs/default.conf" "$ROOT/home/.0lab.conf"
 fi
 
 exec env \
@@ -166,36 +155,25 @@ All runs isolate HOME, XDG_CONFIG_HOME, XDG_DATA_HOME, and XDG_CACHE_HOME
 inside this directory so your main ~/.0lab.conf and projects are never touched.
 
 Suggested Zero acceptance walkthrough:
-1. Immediate redraw, discard, and save/restart (Legacy Light User):
-   ./launch.sh --profile user-light
-   - Open 01THEME (Ctrl+O) and inspect SEQ/MIXER/PLAY/TIME/Help (Fn+H / F1) in Legacy Light.
+1. Immediate redraw, discard, and save/restart (customized Default roles):
+   ./launch.sh --profile user-custom
+   - Open 01THEME (Ctrl+O) and inspect SEQ/MIXER/PLAY/TIME/Help (Fn+H / F1) with the customized Default roles.
    - Press U (SETUP): verify row 0 shows "THEME  User".
    - Press 4 (THM) or Z/C/Enter -> immediate redraw to Default (dark) with UNSAVED badge.
-   - Press 8 (RST) -> immediate redraw back to Legacy Light (SAVED badge).
+   - Press 8 (RST) -> immediate redraw back to the saved User colors (SAVED badge).
    - Press 4 (THM) to switch to Default, press 7 (SAV) or Ctrl+S -> verify "Saved ~/.0lab.conf".
    - Hold Esc (>=700ms) to quit, then relaunch with ./launch.sh (no --profile) -> verify Default persists,
      and verify the [theme] block inside home/.0lab.conf was preserved intact.
-   - Press U -> 4 (THM) back to User -> 7 (SAV) -> quit and relaunch ./launch.sh -> verify Legacy Light persists.
+   - Press U -> 4 (THM) back to User -> 7 (SAV) -> quit and relaunch ./launch.sh -> verify the saved User colors persist.
 
-2. Visual parity for copied Default (dark) example:
-   ./launch.sh --profile default
-   - Inspect splash, 01THEME SEQ/MIXER/HELP, and volume/mute toast (Fn+A).
-   ./launch.sh --profile user-dark
-   - Confirm identical appearance to built-in Default across splash, track canvas, overlays, and toasts
-     (only SETUP row 0 reads "User" instead of "Default").
-
-3. Visibly customized theme:
-   ./launch.sh --profile user-custom
-   - Confirm custom navy canvas/splash, orange/bright-cyan accents, and purple toast background (Fn+A).
-
-4. Fallback and preservation on invalid [theme]:
+2. Fallback and preservation on invalid [theme]:
    ./launch.sh --profile user-invalid
    - Confirm full Default dark palette (no partial merge), SETUP Row 0 reads "User (Default)",
      SETUP Row 2 surfaces the fallback reason ("Theme fallback: missing card (+40)"),
      LRN CH shows "All Ch" (other valid settings still active), and Ctrl+Alt+M triggers Mute toast.
    - Press 7 (SAV) in SETUP and verify home/.0lab.conf retains theme=user and the original broken [theme] text.
 
-5. Obsolete dark_mode ignored:
+3. Obsolete dark_mode ignored:
    ./launch.sh --profile legacy
    - Confirm dark_mode=no is ignored and 0lab launches in Default dark.
 """

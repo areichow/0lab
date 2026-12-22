@@ -275,7 +275,7 @@ def make_fixtures(dest: Path) -> None:
 
     conf = (
         "[application]\n"
-        "dark_mode=yes\n"
+        "theme=default\n"
         "[external]\n"
         "midi_in=no\n"
         "midi_out=no\n"
@@ -294,14 +294,7 @@ def make_fixtures(dest: Path) -> None:
     launch = """#!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-HOME_DIR="$ROOT/home"
-if [[ "${1:-}" == "--light" ]]; then
-    mkdir -p "$ROOT/home-light"
-    sed 's/dark_mode=yes/dark_mode=no/' "$ROOT/home/.0lab.conf" > "$ROOT/home-light/.0lab.conf"
-    HOME_DIR="$ROOT/home-light"
-    shift
-fi
-export HOME="$HOME_DIR"
+export HOME="$ROOT/home"
 export XDG_CONFIG_HOME="$ROOT/config"
 export XDG_DATA_HOME="$ROOT/data"
 export XDG_CACHE_HOME="$ROOT/cache"
@@ -314,11 +307,8 @@ exec /usr/bin/0lab "$@"
     readme = """WP 5.5 Owner Hardware Acceptance Fixtures (0lab 0.3.0-rev46)
 =============================================================
 
-Launch (Dark palette):
+Launch (Default theme):
   /home/rev/owner-tests/wp-5.5/launch.sh
-
-Launch (Light palette):
-  /home/rev/owner-tests/wp-5.5/launch.sh --light
 
 Staged projects (open with Ctrl+O -> 4 -> <name> -> Enter):
   WP55SONG       26-track, 6-section polyrhythmic arrangement across 4 banks (TRK 1-8 .. 25-32)
@@ -352,7 +342,6 @@ Acceptance procedure:
 7. Open WP55SHORT, press S, press 8 WAV while stopped in SNG mode (Play Once): verify playback
    starts automatically, records the full polyrhythmic arrangement + 1s tail, and finalizes a
    clean stereo WAV in data/0lab/recordings/.
-8. Repeat visual inspection with launch.sh --light for Light palette legibility.
 """
     write_new(dest / "README.txt", readme.encode())
 

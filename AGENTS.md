@@ -153,6 +153,8 @@ Optimize for accepted project progress per unit of reasoning and usage, not the 
 
 Verify observable behavior against the documented acceptance criteria. A successful build or test exit alone does not establish functional correctness.
 
+Run automated UI tests and owner visual checks once using the built-in Default theme. For tests of theme configuration itself, derive fixtures from Default and vary only the settings needed to exercise that behavior.
+
 For defects, reproduce the failure where practical, correct its root cause and add targeted regression coverage. Do not weaken existing assertions to obtain passing results.
 
 Distinguish three verification scopes:

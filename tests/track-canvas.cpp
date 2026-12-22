@@ -81,7 +81,7 @@ private:
     IGfxColor ink_{};
 };
 
-static void chrome(bool dark) {
+static void chrome() {
     viewmodel::TrackView view;
     view.track_label = "T-01 BASS";
     view.playing = true;
@@ -92,9 +92,9 @@ static void chrome(bool dark) {
     view.property = "G:1.0";
     view.pager = "B1/1";
     Framebuffer base;
-    screen::draw_tracks(base, view, dark);
+    screen::draw_tracks(base, view, model::default_theme_colors());
     assert(!base.says("TAB") && !base.says("REC"));
-    const uint32_t border = dark ? 0x2e384b : 0xcbd5e1, panel = dark ? 0x171d27 : 0xf1f5f9;
+    const uint32_t border = 0x2e384b, panel = 0x171d27;
     for (int x = 0; x < 320; ++x) for (int y : {17, 33, 154}) assert(base.at(x, y) == border);
     for (int x : {21, 78, 135, 192, 249}) {
         assert(base.at(x, 156) == border && base.at(x + 54, 167) == border);
@@ -102,42 +102,42 @@ static void chrome(bool dark) {
     }
     assert(base.at(1, 156) == border && base.at(318, 167) == border);
     // Global stereo master meter replaces Row-1 ribbon pips in x=76..117, y=3..14.
-    const uint32_t bg = dark ? 0x0f131a : 0xffffff;
-    const uint32_t mint = dark ? 0x35c99a : 0x18a058;
-    const uint32_t yellow = dark ? 0xfacc15 : 0xb45309;
-    const uint32_t red = dark ? 0xef4444 : 0xd03050;
+    const uint32_t bg = 0x0f131a;
+    const uint32_t mint = 0x35c99a;
+    const uint32_t yellow = 0xfacc15;
+    const uint32_t red = 0xef4444;
     assert(base.at(76, 3) == border && base.at(117, 14) == border);
     assert(base.at(78, 6) == bg && base.at(78, 11) == bg);
     {
         Framebuffer metered, clipped;
         view.master_meter = {0.25f, 0.80f, false};
-        screen::draw_tracks(metered, view, dark);
+        screen::draw_tracks(metered, view, model::default_theme_colors());
         assert(metered.at(76, 3) == border);
         assert(metered.at(78, 6) == mint && metered.at(95, 6) == mint && metered.at(115, 6) == bg);
         assert(metered.at(78, 11) == yellow && metered.at(110, 11) == yellow);
         view.master_meter = {0.25f, 0.25f, true};
-        screen::draw_tracks(clipped, view, dark);
+        screen::draw_tracks(clipped, view, model::default_theme_colors());
         assert(clipped.at(76, 3) == red && clipped.at(78, 6) == red && clipped.at(78, 11) == red);
         view.master_meter = {};
     }
     Framebuffer recording;
     view.recording_master = view.overdub = true;
-    screen::draw_tracks(recording, view, dark);
+    screen::draw_tracks(recording, view, model::default_theme_colors());
     assert(recording.says("REC") && recording.says("DUB") && !recording.says("TAB"));
     view.recording_master = view.overdub = false;
     Framebuffer shifted, expanded;
     view.shift = true;
-    screen::draw_tracks(shifted, view, dark);
+    screen::draw_tracks(shifted, view, model::default_theme_colors());
     view.shift = false;
     view.go = true;
     view.go_buffer = "p4";
-    screen::draw_tracks(expanded, view, dark);
-    assert(shifted.at(21, 156) == (dark ? 0xc084fc : 0x9333ea));
-    assert(expanded.at(56, 20) == (dark ? 0xfacc15 : 0xb45309));
+    screen::draw_tracks(expanded, view, model::default_theme_colors());
+    assert(shifted.at(21, 156) == 0xc084fc);
+    assert(expanded.at(56, 20) == 0xfacc15);
     assert(base.pixels != shifted.pixels && shifted.pixels != expanded.pixels);
 }
 
-static void sequencers(bool dark) {
+static void sequencers() {
     viewmodel::TrackView view;
     view.body_ready = true;
     view.seq.steps = 15;
@@ -146,10 +146,10 @@ static void sequencers(bool dark) {
     view.seq.notes = {{LAB_STEP / 2, LAB_STEP * 2, 60, 101}, {LAB_STEP, 1, 36, 95}};
     view.seq.scope = {0, 4 * LAB_STEP};
     Framebuffer poly, drum, mono;
-    screen::draw_tracks(poly, view, dark);
-    const auto cyan = dark ? 0x22d3eeu : 0x0284c7u;
-    const auto peach = dark ? 0xf4a27eu : 0xc2410cu;
-    const auto yellow = dark ? 0xfacc15u : 0xb45309u;
+    screen::draw_tracks(poly, view, model::default_theme_colors());
+    const auto cyan = 0x22d3eeu;
+    const auto peach = 0xf4a27eu;
+    const auto yellow = 0xfacc15u;
     assert(poly.at(34, 80) == peach);
     assert(poly.at(24 + 15 * 290 / 16 - 1, 120) == yellow);
     view.mode = model::SeqViewMode::Drum;
@@ -159,8 +159,8 @@ static void sequencers(bool dark) {
     view.seq.lane_count = 2;
     view.seq.notes.push_back({LAB_STEP, 1, 38, 100});
     view.seq.notes.push_back({LAB_STEP + 1, 1, 38, 99});
-    screen::draw_tracks(drum, view, dark);
-    const auto bg = dark ? 0x0f131au : 0xffffffu;
+    screen::draw_tracks(drum, view, model::default_theme_colors());
+    const auto bg = 0x0f131au;
     assert(drum.at(59, 39) == peach); // ACC row marks the shared step.
     assert(drum.at(59, 53) == peach); // Regular kick has a solid center.
     assert(drum.at(59, 65) == bg); // Accented snare has a dot.
@@ -169,13 +169,13 @@ static void sequencers(bool dark) {
     view.mode = model::SeqViewMode::Mono;
     view.type = model::TrackType::Synth;
     view.seq.controls[1] = {"RES", .5f};
-    screen::draw_tracks(mono, view, dark);
+    screen::draw_tracks(mono, view, model::default_theme_colors());
     assert(mono.at(11, 74) == peach && mono.at(10, 87) == cyan);
     assert(mono.at(6 + 78 + 5, 141) == cyan);
     assert(poly.pixels != drum.pixels && drum.pixels != mono.pixels);
 }
 
-static void home_and_overlays(bool dark) {
+static void home_and_overlays() {
     using namespace viewmodel;
     TrackView view;
     view.body_ready = true;
@@ -191,19 +191,19 @@ static void home_and_overlays(bool dark) {
     view.bank.chain_focus = 1;
     view.bank.chain_on = true;
     view.second_pane = true;
-    const auto peach = dark ? 0xf4a27eu : 0xc2410cu;
-    const auto mint = dark ? 0x35c99au : 0x18a058u;
-    const auto yellow = dark ? 0xfacc15u : 0xb45309u;
-    const auto cyan = dark ? 0x22d3eeu : 0x0284c7u;
-    const auto purple = dark ? 0xc084fcu : 0x9333eau;
-    const auto red = dark ? 0xef4444u : 0xd03050u;
+    const auto peach = 0xf4a27eu;
+    const auto mint = 0x35c99au;
+    const auto yellow = 0xfacc15u;
+    const auto cyan = 0x22d3eeu;
+    const auto purple = 0xc084fcu;
+    const auto red = 0xef4444u;
     Framebuffer frame;
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(4, 20) == mint && frame.at(39, 20) == peach);
     assert(frame.at(6, 37) == mint && frame.at(162, 37) == yellow);
-    const auto green_focus = dark ? 0x279673u : 0x127842u;
-    const auto peach_focus = dark ? 0xb7795eu : 0x913009u;
-    const auto cyan_focus = dark ? 0x199eb2u : 0x016395u;
+    const auto green_focus = 0x279673u;
+    const auto peach_focus = 0xb7795eu;
+    const auto cyan_focus = 0x199eb2u;
     assert(frame.at(6, 109) == green_focus && frame.at(70, 126) == green_focus);
     view.screen = model::Screen::Auto;
     view.automation.valid = true;
@@ -213,50 +213,50 @@ static void home_and_overlays(bool dark) {
     view.automation.bars[0] = .75f;
     view.automation.inspector = "B1 S1 CUTOFF 75%";
     view.automation.writing = view.automation.override = true;
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(10, 88) == yellow && frame.at(21, 67) == cyan);
     assert(frame.at(6, 37) == peach_focus && frame.at(12, 42) == peach_focus);
     view.second_pane = false;
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(3, 19) == peach_focus && frame.at(12, 42) != peach_focus);
     view.second_pane = true;
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(255, 145) == red);
     const auto base = frame.pixels;
     view.shift = true;
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(2, 120) == purple && frame.pixels != base && frame.says("7 STP"));
     view.shift = false;
     view.alt = app::AltMode::Locked;
     view.track_count = 12;
     view.muted[2] = true;
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(2, 114) == mint && frame.at(56, 130) == red && frame.says("4 T4"));
     view.mute_bank = 1;
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.says("BANK 2") && frame.says("4 T12") && frame.says("5 --"));
     view.pattern_queue = true;
     view.pattern_count = 5;
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.says("QUEUE BAR") && frame.says("4 P4") && frame.says("5 P5") && frame.says("6 --"));
     view.alt = app::AltMode::Off;
     view.go = true;
     view.global_places = true;
     view.go_buffer = "3p4";
     view.go_destination = "T-03 EDIT P4";
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(2, 118) == yellow && frame.at(249, 156) == yellow);
     assert(frame.says("GO: [3p4_]   T-03 EDIT P4") && frame.says("5 TRK#"));
     view.go_places = true;
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.says("5 MXR"));
     view.go = false;
     view.time_drawer = true;
     view.time_fields = {"120.0", "54%", "INH", "REC", "2 BARS", "1 BEAT", "1/16", "INH", "PAT"};
-    const auto border = dark ? 0x2e384bu : 0xcbd5e1u;
+    const auto border = 0x2e384bu;
     for (int focus = 0; focus < 9; ++focus) {
         view.time_focus = focus;
-        screen::draw_tracks(frame, view, dark);
+        screen::draw_tracks(frame, view, model::default_theme_colors());
         assert(frame.at(2, 46) == cyan && frame.at(2, 152) == cyan);
         for (int field = 0; field < 9; ++field)
             assert(frame.at(8 + 102 * (field % 3), 66 + 28 * (field / 3)) == (focus == field ? cyan_focus : border));
@@ -273,27 +273,27 @@ static void home_and_overlays(bool dark) {
     view.modal.field = 2;
     for (auto kind : {ModalKind::Confirm, ModalKind::Clear, ModalKind::Quantize, ModalKind::Text}) {
         view.modal.kind = kind;
-        screen::draw_tracks(frame, view, dark);
+        screen::draw_tracks(frame, view, model::default_theme_colors());
         const auto color = kind == ModalKind::Confirm ? red : kind == ModalKind::Clear ? yellow : cyan;
         assert(frame.at(24, 38) == color && frame.at(295, 148) == color);
         const int buttons = kind == ModalKind::Quantize ? 132 : 126;
-        assert(frame.at(168, buttons) == color && frame.at(32, buttons) == (dark ? 0x2e384bu : 0xcbd5e1u));
+        assert(frame.at(168, buttons) == color && frame.at(32, buttons) == 0x2e384bu);
         assert(frame.at(2, 74) != cyan && frame.pixels != time);
         if (kind == ModalKind::Clear || kind == ModalKind::Quantize) assert(frame.at(32, 87) == color);
     }
-    const auto card = dark ? 0x1b2230u : 0xf8fafcu;
+    const auto card = 0x1b2230u;
     view.modal.kind = ModalKind::Loading;
     view.modal.title = "LOADING MATCHED";
     view.modal.target = "Loading samplv1...";
     view.modal.hint = "Please wait...";
     view.modal.progress = 0.5f;
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(24, 38) == cyan && frame.at(295, 148) == cyan);
     assert(frame.at(36, 92) == mint && frame.at(280, 92) == card);
     assert(frame.at(168, 126) != cyan);
 }
 
-static void engine_cards(bool dark) {
+static void engine_cards() {
     using namespace viewmodel;
     TrackView view;
     view.screen = model::Screen::Eng;
@@ -306,15 +306,15 @@ static void engine_cards(bool dark) {
     view.engine.cards[7] = {10, "Pan", "50", .5f, .5f};
     view.engine.focus = 0;
     Framebuffer frame;
-    const auto text = dark ? 0xeef2f7u : 0x1f2225u;
-    const auto border = dark ? 0x2e384bu : 0xcbd5e1u;
-    const auto cyan_focus = dark ? 0x199eb2u : 0x016395u;
-    const auto peach_focus = dark ? 0xb7795eu : 0x913009u;
-    const auto green_focus = dark ? 0x279673u : 0x127842u;
-    const auto bg = dark ? 0x0f131au : 0xffffffu;
-    const auto cyan = dark ? 0x22d3eeu : 0x0284c7u;
-    const auto peach = dark ? 0xf4a27eu : 0xc2410cu;
-    screen::draw_tracks(frame, view, dark);
+    const auto text = 0xeef2f7u;
+    const auto border = 0x2e384bu;
+    const auto cyan_focus = 0x199eb2u;
+    const auto peach_focus = 0xb7795eu;
+    const auto green_focus = 0x279673u;
+    const auto bg = 0x0f131au;
+    const auto cyan = 0x22d3eeu;
+    const auto peach = 0xf4a27eu;
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.says("64/64V416/416O"));
     assert(frame.at(4, 35) == cyan_focus && frame.at(6, 37) == cyan_focus);
     assert(frame.at(20, 55) == cyan && frame.at(85, 55) == bg);
@@ -322,25 +322,25 @@ static void engine_cards(bool dark) {
     assert(frame.at(162, 37) == bg && frame.at(6, 66) == bg && frame.at(6, 94) == bg);
     assert(frame.at(171, 141) == cyan);
     view.shift = true;
-    screen::draw_tracks(frame, view, dark);
-    assert(frame.at(6, 37) == cyan_focus && frame.at(2, 120) == (dark ? 0xc084fc : 0x9333ea));
+    screen::draw_tracks(frame, view, model::default_theme_colors());
+    assert(frame.at(6, 37) == cyan_focus && frame.at(2, 120) == 0xc084fc);
     view.shift = false;
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(171, 141) == cyan);
     view.mode = model::SeqViewMode::Drum;
     view.type = model::TrackType::Drums;
     view.engine.scope = "1 Kick";
     view.engine.scope_focus = true;
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(118, 20) == peach_focus && frame.at(20, 55) == peach);
-    assert(frame.at(4, 35) == border && frame.at(6, 37) == (dark ? 0x64748bu : 0x475569u));
+    assert(frame.at(4, 35) == border && frame.at(6, 37) == 0x64748bu);
     view.engine.scope_focus = false;
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(4, 35) == peach_focus && frame.at(6, 37) == peach_focus);
     view.engine.categories.total = 1;
     view.engine.categories.focus = 0;
     view.engine.categories.names[0] = "Kick";
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(31, 50) == green_focus);
     view.engine.categories.total = 0;
 
@@ -351,16 +351,16 @@ static void engine_cards(bool dark) {
     view.engine.scope_focus = false;
     view.engine.cards[7] = {-1, "ASSET", "sample-0.wav 44 KiB", 0, 0, true};
     view.engine.focus = 7;
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(162, 123) == cyan_focus);
     assert(frame.at(165, 144) != bg); // Asset occupies the real bottom-right card.
     assert(frame.at(20, 55) == cyan && frame.at(118, 52) == text);
     view.engine.scope_focus = true;
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(122, 20) == cyan_focus && frame.at(4, 35) == border);
 }
 
-static void fx_slots(bool dark) {
+static void fx_slots() {
     viewmodel::TrackView view;
     view.screen = model::Screen::RouteFx;
     view.pager = "PG 1/3";
@@ -372,13 +372,13 @@ static void fx_slots(bool dark) {
     view.fx.sliders[0] = {6, "Drive", "18 dB", .5f, .75f};
     view.fx.sliders[1] = {7, "Tone", "6500 Hz", .7f, .7f};
     view.fx.sliders[2] = {8, "Bias", "0.1", .6f, .6f};
-    const auto text = dark ? 0xeef2f7u : 0x1f2225u;
-    const auto cyan_focus = dark ? 0x199eb2u : 0x016395u;
-    const auto border = dark ? 0x2e384bu : 0xcbd5e1u;
-    const auto cyan = dark ? 0x22d3eeu : 0x0284c7u;
-    const auto yellow = dark ? 0xfacc15u : 0xb45309u;
+    const auto text = 0xeef2f7u;
+    const auto cyan_focus = 0x199eb2u;
+    const auto border = 0x2e384bu;
+    const auto cyan = 0x22d3eeu;
+    const auto yellow = 0xfacc15u;
     Framebuffer frame;
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(4, 36) == cyan_focus && frame.at(6, 38) == cyan_focus && frame.at(6, 66) == border && frame.at(6, 122) == border);
     assert(frame.at(134, 38) == border && frame.at(313, 146) == border);
     assert(frame.at(139, 57) == border && frame.at(139, 86) == border && frame.at(139, 115) == border);
@@ -386,26 +386,26 @@ static void fx_slots(bool dark) {
 
     view.fx.parameter_focus = true;
     view.fx.focus = 1;
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(4, 36) == border && frame.at(134, 38) == cyan_focus && frame.at(139, 86) == cyan_focus);
     view.fx.destination = 3;
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(6, 122) == yellow && frame.at(139, 86) != cyan_focus);
 
     view.fx.destination = -1;
     view.fx.choice = 0;
     view.fx.choices[0] = {"Unavailable Fixture", "LV2", false};
     view.fx.detail = "Requires a feature the host does not support";
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(14, 38) == cyan && frame.at(20, 55) == cyan);
 
     view.fx.choice = -1;
     view.fx.routing_only = true;
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(6, 122) == border && frame.at(6, 38) == border);
 }
 
-static void macro_cards(bool dark) {
+static void macro_cards() {
     viewmodel::TrackView view;
     view.screen = model::Screen::RouteFx;
     view.pager = "PG 2/3";
@@ -415,20 +415,20 @@ static void macro_cards(bool dark) {
     view.macros.cc[0] = "CC74";
     view.macros.cards[7].name = "Unmapped";
     Framebuffer frame;
-    screen::draw_tracks(frame, view, dark);
-    const auto border = dark ? 0x2e384bu : 0xcbd5e1u;
-    const auto text = dark ? 0xeef2f7u : 0x1f2225u;
-    const auto cyan = dark ? 0x22d3eeu : 0x0284c7u;
+    screen::draw_tracks(frame, view, model::default_theme_colors());
+    const auto border = 0x2e384bu;
+    const auto text = 0xeef2f7u;
+    const auto cyan = 0x22d3eeu;
     assert(frame.at(6, 37) == border && frame.at(162, 123) == text);
     assert(frame.at(109, 54) == cyan && frame.at(142, 52) == text);
     view.fx.choice = 0;
     view.fx.browser_title = "TARGET / M8";
     view.fx.choices[0] = {"Cutoff", "ENG", true};
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(14, 38) == cyan && frame.at(20, 55) == cyan);
 }
 
-static void routing_cards(bool dark) {
+static void routing_cards() {
     viewmodel::TrackView view;
     auto& route = view.routing;
     view.screen = model::Screen::Eng;
@@ -439,11 +439,11 @@ static void routing_cards(bool dark) {
     route.cards[0] = {0, "OUT PORT", "CH345:0", 1, 1};
     route.cards[7] = {7, "CC93", "127", 1, 1};
     route.focus = 7;
-    const auto border = dark ? 0x2e384bu : 0xcbd5e1u;
-    const auto text = dark ? 0xeef2f7u : 0x1f2225u;
+    const auto border = 0x2e384bu;
+    const auto text = 0xeef2f7u;
     Framebuffer frame;
-    screen::draw_tracks(frame, view, dark);
-    assert(frame.at(6, 37) == border && frame.at(162, 123) == (dark ? 0x199eb2u : 0x016395u));
+    screen::draw_tracks(frame, view, model::default_theme_colors());
+    assert(frame.at(6, 37) == border && frame.at(162, 123) == 0x199eb2u);
     assert(frame.at(302, 140) != frame.at(302, 139));
 
     view.screen = model::Screen::RouteFx;
@@ -453,12 +453,12 @@ static void routing_cards(bool dark) {
     route.focus = 0;
     route.pads[0] = {"Kick", 0, 127};
     route.pads[8] = {"Clap", 39, 1};
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(4, 94) == text && frame.at(4, 40) == border);
     assert(frame.at(313, 141) == border && frame.at(40, 87) == border);
     const auto input_focus = frame.pixels;
     route.output_map = true;
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     for (int row : {119, 130}) {
         const auto start = row * 320 + 7;
         assert(!std::equal(input_focus.begin() + start, input_focus.begin() + start + 8 * 320,
@@ -466,13 +466,13 @@ static void routing_cards(bool dark) {
     }
 }
 
-static void play_keys(bool dark) {
-    const auto background = dark ? 0x0f131au : 0xffffffu;
-    const auto panel = dark ? 0x171d27u : 0xf1f5f9u;
-    const auto border = dark ? 0x2e384bu : 0xcbd5e1u;
-    const auto cyan_focus = dark ? 0x199eb2u : 0x016395u;
-    const auto peach = dark ? 0xf4a27eu : 0xc2410cu;
-    const auto cyan = dark ? 0x22d3eeu : 0x0284c7u;
+static void play_keys() {
+    const auto background = 0x0f131au;
+    const auto panel = 0x171d27u;
+    const auto border = 0x2e384bu;
+    const auto cyan_focus = 0x199eb2u;
+    const auto peach = 0xf4a27eu;
+    const auto cyan = 0x22d3eeu;
     viewmodel::TrackView view;
     view.screen = model::Screen::Seq;
     view.body_ready = true;
@@ -488,7 +488,7 @@ static void play_keys(bool dark) {
     play.latch = true;
     play.focus = 5;
     Framebuffer frame;
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(2, 34) == cyan && frame.at(317, 152) == cyan);
     assert(frame.at(10, 65) == peach && frame.at(24, 65) == background);
     assert(frame.at(6 + 7 * 39, 53) == border);
@@ -497,32 +497,32 @@ static void play_keys(bool dark) {
     assert(frame.at(43, 37) == cyan_focus && frame.at(78, 156) == cyan_focus && frame.at(135, 156) == cyan);
     assert(frame.at(4, 75) == border);
     play.focus = -1;
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(43, 37) == border && frame.at(4, 75) == cyan_focus);
     play.scale = "Minor";
     play.keys[model::musical_key('r')] = {"G4", false, true};
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(6 + 3 * 31, 77) == border);
 
     play.drums = true;
     play.meters = false;
     play.keys = {};
     play.keys[model::musical_key('a')] = {"Closed Hat", true, true};
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(6, 53) == panel);
     assert(frame.at(6, 146) == peach && frame.at(6 + 7 * 39 + 34, 111) == border);
     assert(frame.at(314, 77) == panel);
 }
 
-static void tracks_overview_and_start_cues(bool dark) {
+static void tracks_overview_and_start_cues() {
     using namespace viewmodel;
-    const auto border = dark ? 0x2e384bu : 0xcbd5e1u;
-    const auto green_focus = dark ? 0x279673u : 0x127842u;
-    const auto peach = dark ? 0xf4a27eu : 0xc2410cu;
-    const auto cyan = dark ? 0x22d3eeu : 0x0284c7u;
-    const auto mint = dark ? 0x35c99au : 0x18a058u;
-    const auto yellow = dark ? 0xfacc15u : 0xb45309u;
-    const auto red = dark ? 0xef4444u : 0xd03050u;
+    const auto border = 0x2e384bu;
+    const auto green_focus = 0x279673u;
+    const auto peach = 0xf4a27eu;
+    const auto cyan = 0x22d3eeu;
+    const auto mint = 0x35c99au;
+    const auto yellow = 0xfacc15u;
+    const auto red = 0xef4444u;
 
     TrackView view;
     view.screen = model::Screen::Tracks;
@@ -547,7 +547,7 @@ static void tracks_overview_and_start_cues(bool dark) {
     tv.rows[5] = {6, "PAD", "SYN", "DX-7", "--", model::TrackType::Synth, false, true, false, false, false, false, false, false, false, 0, 0, 0, 32};
 
     Framebuffer frame;
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     // Focus outline on Track Rows pane (x=2, y=35), not Filter Strip (x=3, y=19).
     assert(frame.at(2, 35) == green_focus && frame.at(3, 19) == border);
     assert(frame.at(4, 37 + 2 * 19) == green_focus); // selected row 2
@@ -561,27 +561,27 @@ static void tracks_overview_and_start_cues(bool dark) {
 
     // Tab moves focus outline to Filter Strip; rows border turns subdued.
     tv.filter_focus = true;
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(3, 19) == green_focus && frame.at(2, 35) == border);
 
     // Reorder mode swaps softkeys and highlights selected row in yellow.
     tv.filter_focus = false;
     tv.reorder_mode = true;
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(4, 37 + 2 * 19) == yellow);
     for (auto text : {"4 UP", "5 DN", "6 REN", "7 DEL", "8 DONE"}) assert(frame.says(text));
 
     // Drum transpose notice & Add Track chooser.
     tv.reorder_mode = false;
     tv.notice = "Drums cannot transpose";
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.says("Drums cannot transpose"));
     tv.notice.clear();
     tv.add_chooser.title = "ADD TRACK";
     tv.add_chooser.total = 4;
     tv.add_chooser.focus = 1;
     tv.add_chooser.names = {"Synth (AMY Juno / DX-7)", "Drums (6W6 / 8W8 / 9W9)", "LV2 Plugin Instrument", "External MIDI"};
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.says("ADD TRACK  2/4") && frame.says("Drums (6W6 / 8W8 / 9W9)"));
 
     // PAT [P] start-pattern indicator when stopped (Pattern + Chain + Song).
@@ -590,7 +590,7 @@ static void tracks_overview_and_start_cues(bool dark) {
     pat.body_ready = true;
     pat.bank.cards[0] = {"A1", "MAIN", 16, false, false, true, false, true, false, false};
     pat.bank.cards[1] = {"A2", "CHN", 16, false, false, false, false, true, true, true};
-    screen::draw_tracks(frame, pat, dark);
+    screen::draw_tracks(frame, pat, model::default_theme_colors());
     assert(frame.at(6 + 51, 37 + 18) == cyan); // Pattern start triangle on A1
     assert(frame.says("CH"));                  // Chain start cue on A2
 
@@ -604,7 +604,7 @@ static void tracks_overview_and_start_cues(bool dark) {
     seq.seq.skipped_notes = 1;
     seq.seq.notes = {{0, LAB_STEP * 2, 120, 100}};
     format_sequence_step(seq, {LAB_STEP * 2, 100, 0, 1, 1}, model::PropTarget::Gate);
-    screen::draw_tracks(frame, seq, dark);
+    screen::draw_tracks(frame, seq, model::default_theme_colors());
     assert(frame.says("S01 C9 G:2.0 V:100 [SKP:1]"));
     assert(frame.at(24, 36 + 5 * 17 / 2 + 1) == yellow); // skipped note bar outlined in yellow
     seq.seq.step = 9;
@@ -613,7 +613,7 @@ static void tracks_overview_and_start_cues(bool dark) {
     seq.seq.skipped_notes = 0;
     format_sequence_step(seq, {LAB_STEP / 2, 87, 25, 2, 3}, model::PropTarget::Pitch);
     assert(seq.property == "P:C#4");
-    screen::draw_tracks(frame, seq, dark);
+    screen::draw_tracks(frame, seq, model::default_theme_colors());
     assert(frame.says("S10 C#4(2/3) G:0.5 V:87"));
     assert(frame.says("u:+25% (Q16)"));
     format_sequence_step(seq, {LAB_STEP, 95, 0, 0, 3}, model::PropTarget::Velocity);
@@ -626,7 +626,7 @@ static void tracks_overview_and_start_cues(bool dark) {
     (void)peach;
 }
 
-static void mixer_console(bool dark) {
+static void mixer_console() {
     using namespace viewmodel;
     TrackView view;
     view.screen = model::Screen::Mixer;
@@ -665,25 +665,25 @@ static void mixer_console(bool dark) {
     mv.strips[7].label = "08 ---";
 
     Framebuffer frame;
-    const auto border = dark ? 0x2e384bu : 0xcbd5e1u;
-    const auto green_focus = dark ? 0x279673u : 0x127842u;
-    const auto cyan_focus = dark ? 0x199eb2u : 0x016395u;
-    const auto peach_focus = dark ? 0xb7795eu : 0x913009u;
-    const auto red = dark ? 0xef4444u : 0xd03050u;
+    const auto border = 0x2e384bu;
+    const auto green_focus = 0x279673u;
+    const auto cyan_focus = 0x199eb2u;
+    const auto peach_focus = 0xb7795eu;
+    const auto red = 0xef4444u;
 
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.says("[01-08]") && frame.says("CL:0") && frame.says("W01:24") && frame.says("LVL:90"));
     assert(frame.says("1 ON") && frame.says("4 MT") && frame.says("6 SL"));
     // Level fader focus outline on strip 2 (x = 4 + 2*39 = 82 -> fader box at x+11 = 93, y=60).
     assert(frame.at(93, 60) == peach_focus);
     assert(frame.at(50, 19) == border); // Master box unfocused
     // Live peak meter bar beside strip 2 fader (x+28 = 110, y=110) is lit.
-    assert(frame.at(110, 110) != (dark ? 0x0f131au : 0xffffffu));
+    assert(frame.at(110, 110) != 0x0f131au);
 
     // Hop to PAN focus: pan box outlined in cyan_focus (x+3 = 85, y=49).
     mv.pan_focus = true;
     view.property = "PAN:C";
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.says("PAN:C"));
     assert(frame.at(85, 49) == cyan_focus);
 
@@ -692,7 +692,7 @@ static void mixer_console(bool dark) {
     mv.clip_count = 7;
     mv.master_level = -12;
     mv.bank = 2;
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.says("[17-24]") && frame.says("CL:7"));
     assert(frame.says("-12dB P-1.4"));
     assert(frame.at(50, 19) == green_focus);
@@ -704,7 +704,7 @@ static void mixer_console(bool dark) {
     assert(saw_red);
 }
 
-static void song_matrix(bool dark) {
+static void song_matrix() {
     using namespace viewmodel;
     TrackView view;
     view.screen = model::Screen::Song;
@@ -754,13 +754,13 @@ static void song_matrix(bool dark) {
     sv.rows[2].cells[4] = {model::SectionMode::Continue, ">>!", true, true, false};
 
     Framebuffer frame;
-    const auto mint = dark ? 0x35c99au : 0x18a058u;
-    const auto yellow = dark ? 0xfacc15u : 0xb45309u;
-    const auto yellow_dim = dark ? 0x423813u : 0xfef3c7u;
-    const auto cyan_focus = dark ? 0x199eb2u : 0x016395u;
-    const auto peach_focus = dark ? 0xb7795eu : 0x913009u;
+    const auto mint = 0x35c99au;
+    const auto yellow = 0xfacc15u;
+    const auto yellow_dim = 0x423813u;
+    const auto cyan_focus = 0x199eb2u;
+    const auto peach_focus = 0xb7795eu;
 
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.says("MOD:SNG") && frame.says("LOP:ON") && frame.says("SEC 2/6") &&
            frame.says("PTN:CH") && frame.says("TRK 1-8"));
     assert(frame.says("SEC (LENxREP)") && frame.says("T1") && frame.says("T8"));
@@ -797,18 +797,18 @@ static void song_matrix(bool dark) {
     view.property = "LEN:64";
     view.pager = "TRK 17-24";
     for (int c = 0; c < 8; ++c) sv.track_numbers[c] = 17 + c;
-    screen::draw_tracks(frame, view, dark);
+    screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.says("LEN:64") && frame.says("TRK 17-24") && frame.says("T17") && frame.says("T24"));
     assert(frame.says("5 REN") && frame.says("8 DEL"));
     assert(frame.at(6, 71) == peach_focus);
 }
 
-static void wp57_zoom_transpose_scale_picker(bool dark) {
+static void wp57_zoom_transpose_scale_picker() {
     using namespace viewmodel;
-    const auto cyan = dark ? 0x22d3eeu : 0x0284c7u;
-    const auto cyan_focus = dark ? 0x199eb2u : 0x016395u;
-    const auto yellow = dark ? 0xfacc15u : 0xb45309u;
-    const auto border = dark ? 0x2e384bu : 0xcbd5e1u;
+    const auto cyan = 0x22d3eeu;
+    const auto cyan_focus = 0x199eb2u;
+    const auto yellow = 0xfacc15u;
+    const auto border = 0x2e384bu;
 
     // 1. All 5 POLY SEQ zoom levels (0.25x, 0.5x, 1x, 2x, 4x), including extreme pitches 0 and 127.
     std::array<Framebuffer, 5> frames;
@@ -832,13 +832,13 @@ static void wp57_zoom_transpose_scale_picker(bool dark) {
             {LAB_STEP, LAB_STEP * 2, 60, 105},
             {2 * LAB_STEP, LAB_STEP, 72, 90},
         };
-        screen::draw_tracks(frames[i], view, dark);
+        screen::draw_tracks(frames[i], view, model::default_theme_colors());
         if (i > 0) assert(frames[i].pixels != frames[i - 1].pixels);
         // Verify pitch extremes (0 and 127) never draw out of bounds.
         view.seq.pitch = 0;
-        screen::draw_tracks(frames[i], view, dark);
+        screen::draw_tracks(frames[i], view, model::default_theme_colors());
         view.seq.pitch = 127;
-        screen::draw_tracks(frames[i], view, dark);
+        screen::draw_tracks(frames[i], view, model::default_theme_colors());
     }
 
     // 2. Destructive pattern transpose modal.
@@ -856,7 +856,7 @@ static void wp57_zoom_transpose_scale_picker(bool dark) {
         view.modal.loss = "3 notes (1 clamped 0..127)";
         view.modal.hint = "Z/C +/-1  K/N +/-12  F/X field";
         Framebuffer modal_frame;
-        screen::draw_tracks(modal_frame, view, dark);
+        screen::draw_tracks(modal_frame, view, model::default_theme_colors());
         assert(modal_frame.at(24, 38) == yellow);
         assert(modal_frame.says("Transpose pattern") && modal_frame.says("ESC  CANCEL") && modal_frame.says("OK  DO IT"));
         assert(modal_frame.says("3 notes (1 clamped 0..127)"));
@@ -873,22 +873,22 @@ static void wp57_zoom_transpose_scale_picker(bool dark) {
         view.keyboard.root = "D";
         view.keyboard.picker = {true, 0, 2, 4, 0, 1};
         Framebuffer left_col, right_col;
-        screen::draw_tracks(left_col, view, dark);
+        screen::draw_tracks(left_col, view, model::default_theme_colors());
         assert(left_col.at(18, 36) == cyan);
         assert(left_col.at(24, 62) == cyan_focus && left_col.at(118, 62) == border);
         assert(left_col.says("ROOT (12)") && left_col.says("SCALE (14)"));
         assert(left_col.says("> D") && left_col.says("> Dorian"));
 
         view.keyboard.picker.column = 1;
-        screen::draw_tracks(right_col, view, dark);
+        screen::draw_tracks(right_col, view, model::default_theme_colors());
         assert(right_col.at(24, 62) == border && right_col.at(118, 62) == cyan_focus);
         assert(left_col.pixels != right_col.pixels);
     }
 }
 
-static void wp510_eng_browser(bool dark) {
-    const auto border = dark ? 0x2e384bu : 0xcbd5e1u;
-    const auto cyan_focus = dark ? 0x199eb2u : 0x016395u;
+static void wp510_eng_browser() {
+    const auto border = 0x2e384bu;
+    const auto cyan_focus = 0x199eb2u;
     viewmodel::TrackView view;
     view.screen = model::Screen::Eng;
     view.input_overlay = true;
@@ -903,7 +903,7 @@ static void wp510_eng_browser(bool dark) {
     eb.columns[1] = {"BANK", "1/7", {{{"Juno A", "*", true, true, true, true}, {"DX7 B1", ">", false, false, true, true}}}, 2, false, false, false};
     eb.columns[2] = {"PATCH", "32/64", {{{"031 A48 Synth Bass I", "*", true, true, true, false}}}, 1, true, true, true};
     Framebuffer cols;
-    screen::draw_tracks(cols, view, dark);
+    screen::draw_tracks(cols, view, model::default_theme_colors());
     assert(cols.at(4, 35) == border && cols.at(72, 35) == border && cols.at(178, 35) == cyan_focus);
     assert(cols.says("TAB DETAILS") && cols.says("ENG > AMY > Juno A"));
 
@@ -913,13 +913,13 @@ static void wp510_eng_browser(bool dark) {
     eb.detail_status = "CURRENT";
     eb.detail_lines = {"Family: Juno-106 Bank A (Juno-106)", "Cost:   6 osc/voice", "Impact: Current engine (no change)"};
     Framebuffer details;
-    screen::draw_tracks(details, view, dark);
+    screen::draw_tracks(details, view, model::default_theme_colors());
     assert(details.at(4, 35) == cyan_focus);
     assert(details.says("TAB COLUMNS") && details.says("CURRENT"));
     assert(details.pixels != cols.pixels);
 }
 
-void wp512_learn_manager(bool dark) {
+void wp512_learn_manager() {
     using model::Screen;
     using viewmodel::ModalKind;
     using viewmodel::TrackView;
@@ -944,7 +944,7 @@ void wp512_learn_manager(bool dark) {
     lm.rows[1] = {1, 74, 1, false, false, false, false, "", "T01 S1 Drive", "-1.00", "+1.00", -1.00f, 1.00f};
 
     Framebuffer mgr;
-    screen::draw_tracks(mgr, view, dark);
+    screen::draw_tracks(mgr, view, model::default_theme_colors());
     assert(mgr.says("CH: ALL (2)") && mgr.says("LRN: ALL CH"));
     assert(mgr.says("GLB") && mgr.says("TRK") && mgr.says("CC20*") && mgr.says("CC74"));
     assert(mgr.says("SRC:KnobBox:0") && mgr.says("+0.50") && mgr.says("+0.25"));
@@ -960,12 +960,12 @@ void wp512_learn_manager(bool dark) {
     view.modal.loss = "Multi-track Global fan-out (2 dests)";
     view.modal.hint = "F/X choose   Esc cancel   OK apply";
     Framebuffer modal_fb;
-    screen::draw_tracks(modal_fb, view, dark);
+    screen::draw_tracks(modal_fb, view, model::default_theme_colors());
     assert(modal_fb.says("> Add to Global macro") && modal_fb.says("  Replace existing (1)"));
     assert(modal_fb.says("ESC  CANCEL") && modal_fb.says("OK  DO IT"));
 }
 
-static void midi_log(bool dark) {
+static void midi_log() {
     viewmodel::TrackView view;
     auto& log = view.midi_monitor;
     log.visible = log.paused = log.back = true;
@@ -976,7 +976,7 @@ static void midi_log(bool dark) {
     log.type = "CC+Auto";
     log.direction = "OUT";
     Framebuffer fb;
-    screen::draw_tracks(fb, view, dark);
+    screen::draw_tracks(fb, view, model::default_theme_colors());
     assert(fb.says("CPU 100 100 100 100") && fb.says("DROPPED 12"));
     assert(fb.says("CLEAR") && fb.says("RESET") && fb.says("T:CC+Auto") && fb.says("DIR OUT"));
     assert(!fb.says("4") && !fb.says("5 CLEAR") && fb.says("<3") && fb.says("9>"));
@@ -986,33 +986,32 @@ static void midi_log(bool dark) {
                 if (fb.at(x, y) == ink) return true;
         return false;
     };
-    const auto muted = dark ? 0x8894a8u : 0x64748bu;
-    const auto text = dark ? 0xeef2f7u : 0x1f2225u;
+    const auto muted = 0x8894a8u;
+    const auto text = 0xeef2f7u;
     for (const auto& [label, value, end] : {std::array{9, 63, 176}, {184, 208, 230}, {238, 256, 311}}) {
         assert(has_ink(label, value, muted) && !has_ink(label, value, text));
         assert(has_ink(value, end, text) && !has_ink(value, end, muted));
     }
     log.cpu_cores = {-1, 15, 8, -1};
-    screen::draw_tracks(fb, view, dark);
+    screen::draw_tracks(fb, view, model::default_theme_colors());
     assert(fb.says("CPU -- 15 8 --"));
 }
 
 int main() {
-    midi_log(true);
-    midi_log(false);
-    chrome(true);
-    sequencers(true);
-    home_and_overlays(true);
-    engine_cards(true);
-    fx_slots(true);
-    macro_cards(true);
-    routing_cards(true);
-    play_keys(true);
-    tracks_overview_and_start_cues(true);
-    mixer_console(true);
-    song_matrix(true);
-    wp57_zoom_transpose_scale_picker(true);
-    wp510_eng_browser(true);
-    wp512_learn_manager(true);
+    midi_log();
+    chrome();
+    sequencers();
+    home_and_overlays();
+    engine_cards();
+    fx_slots();
+    macro_cards();
+    routing_cards();
+    play_keys();
+    tracks_overview_and_start_cues();
+    mixer_console();
+    song_matrix();
+    wp57_zoom_transpose_scale_picker();
+    wp510_eng_browser();
+    wp512_learn_manager();
     std::cout << "Default theme, chrome, three sequencer grids, PAT, AUTO, ENG, FX, PLAY, TRACKS, MIXER, SONG, HUDs, WP 5.7/5.10/5.12 views and all modals passed\n";
 }

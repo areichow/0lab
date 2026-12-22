@@ -17,7 +17,7 @@ WORKFLOW = runpy.run_path(str(TESTS / "check-polyphonic.py"))
 SCREENSHOT = runpy.run_path(str(TESTS / "check-wp510-workflow.py"))["capture"]
 
 
-def exercise(root, binary, light_capture):
+def exercise(root, binary):
     data = root / "data/0lab"
     tracks = data / "tracks"
     tracks.mkdir(parents=True)
@@ -182,16 +182,6 @@ def exercise(root, binary, light_capture):
                 assert b"track a drum 6w6 " in sampler.read_bytes()
                 keys("ctrl+q")
 
-            if light_capture:
-                light = (REPO / "config/0lab.conf").read_text().split("# --- Example 2: Legacy Light theme ---", 1)[1]
-                theme_lines = [row for row in light.splitlines() if row.startswith(("[theme]", "# [theme]")) or "=#" in row]
-                trial.config.write_text("[application]\ntheme=user\n" + "\n".join(
-                    row.removeprefix("# ") for row in theme_lines) + "\n")
-                with trial.launch("light"):
-                    keys("ctrl+o", "4", *"wp511", "return", "ctrl+p")
-                    trial.wait(lambda: "Tracks Opened WP511" in trial.log.read_text(), "light palette project")
-                    SCREENSHOT(trial, "patch-light")
-                    keys("ctrl+q")
     finally:
         os.close(master)
         os.close(slave)
@@ -204,7 +194,7 @@ if __name__ == "__main__":
     options = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="wp511-") as directory:
         root = Path(directory)
-        exercise(root, options.binary.resolve(), bool(options.captures))
+        exercise(root, options.binary.resolve())
         if options.captures:
             options.captures.mkdir(parents=True, exist_ok=True)
             for path in root.glob("patch-*.png"):

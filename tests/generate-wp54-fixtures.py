@@ -271,7 +271,7 @@ def make_fixtures(dest: Path) -> None:
 
     conf = (
         "[application]\n"
-        "dark_mode=yes\n"
+        "theme=default\n"
         "[external]\n"
         "midi_in=no\n"
         "midi_out=no\n"
@@ -290,14 +290,7 @@ def make_fixtures(dest: Path) -> None:
     launch = """#!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-HOME_DIR="$ROOT/home"
-if [[ "${1:-}" == "--light" ]]; then
-    mkdir -p "$ROOT/home-light"
-    sed 's/dark_mode=yes/dark_mode=no/' "$ROOT/home/.0lab.conf" > "$ROOT/home-light/.0lab.conf"
-    HOME_DIR="$ROOT/home-light"
-    shift
-fi
-export HOME="$HOME_DIR"
+export HOME="$ROOT/home"
 export XDG_CONFIG_HOME="$ROOT/config"
 export XDG_DATA_HOME="$ROOT/data"
 export XDG_CACHE_HOME="$ROOT/cache"
@@ -310,11 +303,8 @@ exec /usr/bin/0lab "$@"
     readme = """WP 5.4 Owner Hardware Acceptance Fixtures (0lab 0.3.0-rev45)
 =============================================================
 
-Launch (Dark palette):
+Launch (Default theme):
   /home/rev/owner-tests/wp-5.4/launch.sh
-
-Launch (Light palette):
-  /home/rev/owner-tests/wp-5.4/launch.sh --light
 
 Staged projects (open with Ctrl+O -> 4 -> <name> -> Enter):
   WP54MIX       26-track 4-bank console fixture (01-08 .. 25-32) with AMY, 6W6, synthv1, MIDI
@@ -338,7 +328,6 @@ Acceptance procedure:
    REC badge in Row 1. Press 8 WAV again to finalize WAV into data/0lab/recordings/.
 7. Open WP54CLIP, press I, press Space to trigger CL:N > 0 in red. Press Tab to focus the
    Master/Clip box (mint outline), press Enter to reset CL:0, and Esc to return to Strip Grid.
-8. Repeat visual check with launch.sh --light for Light palette legibility.
 """
     write_new(dest / "README.txt", readme.encode())
 

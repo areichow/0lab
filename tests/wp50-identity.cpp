@@ -225,57 +225,55 @@ void test_0tr_and_ztrack_compatibility(const fs::path& root) {
 }
 
 void test_splash_rendering() {
-    for (bool dark : {true, false}) {
-        CaptureGfx gfx(320, 170);
-        screen::SplashState state{"Migrating ZeroAcid projects...", 0.5f, "v0.3.0"};
-        screen::draw_splash(gfx, state, dark);
+    CaptureGfx gfx(320, 170);
+    screen::SplashState state{"Migrating ZeroAcid projects...", 0.5f, "v0.3.0"};
+    screen::draw_splash(gfx, state, model::default_theme_colors());
 
-        const uint32_t expected_bg = dark ? 0x0f131au : 0xffffffu;
-        assert(gfx.at(0, 0) == expected_bg);
-        assert(gfx.has_text("POCKET MUSIC LABORATORY"));
-        assert(gfx.has_text("v0.3.0"));
-        assert(gfx.has_text("Migrating ZeroAcid projects..."));
+    const uint32_t expected_bg = 0x0f131au;
+    assert(gfx.at(0, 0) == expected_bg);
+    assert(gfx.has_text("POCKET MUSIC LABORATORY"));
+    assert(gfx.has_text("v0.3.0"));
+    assert(gfx.has_text("Migrating ZeroAcid projects..."));
 
-        const uint32_t mint = dark ? 0x35c99au : 0x18a058u;
-        const uint32_t peach = dark ? 0xf4a27eu : 0xc2410cu;
-        const uint32_t cyan = dark ? 0x22d3eeu : 0x0284c7u;
-        const uint32_t yellow = dark ? 0xfacc15u : 0xb45309u;
-        const uint32_t purple = dark ? 0xc084fcu : 0x9333eau;
-        for (uint32_t c : {mint, peach, cyan, yellow, purple}) {
-            assert(gfx.has_color_in_box(c, 20, 18, 108, 120));
-        }
+    const uint32_t mint = 0x35c99au;
+    const uint32_t peach = 0xf4a27eu;
+    const uint32_t cyan = 0x22d3eeu;
+    const uint32_t yellow = 0xfacc15u;
+    const uint32_t purple = 0xc084fcu;
+    for (uint32_t c : {mint, peach, cyan, yellow, purple}) {
+        assert(gfx.has_color_in_box(c, 20, 18, 108, 120));
+    }
 
-        // Verify simple black '0' inside top green rim, no waveform in green body,
-        // and 1px black waveforms in orange (saw), blue (sine), and yellow (square).
-        int zero_px = 0;
-        int green_body_ink = 0;
-        int orange_ink = 0;
-        int blue_ink = 0;
-        int yellow_ink = 0;
-        for (int py = 0; py < 102; ++py) {
-            const float v = (float(py) + 0.5f) / 102.0f;
-            for (int px = 0; px < 88; ++px) {
-                if (gfx.at(20 + px, 18 + py) != 0x000000u) continue;
-                const float u = (float(px) + 0.5f) / 88.0f;
-                const float d = 0.84f * u + 0.44f * v;
-                if (d < 0.50f) {
-                    if (v <= 0.13f) ++zero_px;
-                    else ++green_body_ink;
-                } else if (d < 0.69f) {
-                    ++orange_ink;
-                } else if (d < 0.87f) {
-                    ++blue_ink;
-                } else if (d < 1.06f) {
-                    ++yellow_ink;
-                }
+    // Verify simple black '0' inside top green rim, no waveform in green body,
+    // and 1px black waveforms in orange (saw), blue (sine), and yellow (square).
+    int zero_px = 0;
+    int green_body_ink = 0;
+    int orange_ink = 0;
+    int blue_ink = 0;
+    int yellow_ink = 0;
+    for (int py = 0; py < 102; ++py) {
+        const float v = (float(py) + 0.5f) / 102.0f;
+        for (int px = 0; px < 88; ++px) {
+            if (gfx.at(20 + px, 18 + py) != 0x000000u) continue;
+            const float u = (float(px) + 0.5f) / 88.0f;
+            const float d = 0.84f * u + 0.44f * v;
+            if (d < 0.50f) {
+                if (v <= 0.13f) ++zero_px;
+                else ++green_body_ink;
+            } else if (d < 0.69f) {
+                ++orange_ink;
+            } else if (d < 0.87f) {
+                ++blue_ink;
+            } else if (d < 1.06f) {
+                ++yellow_ink;
             }
         }
-        assert(zero_px >= 12 && zero_px <= 24);
-        assert(green_body_ink == 0);
-        assert(orange_ink >= 30 && orange_ink <= 140);
-        assert(blue_ink >= 20 && blue_ink <= 120);
-        assert(yellow_ink >= 20 && yellow_ink <= 120);
     }
+    assert(zero_px >= 12 && zero_px <= 24);
+    assert(green_body_ink == 0);
+    assert(orange_ink >= 30 && orange_ink <= 140);
+    assert(blue_ink >= 20 && blue_ink <= 120);
+    assert(yellow_ink >= 20 && yellow_ink <= 120);
 }
 
 } // namespace

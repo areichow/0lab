@@ -149,13 +149,6 @@ void test_factory_config_and_examples(const fs::path& factory_path) {
     assert(parsed_dark.block_present && parsed_dark.valid);
     assert(parsed_dark.colors == model::default_theme_colors());
     assert(model::is_dark_theme_colors(parsed_dark.colors));
-
-    // Example 2 matches Legacy Light exactly.
-    const std::string light_example = extract_example(text, "# --- Example 2:");
-    const auto parsed_light = model::parse_theme_block(light_example);
-    assert(parsed_light.block_present && parsed_light.valid);
-    assert(parsed_light.colors == model::legacy_light_theme_colors());
-    assert(!model::is_dark_theme_colors(parsed_light.colors));
 }
 
 void test_parser_validation_and_edge_cases(const std::string& dark_example) {
@@ -221,20 +214,19 @@ void test_parser_validation_and_edge_cases(const std::string& dark_example) {
 }
 
 void test_precedence_and_save_preservation(const fs::path& scratch,
-                                           const std::string& dark_example,
-                                           const std::string& light_example) {
+                                           const std::string& dark_example) {
     const fs::path factory = scratch / "factory.conf";
     const fs::path user = scratch / "user.conf";
 
-    // 1. Factory valid light, user absent -> uses factory light.
-    write_text(factory, "[application]\ntheme=user\n\n" + light_example);
+    // 1. Factory has a complete Default example and no user config.
+    write_text(factory, "[application]\ntheme=user\n\n" + dark_example);
     fs::remove(user);
     {
         const auto r = app::resolve_theme_config(model::ThemeSelection::User, factory.string(), user.string());
-        assert(!r.fallback && r.colors == model::legacy_light_theme_colors());
+        assert(!r.fallback && r.colors == model::default_theme_colors());
     }
 
-    // 2. Factory valid light, user has NO [theme] block (only other settings) -> uses factory light.
+    // 2. User settings without a theme block retain the factory colors.
     write_text(user, "[application]\ndark_mode=no\n[external]\nmidi_learn_all_channels=yes\n");
     {
         app::ApplicationConfig cfg;
@@ -245,7 +237,7 @@ void test_precedence_and_save_preservation(const fs::path& scratch,
         assert(cfg.theme == model::ThemeSelection::User); // user omitted theme=, so factory selection holds; dark_mode ignored
         assert(cfg.external.midi_learn_all_channels);
         const auto r = app::resolve_theme_config(cfg.theme, factory.string(), user.string());
-        assert(!r.fallback && r.colors == model::legacy_light_theme_colors());
+        assert(!r.fallback && r.colors == model::default_theme_colors());
     }
 
     // 3. Invalid user selector overrides factory theme=user and resolves to Default.
@@ -316,10 +308,9 @@ void test_precedence_and_save_preservation(const fs::path& scratch,
     }
 }
 
-void test_canvas_and_splash_parity(const std::string& dark_example, const std::string& light_example) {
+void test_canvas_and_splash_parity(const std::string& dark_example) {
     const auto parsed_dark = model::parse_theme_block(dark_example);
-    const auto parsed_light = model::parse_theme_block(light_example);
-    assert(parsed_dark.valid && parsed_light.valid);
+    assert(parsed_dark.valid);
 
     viewmodel::TrackView view;
     view.track_label = "T-01 BASS";
@@ -337,13 +328,6 @@ void test_canvas_and_splash_parity(const std::string& dark_example, const std::s
     screen::draw_tracks(fb_default, view, model::default_theme_colors());
     screen::draw_tracks(fb_user_dark, view, parsed_dark.colors);
     assert(fb_default.pixels == fb_user_dark.pixels);
-
-    // Legacy Light User block vs legacy_light_theme_colors(): bit-exact match and distinct from dark.
-    Framebuffer fb_legacy_light, fb_user_light;
-    screen::draw_tracks(fb_legacy_light, view, false);
-    screen::draw_tracks(fb_user_light, view, parsed_light.colors);
-    assert(fb_legacy_light.pixels == fb_user_light.pixels);
-    assert(fb_user_light.pixels != fb_default.pixels);
 
     // Custom 'white' role visibly changes TAKE & critical-battery foreground!
     model::ThemeColors custom = model::default_theme_colors();
@@ -382,12 +366,11 @@ int main(int argc, char** argv) {
 
     const std::string factory_text = read_text(factory_path);
     const std::string dark_example = extract_example(factory_text, "# --- Example 1:");
-    const std::string light_example = extract_example(factory_text, "# --- Example 2:");
 
     test_factory_config_and_examples(factory_path);
     test_parser_validation_and_edge_cases(dark_example);
-    test_precedence_and_save_preservation(scratch, dark_example, light_example);
-    test_canvas_and_splash_parity(dark_example, light_example);
+    test_precedence_and_save_preservation(scratch, dark_example);
+    test_canvas_and_splash_parity(dark_example);
 
     std::cout << "WP 5.13 theme schema, parser, precedence, save preservation and canvas/splash parity passed\n";
     return 0;

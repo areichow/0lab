@@ -96,10 +96,10 @@ class DeviceKeyboard:
             time.sleep(.035)
 
 
-def extract_theme_example(which="light"):
+def extract_default_theme_example():
     """Extract an uncommented [theme] example block directly from config/0lab.conf."""
     conf_path = Path(__file__).resolve().parents[1] / "config/0lab.conf"
-    marker = "# --- Example 1:" if which == "dark" else "# --- Example 2:"
+    marker = "# --- Example 1:"
     lines = conf_path.read_text().splitlines()
     out = []
     collecting = False
@@ -116,7 +116,7 @@ def extract_theme_example(which="light"):
                 out.append(line[1:])
             else:
                 out.append(line)
-    assert out and out[0] == "[theme]", f"Failed to extract {which} theme example from {conf_path}"
+    assert out and out[0] == "[theme]", f"Failed to extract Default theme example from {conf_path}"
     return "\n".join(out) + "\n"
 
 

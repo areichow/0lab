@@ -119,7 +119,7 @@ XDG_DATA_HOME, and launch.sh so tests never touch your main user data.
 
 3. collision/launch.sh (spare copy: collision-copy/)
    - Non-overwrite & collision protection: verify ~/.0lab.conf stays
-     light mode (dark_mode=no), data/0lab/tracks/SHARED.0tr is unchanged,
+     the obsolete dark_mode=no setting, data/0lab/tracks/SHARED.0tr is unchanged,
      and legacy SHARED.ztrack becomes SHARED_MIG1.0tr.
 
 4. legacy-read/launch.sh

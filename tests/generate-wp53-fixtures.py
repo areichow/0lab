@@ -351,7 +351,6 @@ XDG_CACHE_HOME so tests never touch your main user data or ~/.0lab.conf.
      * Save (Ctrl+S) -> verify v12 .0tr persists transpose across reopen.
    - Open LEGACY11 (Ctrl+O -> 4 -> LEGACY11 -> Enter):
      * Legacy v11 .ztrack opens cleanly with transpose defaulting to 0.
-     * Toggle Dark/Light theme via U -> 4 THM and verify TRACKS [T] in both palettes.
 """.encode("utf-8"),
     )
 

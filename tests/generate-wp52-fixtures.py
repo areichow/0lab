@@ -112,7 +112,7 @@ XDG_CACHE_HOME so tests never touch your main user data or ~/.0lab.conf.
      verify Row 1 shows PAT, REC, and battery cleanly with no overlap.
    - Press U to open SETUP [U]. Verify 9 setting rows on the left and live
      DIAGNOSTICS (BAT, SYS temp/load, AUD, MID, ENC) on the right.
-   - Press 4 (THM) to toggle Light/Dark, press 8 (RST) to verify revert.
+   - Press 4 (THM) to select User with Default fallback, then 8 (RST) to restore Default.
    - Move with F/X, toggle/cycle with Z/C or B/M/K/N (e.g. Theme, 8ENC, I2C BUS),
      press 7 (SAV) or Ctrl+S -> verify "Saved ~/.0lab.conf".
    - Press Esc -> returns cleanly to SEQ with project intact.

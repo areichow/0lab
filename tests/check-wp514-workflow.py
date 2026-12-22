@@ -19,7 +19,7 @@ FIXTURE = runpy.run_path(str(TESTS / "generate-wp514-fixtures.py"))
 PTY = runpy.run_path(str(TESTS / "check-wp512-input.py"))
 
 
-def exercise(binary, root, light):
+def exercise(binary, root):
     source, source_slave = PTY["raw_pair"]()
     output, output_slave = PTY["raw_pair"]()
     os.set_blocking(output, False)
@@ -27,11 +27,7 @@ def exercise(binary, root, light):
         with WORKFLOW["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyboard:
             in_port, out_port = os.ttyname(source_slave), os.ttyname(output_slave)
             trial = WORKFLOW["Trial"](root, binary, keyboard, None, in_port)
-            theme = "user" if light else "default"
-            trial.config.write_text(
-                f"[application]\ntheme={theme}\n[external]\nmidi_in=yes\nsource={in_port}\n" +
-                (WORKFLOW["extract_theme_example"]("light") if light else "")
-            )
+            trial.config.write_text(f"[application]\ntheme=default\n[external]\nmidi_in=yes\nsource={in_port}\n")
             project = root / "data/0lab/tracks/MONITOR.0tr"
             project.parent.mkdir(parents=True)
             original = FIXTURE["project"](out_port)
@@ -40,7 +36,7 @@ def exercise(binary, root, light):
             def shot(label):
                 return Image.open(BytesIO(ROUTING["screenshot"](trial, label))).convert("RGB")
 
-            text = (31, 34, 37) if light else (238, 242, 247)
+            text = (238, 242, 247)
 
             def rows(image, x0=57, x1=315):
                 # Strip timestamps and alternating row fills for exact comparisons across filters.
@@ -58,7 +54,7 @@ def exercise(binary, root, light):
             def change(*keys):
                 trial.keys(*keys)
 
-            with trial.launch(f"midi-monitor-{theme}"):
+            with trial.launch("midi-monitor"):
                 trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
                 change("ctrl+o", "4", *"monitor", "return")
                 trial.wait(lambda: "Tracks Opened MONITOR" in trial.log.read_text(), "open fixture")
@@ -86,7 +82,7 @@ def exercise(binary, root, light):
 
                 change("u", *(["x"] * 11), "return", "5")
                 empty = shot("empty")
-                assert empty.getpixel((0, 0)) == ((241, 245, 249) if light else (23, 29, 39))
+                assert empty.getpixel((0, 0)) == (23, 29, 39)
                 assert not rows(empty)
                 change("escape", "q", "ctrl+l")
 
@@ -171,8 +167,5 @@ if __name__ == "__main__":
     os.environ.pop("DISPLAY", None)
     binary = str(Path(sys.argv[1]).resolve())
     with tempfile.TemporaryDirectory(prefix="0lab-wp514-") as directory:
-        for light in (False, True):
-            root = Path(directory) / ("light" if light else "dark")
-            root.mkdir()
-            exercise(binary, root, light)
-    print("WP 5.14 MIDI Monitor workflow passed in Default and Legacy Light.")
+        exercise(binary, Path(directory))
+    print("WP 5.14 MIDI Monitor workflow passed in Default.")
