@@ -1877,7 +1877,7 @@ std::unique_ptr<PolyphonicSession::PreparedTracks> PolyphonicSession::prepare_tr
 
 std::unique_ptr<PolyphonicSession::PreparedTracks> PolyphonicSession::prepare_tracks(const LabProject& settings,
     TrackProject project, const PolyphonicSession* previous, int required_plugin, bool restore_state, std::string* plugin_error,
-    LoadProgress progress, const std::atomic<bool>* cancel) {
+    LoadProgress progress, const std::atomic<bool>* cancel, PluginSlot* ready) {
     if (!project.valid(settings)) return {};
     const auto cancelled = [&] { return cancel && cancel->load(std::memory_order_acquire); };
     if (cancelled()) return {};
@@ -1937,6 +1937,10 @@ std::unique_ptr<PolyphonicSession::PreparedTracks> PolyphonicSession::prepare_tr
             }
         }
         if (part.engine.type != TrackType::Plugin) continue;
+        if (ready && t == required_plugin) {
+            prepared->plugins[t] = *ready;
+            continue;
+        }
         if (previous && t != required_plugin && previous->is_plugin(t) && previous->tracks->parts[t].owner == part.owner &&
             previous->tracks->parts[t].engine.plugin_uri == part.engine.plugin_uri) {
             const auto& old = previous->tracks->parts[t].plugin_state;
@@ -2088,7 +2092,32 @@ bool PolyphonicSession::change_track_type(int slot, EngineId engine, bool discar
     if (seq.project.tracks[slot].engine == engine && !is_plugin(slot) && uri.empty()) return true;
     auto changed = *tracks;
     auto settings = std::make_unique<LabProject>(seq.project);
-    auto& t = settings->tracks[slot];
+    if (!build_track_replacement(*settings, changed, slot, engine, discard, uri, patch, plugin_error)) return false;
+    if (!uri.empty() && !preset_uri.empty()) {
+        auto staged = prepare_plugin(changed.parts[slot], preset_uri);
+        if (!staged.instance) {
+            if (plugin_error) *plugin_error = std::move(staged.error);
+            return false;
+        }
+        std::string error;
+        const bool installed = install_plugin_patch(*settings, std::move(changed), slot, staged, error);
+        if (!installed && plugin_error) *plugin_error = std::move(error);
+        return installed;
+    }
+    return install_tracks(*settings, std::move(changed), true, uri.empty() ? -1 : slot, false, plugin_error);
+}
+
+bool PolyphonicSession::install_plugin_patch(LabProject& settings, TrackProject project, int slot,
+                                            PluginSlot& staged, std::string& error) {
+    auto ready = prepare_tracks(settings, std::move(project), this, slot, false, &error, {}, nullptr, &staged);
+    return ready && install_tracks(settings, *ready);
+}
+
+bool PolyphonicSession::build_track_replacement(LabProject& settings, TrackProject& changed, int slot,
+                                                 EngineId engine, bool discard, const std::string& uri,
+                                                 int patch, std::string* plugin_error) const {
+    const auto* descriptor = instrument_descriptor(engine);
+    auto& t = settings.tracks[slot];
     const auto old = t;
     t = {};
     std::copy_n(old.name, sizeof old.name, t.name);
@@ -2102,9 +2131,9 @@ bool PolyphonicSession::change_track_type(int slot, EngineId engine, bool discar
     t.engine = engine;
     t.kind = descriptor->kind;
     t.patch = patch < 0 ? (engine == ENGINE_AMY ? lab_default_patch(0) : descriptor->patches[0].id) : patch;
-    std::fill_n(settings->synth_base[slot], AMY_LEGACY_PARAMS, 0);
-    std::fill_n(settings->synth_edits[slot], AMY_EDIT_PARAMS, 0);
-    settings->synth_controls[slot] = {};
+    std::fill_n(settings.synth_base[slot], AMY_LEGACY_PARAMS, 0);
+    std::fill_n(settings.synth_edits[slot], AMY_EDIT_PARAMS, 0);
+    settings.synth_controls[slot] = {};
     if (engine == ENGINE_AMY) t.voices = 1;
     if (engine == ENGINE_MIDI) {
         t.send_channel = t.channel;
@@ -2114,13 +2143,13 @@ bool PolyphonicSession::change_track_type(int slot, EngineId engine, bool discar
     if (t.kind == TRACK_DRUM) {
         std::bitset<LAB_DRUM_INSTANCES> used;
         for (int other = 0; other < LAB_TRACKS; ++other)
-            if (other != slot && settings->tracks[other].kind == TRACK_DRUM) used.set(settings->tracks[other].kit_slot);
+            if (other != slot && settings.tracks[other].kind == TRACK_DRUM) used.set(settings.tracks[other].kit_slot);
         while (t.kit_slot < LAB_DRUM_INSTANCES && used[t.kit_slot]) ++t.kit_slot;
         if (t.kit_slot == LAB_DRUM_INSTANCES) return false;
         for (int k = 0; k < DRUM_KITS; ++k) {
             const int bank = t.kit_slot * DRUM_KITS + k;
-            std::fill_n(settings->base[bank], DRUM_CONTROLS, 0);
-            settings->drum_controls[bank] = {};
+            std::fill_n(settings.base[bank], DRUM_CONTROLS, 0);
+            settings.drum_controls[bank] = {};
         }
     }
     if (track_type(t) == track_type(old) && t.kind == TRACK_DRUM) {
@@ -2144,23 +2173,9 @@ bool PolyphonicSession::change_track_type(int slot, EngineId engine, bool discar
         return false;
     }
     if (engine == ENGINE_AMY && changed.parts[slot].voice == VoiceMode::Poly &&
-        lab_resources_fit(settings.get(), slot, t.patch, LAB_DEFAULT_AMY_VOICES))
+        lab_resources_fit(&settings, slot, t.patch, LAB_DEFAULT_AMY_VOICES))
         t.voices = LAB_DEFAULT_AMY_VOICES;
-    if (!uri.empty() && !preset_uri.empty()) {
-        std::string err;
-        auto staged = prepare_plugin(changed.parts[slot], preset_uri);
-        if (!staged.instance) {
-            if (plugin_error) *plugin_error = std::move(staged.error);
-            return false;
-        }
-        if (!install_tracks(*settings, std::move(changed), true, slot, false, plugin_error)) return false;
-        // install_tracks already installed changed.parts[slot] (including preset controls & state);
-        // swap in the already-preset-applied instance directly so we don't instantiate twice.
-        plugins_[slot] = std::move(staged);
-        parameters_[slot] = {};
-        return true;
-    }
-    return install_tracks(*settings, std::move(changed), true, uri.empty() ? -1 : slot, false, plugin_error);
+    return true;
 }
 
 bool PolyphonicSession::start_entry(int entry) {

@@ -11,6 +11,82 @@ using namespace model;
 namespace fs = std::filesystem;
 using app::InputAction;
 
+std::vector<TrackViewModel::LibraryEntry> TrackViewModel::user_patches(const std::string& engine) const {
+    std::vector<LibraryEntry> entries;
+    const auto folder = patch_directory(data_home() / "patches", engine);
+    std::error_code error;
+    for (fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
+        const auto& path = it->path();
+        if (path.extension() != ".patch") continue;
+        const auto stamp = file_stamp(path);
+        if (!stamp) continue;
+        const auto preset = read_patch(path, true);
+        if (preset && preset->engine == engine)
+            entries.push_back({preset->name, "[USR]", {}, preset->rom, {path, stamp}});
+    }
+    std::sort(entries.begin(), entries.end(), [](const auto& a, const auto& b) {
+        return std::tie(a.name, a.file.path) < std::tie(b.name, b.file.path);
+    });
+    return entries;
+}
+
+std::vector<TrackViewModel::LibraryEngine> TrackViewModel::patch_engines(bool user_only) const {
+    std::vector<LibraryEngine> engines{
+        {"amy-juno", "AMY Juno", "AMY", ENGINE_AMY, {}},
+        {"amy-dx7", "AMY DX-7", "AMY", ENGINE_AMY, {}},
+        {"amy-piano", "AMY Piano", "AMY", ENGINE_AMY, {}},
+        {"amy-board", "AMYBoard", "AMY", ENGINE_AMY, {}}
+    };
+    for (const auto id : {ENGINE_6W6, ENGINE_8W8, ENGINE_9W9}) {
+        const auto* desc = instrument_descriptor(id);
+        engines.push_back({desc->id, std::string("Drum ") + desc->id, "DRM", id, {}});
+    }
+    for (const auto& plugin : instrument::lv2_instruments())
+        engines.push_back({patch_engine(ENGINE_MIDI, 0, plugin.uri), plugin.name, "LV2", ENGINE_MIDI, {}});
+
+    const auto root = data_home() / "patches";
+    std::error_code error;
+    for (fs::recursive_directory_iterator it(root / "lv2", error), end; !error && it != end; it.increment(error)) {
+        const auto& path = it->path();
+        if (path.extension() != ".patch" || !file_stamp(path)) continue;
+        const auto saved = read_patch(path, true);
+        if (!saved || saved->engine.compare(0, 4, "lv2:") != 0 ||
+            path.parent_path() != patch_directory(root, saved->engine)) continue;
+        if (std::none_of(engines.begin(), engines.end(), [&](const auto& engine) { return engine.id == saved->engine; }))
+            engines.push_back({saved->engine, saved->engine.substr(4), "LV2", ENGINE_MIDI, {}});
+    }
+    if (user_only) {
+        for (auto& engine : engines) engine.user = user_patches(engine.id);
+        engines.erase(std::remove_if(engines.begin(), engines.end(),
+            [](const auto& engine) { return engine.user.empty(); }), engines.end());
+    }
+    return engines;
+}
+
+void TrackViewModel::select_patch_engine() {
+    auto& m = patches_;
+    const auto& engine = m.engines[m.engine_row];
+    m.engine = engine.id;
+    m.folder = patch_directory(data_home() / "patches", m.engine);
+    m.row = 0;
+    m.factory.clear();
+    if (engine.native != ENGINE_MIDI) {
+        const auto& descriptor = *instrument_descriptor(engine.native);
+        for (unsigned i = 0; i < descriptor.patch_count; ++i) {
+            const auto& rom = descriptor.patches[i];
+            if (patch_engine(engine.native, rom.id, {}) == engine.id)
+                m.factory.push_back({rom.name, "[ROM]", {}, rom.id, {}});
+        }
+    } else if (const auto* plugin = instrument::lv2_plugin(engine.id.substr(4))) {
+        m.factory.push_back({"Default (Init)", "[RO]", {}, -1, {}});
+        for (const auto& preset : plugin->presets)
+            m.factory.push_back({preset.label, "[RO]", preset.uri, -1, {}});
+    }
+    m.tab = m.factory.empty() ? PatchManager::Tab::User : PatchManager::Tab::Factory;
+    refresh_patch_list();
+    if (!m.user.empty()) m.tab = PatchManager::Tab::User;
+}
+
 void TrackViewModel::open_patch_manager() {
     if (browser_ == Browser::PatchManager) { browser_ = Browser::None; return; }
     patches_ = {};
@@ -19,32 +95,17 @@ void TrackViewModel::open_patch_manager() {
         if (slot < 0) return;
         const auto& track = s.seq.project.tracks[slot];
         patches_.owner = track.id;
-        patches_.engine = s.patch_engine_id(slot);
+        patches_.active_engine = s.patch_engine_id(slot);
         patches_.label = track.name;
-        if (!s.is_plugin(slot)) {
-            const auto& descriptor = s.descriptor(slot);
-            for (unsigned i = 0; i < descriptor.patch_count; ++i) {
-                const auto& rom = descriptor.patches[i];
-                if (patch_engine(track.engine, rom.id, {}) == patches_.engine)
-                    patches_.factory.push_back({rom.name, "[ROM]", {}, rom.id, {}});
-            }
-        }
     });
-    if (patches_.engine.compare(0, 4, "lv2:") == 0) {
-        ensure_lv2_catalog();
-        const auto* plugin = instrument::lv2_plugin(patches_.engine.substr(4));
-        if (plugin) {
-            patches_.factory.push_back({"Default (Init)", "[RO]", {}, -1, {}});
-            for (const auto& preset : plugin->presets)
-                patches_.factory.push_back({preset.label, "[RO]", preset.uri, -1, {}});
-        }
-    }
-    patches_.notice = "Enter recalls sound";
-    if (patches_.engine.empty()) patches_.notice = "Select an audio track";
-    else patches_.folder = patch_directory(data_home() / "patches", patches_.engine);
-    patches_.tab = patches_.factory.empty() ? PatchManager::Tab::User : PatchManager::Tab::Factory;
-    refresh_patch_list();
-    if (!patches_.user.empty()) patches_.tab = PatchManager::Tab::User;
+    ensure_lv2_catalog();
+    auto& m = patches_;
+    m.engines = patch_engines(false);
+    const auto current = std::find_if(m.engines.begin(), m.engines.end(),
+        [&](const auto& engine) { return engine.id == m.active_engine; });
+    if (current != m.engines.end()) m.engine_row = int(current - m.engines.begin());
+    else m.depth = 0;
+    select_patch_engine();
     plugin_category_.reset();
     native_category_.reset();
     auto_chooser_.reset();
@@ -57,9 +118,7 @@ void TrackViewModel::open_patch_manager() {
 
 void TrackViewModel::refresh_patch_list() {
     auto& m = patches_;
-    m.user.clear();
     m.files.clear();
-    if (m.engine.empty()) return;
     const auto scan = [&](const fs::path& directory, auto add) {
         if (directory.empty()) return;
         std::error_code error;
@@ -68,14 +127,7 @@ void TrackViewModel::refresh_patch_list() {
             if (auto stamp = file_stamp(path)) add(FileEntry{path, stamp});
         }
     };
-    scan(m.folder, [&](FileEntry entry) {
-        if (entry.path.extension() != ".patch") return;
-        const auto p = read_patch(entry.path, true);
-        if (p && p->engine == m.engine) m.user.push_back({p->name, "[USR]", {}, -1, std::move(entry)});
-    });
-    std::sort(m.user.begin(), m.user.end(), [](const auto& a, const auto& b) {
-        return std::tie(a.name, a.file.path) < std::tie(b.name, b.file.path);
-    });
+    m.user = user_patches(m.engine);
     if (m.engine != "amy-dx7") return;
     const auto add_bank = [&](FileEntry entry, bool factory) {
         auto ext = entry.path.extension().string();
@@ -126,19 +178,58 @@ void TrackViewModel::patch_prompt(std::string title, std::string initial, bool p
     prompt_ = Prompt::Patch;
 }
 
-void TrackViewModel::recall_patch(const PatchPreset& p, const std::string& factory_uri) {
-    std::string error;
+bool TrackViewModel::apply_library_patch(TrackId owner, const PatchPreset& p,
+                                         const std::string& factory_uri, bool replace, std::string& error) {
     bool ok = false;
+    const auto restore_encoder_target = [&](auto& s) {
+        if (ok && replace) s.select_encoder_track(lab_track_find(&s.seq.project, owner));
+    };
     if (p.engine.compare(0, 4, "lv2:") == 0) {
         PolyphonicSession::PatchStage stage;
-        app_.inspect_polyphonic([&](const auto& s) { ok = s.begin_patch_stage(patches_.owner, p, factory_uri, stage, error); });
+        auto candidate = p;
+        app_.inspect_polyphonic([&](const auto& s) {
+            ok = s.begin_patch_stage(owner, std::move(candidate), factory_uri, stage, error, replace);
+        });
         if (ok) ok = stage.prepare(error);
-        if (ok) app_.with_polyphonic([&](auto& s) { ok = s.commit_patch_stage(stage, error); });
+        if (ok) app_.with_polyphonic([&](auto& s) {
+            ok = s.commit_patch_stage(stage, error);
+            restore_encoder_target(s);
+        });
     } else {
-        app_.with_polyphonic([&](auto& s) { ok = s.recall_native_patch(patches_.owner, p, error); });
+        app_.with_polyphonic([&](auto& s) {
+            ok = s.recall_native_patch(owner, p, error, replace);
+            restore_encoder_target(s);
+        });
     }
     if (ok) app_.prepare_audio_transition();
-    patches_.notice = ok ? "Loaded " + p.name : error.empty() ? "Recall failed" : error;
+    else if (error.empty()) error = "Could not recall patch";
+    return ok;
+}
+
+void TrackViewModel::recall_patch(const PatchPreset& p, const std::string& factory_uri) {
+    const auto owner = patches_.owner;
+    const auto prior = patches_.active_engine;
+    const auto recall = [this, owner, prior, p, factory_uri] {
+        bool same_track = false;
+        app_.inspect_polyphonic([&](const auto& s) {
+            same_track = selected_ == owner && s.patch_engine_id(lab_track_find(&s.seq.project, owner)) == prior;
+        });
+        std::string error;
+        if (!same_track) error = "Patch target changed";
+        else if (apply_library_patch(owner, p, factory_uri, prior != p.engine, error)) {
+            for (auto& held : held_) if (held.track == owner) held = {};
+            patches_.active_engine = p.engine;
+            patches_.notice = "Loaded " + p.name;
+            return;
+        }
+        patches_.notice = std::move(error);
+    };
+    if (prior == p.engine) recall();
+    else {
+        ask("Replace track instrument", patches_.label + " > " + p.name,
+            "Old state and incompatible notes, automation and mappings lost", recall);
+        dialog_.scope_label = "Selected track";
+    }
 }
 
 void TrackViewModel::store_patch(PatchPreset patch, std::optional<FileEntry> rename) {
@@ -170,6 +261,7 @@ void TrackViewModel::store_patch(PatchPreset patch, std::optional<FileEntry> ren
         refresh_patch_list();
         if (patches_.mode == PatchManager::Mode::List) {
             patches_.tab = PatchManager::Tab::User;
+            patches_.depth = 2;
             const auto it = std::find_if(patches_.user.begin(), patches_.user.end(),
                 [&](const auto& entry) { return entry.file.path == target.path; });
             patches_.row = it == patches_.user.end() ? 0 : int(it - patches_.user.begin());
@@ -214,7 +306,6 @@ bool TrackViewModel::patch_manager_input(app::InputCommand command) {
         else browser_ = Browser::None;
         return true;
     }
-    if (m.engine.empty()) return command.action == InputAction::Steer || command.action == InputAction::Softkey;
     if (command.action == InputAction::Project && command.value == 's') { action("save"); return true; }
 
     if (m.mode == Mode::Export) {
@@ -248,28 +339,41 @@ bool TrackViewModel::patch_manager_input(app::InputCommand command) {
         }
         return true;
     }
-    if (command.action == InputAction::Pane ||
-        (command.action == InputAction::Steer && (command.value == 'z' || command.value == 'c'))) {
-        const int delta = command.value == 'z' ? -1 : 1;
-        const int tabs = dx7 ? 4 : 2;
-        m.tab = Tab((int(m.tab) + delta + tabs) % tabs);
-        m.mode = Mode::List;
-        m.row = 0;
-        m.notice.clear();
-        return true;
-    }
-
     const auto& entries = m.tab == Tab::Factory ? m.factory : m.tab == Tab::Files ? m.files : m.user;
     const bool voices = m.mode == Mode::Voices;
     const int count = voices ? int(m.imported.size()) : m.tab == Tab::Midi ? int(!midi_dx7_.empty()) : int(entries.size());
-    if (command.action == InputAction::PageStep ||
-        (command.action == InputAction::Steer && (command.value == 'f' || command.value == 'x'))) {
-        const int change = command.action == InputAction::PageStep ? 6 * command.value : command.value == 'f' ? -1 : 1;
-        m.row = std::clamp(m.row + change, 0, std::max(0, count - 1));
+    const int groups = dx7 ? 4 : 2;
+    const bool steer = command.action == InputAction::Steer;
+    const int key = command.value;
+
+    if (!voices && (command.action == InputAction::Pane || (steer && (key == 'z' || key == 'c')))) {
+        const int next = command.action == InputAction::Pane ? (m.depth + 1) % 3 :
+            std::clamp(m.depth + (key == 'z' ? -1 : 1), 0, 2);
+        m.depth = next;
         return true;
     }
-    if (command.action != InputAction::Softkey && command.action != InputAction::Steer) return false;
-    const int key = command.value;
+    if (command.action == InputAction::PageStep || (steer && (key == 'f' || key == 'x'))) {
+        const int delta = command.action == InputAction::PageStep ? command.value : key == 'f' ? -1 : 1;
+        if (!voices && m.depth == 0) {
+            const int next = std::clamp(m.engine_row + delta, 0, int(m.engines.size()) - 1);
+            if (next != m.engine_row) {
+                m.engine_row = next;
+                m.imported.clear();
+                m.bank.clear();
+                select_patch_engine();
+            }
+        } else if (!voices && m.depth == 1) {
+            m.tab = Tab(std::clamp(int(m.tab) + delta, 0, groups - 1));
+            m.row = 0;
+        } else {
+            const int change = command.action == InputAction::PageStep ? delta * EngBrowserView::kVisibleRows : delta;
+            m.row = std::clamp(m.row + change, 0, std::max(0, count - 1));
+        }
+        m.notice.clear();
+        return true;
+    }
+    if (!voices && steer && key == '\n' && m.depth < 2) { ++m.depth; return true; }
+    if (command.action != InputAction::Softkey && !steer) return false;
     if (command.action == InputAction::Softkey && key == 8 && dx7) {
         m.export_return = m.mode;
         m.mode = Mode::Export;
@@ -281,6 +385,7 @@ bool TrackViewModel::patch_manager_input(app::InputCommand command) {
         return true;
     }
     if (!voices && (m.tab == Tab::User || m.tab == Tab::Factory) && key == 4) {
+        if (m.engine != m.active_engine) { m.notice = "Save from the active track's engine"; return true; }
         patch_prompt("Save current sound", {}, false, [this](std::string name) {
             std::string error;
             std::optional<PolyphonicSession::PatchCapture> capture;
@@ -293,6 +398,7 @@ bool TrackViewModel::patch_manager_input(app::InputCommand command) {
         });
         return true;
     }
+    if (!voices && m.depth != 2) return true;
     if (m.row >= count) return true;
     if (voices) {
         auto p = dx7_preset(m.imported[m.row]);
@@ -375,11 +481,10 @@ void TrackViewModel::patch_manager_view(TrackView& v) const {
     view.heading = m.engine.compare(0, 4, "lv2:") == 0 ? m.engine.substr(4) : m.engine;
     view.status = m.notice;
     const bool dx7 = m.engine == "amy-dx7";
-    view.tabs = {"USER", "FACTORY", dx7 ? "IMPORT .SYX" : "", dx7 ? "MIDI" : ""};
-    view.tab = int(m.tab);
-    view.hint = "Z/C tabs  F/X select  Enter recall";
-    if (!m.engine.empty()) view.keys = {"4 SAVE", "", "", "", dx7 ? "8 EXPORT" : ""};
-    if (m.tab == Tab::User && !m.user.empty()) view.keys = {"4 SAVE", "5 REN", "6 DUP", "7 DEL", dx7 ? "8 EXPORT" : ""};
+    const bool can_save = m.engine == m.active_engine;
+    view.keys = {can_save ? "4 SAVE" : "", "", "", "", dx7 ? "8 EXPORT" : ""};
+    if (m.tab == Tab::User && !m.user.empty() && m.depth == 2)
+        view.keys = {can_save ? "4 SAVE" : "", "5 REN", "6 DUP", "7 DEL", dx7 ? "8 EXPORT" : ""};
     if (m.tab == Tab::Files) {
         view.keys[0] = "4 PATH";
         view.hint = "Enter opens bank or voice";
@@ -403,22 +508,37 @@ void TrackViewModel::patch_manager_view(TrackView& v) const {
         view.focus = m.row - first;
         for (size_t i = 0; i < view.rows.size() && first + i < m.imported.size(); ++i)
             view.rows[i] = std::to_string(first + i + 1) + "  " + dx7_name(m.imported[first + i]);
-    } else if (m.tab == Tab::Midi) {
-        if (!midi_dx7_.empty()) {
-            view.rows[0] = midi_dx7_.size() == 32 ? "Received bank (32 voices)" : dx7_name(midi_dx7_.front());
-            view.focus = 0;
-        }
     } else {
-        const auto& entries = m.tab == Tab::Factory ? m.factory : m.tab == Tab::Files ? m.files : m.user;
-        if (entries.empty() && !m.engine.empty()) view.rows[0] = "No presets";
-        if (!entries.empty()) {
-            const int first = std::clamp(m.row - 2, 0, std::max(0, int(entries.size()) - int(view.rows.size())));
-            view.focus = m.row - first;
-            for (size_t i = 0; i < view.rows.size() && first + i < entries.size(); ++i) {
-                const auto& e = entries[first + i];
-                view.rows[i] = e.detail + " " + e.name;
-            }
+        auto& library = view.library;
+        library.visible = true;
+        const auto& engine = m.engines[m.engine_row];
+        library.breadcrumb = "PATCH MANAGER";
+        library.summary_line1 = engine.name + "  |  F/X move  Z/C column";
+        library.summary_line2 = m.notice.empty() ? (m.depth < 2 ? "Enter opens the next column" :
+            "Enter recalls  Shift+keys audition") : m.notice;
+
+        std::vector<EngBrowserView::Row> engines, groups, rows;
+        for (const auto& item : m.engines)
+            engines.push_back({item.name, "", false, item.id == m.active_engine, true, true});
+        groups = {{"User", "", false, false, true, true}, {"Factory", "", false, false, true, true}};
+        if (dx7) {
+            groups.push_back({"Import .syx", "", false, false, true, true});
+            groups.push_back({"MIDI", "", false, false, true, true});
         }
+        if (m.tab == Tab::Midi) {
+            if (!midi_dx7_.empty()) rows.push_back({midi_dx7_.size() == 32 ? "Received bank" : dx7_name(midi_dx7_.front()), ">", false, false, true, true});
+            if (m.notice.empty()) library.summary_line2 = view.hint;
+        } else {
+            const auto& entries = m.tab == Tab::Factory ? m.factory : m.tab == Tab::Files ? m.files : m.user;
+            for (const auto& entry : entries)
+                rows.push_back({entry.name, entry.detail, false, false, true, m.tab == Tab::Files});
+        }
+        library.columns[0].set_rows(engines, m.engine_row, "ENG", m.depth == 0);
+        library.columns[1].set_rows(groups, int(m.tab), "GROUP", m.depth == 1);
+        library.columns[2].set_rows(rows, m.row, "PATCH", m.depth == 2);
+        const auto& active = library.columns[m.depth];
+        v.page_back = active.more_above;
+        v.page_forward = active.more_below;
     }
     if (prompt_ == Prompt::Patch || prompt_ == Prompt::Save) {
         v.modal.kind = ModalKind::Text;

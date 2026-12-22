@@ -372,6 +372,10 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
         c.badge(261, 20, 55, v.pager, p.card, p.borderStrong);
         return;
     }
+    if (v.patch_manager.visible) {
+        c.label(5, 21, 310, "PATCH MANAGER", p.cyan);
+        return;
+    }
     if (v.eng_browser.visible) {
         const auto& eb = v.eng_browser;
         c.label(5, 21, 228, eb.breadcrumb, p.cyan);
@@ -1007,7 +1011,7 @@ void slider(const Canvas& c, const EngineView::Control& control, int x, int y, i
         c.gfx.fillRect(x + 5 + tick, y + 15, 2, 9, control.active ? p.text : p.muted);
 }
 
-void eng_browser_screen(const Canvas& c, const EngBrowserView& eb) {
+void eng_browser_screen(const Canvas& c, const EngBrowserView& eb, bool patch_library = false) {
     const auto& p = c.p;
     const auto accent = focus_outline(p.cyan);
     if (eb.details_expanded) {
@@ -1041,8 +1045,8 @@ void eng_browser_screen(const Canvas& c, const EngBrowserView& eb) {
         return;
     }
 
-    constexpr int col_x[3] = {4, 72, 178};
-    constexpr int col_w[3] = {66, 104, 138};
+    const int col_x[3] = {4, patch_library ? 101 : 72, 178};
+    const int col_w[3] = {patch_library ? 95 : 66, patch_library ? 75 : 104, 138};
     for (int ci = 0; ci < 3; ++ci) {
         const auto& col = eb.columns[ci];
         const int x = col_x[ci], w = col_w[ci];
@@ -1618,12 +1622,9 @@ void song_screen(const Canvas& c, const TrackView& v) {
 
 void patch_manager_screen(const Canvas& c, const PatchManagerView& view) {
     const auto& p = c.p;
-    for (size_t i = 0; i < view.tabs.size(); ++i) {
-        if (view.tabs[i].empty()) continue;
-        const bool active = int(i) == view.tab;
-        const int x = 4 + 79 * int(i);
-        c.box(x, 35, 76, 12, active ? p.cyanDim : p.panel, active ? focus_outline(p.cyan) : p.border);
-        c.label(x + 1, 36, 74, view.tabs[i], active ? p.cyan : p.muted, GfxFont::kDinaCompact, Align::Center);
+    if (view.library.visible) {
+        eng_browser_screen(c, view.library, true);
+        return;
     }
     c.label(7, 49, 306, view.heading, p.muted);
     for (size_t i = 0; i < view.rows.size(); ++i) {

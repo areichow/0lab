@@ -184,7 +184,7 @@ def exercise(root: Path, binary: str, lv2_dir: Path, lv2_items: list):
                     assert "track a drum 9w9 " in saved_9w9
 
                     # 10. Traverse to External MIDI via SRC -> Ext MIDI -> confirm.
-                    trial.keys("4", "z", *(["x"] * 4), "c", "c", "return", "return")
+                    trial.keys("4", "z", "x", "x", "c", "c", "return", "return")
                     saved_midi = save("ext-midi")
                     assert "track a melody midi " in saved_midi
 

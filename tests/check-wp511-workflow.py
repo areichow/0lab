@@ -25,6 +25,8 @@ def exercise(root, binary, light_capture):
     source = source.replace(b"track a melody amy 31 ", b"track a melody amy 129 ", 1)
     project = tracks / "WP511.0tr"
     project.write_bytes(source)
+    sampler = tracks / "SAMPLER.0tr"
+    runpy.run_path(str(TESTS / "check-phase4-workflow.py"))["mixed_project"](sampler)
     working = data / "patches/amy-dx7"
     rom = (REPO / "assets/patches/dx7/rom1a.syx").read_bytes()
     master, slave = pty.openpty()
@@ -83,7 +85,7 @@ def exercise(root, binary, light_capture):
                 keys("4", *"renamed", "return", "return")
                 trial.wait(lambda: current.stat().st_mtime_ns != stamp, "confirm overwrite")
 
-                keys("c", "c", "return", "return")
+                keys("z", "x", "x", "c", "return", "return")
                 SCREENSHOT(trial, "patch-import")
                 keys("ctrl+s")
                 trial.wait(lambda: trial.log.read_text().count("Tracks Saved WP511") == 2, "saved imported sound")
@@ -100,7 +102,7 @@ def exercise(root, binary, light_capture):
                 assert project.read_bytes() == imported
 
                 # MIDI bank with interleaved realtime status and a fragmented input.
-                keys("c")
+                keys("escape", "z", "x", "c")
                 for start in range(0, len(rom), 192):
                     os.write(master, rom[start:start + 192] + (b"\xf8" if start < 3900 else b""))
                     time.sleep(.006)
@@ -124,6 +126,60 @@ def exercise(root, binary, light_capture):
                 keys("ctrl+p", "ctrl+s")
                 trial.wait(lambda: "Tracks Saved WP511" in trial.log.read_text(), "save reopened")
                 assert project.read_bytes() == imported
+                keys("ctrl+q")
+
+            with trial.launch("lv2-library"):
+                keys("ctrl+o", "4", *"sampler", "return")
+                trial.wait(lambda: "Tracks Opened SAMPLER" in trial.log.read_text(), "open embedded sampler fixture")
+                keys("2", "2", "2", "2", "e")
+                # Change a Base parameter in the instrument panel before saving the sound.
+                keys("m", "ctrl+s")
+                trial.wait(lambda: "Tracks Saved SAMPLER" in trial.log.read_text(), "save sampler ENG edits")
+                keys("ctrl+p", "4", *"designed sampler", "return")
+                def sampler_preset():
+                    return next((data / "patches/lv2").rglob("*.patch"), None)
+                trial.wait(lambda: sampler_preset() is not None, "capture sampler patch from ENG")
+                saved = sampler_preset().read_bytes()
+                assert b'name "designed sampler"' in saved
+                assert b'asset "sample-0.wav"' in saved
+                assert b'\nbase "GEN1_SAMPLE" 61\n' in saved
+
+                # Confirm the patch is also underneath samplv1 in the LV2 branch.
+                keys("e", "4", "c", "x")
+                SCREENSHOT(trial, "patch-lv2-eng")
+                keys("return", "ctrl+s")
+                trial.wait(lambda: trial.log.read_text().count("Tracks Saved SAMPLER") == 2, "recall from samplv1 preset column")
+                designed = sampler.read_bytes()
+                # Apply the same saved sound to a different engine through ENG > User.
+                keys("q", "1", "1", "1", "1", "e", "4", "z", "z", "x", "x", "x", "x", "c")
+                # The only earlier saved patch is AMY DX-7, so samplv1 is second.
+                keys("x", "c", "return")
+                SCREENSHOT(trial, "patch-replace-lv2")
+                keys("escape", "escape", "ctrl+s")
+                trial.wait(lambda: trial.log.read_text().count("Tracks Saved SAMPLER") == 3, "cancel assignment")
+                assert sampler.read_bytes() == designed
+                keys("4", "z", "z", "x", "x", "x", "x", "c", "x", "c", "return", "return", "ctrl+s")
+                trial.wait(lambda: trial.log.read_text().count("Tracks Saved SAMPLER") == 4, "assign saved LV2 patch")
+                assigned = sampler.read_bytes()
+                uri = b"http://samplv1.sourceforge.net/lv2"
+                assert assigned.count(b'asset "sample-0.wav"') == designed.count(b'asset "sample-0.wav"') + 1
+                first = assigned.split(b"\npart 2 ", 1)[0]
+                assert uri in first
+                for row in saved.splitlines():
+                    if row.startswith(b"base "):
+                        _, symbol, value = row.split()
+                        assert b"control " + symbol + b" 1 " + value + b" 0\n" in first
+                keys("ctrl+z", "ctrl+s")
+                trial.wait(lambda: trial.log.read_text().count("Tracks Saved SAMPLER") == 5, "undo saved LV2 assignment")
+                assert sampler.read_bytes() == designed
+
+                keys("2", "e", "m", "ctrl+p", "4", *"drum design", "return")
+                kit = data / "patches/6w6/1.patch"
+                trial.wait(kit.is_file, "save Schwung patch from ENG")
+                assert b'name "drum design"' in kit.read_bytes()
+                keys("q", "1", "ctrl+p", "z", "z", "x", "x", "x", "x", "c", "c", "return", "return", "ctrl+s")
+                trial.wait(lambda: trial.log.read_text().count("Tracks Saved SAMPLER") == 6, "recall Schwung patch from AMY track")
+                assert b"track a drum 6w6 " in sampler.read_bytes()
                 keys("ctrl+q")
 
             if light_capture:

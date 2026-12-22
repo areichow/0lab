@@ -23,9 +23,12 @@ struct PolyphonicSession::PatchStage::Impl {
     unsigned revision = 0;
     std::string factory_uri;
     TrackPart candidate;
+    std::map<std::string, float> base;
     std::shared_ptr<instrument::Lv2Instance> source;
     instrument::Lv2State previous;
     PluginSlot staged;
+    bool replace = false;
+    std::string prior_engine;
 };
 
 PolyphonicSession::PatchStage::PatchStage() = default;
@@ -36,15 +39,19 @@ bool PolyphonicSession::PatchStage::prepare(std::string& error) {
     if (p.source && !p.source->failed() && !p.source->save_instrument_state(p.previous, error)) return false;
     p.staged = PolyphonicSession::prepare_plugin(p.candidate, p.factory_uri);
     if (!p.staged.instance) { error = p.staged.error; return false; }
+    size_t mapped = 0;
     for (size_t i = 0; i < p.candidate.plugin_controls.size(); ++i) {
         auto& control = p.candidate.plugin_controls[i];
+        const auto value = p.base.find(control.symbol);
+        if (value == p.base.end()) continue;
+        ++mapped;
         const int port = p.staged.ports[i];
-        if (!control.base) continue;
         if (port < 0) { error = "Preset control unavailable"; return false; }
         const auto& parameter = p.staged.instance->plugin().parameters[port];
-        control.base = parameter.clamp(*control.base);
+        control.base = parameter.clamp(value->second);
         p.staged.instance->control(port, *control.base);
     }
+    if (mapped != p.base.size()) { error = "Preset control unavailable"; return false; }
     return true;
 }
 
@@ -103,19 +110,22 @@ std::optional<Dx7Voice> PolyphonicSession::export_dx7(TrackId owner, Dx7Base& ba
     return original;
 }
 
-bool PolyphonicSession::recall_native_patch(TrackId owner, const PatchPreset& preset, std::string& error) {
+bool PolyphonicSession::recall_native_patch(TrackId owner, const PatchPreset& preset, std::string& error, bool replace) {
     if (!tracks || !idle(*this, error)) return false;
     const int t = lab_track_find(&seq.project, owner);
-    if (patch_engine_id(t) != preset.engine || preset.engine.empty() || is_plugin(t)) {
+    if (t < 0 || preset.engine.empty()) { error = "Patch target changed"; return false; }
+    auto& settings = seq.project;
+    const bool same_engine = patch_engine_id(t) == preset.engine;
+    const auto* native = preset.engine.compare(0, 4, "amy-") == 0 ? amy_descriptor() :
+        instrument_by_id(preset.engine.c_str());
+    if ((!same_engine && !replace) || !native || native->engine == ENGINE_MIDI) {
         error = "Patch target changed";
         return false;
     }
-    auto& settings = seq.project;
-    auto& track = settings.tracks[t];
-    const auto& desc = descriptor(t);
+    const auto& desc = *native;
     const auto* rom = std::find_if(desc.patches, desc.patches + desc.patch_count,
         [&](const auto& patch) { return patch.id == preset.rom; });
-    if (rom == desc.patches + desc.patch_count || patch_engine(track.engine, rom->id, {}) != preset.engine) {
+    if (rom == desc.patches + desc.patch_count || patch_engine(desc.engine, rom->id, {}) != preset.engine) {
         error = "Patch ROM unavailable";
         return false;
     }
@@ -123,7 +133,7 @@ bool PolyphonicSession::recall_native_patch(TrackId owner, const PatchPreset& pr
     base.reserve(preset.base.size());
     for (unsigned i = 0; i < desc.parameter_count; ++i) {
         const auto& parameter = desc.parameters[i];
-        if (!sound_control(parameter) || (track.engine == ENGINE_AMY && !amy_parameter_available(rom->id, i))) continue;
+        if (!sound_control(parameter) || (desc.engine == ENGINE_AMY && !amy_parameter_available(rom->id, i))) continue;
         const auto value = preset.base.find(patch_parameter(parameter));
         if (value == preset.base.end()) continue;
         if (!std::isfinite(value->second) || value->second < parameter.minimum || value->second > parameter.maximum ||
@@ -132,6 +142,13 @@ bool PolyphonicSession::recall_native_patch(TrackId owner, const PatchPreset& pr
     }
     if (base.size() != preset.base.size()) { error = "Unknown Base parameter"; return false; }
     const auto previous_revision = seq.revision;
+    if (!same_engine) {
+        // Validate the whole patch before applying the established replacement rules.
+        const bool changed = !is_plugin(t) && settings.tracks[t].engine == ENGINE_AMY && desc.engine == ENGINE_AMY ?
+            change_track_patch(t, rom->id, true) : change_track_type(t, desc.engine, true, {}, rom->id);
+        if (!changed) { error = "Engine or voice budget unavailable"; return false; }
+    }
+    auto& track = settings.tracks[t];
     if (track.engine == ENGINE_AMY && track.patch != rom->id) {
         const auto bank = settings.synth_controls[t].bank;
         if (!lab_change_patch(&seq, t, rom->id)) { error = "AMY voice allocation unavailable"; return false; }
@@ -158,10 +175,12 @@ bool PolyphonicSession::recall_native_patch(TrackId owner, const PatchPreset& pr
 }
 
 bool PolyphonicSession::begin_patch_stage(TrackId owner, PatchPreset preset, const std::string& factory_uri,
-                                           PatchStage& stage, std::string& error) const {
+                                           PatchStage& stage, std::string& error, bool replace) const {
     if (!tracks || !idle(*this, error)) return false;
     const int t = lab_track_find(&seq.project, owner);
-    if (patch_engine_id(t) != preset.engine || preset.engine.empty() || !is_plugin(t)) {
+    const auto prior_engine = patch_engine_id(t);
+    const bool same_engine = prior_engine == preset.engine && t >= 0 && is_plugin(t);
+    if (t < 0 || preset.engine.compare(0, 4, "lv2:") != 0 || (!same_engine && !replace)) {
         error = "Patch target changed";
         return false;
     }
@@ -172,16 +191,13 @@ bool PolyphonicSession::begin_patch_stage(TrackId owner, PatchPreset preset, con
     impl->owner = owner;
     impl->revision = seq.revision;
     impl->factory_uri = factory_uri;
-    impl->candidate.engine = part.engine;
-    impl->candidate.plugin_controls = part.plugin_controls;
+    impl->replace = !same_engine;
+    impl->prior_engine = prior_engine;
+    impl->candidate.engine = {TrackType::Plugin, preset.engine.substr(4)};
+    if (same_engine) impl->candidate.plugin_controls = part.plugin_controls;
+    for (auto& control : impl->candidate.plugin_controls) control.base.reset();
     impl->candidate.plugin_state = std::move(preset.state);
-    size_t mapped = 0;
-    for (auto& control : impl->candidate.plugin_controls) {
-        const auto found = preset.base.find(control.symbol);
-        control.base.reset();
-        if (found != preset.base.end()) { control.base = found->second; ++mapped; }
-    }
-    if (mapped != preset.base.size()) { error = "Preset control unavailable"; return false; }
+    impl->base = std::move(preset.base);
     impl->source = plugins_[t].instance;
     impl->previous = part.plugin_state;
     stage.impl_ = std::move(impl);
@@ -193,7 +209,7 @@ bool PolyphonicSession::commit_patch_stage(PatchStage& stage, std::string& error
     if (!tracks || !idle(*this, error)) return false;
     const int t = lab_track_find(&seq.project, p.owner);
     if (t < 0 || !p.staged.instance || p.staged.instance->failed() || p.revision != seq.revision ||
-        !is_plugin(t) || plugins_[t].instance != p.source) { error = "Patch target changed or unavailable"; return false; }
+        patch_engine_id(t) != p.prior_engine || plugins_[t].instance != p.source) { error = "Patch target changed or unavailable"; return false; }
     size_t assets = 0;
     const auto add_assets = [&](const auto& state) {
         for (const auto& asset : state.assets) assets += asset.bytes.size();
@@ -204,6 +220,18 @@ bool PolyphonicSession::commit_patch_stage(PatchStage& stage, std::string& error
         for (const auto& fx : part.fx_slots) add_assets(fx.lv2_state);
     }
     if (!valid_lv2_state(p.candidate.plugin_state, assets)) { error = "Project asset limit"; return false; }
+    if (p.replace) {
+        auto settings = std::make_unique<LabProject>(seq.project);
+        auto project = *tracks;
+        if (!build_track_replacement(*settings, project, t, ENGINE_MIDI, true, p.candidate.engine.plugin_uri, -1, &error))
+            return false;
+        project.parts[t].plugin_controls = std::move(p.candidate.plugin_controls);
+        project.parts[t].plugin_state = std::move(p.candidate.plugin_state);
+        if (!install_plugin_patch(*settings, std::move(project), t, p.staged, error)) return false;
+        history.save_plugin_state(t, p.previous);
+        history.describe("Assign saved patch");
+        return true;
+    }
     history.save_plugin_state(t, p.previous);
     release_engine_auditions(t);
     auto& part = tracks->parts[t];

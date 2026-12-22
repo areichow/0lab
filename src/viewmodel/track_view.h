@@ -2,6 +2,7 @@
 #pragma once
 #include "../app/input_router.h"
 #include "polyphonic/track_project.h"
+#include <algorithm>
 
 namespace viewmodel {
 
@@ -114,6 +115,22 @@ struct EngBrowserView {
         bool active = false;
         bool more_above = false;
         bool more_below = false;
+
+        void set_rows(const std::vector<Row>& all, int selected, std::string heading, bool focused) {
+            title = std::move(heading);
+            active = focused;
+            const int total = int(all.size());
+            selected = std::clamp(selected, 0, std::max(0, total - 1));
+            position = std::to_string(total ? selected + 1 : 0) + "/" + std::to_string(total);
+            const int first = std::clamp(selected - kVisibleRows / 2, 0, std::max(0, total - kVisibleRows));
+            count = std::min(kVisibleRows, total - first);
+            more_above = first > 0;
+            more_below = first + count < total;
+            for (int i = 0; i < count; ++i) {
+                rows[i] = all[first + i];
+                rows[i].selected = first + i == selected;
+            }
+        }
     };
     bool visible = false;
     bool details_expanded = false;
@@ -287,10 +304,10 @@ struct SetupView {
 struct PatchManagerView {
     bool visible = false;
     std::string heading, status, hint;
-    std::array<std::string, 4> tabs;
+    EngBrowserView library;
     std::array<std::string, 6> rows;
     std::array<std::string_view, 5> keys;
-    int tab = 0, focus = -1;
+    int focus = -1;
 };
 
 struct LearnManagerView {

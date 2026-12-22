@@ -114,8 +114,8 @@ public:
     std::string patch_engine_id(int slot) const;
     std::optional<PatchCapture> capture_patch(TrackId owner, const std::string& engine, std::string& error) const;
     std::optional<Dx7Voice> export_dx7(TrackId owner, Dx7Base& base, std::string& name) const;
-    bool recall_native_patch(TrackId owner, const PatchPreset&, std::string& error);
-    bool begin_patch_stage(TrackId owner, PatchPreset, const std::string& factory_uri, PatchStage&, std::string& error) const;
+    bool recall_native_patch(TrackId owner, const PatchPreset&, std::string& error, bool replace = false);
+    bool begin_patch_stage(TrackId owner, PatchPreset, const std::string& factory_uri, PatchStage&, std::string& error, bool replace = false) const;
     bool commit_patch_stage(PatchStage&, std::string& error);
 
     std::string sample_status(int t) const { return t == sample_status_slot_ ? sample_status_ : std::string{}; }
@@ -375,10 +375,13 @@ private:
         std::vector<int> ports;
         std::string error;
     };
+    bool build_track_replacement(LabProject&, TrackProject&, int slot, EngineId, bool discard,
+                                 const std::string& uri, int patch, std::string* error) const;
     static PluginSlot prepare_plugin(TrackPart&, const std::string& preset_uri = {});
     static std::unique_ptr<PreparedTracks> prepare_tracks(const LabProject&, TrackProject,
         const PolyphonicSession* previous, int required_plugin, bool restore_state, std::string* plugin_error = nullptr,
-        LoadProgress progress = {}, const std::atomic<bool>* cancel = nullptr);
+        LoadProgress progress = {}, const std::atomic<bool>* cancel = nullptr, PluginSlot* ready = nullptr);
+    bool install_plugin_patch(LabProject&, TrackProject, int slot, PluginSlot&, std::string& error);
     bool install_settings(const LabProject&);
     struct WritePoint { int slot; PatternId pattern; uint32_t tick; int index; float value; };
     struct EngineWrite { WritePoint point; uint64_t origin; };

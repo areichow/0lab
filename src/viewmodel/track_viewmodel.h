@@ -101,16 +101,30 @@ private:
     void patch_prompt(std::string title, std::string initial, bool path, std::function<void(std::string)>);
     void load_dx7_file(const std::filesystem::path&);
     void recall_patch(const model::PatchPreset&, const std::string& factory_uri = {});
+    bool apply_library_patch(model::TrackId, const model::PatchPreset&, const std::string& factory_uri,
+                             bool replace, std::string& error);
+    struct LibraryEntry { std::string name, detail, uri; int rom = -1; FileEntry file; };
+    struct LibraryEngine {
+        std::string id, name, family;
+        EngineId native = ENGINE_MIDI;
+        std::vector<LibraryEntry> user;
+    };
+    std::vector<LibraryEngine> patch_engines(bool user_only) const;
+    std::vector<LibraryEntry> user_patches(const std::string& engine) const;
+    void select_patch_engine();
+    void recall_eng_library_patch(const LibraryEngine&, const LibraryEntry&);
+
     void store_patch(model::PatchPreset, std::optional<FileEntry> rename = {});
     void export_patch(std::vector<model::Dx7Voice>);
     struct PatchManager {
         enum class Tab { User, Factory, Files, Midi };
         enum class Mode { List, Voices, Export };
-        struct Entry { std::string name, detail, uri; int rom = -1; FileEntry file; };
         model::TrackId owner = 0;
-        std::string engine, label, notice, source;
+        std::string engine, active_engine, label, notice, source;
         std::filesystem::path folder;
-        std::vector<Entry> user, factory, files;
+        std::vector<LibraryEntry> user, factory, files;
+        std::vector<LibraryEngine> engines;
+        int engine_row = 0, depth = 2;
         std::vector<model::Dx7Voice> imported, bank;
         Tab tab = Tab::User;
         Mode mode = Mode::List, export_return = Mode::List;
@@ -278,7 +292,10 @@ private:
     struct EngBrowserState {
         model::TrackId owner = 0;
         int depth = 2;     // 0=Source, 1=Category/Bank, 2=Instrument/Patch, 3=LV2 ROM Preset
-        int source = 0;    // 0=AMY, 1=Drums, 2=LV2, 3=Ext MIDI
+        int source = 0;    // AMY, Drums, LV2, Ext MIDI, User patches
+        std::vector<LibraryEngine> library;
+        bool library_loaded = false;
+        const LibraryEngine* saved_for(const std::string& engine) const;
         int category = 0;
         int item = 0;
         int preset = 0;    // 0=Default, 1..N=LV2 pset:Preset

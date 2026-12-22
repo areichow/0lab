@@ -510,6 +510,57 @@ void TrackViewModel::replace_lv2(TrackId owner, EngineId previous_engine, int pr
     });
 }
 
+const TrackViewModel::LibraryEngine* TrackViewModel::EngBrowserState::saved_for(const std::string& engine) const {
+    const auto it = std::find_if(library.begin(), library.end(), [&](const auto& item) { return item.id == engine; });
+    return it == library.end() ? nullptr : &*it;
+}
+
+void TrackViewModel::recall_eng_library_patch(const LibraryEngine& engine, const LibraryEntry& entry) {
+    const auto owner = eng_browser_.owner;
+    std::string prior, name;
+    app_.inspect_polyphonic([&](const auto& s) {
+        const int slot = lab_track_find(&s.seq.project, owner);
+        if (slot >= 0) {
+            prior = s.patch_engine_id(slot);
+            name = s.seq.project.tracks[slot].name;
+        }
+    });
+    if (name.empty()) return;
+    const auto load = [this, owner, entry, prior, id = engine.id] {
+        auto preset = read_patch(entry.file.path);
+        if (!preset || preset->engine != id || !(file_stamp(entry.file.path) == entry.file.stamp)) {
+            eng_browser_.notice = "Preset changed or invalid";
+            return;
+        }
+        bool same_track = false;
+        app_.inspect_polyphonic([&](const auto& s) {
+            const int slot = lab_track_find(&s.seq.project, owner);
+            same_track = slot >= 0 && selected_ == owner && s.patch_engine_id(slot) == prior;
+        });
+        if (!same_track) { eng_browser_.notice = "Patch target changed"; return; }
+        std::string error;
+        if (!apply_library_patch(owner, *preset, {}, prior != id, error)) {
+            eng_browser_.notice = std::move(error);
+            return;
+        }
+        app_.with_polyphonic([&](auto& s) {
+            for (auto& held : held_) if (held.track == owner) held = {};
+            const int slot = lab_track_find(&s.seq.project, owner);
+            select(s.seq.project, slot);
+            s.select_encoder_track(slot);
+        });
+        browser_ = Browser::None;
+        second_pane_ = false;
+        engine_notice_ = "Loaded " + preset->name;
+    };
+    if (prior == engine.id) load();
+    else {
+        ask("Replace track instrument", name + " > " + entry.name,
+            "Old state and incompatible notes, automation and mappings lost", load);
+        dialog_.scope_label = "Selected track";
+    }
+}
+
 void TrackViewModel::open_eng_browser() {
     EngBrowserState state;
     state.owner = selected_;
@@ -545,6 +596,8 @@ void TrackViewModel::open_eng_browser() {
     });
     if (need_lv2) {
         ensure_lv2_catalog();
+        state.library = patch_engines(true);
+        state.library_loaded = true;
         const auto groups = lv2_categories();
         for (int g = 0; g < int(groups.size()); ++g) {
             for (int p = 0; p < int(groups[g].plugins.size()); ++p) {
@@ -571,18 +624,26 @@ bool TrackViewModel::eng_browser_input(app::InputCommand command) {
         browser_ = Browser::None;
         return true;
     }
-    if (b.source == 2) ensure_lv2_catalog();
+    const auto load_library = [&] {
+        if (b.library_loaded) return;
+        ensure_lv2_catalog();
+        b.library = patch_engines(true);
+        b.library_loaded = true;
+    };
+    if (b.source == 2 || b.source == 4) load_library();
     const auto groups = b.source == 2 ? lv2_categories() : std::vector<Lv2CategoryGroup>{};
 
     const auto category_count = [&]() -> int {
         if (b.source == 0) return int(amy_banks.size());
         if (b.source == 1) return int(drum_machines.size());
         if (b.source == 2) return int(groups.size());
+        if (b.source == 4) return int(b.library.size());
         return 1;
     };
     const auto item_count = [&]() -> int {
         if (b.source == 0) return amy_banks[std::clamp(b.category, 0, int(amy_banks.size()) - 1)].count;
         if (b.source == 1) return 1;
+        if (b.source == 4) return b.library.empty() ? 0 : int(b.library[b.category].user.size());
         if (b.source == 2) {
             if (groups.empty()) return 0;
             return int(groups[std::clamp(b.category, 0, int(groups.size()) - 1)].plugins.size());
@@ -597,10 +658,12 @@ bool TrackViewModel::eng_browser_input(app::InputCommand command) {
     };
     const auto preset_count = [&]() -> int {
         const auto* p = focused_lv2();
-        return p && !p->presets.empty() ? int(p->presets.size()) + 1 : 0;
+        if (!p) return 0;
+        const auto* saved = b.saved_for(patch_engine(ENGINE_MIDI, 0, p->uri));
+        return !p->presets.empty() || saved ? 1 + int(p->presets.size()) + (saved ? int(saved->user.size()) : 0) : 0;
     };
     const auto clamp_state = [&]() {
-        b.source = std::clamp(b.source, 0, 3);
+        b.source = std::clamp(b.source, 0, 4);
         const int cc = category_count();
         b.category = cc > 0 ? std::clamp(b.category, 0, cc - 1) : 0;
         const int ic = item_count();
@@ -641,8 +704,8 @@ bool TrackViewModel::eng_browser_input(app::InputCommand command) {
         b.notice.clear();
         if (b.depth == 0) {
             const int prev = b.source;
-            b.source = std::clamp(b.source + command.value, 0, 3);
-            if (b.source != prev) { b.category = b.item = b.preset = 0; if (b.source == 2) ensure_lv2_catalog(); }
+            b.source = std::clamp(b.source + command.value, 0, 4);
+            if (b.source != prev) { b.category = b.item = b.preset = 0; if (b.source == 2 || b.source == 4) load_library(); }
         } else if (b.depth == 1 && category_count() > 0) {
             const int prev = b.category;
             b.category = std::clamp(b.category + step, 0, category_count() - 1);
@@ -670,10 +733,10 @@ bool TrackViewModel::eng_browser_input(app::InputCommand command) {
         b.notice.clear();
         if (b.depth == 0) {
             const int prev = b.source;
-            b.source = std::clamp(b.source + delta, 0, 3);
+            b.source = std::clamp(b.source + delta, 0, 4);
             if (b.source != prev) {
                 b.category = b.item = b.preset = 0;
-                if (b.source == 2) ensure_lv2_catalog();
+                if (b.source == 2 || b.source == 4) load_library();
             }
         } else if (b.depth == 1 && category_count() > 0) {
             const int prev = b.category;
@@ -704,7 +767,7 @@ bool TrackViewModel::eng_browser_input(app::InputCommand command) {
         if (b.depth == 0) {
             if (b.source == 2) ensure_lv2_catalog();
             const auto refreshed = b.source == 2 ? lv2_categories() : groups;
-            if (b.source != 2 || !refreshed.empty()) { b.depth = 1; b.category = 0; b.item = 0; b.preset = 0; }
+            if ((b.source != 2 || !refreshed.empty()) && (b.source != 4 || !b.library.empty())) { b.depth = 1; b.category = 0; b.item = 0; b.preset = 0; }
         } else if (b.depth == 1) {
             if (item_count() > 0) { b.depth = 2; b.preset = 0; }
         } else if (b.depth == 2) {
@@ -719,16 +782,27 @@ bool TrackViewModel::eng_browser_input(app::InputCommand command) {
         if (b.depth == 0) {
             if (b.source == 2) ensure_lv2_catalog();
             const auto refreshed = b.source == 2 ? lv2_categories() : groups;
-            if (b.source != 2 || !refreshed.empty()) { b.depth = 1; b.category = 0; b.item = 0; b.preset = 0; }
+            if ((b.source != 2 || !refreshed.empty()) && (b.source != 4 || !b.library.empty())) { b.depth = 1; b.category = 0; b.item = 0; b.preset = 0; }
             return true;
         }
-        if (b.depth == 1 && (b.source == 0 || b.source == 2)) {
+        if (b.depth == 1 && (b.source == 0 || b.source == 2 || b.source == 4)) {
             if (item_count() > 0) { b.depth = 2; b.preset = 0; }
             return true;
         }
     }
 
-    // Resolve focused leaf target.
+    // Resolve saved patches through the same library and transactional recall as Patch Manager.
+    if (b.source == 4) {
+        if (b.library.empty()) { b.notice = "No saved patches"; return true; }
+        const auto& engine = b.library[b.category];
+        recall_eng_library_patch(engine, engine.user[b.item]);
+        return true;
+    }
+    if (const auto* plugin = focused_lv2(); b.depth == 3 && plugin && b.preset > int(plugin->presets.size())) {
+        if (const auto* engine = b.saved_for(patch_engine(ENGINE_MIDI, 0, plugin->uri)))
+            recall_eng_library_patch(*engine, engine->user[b.preset - 1 - plugin->presets.size()]);
+        return true;
+    }
     EngTarget target;
     if (b.source == 0) {
         const auto& bank = amy_banks[b.category];
@@ -834,50 +908,30 @@ void TrackViewModel::eng_browser_view(TrackView& v) const {
             part.voice == VoiceMode::Mono ? SeqViewMode::Mono : SeqViewMode::Poly;
         v.title = "ENGINE BROWSER";
 
-        const int src = std::clamp(b.source, 0, 3);
+        const int src = std::clamp(b.source, 0, 4);
         const int cat_count = src == 0 ? int(amy_banks.size()) :
             src == 1 ? int(drum_machines.size()) :
-            src == 2 ? int(groups.size()) : 1;
+            src == 2 ? int(groups.size()) : src == 4 ? int(b.library.size()) : 1;
         const int cat = cat_count > 0 ? std::clamp(b.category, 0, cat_count - 1) : 0;
         const int itm_count = src == 0 ? amy_banks[cat].count :
             src == 1 ? 1 :
-            src == 2 ? (groups.empty() ? 0 : int(groups[cat].plugins.size())) : 1;
+            src == 2 ? (groups.empty() ? 0 : int(groups[cat].plugins.size())) :
+            src == 4 ? (b.library.empty() ? 0 : int(b.library[cat].user.size())) : 1;
         const int itm = itm_count > 0 ? std::clamp(b.item, 0, itm_count - 1) : 0;
         const instrument::Lv2Plugin* lv2_ptr = (src == 2 && !groups.empty() && !groups[cat].plugins.empty())
             ? groups[cat].plugins[itm] : nullptr;
-        const int pset_count = lv2_ptr && !lv2_ptr->presets.empty() ? int(lv2_ptr->presets.size()) + 1 : 0;
+        const auto* saved = lv2_ptr ? b.saved_for(patch_engine(ENGINE_MIDI, 0, lv2_ptr->uri)) : nullptr;
+        const int pset_count = lv2_ptr && (!lv2_ptr->presets.empty() || saved) ?
+            int(lv2_ptr->presets.size()) + 1 + (saved ? int(saved->user.size()) : 0) : 0;
         const int pset = pset_count > 0 ? std::clamp(b.preset, 0, pset_count - 1) : 0;
         const int max_depth = pset_count > 0 ? 3 : (itm_count > 0 ? 2 : (cat_count > 0 ? 1 : 0));
         const int depth = std::clamp(b.depth, 0, max_depth);
 
-        constexpr const char* source_names[4] = {"AMY", "Drums", "LV2", "Ext MIDI"};
+        constexpr const char* source_names[5] = {"AMY", "Drums", "LV2", "Ext MIDI", "User"};
         const int window_start = depth == 3 ? 1 : 0;
 
-        auto fill_window = [](EngBrowserView::Column& col, const std::vector<EngBrowserView::Row>& all,
-                              int selected, const std::string& title, bool active) {
-            col.title = title;
-            col.active = active;
-            if (all.empty()) {
-                col.count = 0;
-                col.position = "0/0";
-                return;
-            }
-            const int total = int(all.size());
-            selected = std::clamp(selected, 0, total - 1);
-            col.position = std::to_string(selected + 1) + "/" + std::to_string(total);
-            const int vis = EngBrowserView::kVisibleRows;
-            const int first = std::clamp(selected - vis / 2, 0, std::max(0, total - vis));
-            col.count = std::min(vis, total - first);
-            col.more_above = first > 0;
-            col.more_below = first + col.count < total;
-            for (int r = 0; r < col.count; ++r) {
-                col.rows[r] = all[first + r];
-                col.rows[r].selected = (first + r) == selected;
-            }
-        };
-
         std::vector<EngBrowserView::Row> level0, level1, level2, level3;
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < 5; ++i) {
             const bool cur = (i == 0 && !cur_plugin && track.engine == ENGINE_AMY) ||
                 (i == 1 && !cur_plugin && track.kind == TRACK_DRUM) ||
                 (i == 2 && cur_plugin) ||
@@ -912,16 +966,23 @@ void TrackViewModel::eng_browser_view(TrackView& v) const {
                 for (const auto* p : groups[cat].plugins) {
                     const bool cur = cur_plugin && part.engine.plugin_uri == p->uri;
                     const bool avail = p->unavailable.empty();
-                    const bool has_ps = !p->presets.empty();
+                    const bool has_ps = !p->presets.empty() || b.saved_for(patch_engine(ENGINE_MIDI, 0, p->uri));
                     std::string badge = !avail ? "!" : has_ps ? ">" : cur ? "*" : "";
                     level2.push_back({p->name, badge, false, cur, avail, has_ps});
                 }
             }
-            if (lv2_ptr && !lv2_ptr->presets.empty()) {
+            if (pset_count) {
                 level3.push_back({"Default (Init)", "", false, false, true, false});
                 for (const auto& ps : lv2_ptr->presets)
                     level3.push_back({ps.label, ps.bank.empty() ? "" : ps.bank.substr(0, 5), false, false, true, false});
+                if (saved) for (const auto& entry : saved->user)
+                    level3.push_back({entry.name, "[USR]", false, false, lv2_ptr->unavailable.empty(), false});
             }
+        } else if (src == 4) {
+            for (const auto& engine : b.library)
+                level1.push_back({engine.name, ">", false, false, true, true});
+            if (!b.library.empty()) for (const auto& entry : b.library[cat].user)
+                level2.push_back({entry.name, "[USR]", false, false, true, false});
         } else {
             const bool cur = !cur_plugin && track.engine == ENGINE_MIDI;
             level1.push_back({"MIDI Output", cur ? "*" : ">", false, cur, true, true});
@@ -929,17 +990,17 @@ void TrackViewModel::eng_browser_view(TrackView& v) const {
         }
 
         if (window_start == 0) {
-            fill_window(out.columns[0], level0, src, "SRC", depth == 0);
-            fill_window(out.columns[1], level1, cat,
-                        src == 0 ? "BANK" : src == 1 ? "KIT" : src == 2 ? "CAT" : "TYPE",
+            out.columns[0].set_rows(level0, src, "SRC", depth == 0);
+            out.columns[1].set_rows(level1, cat,
+                        src == 0 ? "BANK" : src == 1 ? "KIT" : src == 2 ? "CAT" : src == 4 ? "ENG" : "TYPE",
                         depth == 1);
-            fill_window(out.columns[2], level2, itm,
+            out.columns[2].set_rows(level2, itm,
                         src == 0 ? "PATCH" : src == 2 ? "INSTRUMENT" : "PRESET",
                         depth == 2);
         } else {
-            fill_window(out.columns[0], level1, cat, "CAT", depth == 1);
-            fill_window(out.columns[1], level2, itm, "INST", depth == 2);
-            fill_window(out.columns[2], level3, pset, "ROM PSET", depth == 3);
+            out.columns[0].set_rows(level1, cat, "CAT", depth == 1);
+            out.columns[1].set_rows(level2, itm, "INST", depth == 2);
+            out.columns[2].set_rows(level3, pset, "PRESET", depth == 3);
         }
 
         out.breadcrumb = std::string("ENG > ") + source_names[src];
@@ -1008,7 +1069,11 @@ void TrackViewModel::eng_browser_view(TrackView& v) const {
                 target.available = lv2_ptr->unavailable.empty();
                 target.unavailable_reason = lv2_ptr->unavailable;
                 target.display_name = lv2_ptr->name;
-                if (depth == 3 && pset > 0 && pset <= int(lv2_ptr->presets.size())) {
+                const bool user_preset = depth == 3 && saved && pset > int(lv2_ptr->presets.size());
+                if (user_preset) {
+                    target.preset_label = saved->user[pset - 1 - lv2_ptr->presets.size()].name;
+                    target.preset_uri = saved->user[pset - 1 - lv2_ptr->presets.size()].file.path.string();
+                } else if (depth == 3 && pset > 0 && pset <= int(lv2_ptr->presets.size())) {
                     const auto& ps = lv2_ptr->presets[pset - 1];
                     target.preset_uri = ps.uri;
                     target.preset_label = ps.label;
@@ -1048,6 +1113,21 @@ void TrackViewModel::eng_browser_view(TrackView& v) const {
                 wrap_detail_lines(out.detail_lines, "URI:    ", lv2_ptr->uri);
                 if (!lv2_ptr->description.empty())
                     wrap_detail_lines(out.detail_lines, "Desc:   ", lv2_ptr->description);
+            }
+        } else if (src == 4) {
+            out.detail_title = "User patches";
+            out.detail_family = "USR";
+            if (!b.library.empty()) {
+                const auto& engine = b.library[cat];
+                out.detail_title = engine.user[itm].name;
+                out.detail_family = engine.family;
+                out.summary_line1 = engine.name + " | " + engine.user[itm].name;
+                const bool same = s.patch_engine_id(slot) == engine.id;
+                out.detail_lines.push_back("Engine: " + engine.name);
+                out.detail_lines.push_back(same ? "Impact: Recall instrument sound" : "Impact: Replace track instrument");
+            } else {
+                out.summary_line1 = "No saved patches";
+                out.detail_lines.push_back("Save a sound with Ctrl+P and 4 SAVE.");
             }
         } else {
             target.kind = EngTarget::Kind::Midi;
