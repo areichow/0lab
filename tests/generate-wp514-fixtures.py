@@ -59,7 +59,7 @@ export ZEROACID_DATA_DIR="$dir/data"
 export ZEROACID_TRACE_AUDIO=1
 exec "${OLAB_BIN:-/usr/bin/0lab}" "$@"
 """,
-        "README.txt": """WP 5.14 MIDI LOG acceptance (rev69)
+        "README.txt": """WP 5.14 MIDI LOG acceptance (rev70)
 
 Connect a USB MIDI controller and a separate MIDI destination for OUT.
 Run ./launch.sh on the Zero and open MONITOR with Ctrl+O, 4 LOD, type
@@ -75,13 +75,16 @@ and plays two stored cutoff points on track 1.
 
 Press Tab to focus the filter strip. Z/C moves across fields, and F/X
 cycles one option directly. Enter opens the options. F/X moves in the
-menu. Enter checks multiple Endpoint and Channel options. Esc returns
+menu. Confirm the filter labels are muted and values use primary text.
+Enter checks multiple Endpoint and Channel options. Esc returns
 to the log. Check the compact summaries for multiple selections.
 7 cycles TYPE and 8 cycles DIR. Press 6 RESET, Ctrl+Z, and Ctrl+Y and
 check the exact selections. 5 CLEAR clears rows, drops, and filters.
 
 Tab back to the list. Generate several pages of notes and CC. F/X scrolls
-by row, 3/9 by page. Check the dimmed arrows at the ends. Press 4 to
+by row, 3/9 by page. Check the dimmed arrows at the ends and the
+numberless action buttons. Check the four CPU values between the title
+and dropped count while playing. Press 4 to
 freeze and resume. Space toggles transport and tap 0 toggles DUB while
 the log is open. Tap Esc to close while playback continues. Hold Esc to
 request app quit. Resolve the existing dirty-project prompt if shown.

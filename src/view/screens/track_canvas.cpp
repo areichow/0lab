@@ -199,6 +199,17 @@ void header(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
     }
 }
 
+void cpu_readout(const Canvas& c, int x, int y, int width, const std::array<int32_t, 4>& cores, Align align) {
+    std::string text = "CPU";
+    bool available = false;
+    for (const auto core : cores) {
+        text += ' ';
+        text += core >= 0 ? std::to_string(core) : "--";
+        available |= core >= 0;
+    }
+    c.label(x, y, width, text, available ? c.p.text : c.p.muted, GfxFont::kDinaCompact, align);
+}
+
 void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
     const auto& p = c.p;
     c.gfx.fillRect(0, 33, 320, 1, p.border);
@@ -329,18 +340,7 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
         c.label(6, 21, 138, has_notice ? v.setup.notice :
                 (v.setup.dirty ? "UNSAVED  7 SAV / 8 RST" : "HARDWARE & SYSTEM SETUP"),
                 has_notice ? p.peach : (v.setup.dirty ? p.yellow : p.muted));
-        std::string cpu_text = "CPU";
-        bool any_cpu = false;
-        for (int i = 0; i < 4; ++i) {
-            cpu_text.push_back(' ');
-            if (v.setup.cpu_cores[i] >= 0) {
-                cpu_text += std::to_string(v.setup.cpu_cores[i]);
-                any_cpu = true;
-            } else {
-                cpu_text += "--";
-            }
-        }
-        c.label(148, 21, 114, cpu_text, any_cpu ? p.text : p.muted, GfxFont::kDinaCompact, Align::Right);
+        cpu_readout(c, 148, 21, 114, v.setup.cpu_cores, Align::Right);
         c.badge(264, 20, 52, v.setup.dirty ? "UNSAVED" : "SAVED",
                 v.setup.dirty ? p.yellowDim : p.mintDim,
                 v.setup.dirty ? p.yellow : p.mint);
@@ -468,9 +468,9 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
     const bool midi = v.midi_monitor.visible && v.modal.kind == ModalKind::None;
     std::string midi_type, midi_direction;
     if (midi) {
-        midi_type = "7 T:" + (v.midi_monitor.type == "CC+Auto" ? std::string("CC+AU") : v.midi_monitor.type);
-        midi_direction = "8 DIR " + v.midi_monitor.direction;
-        keys = {"", "5 CLEAR", "6 RESET", midi_type, midi_direction};
+        midi_type = "T:" + v.midi_monitor.type;
+        midi_direction = "DIR " + v.midi_monitor.direction;
+        keys = {"", "CLEAR", "RESET", midi_type, midi_direction};
     } else if (v.patch_manager.visible) {
         keys = v.patch_manager.keys;
     } else if (v.learn_manager.visible) {
@@ -545,13 +545,12 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
             const bool paused = v.midi_monitor.paused;
             const auto ink = paused ? p.yellow : p.mint;
             c.box(x, 156, 55, 12, paused ? p.yellowDim : p.mintDim, ink);
-            c.label(x + 17, 157, 8, "4", ink);
             if (paused) {
                 for (int col = 0; col < 4; ++col)
-                    c.gfx.fillRect(x + 30 + col, 158 + col, 1, 8 - 2 * col, ink);
+                    c.gfx.fillRect(x + 26 + col, 158 + col, 1, 8 - 2 * col, ink);
             } else {
-                c.gfx.fillRect(x + 30, 158, 2, 8, ink);
-                c.gfx.fillRect(x + 34, 158, 2, 8, ink);
+                c.gfx.fillRect(x + 24, 158, 2, 8, ink);
+                c.gfx.fillRect(x + 28, 158, 2, 8, ink);
             }
             continue;
         }
@@ -1749,18 +1748,20 @@ void learn_manager_screen(const Canvas& c, const TrackView& v) {
 void midi_monitor_screen(const Canvas& c, const MidiMonitorView& v) {
     const auto& p = c.p;
     c.box(2, 34, 316, 119, p.panel, p.cyan);
-    c.label(8, 36, 112, "MIDI LOG", p.cyan, GfxFont::kDinaBold);
-    c.label(182, 36, 130, "DROPPED " + std::to_string(v.dropped), v.dropped ? p.yellow : p.muted,
+    c.label(8, 36, 76, "MIDI LOG", p.cyan, GfxFont::kDinaBold);
+    cpu_readout(c, 87, 36, 114, v.cpu_cores, Align::Left);
+    c.label(204, 36, 108, "DROPPED " + std::to_string(v.dropped), v.dropped ? p.yellow : p.muted,
             GfxFont::kDinaCompact, Align::Right);
 
-    constexpr const char* names[]{"ENDPOINT", "SRC", "CH"};
+    constexpr std::string_view names[]{"ENDPOINT", "SRC", "CH"};
     constexpr int filter_x[]{6, 181, 235, 316};
     for (int i = 0; i < 3; ++i) {
         const int x = filter_x[i], width = filter_x[i + 1] - x - 2;
         const bool focus = i == v.focus;
         c.box(x, 50, width, 12, focus ? p.cyanDim : p.card, focus ? focus_outline(p.cyan) : p.border);
-        const auto value = std::string(names[i]) + " " + v.filters[i];
-        c.label(x + 3, 51, width - 6, value, focus ? p.cyan : p.text);
+        c.label(x + 3, 51, width - 6, names[i], p.muted);
+        const int offset = int(names[i].size() + 1) * c.gfx.textWidth("M");
+        c.label(x + 3 + offset, 51, width - 6 - offset, v.filters[i], p.text);
     }
     c.gfx.drawRect(4, 64, 312, 87, v.focus < 0 ? focus_outline(p.cyan) : p.border);
     constexpr const char* columns[]{"TIME", "I/O", "PORT", "SRC", "CH", "TYPE", "DATA"};

@@ -306,6 +306,7 @@ struct MidiMonitorView {
     bool visible = false, paused = false, back = false, forward = false;
     int focus = -1, row_count = 0;
     uint64_t dropped = 0;
+    std::array<int32_t, 4> cpu_cores{-1, -1, -1, -1};
     std::string direction, type, menu_title;
     std::array<std::string, 3> filters;
     std::vector<std::string> options;

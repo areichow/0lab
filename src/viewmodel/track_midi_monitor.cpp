@@ -267,6 +267,7 @@ void TrackViewModel::midi_monitor_view(TrackView& v) const {
     view.paused = monitor.paused;
     view.focus = monitor.filter_focus ? monitor.field : -1;
     view.dropped = monitor.dropped;
+    view.cpu_cores = device_status_.cpu_core_percent;
     view.direction = directions[filters.direction];
     view.type = types[filters.type];
     std::string channels, first;

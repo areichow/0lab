@@ -965,7 +965,41 @@ void wp512_learn_manager(bool dark) {
     assert(modal_fb.says("ESC  CANCEL") && modal_fb.says("OK  DO IT"));
 }
 
+static void midi_log(bool dark) {
+    viewmodel::TrackView view;
+    auto& log = view.midi_monitor;
+    log.visible = log.paused = log.back = true;
+    log.focus = 0;
+    log.cpu_cores = {100, 100, 100, 100};
+    log.filters = {"Sequencer", "EXT", "1 4 10"};
+    log.dropped = 12;
+    log.type = "CC+Auto";
+    log.direction = "OUT";
+    Framebuffer fb;
+    screen::draw_tracks(fb, view, dark);
+    assert(fb.says("CPU 100 100 100 100") && fb.says("DROPPED 12"));
+    assert(fb.says("CLEAR") && fb.says("RESET") && fb.says("T:CC+Auto") && fb.says("DIR OUT"));
+    assert(!fb.says("4") && !fb.says("5 CLEAR") && fb.says("<3") && fb.says("9>"));
+    const auto has_ink = [&](int first, int end, uint32_t ink) {
+        for (int y = 51; y < 61; ++y)
+            for (int x = first; x < end; ++x)
+                if (fb.at(x, y) == ink) return true;
+        return false;
+    };
+    const auto muted = dark ? 0x8894a8u : 0x64748bu;
+    const auto text = dark ? 0xeef2f7u : 0x1f2225u;
+    for (const auto& [label, value, end] : {std::array{9, 63, 176}, {184, 208, 230}, {238, 256, 311}}) {
+        assert(has_ink(label, value, muted) && !has_ink(label, value, text));
+        assert(has_ink(value, end, text) && !has_ink(value, end, muted));
+    }
+    log.cpu_cores = {-1, 15, 8, -1};
+    screen::draw_tracks(fb, view, dark);
+    assert(fb.says("CPU -- 15 8 --"));
+}
+
 int main() {
+    midi_log(true);
+    midi_log(false);
     chrome(true);
     sequencers(true);
     home_and_overlays(true);
