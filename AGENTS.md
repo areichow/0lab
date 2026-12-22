@@ -16,6 +16,8 @@ ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=5 rev@zero '
 The verified response is `rev`, `zero`, `aarch64`. If the network sandbox requires approval, request it for the specific SSH operation. Report the actual connection error if the device is unavailable. Identify the build running on the device when reporting measurements, and check for another active test before starting a timed run.
 
 
+If 0lab is already running on the Zero, the owner authorizes quitting or terminating 0lab as needed for deployment or testing without asking. Use a normal quit when practical.
+
 ## UI Standards
 
 - Allowing the user to move fast and efficiently is a high priority goal. If we are performing an action we can Undo safely, perform the action without a confirmation dialog.
@@ -121,7 +123,7 @@ At the completion of each implementation work package, including corrective impl
 - Increment `APP_DEBIAN_REVISION` by exactly one from the latest assigned package revision.
 - Build a fresh ARM64 Debian package using the existing `cp0-cross-package` workflow and documented build procedures.
 - Verify package metadata, architecture, contents and executable identity.
-- Install the package on the physical Zero if available. Preserve existing user data, configuration and active sessions. Do not interrupt an active owner session.
+- Install the package on the physical Zero if available. Preserve existing user data and configuration. Follow the physical Zero testing instructions above if 0lab is already running.
 - Verify the installed package revision and executable hash.
 - Record the source commit, package revision, artifact path, SHA-256 hashes and installation status in the canonical implementation plan.
 
@@ -129,7 +131,7 @@ Preserve previous package artifacts for regression testing and rollback.
 
 Increment the revision once per completed implementation assignment, not per commit, intermediate build or documentation-only review. Never reuse a previously delivered revision for changed application code.
 
-If the Zero is unavailable or occupied, complete the package build and record installation as pending. Do not omit packaging because physical hardware testing is deferred.
+If the Zero is unavailable or another active test prevents deployment, complete the package build and record installation as pending. Do not omit packaging because physical hardware testing is deferred.
 
 Package installation constitutes deployment of a test candidate, not owner acceptance.
 
