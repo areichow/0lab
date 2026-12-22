@@ -977,7 +977,7 @@ static void midi_log() {
     log.direction = "OUT";
     Framebuffer fb;
     screen::draw_tracks(fb, view, model::default_theme_colors());
-    assert(fb.says("CPU 100 100 100 100") && fb.says("DROPPED 12"));
+    assert(fb.says("CPU%") && fb.says("100") && fb.says("DROPPED 12"));
     assert(fb.says("CLEAR") && fb.says("RESET") && fb.says("T:CC+Auto") && fb.says("DIR OUT"));
     assert(!fb.says("4") && !fb.says("5 CLEAR") && fb.says("<3") && fb.says("9>"));
     const auto has_ink = [&](int first, int end, uint32_t ink) {
@@ -994,7 +994,31 @@ static void midi_log() {
     }
     log.cpu_cores = {-1, 15, 8, -1};
     screen::draw_tracks(fb, view, model::default_theme_colors());
-    assert(fb.says("CPU -- 15 8 --"));
+    assert(fb.says("CPU%") && fb.says("--") && fb.says("15") && fb.says("8"));
+    const auto check_cpu_box = [&](int x, int y) {
+        assert(fb.at(x, y) == 0x2e384bu && fb.at(x + 113, y + 11) == 0x2e384bu);
+        const auto label_has_ink = [&] {
+            for (int py = y + 1; py < y + 11; ++py)
+                for (int px = x + 3; px < x + 27; ++px)
+                    if (fb.at(px, py) == muted) return true;
+            return false;
+        };
+        assert(label_has_ink());
+        // Core 2 (8%) uses the last character of its own 18-pixel field.
+        bool right_aligned_ink = false;
+        for (int py = y + 1; py < y + 11; ++py) {
+            for (int px = x + 70; px < x + 82; ++px) assert(fb.at(px, py) == 0x1b2230u);
+            for (int px = x + 82; px < x + 88; ++px) right_aligned_ink |= fb.at(px, py) == text;
+        }
+        assert(right_aligned_ink);
+    };
+    check_cpu_box(87, 35);
+    view.midi_monitor.visible = false;
+    view.screen = model::Screen::Setup;
+    view.setup.visible = true;
+    view.setup.cpu_cores = log.cpu_cores;
+    screen::draw_tracks(fb, view, model::default_theme_colors());
+    check_cpu_box(148, 20);
 }
 
 int main() {

@@ -208,14 +208,15 @@ def exercise(root, binary):
             # Header meter present and silent on SETUP.
             assert setup_na.getpixel((76, 3)) == border
             assert all_color(setup_na, (78, 5, 116, 13), bg)
-            # Unavailable CPU renders in muted color in CPU slot (148..262), with clean gaps.
+            # CPU label and unavailable values use muted ink in the boxed SETUP readout.
+            assert setup_na.getpixel((148, 20)) == setup_na.getpixel((261, 31)) == border
             assert has_color(setup_na, (148, 20, 262, 32), muted), f"CPU unavailable text missing ({palette_name})"
             assert not has_color(setup_na, (148, 20, 262, 32), text), f"CPU unavailable should be muted ({palette_name})"
             assert all_color(setup_na, (145, 20, 148, 32), bg), f"Left/CPU gap collided ({palette_name})"
             assert all_color(setup_na, (262, 20, 264, 32), bg), f"CPU/SAVED gap collided ({palette_name})"
             assert has_color(setup_na, (264, 20, 316, 32), mint), f"SAVED badge missing ({palette_name})"
 
-            # Feed two synthetic /proc/stat samples -> cpu0=45, cpu1=30, cpu2=80, cpu3=10.
+            # Feed two synthetic /proc/stat samples -> cpu0=5, cpu1=30, cpu2=100, cpu3=10.
             cpu_file.write_text(
                 "cpu0 100 0 0 900 0 0 0 0\n"
                 "cpu1 100 0 0 900 0 0 0 0\n"
@@ -224,14 +225,16 @@ def exercise(root, binary):
             )
             time.sleep(0.15)
             cpu_file.write_text(
-                "cpu0 145 0 0 955 0 0 0 0\n"
+                "cpu0 105 0 0 995 0 0 0 0\n"
                 "cpu1 130 0 0 970 0 0 0 0\n"
-                "cpu2 180 0 0 920 0 0 0 0\n"
+                "cpu2 200 0 0 900 0 0 0 0\n"
                 "cpu3 110 0 0 990 0 0 0 0\n"
             )
             time.sleep(0.20)
             setup_live = shot(f"setup-cpu-live-{palette_name}")
-            assert has_color(setup_live, (148, 20, 262, 32), text), f"Live CPU readout not rendered ({palette_name})"
+            assert has_color(setup_live, (188, 21, 194, 31), text), "Single-digit core value not right-aligned"
+            assert not has_color(setup_live, (176, 21, 188, 31), text), "Single digit left its fixed-width field"
+            assert setup_live.crop((151, 21, 175, 31)).tobytes() == setup_na.crop((151, 21, 175, 31)).tobytes()
             assert all_color(setup_live, (145, 20, 148, 32), bg), f"Live CPU collided with left label ({palette_name})"
             assert all_color(setup_live, (262, 20, 264, 32), bg), f"Live CPU collided with SAVED badge ({palette_name})"
 

@@ -59,7 +59,7 @@ export ZEROACID_DATA_DIR="$dir/data"
 export ZEROACID_TRACE_AUDIO=1
 exec "${OLAB_BIN:-/usr/bin/0lab}" "$@"
 """,
-        "README.txt": """WP 5.14 MIDI LOG acceptance (rev70)
+        "README.txt": """WP 5.14 MIDI LOG acceptance (rev71)
 
 Connect a USB MIDI controller and a separate MIDI destination for OUT.
 Run ./launch.sh on the Zero and open MONITOR with Ctrl+O, 4 LOD, type
@@ -83,9 +83,10 @@ check the exact selections. 5 CLEAR clears rows, drops, and filters.
 
 Tab back to the list. Generate several pages of notes and CC. F/X scrolls
 by row, 3/9 by page. Check the dimmed arrows at the ends and the
-numberless action buttons. Check the four CPU values between the title
-and dropped count while playing. Press 4 to
-freeze and resume. Space toggles transport and tap 0 toggles DUB while
+numberless action buttons. While playing, check that MIDI LOG and
+SETUP show a boxed CPU% label and four right-aligned core percentages.
+The label and columns should stay in place as the values change.
+Press 4 to freeze and resume. Space toggles transport and tap 0 toggles DUB while
 the log is open. Tap Esc to close while playback continues. Hold Esc to
 request app quit. Resolve the existing dirty-project prompt if shown.
 

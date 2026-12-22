@@ -199,15 +199,15 @@ void header(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
     }
 }
 
-void cpu_readout(const Canvas& c, int x, int y, int width, const std::array<int32_t, 4>& cores, Align align) {
-    std::string text = "CPU";
-    bool available = false;
-    for (const auto core : cores) {
-        text += ' ';
-        text += core >= 0 ? std::to_string(core) : "--";
-        available |= core >= 0;
+void cpu_readout(const Canvas& c, int x, int y, const std::array<int32_t, 4>& cores) {
+    const auto& p = c.p;
+    c.box(x, y, 114, 12, p.card, p.border);
+    c.label(x + 3, y + 1, 24, "CPU%", p.muted);
+    for (size_t i = 0; i < cores.size(); ++i) {
+        const auto core = cores[i];
+        c.label(x + 28 + int(i) * 21, y + 1, 18, core < 0 ? "--" : std::to_string(core),
+                core < 0 ? p.muted : p.text, GfxFont::kDinaCompact, Align::Right);
     }
-    c.label(x, y, width, text, available ? c.p.text : c.p.muted, GfxFont::kDinaCompact, align);
 }
 
 void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
@@ -340,7 +340,7 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
         c.label(6, 21, 138, has_notice ? v.setup.notice :
                 (v.setup.dirty ? "UNSAVED  7 SAV / 8 RST" : "HARDWARE & SYSTEM SETUP"),
                 has_notice ? p.peach : (v.setup.dirty ? p.yellow : p.muted));
-        cpu_readout(c, 148, 21, 114, v.setup.cpu_cores, Align::Right);
+        cpu_readout(c, 148, 20, v.setup.cpu_cores);
         c.badge(264, 20, 52, v.setup.dirty ? "UNSAVED" : "SAVED",
                 v.setup.dirty ? p.yellowDim : p.mintDim,
                 v.setup.dirty ? p.yellow : p.mint);
@@ -1749,7 +1749,7 @@ void midi_monitor_screen(const Canvas& c, const MidiMonitorView& v) {
     const auto& p = c.p;
     c.box(2, 34, 316, 119, p.panel, p.cyan);
     c.label(8, 36, 76, "MIDI LOG", p.cyan, GfxFont::kDinaBold);
-    cpu_readout(c, 87, 36, 114, v.cpu_cores, Align::Left);
+    cpu_readout(c, 87, 35, v.cpu_cores);
     c.label(204, 36, 108, "DROPPED " + std::to_string(v.dropped), v.dropped ? p.yellow : p.muted,
             GfxFont::kDinaCompact, Align::Right);
 
