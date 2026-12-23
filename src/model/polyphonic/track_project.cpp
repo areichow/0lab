@@ -15,7 +15,7 @@ void TrackPattern::prepare() {
     events.clear();
     tie_starts.reset();
     events.reserve(notes.size() * 2 + points.size());
-    for (const auto& n : notes) {
+    const auto append_note = [&](const TrackNote& n) {
         const bool tie_in = continued_from && n.start == 0 && (n.ties & TieIn);
         const auto end = std::min<uint64_t>(duration(), uint64_t(n.start) + n.duration);
         if (tie_in) tie_starts.set(n.pitch);
@@ -23,6 +23,34 @@ void TrackPattern::prepare() {
         const auto ties = uint8_t((tie_in ? TieIn : 0) | (tie_out ? TieOut : 0));
         events.push_back({n.start, TrackEvent::Attack, n.pitch, float(n.velocity), ties});
         if (end < duration()) events.push_back({uint32_t(end), TrackEvent::Release, n.pitch, 0});
+    };
+    if (!continued_from && !continues_to) {
+        for (const auto& note : notes) append_note(note);
+    } else {
+        // A split carries one sounding gate per pitch. Group overlapping tied
+        // segments for playback while keeping all the original editable notes.
+        auto ordered = notes;
+        std::stable_sort(ordered.begin(), ordered.end(), [](const auto& a, const auto& b) {
+            return a.pitch == b.pitch ? a.start < b.start : a.pitch < b.pitch;
+        });
+        for (size_t first = 0; first < ordered.size();) {
+            auto gate = ordered[first];
+            size_t next = first + 1;
+            while (next < ordered.size() && ordered[next].pitch == gate.pitch &&
+                   ordered[next].start < uint64_t(gate.start) + gate.duration) {
+                const auto& note = ordered[next++];
+                const auto end = std::max(uint64_t(gate.start) + gate.duration, uint64_t(note.start) + note.duration);
+                gate.duration = uint32_t(end - gate.start);
+                if (note.start == 0) gate.ties |= note.ties & TieIn;
+                if (uint64_t(note.start) + note.duration == duration()) gate.ties |= note.ties & TieOut;
+            }
+            const bool linked_start = continued_from && gate.start == 0 && (gate.ties & TieIn);
+            const bool linked_end = continues_to && uint64_t(gate.start) + gate.duration == duration() &&
+                (gate.ties & TieOut);
+            if (linked_start || linked_end) append_note(gate);
+            else for (size_t i = first; i < next; ++i) append_note(ordered[i]);
+            first = next;
+        }
     }
     for (const auto& p : points)
         events.push_back({p.tick, TrackEvent::Point, p.parameter, p.value});

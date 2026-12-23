@@ -398,7 +398,10 @@
 
 #### MIDI IMPORT
 - `.mid / .midi` - Put files in 0lab/midi or use ALL
-- `One Track` - Pick destination and tick source rows
+- `One Track` - New MIDI track by default
+- `Z / C` on destination - Choose an existing track
+- `Sources` - Tick the source rows to merge
+- `Patterns` - Import adds new patterns to each destination
 - `Multiple Tracks` - Set destination or Skip per source
 - `Full Import` - Map in order and add MIDI tracks
 - `F / X` - Select mode or mapping row

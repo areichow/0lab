@@ -55,10 +55,50 @@ static void midi_import_timeline(const std::filesystem::path& scratch) {
         assert(build_midi_import(too_many, {}, true, setup, project, error) == 0);
         assert(error.find("capacity") != std::string::npos);
     }
+    {
+        const auto overlap = read_midi_import(scratch / "fixtures/home/BROWSE/02-OVERLAP.mid", error);
+        assert(overlap);
+        for (bool new_track : {false, true}) {
+            LabProject setup{};
+            auto project = track_project_example(setup);
+            const auto& original = project.parts[0];
+            const auto existing = original.patterns;
+            const auto launch = original.launch;
+            const auto selected = original.selected;
+            const int track_count = setup.track_count;
+            bool shared_gates = false;
+            const auto destination = new_track ? midi_import_new_track : original.owner;
+            assert(build_midi_import(*overlap, {destination}, false, setup, project, error, &shared_gates) == 1);
+            assert(shared_gates);
+            assert(setup.track_count == track_count + int(new_track));
+            assert(original.patterns.size() == existing.size() + int(!new_track));
+            for (size_t i = 0; i < existing.size(); ++i)
+                assert(original.patterns[i].id == existing[i].id && original.patterns[i].notes == existing[i].notes);
+            assert(original.launch == launch && original.selected == selected);
+            const int slot = new_track ? setup.order[track_count] : 0;
+            const auto& added = project.parts[slot].patterns.back();
+            assert((added.notes == std::vector<TrackNote>{{24000, 120000, 62, 96}, {120000, 72000, 62, 96}}));
+            project.song = false;
+            project.parts[slot].use_chain = false;
+            project.parts[slot].launch = added.id;
+            std::vector<Hit> events;
+            TrackTransport transport(&events, output);
+            assert(transport.start(project, setup, 0));
+            transport.advance(project, setup, 191999);
+            assert(std::count(events.begin(), events.end(), Hit{LAB_ATTACK, slot, 62, 96}) == 1);
+            assert(std::count(events.begin(), events.end(), Hit{LAB_RELEASE, slot, 62, 0}) == 0);
+            transport.advance(project, setup, 192000);
+            assert(std::count(events.begin(), events.end(), Hit{LAB_RELEASE, slot, 62, 0}) == 1);
+            transport.stop(project);
+        }
+    }
     LabProject setup{};
     auto project = track_project_example(setup);
-    const auto long_file = read_midi_import(files / "03-LONG.mid", error);
+    auto long_file = read_midi_import(files / "03-LONG.mid", error);
     assert(long_file && long_file->sources.size() == 2);
+    const uint64_t boundary = uint64_t(track_steps_max) * LAB_STEP;
+    // A nested note ends before the shared gate crosses into the next window.
+    long_file->sources.front().notes.push_back({boundary - 8000, boundary - 2000, 60, 88});
     auto& first = project.parts[0];
     auto& second = project.parts[1];
     const auto start = first.patterns.size();
@@ -69,13 +109,13 @@ static void midi_import_timeline(const std::filesystem::path& scratch) {
     assert(second.patterns[other + 1].notes.empty() && second.patterns[other + 2].notes.empty());
     assert(first.patterns[start].notes.front().ties == TieOut && first.patterns[start + 1].notes.front().ties == TieIn);
     assert(first.patterns[start].continues_to == first.patterns[start + 1].id);
+    assert(first.patterns[start].notes.size() == 2);
     const auto path = scratch / "midi.0tr";
     assert(!track_file_save(path, setup, project, false));
     assert(!track_file_load(path, setup, project));
     auto& part = project.parts[0];
     const auto a = part.patterns[start].id;
     const auto b = part.patterns[start + 1].id;
-    const uint64_t boundary = uint64_t(track_steps_max) * LAB_STEP;
     for (bool song : {false, true}) {
         project.song = song;
         if (song) project.sections = {

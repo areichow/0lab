@@ -1917,7 +1917,8 @@ void file_overlay(const Canvas& c, const FileOverlayView& v) {
         c.label(14, y + 1, 289, v.rows[i], active ? p.cyan : p.text);
     }
     files_scrollbar(c, 309, 53, 78, FileOverlayView::kVisibleRows, v.first, v.total);
-    constexpr size_t notice_width = 57;
+    c.gfx.setFont(GfxFont::kDinaCompact);
+    const auto notice_width = size_t(294 / std::max(1, c.gfx.textWidth("M")));
     if (v.notice.size() > notice_width) {
         const auto space = v.notice.rfind(' ', notice_width);
         const auto end = space == std::string::npos ? notice_width : space;

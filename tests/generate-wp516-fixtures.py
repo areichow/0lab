@@ -74,6 +74,9 @@ def stage(root, pattern_steps=4096):
     browse.mkdir()
     (browse / "00unsupported.txt").write_text("Test unsupported-file handling.\n")
     (browse / "01-ODD.mid").write_bytes((folder / "02-ODD.midi").read_bytes())
+    (browse / "02-OVERLAP.mid").write_bytes(midi(track("Overlapping D4", [
+        (120, 720, 62), (600, 960, 62),
+    ], 1200)))
     (root / "home/.0lab.conf").write_text("[application]\ntheme=default\n[external]\nmidi_in=no\n")
     (root / "launch.sh").write_text("""#!/bin/sh
 set -eu
@@ -82,15 +85,18 @@ export HOME="$fixture/home" XDG_DATA_HOME="$fixture/data" XDG_CONFIG_HOME="$fixt
 export ZEROACID_DATA_DIR="$fixture/data"
 exec "${OLAB_BIN:-/usr/bin/0lab}" "$@"
 """)
-    (root / "README.txt").write_text(f"""WP 5.16 owner acceptance for 0lab 0.3.0-rev77
+    (root / "README.txt").write_text(f"""WP 5.16 owner acceptance for 0lab 0.3.0-rev79
 
 Run ./launch.sh. It uses disposable projects, recordings, MIDI files and the
 built-in Default theme. Press Ctrl+O and Enter to load 01GROOVE. Confirm the
 PROJECTS selection outline is bright, Tab makes the list selection bright,
 and MIDI's scrollbar moves as you scroll past five files. Press U for SETUP.
 
-1. O, focus the tabs and select MIDI. Load 01-SHORT. Select One Track, choose
-   track 1 using Z/C, and leave both sources checked. Enter to review, then
+1. Open BROWSE/02-OVERLAP.mid with ALL and select One Track. Verify the default
+   is New MIDI track. Import, then check TRACKS for one additional MIDI
+   track and PAT for its new pattern with both overlapping notes. Undo once.
+   O, focus the tabs and select MIDI. Load 01-SHORT. Select One Track, choose
+   existing track 1 with C, and leave both sources checked. Enter to review, then
    Esc back to the mapping and Esc again to cancel. Confirm PAT is unchanged.
    Repeat and commit. Inspect the new pattern in PAT and the two separately
    timed notes in SEQ. The first begins just after step 2 and the second

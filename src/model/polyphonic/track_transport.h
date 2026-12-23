@@ -101,7 +101,7 @@ private:
         std::array<std::array<Hold, 128>, 3> held{};
         std::array<uint8_t, 128> midi_sounding{}; // sounding pitch + 1, or 0 when not sounding/skipped
         std::array<uint8_t, 128> key_sounding{};  // sounding pitch + 1 for unslotted keyboard calls
-        std::array<SeqHold, 128> seq_holds{};
+        std::array<SeqHold, track_sequence_holds_max> seq_holds{};
         uint16_t seq_hold_count = 0;
         std::bitset<128> sustained, midi_down, sounding;
         std::bitset<128> sequence_up, carried;

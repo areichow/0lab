@@ -2,6 +2,8 @@
 #include "midi_import.h"
 
 #include <fstream>
+#include <functional>
+#include <queue>
 #include <unordered_map>
 #include <string_view>
 
@@ -186,7 +188,7 @@ std::optional<MidiImport> read_midi_import(const std::filesystem::path& path, st
 }
 
 int build_midi_import(const MidiImport& midi, const std::vector<TrackId>& destinations, bool full,
-                      LabProject& settings, TrackProject& project, std::string& error) {
+                      LabProject& settings, TrackProject& project, std::string& error, bool* shared_gates) {
     if (midi.end > max_import_ticks) {
         error = "MIDI span exceeds " + std::to_string(track_patterns_max) + " pattern windows";
         return 0;
@@ -200,15 +202,21 @@ int build_midi_import(const MidiImport& midi, const std::vector<TrackId>& destin
     const int existing_tracks = settings.track_count;
     std::array<std::vector<const MidiImport::Note*>, LAB_TRACKS> merged;
     std::bitset<LAB_TRACKS> used;
+    int new_track = -1;
     for (size_t i = 0; i < midi.sources.size(); ++i) {
         int slot = -1;
-        if (full && i >= size_t(existing_tracks)) {
-            const auto name = "MIDI " + std::to_string(i + 1);
+        const bool append = full && i >= size_t(existing_tracks);
+        const bool use_new = !full && destinations[i] == midi_import_new_track;
+        if (append || (use_new && new_track < 0)) {
+            const auto name = "MIDI " + std::to_string(append ? i + 1 : size_t(existing_tracks) + 1);
             slot = lab_track_add(&settings, ENGINE_MIDI, name.c_str(), -1);
             if (slot < 0) {
                 error = "External MIDI track capacity at source " + std::to_string(i + 1);
                 return 0;
             }
+            if (use_new) new_track = slot;
+        } else if (use_new) {
+            slot = new_track;
         } else {
             if (!full && !destinations[i]) continue;
             slot = full ? settings.order[i] : lab_track_find(&settings, destinations[i]);
@@ -218,6 +226,7 @@ int build_midi_import(const MidiImport& midi, const std::vector<TrackId>& destin
         for (const auto& note : midi.sources[i].notes) merged[slot].push_back(&note);
     }
     if (used.none()) { error = "Choose a destination and a source track"; return 0; }
+    bool overlaps = false;
     size_t room = project.content_room();
     int patterns = 0;
     for (int pos = 0; pos < settings.track_count; ++pos) {
@@ -252,12 +261,18 @@ int build_midi_import(const MidiImport& midi, const std::vector<TrackId>& destin
         auto& notes = merged[slot];
         std::stable_sort(notes.begin(), notes.end(), [](auto a, auto b) { return a->start < b->start; });
         std::array<uint64_t, 128> ends{};
+        std::priority_queue<uint64_t, std::vector<uint64_t>, std::greater<uint64_t>> active_ends;
         const bool drums = part.engine.type == TrackType::Drums;
         for (const auto* note : notes) {
             const auto where = " at step " + std::to_string(note->start / LAB_STEP + 1);
             if (note->end <= note->start) return fail("Unrepresentable note length" + where);
-            if (ends[note->pitch] > note->start) return fail("Overlapping same-pitch notes" + where);
-            ends[note->pitch] = note->end;
+            if (!drums) {
+                while (!active_ends.empty() && active_ends.top() <= note->start) active_ends.pop();
+                if (active_ends.size() >= track_sequence_holds_max) return fail("Too many held notes" + where);
+                active_ends.push(note->end);
+                overlaps |= ends[note->pitch] > note->start;
+                ends[note->pitch] = std::max(ends[note->pitch], note->end);
+            }
             if (drums && instrument_voice(lab_descriptor(&settings, slot), note->pitch) < 0)
                 return fail("No drum lane for MIDI note " + std::to_string(note->pitch) + where);
 
@@ -286,6 +301,7 @@ int build_midi_import(const MidiImport& midi, const std::vector<TrackId>& destin
         patterns += int(windows);
     }
     if (!project.valid(settings)) { error = "Import exceeds project limits"; return 0; }
+    if (shared_gates) *shared_gates = overlaps;
     return patterns;
 }
 

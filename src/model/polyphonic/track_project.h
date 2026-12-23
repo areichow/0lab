@@ -23,6 +23,7 @@ constexpr int track_steps_max = 4096;
 constexpr int track_patterns_max = 32;
 constexpr int track_chain_max = 64;
 constexpr int track_notes_max = 8192;
+constexpr int track_sequence_holds_max = 128;
 constexpr int track_engine_parameters_max = 1024;
 constexpr int track_cc_base = track_engine_parameters_max;
 constexpr int track_cc_end = track_cc_base + 120;

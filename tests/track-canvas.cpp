@@ -1108,6 +1108,11 @@ static void wp516_files() {
     assert(fb.says("STOP") && fb.at(6, 19) != palette.cyan && fb.at(9, 40) == palette.cyan);
     assert(fb.at(176, 81) != palette.files_scrollbar && fb.at(176, 82) == palette.files_scrollbar);
     assert(fb.at(176, 122) == palette.files_scrollbar);
+
+    view.file_overlay.title = "MIDI IMPORT";
+    view.file_overlay.notice = "Track 1 Bass: Overlapping same-pitch notes at step 1007";
+    screen::draw_tracks(fb, view, palette);
+    assert(fb.says("Track 1 Bass: Overlapping same-pitch notes at") && fb.says("step 1007"));
 }
 
 int main() {

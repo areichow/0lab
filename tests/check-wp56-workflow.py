@@ -236,14 +236,19 @@ def exercise_import(root, binary):
             base = save_as("before")
             assert '"Import ' not in base
 
-            # One Track merges two off-grid notes. Save the undo and redo states while playing.
+            # The default creates a MIDI track. Explicitly picking track 1 adds a pattern there.
             midi_tab(0)
-            keys("return", "return", "return", "return", "space", "ctrl+z")
+            keys("return", "return", "return", "return")
+            assert "tracks 4 " in save_as("newmidi")
+            keys("ctrl+z")
+            assert "tracks 3 " in save_as("newundo")
+            midi_tab(0)
+            keys("return", "return", "c", "return", "return", "space", "ctrl+z")
             undone = save_as("undone")
             assert '"Import ' not in undone
             keys("ctrl+y")
             redone = save_as("redone")
-            assert ' 12 2 0 "Import ' in redone
+            assert "tracks 3 " in redone and ' 12 2 0 "Import ' in redone
             assert "note 24200 48000 60 96" in redone and "note 156200 108000 64 96" in redone
             keys("space")
 

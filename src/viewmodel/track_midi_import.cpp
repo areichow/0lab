@@ -26,7 +26,6 @@ void TrackViewModel::start_midi_import(const FileEntry& entry) {
         const auto& settings = session.seq.project;
         for (int i = 0; i < settings.track_count; ++i) {
             const auto& track = settings.tracks[settings.order[i]];
-            if (track.id == selected_) dialog.target = i;
             dialog.destinations.push_back({track.id, std::to_string(i + 1) + " " + track.name});
         }
     });
@@ -37,7 +36,7 @@ void TrackViewModel::prepare_midi_import() {
     auto mapped = dialog.mapped;
     const bool full = dialog.mode == MidiImportDialog::Mode::Full;
     if (dialog.mode == MidiImportDialog::Mode::One) {
-        const auto destination = dialog.destinations[dialog.target].id;
+        const auto destination = dialog.target ? dialog.destinations[dialog.target - 1].id : midi_import_new_track;
         for (size_t i = 0; i < mapped.size(); ++i) mapped[i] = dialog.included[i] ? destination : 0;
     }
 
@@ -63,8 +62,9 @@ void TrackViewModel::prepare_midi_import() {
     });
     if (!copied) return;
     const int before = candidate->settings.track_count;
+    bool shared_gates = false;
     candidate->patterns = build_midi_import(dialog.midi, mapped, full, candidate->settings,
-                                           candidate->project, dialog.notice);
+                                           candidate->project, dialog.notice, &shared_gates);
     if (!candidate->patterns) return;
 
     auto& summary = dialog.summary;
@@ -74,6 +74,9 @@ void TrackViewModel::prepare_midi_import() {
     summary.push_back(std::to_string(candidate->patterns) + " new patterns, " + std::to_string(appended) + " MIDI tracks");
     summary.push_back("Uses project tempo and 4/4 grid");
     summary.push_back("Source MIDI channels use destination routing");
+    if (shared_gates) summary.push_back("Same-pitch overlaps share a playback gate");
+    if (dialog.mode == MidiImportDialog::Mode::One && !dialog.target)
+        summary.push_back("New MIDI track starts without an output port");
     if (midi.ignored_messages) {
         summary.push_back("Omit " + std::to_string(midi.ignored_messages) + " non-note MIDI messages");
         summary.push_back("CC, program, bend, pressure and SysEx");
@@ -150,7 +153,7 @@ void TrackViewModel::midi_import_input(app::InputCommand command) {
     if (dialog.stage == Stage::Mapping && (key == 'z' || key == 'c')) {
         const int delta = key == 'z' ? -1 : 1;
         const int count = int(dialog.destinations.size());
-        if (one && dialog.row == 0) dialog.target = (dialog.target + delta + count) % count;
+        if (one && dialog.row == 0) dialog.target = (dialog.target + delta + count + 1) % (count + 1);
         else if (one) dialog.included[dialog.row - 1] ^= 1;
         else if (dialog.mode == Mode::Multiple) {
             auto& id = dialog.mapped[dialog.row];
@@ -223,7 +226,10 @@ void TrackViewModel::midi_import_view(FileOverlayView& view) const {
         "F/X rows   Z/C change   Enter review   Esc";
     for (int i = 0; i < FileOverlayView::kVisibleRows && view.first + i < view.total; ++i) {
         const int row = view.first + i;
-        if (one && !row) { view.rows[i] = "To " + dialog.destinations[dialog.target].label; continue; }
+        if (one && !row) {
+            view.rows[i] = dialog.target ? "To " + dialog.destinations[dialog.target - 1].label : "To New MIDI track";
+            continue;
+        }
         const int source = row - int(one);
         const auto& track = dialog.midi.sources[source];
         const auto label = std::to_string(source + 1) + " " +

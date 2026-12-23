@@ -28,9 +28,12 @@ struct MidiImport {
 
 std::optional<MidiImport> read_midi_import(const std::filesystem::path&, std::string& error);
 
+// Zero skips a source. This reserved ID groups sources on one newly appended MIDI track.
+constexpr TrackId midi_import_new_track = UINT32_MAX;
+
 // Work on a detached candidate. A return value of zero leaves it unsuitable for publishing.
 // Full import uses the captured project order and appends MIDI destinations as needed.
 int build_midi_import(const MidiImport&, const std::vector<TrackId>& destinations, bool full,
-                      LabProject&, TrackProject&, std::string& error);
+                      LabProject&, TrackProject&, std::string& error, bool* shared_gates = nullptr);
 
 } // namespace model

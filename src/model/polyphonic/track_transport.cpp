@@ -956,6 +956,7 @@ void TrackTransport::publish_take(TrackPattern& pattern) {
     pattern.notes.swap(replacement_.notes);
     pattern.events.swap(replacement_.events);
     pattern.points.swap(replacement_.points);
+    pattern.tie_starts = replacement_.tie_starts;
     take_ready_ = staged_take_ = false;
     published_take_ = true;
 }
@@ -988,6 +989,8 @@ bool TrackTransport::commit_take(TrackProject& p) {
                 return false;
             }
             replacement_.steps = pattern->steps;
+            replacement_.continued_from = pattern->continued_from;
+            replacement_.continues_to = pattern->continues_to;
             replacement_.notes = take_.empty() ? pattern->notes : take_;
             for (size_t i = 0; i < replacement_.notes.size(); ++i) {
                 auto& note = replacement_.notes[i];
