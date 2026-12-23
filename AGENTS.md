@@ -23,7 +23,7 @@ If 0lab is already running on the Zero, the owner authorizes quitting or termina
 - Confirmation Dialogs
 Use CANCEL and DO IT consistently for confirmation dialogs. Esc always cancels and Enter/Return always executes the displayed action. Display the operation, target, scope, and consequential data loss. While a dialog owns input, its keys must not trigger underlying sequencer commands.
 - As a rule, we should allow Undo/Redo with Ctrl-Z and Ctrl-Y at all times, including while transport is enabled
-- If an action can be easily undone while transport is enaled, we do not need to prompt for confirmation
+- If an action can be safely and reliably undone while transport is enaled, we do not need to prompt for confirmation
 
 ### State and data integrity
 
