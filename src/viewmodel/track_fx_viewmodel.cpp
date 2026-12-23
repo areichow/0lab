@@ -109,7 +109,7 @@ bool TrackViewModel::fx_input(app::InputCommand command) {
             (command.mute_phase == app::MutePhase::Finish || command.mute_phase == app::MutePhase::Restore))) return false;
         return true;
     }
-    if (page_ != Screen::RouteFx || confirming() || naming() || help_ || browsing()) return false;
+    if (page_ != Screen::RouteFx || confirming() || naming() || help_.visible || browsing()) return false;
     if (action == InputAction::PageStep) {
         const int next = std::clamp(fx_page_ + key, 0, 2);
         if (fx_page_ != next) {

@@ -500,5 +500,31 @@ int main() {
         f.key('h', 20, false, false, false, true); f.idle();
         f.mod(ModKey::Alt, 30, true);
     }
+    {
+        // WP 5.15: Fn+H triggers Help, Fn+J triggers PrintScreen, and Help overlay routes nav + Tier-0/1.
+        Fixture f;
+        f.mod(ModKey::Fn, 10);
+        f.key('h', 12); f.expect(A::System, kKeyHelp);
+        f.key('h', 15, true); f.idle();
+        f.key('j', 20); f.expect(A::System, kKeyPrintScreen);
+        f.mod(ModKey::Fn, 25, true);
+        f.context.overlay = true;
+        f.context.control_chooser = true;
+        f.key(kKeyTab, 30); f.expect(A::Pane);
+        f.key('f', 35); f.expect(A::Steer, 'f');
+        f.key('x', 40); f.expect(A::Steer, 'x');
+        f.key('z', 45); f.expect(A::Steer, 'z');
+        f.key('c', 50); f.expect(A::Steer, 'c');
+        f.key('\n', 55); f.expect(A::Steer, '\n');
+        f.key('3', 60); f.expect(A::PageStep, -1);
+        f.key('9', 65); f.expect(A::PageStep, 1);
+        f.mod(ModKey::Fn, 70);
+        f.key('a', 72); f.expect(A::System, kKeyMute);
+        f.key('h', 75); f.expect(A::System, kKeyHelp);
+        f.mod(ModKey::Fn, 80, true);
+        f.key(27, 90, false, false, false, true);
+        f.expect(A::ScopeChanged); f.expect(A::Panic);
+        f.idle();
+    }
     std::cout << "Input router transitions passed\n";
 }

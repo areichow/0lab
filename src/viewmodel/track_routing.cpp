@@ -29,7 +29,7 @@ void TrackViewModel::show_routing(bool pads) {
 bool TrackViewModel::routing_input(app::InputCommand command) {
     const bool eng = page_ == Screen::Eng;
     const bool hub = page_ == Screen::RouteFx && fx_page_ == 2;
-    if ((!eng && !hub) || confirming() || naming() || help_ || browsing()) return false;
+    if ((!eng && !hub) || confirming() || naming() || help_.visible || browsing()) return false;
     const auto action = command.action;
     const int key = command.value;
     if (action != InputAction::Steer && action != InputAction::Property && action != InputAction::Softkey &&
@@ -405,7 +405,7 @@ void TrackViewModel::open_learn_manager() {
 }
 
 bool TrackViewModel::learn_manager_input(app::InputCommand command) {
-    if (browser_ != Browser::LearnManager || confirming() || naming() || help_) return false;
+    if (browser_ != Browser::LearnManager || confirming() || naming() || help_.visible) return false;
     const auto action = command.action;
     const int key = command.value;
     if (action == InputAction::Reset || action == InputAction::Panic ||

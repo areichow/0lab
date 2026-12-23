@@ -269,7 +269,7 @@ constexpr int voice_choices = 3 + allocations.size();
 }
 
 bool TrackViewModel::native_eng_input(app::InputCommand command) {
-    if (page_ != Screen::Eng || confirming() || naming() || browsing() || help_) return false;
+    if (page_ != Screen::Eng || confirming() || naming() || browsing() || help_.visible) return false;
     const auto action = command.action;
     if (action != InputAction::Steer && action != InputAction::Property &&
         action != InputAction::PageStep && action != InputAction::Softkey &&
@@ -614,7 +614,7 @@ void TrackViewModel::open_eng_browser() {
 }
 
 bool TrackViewModel::eng_browser_input(app::InputCommand command) {
-    if (browser_ != Browser::EngBrowser || confirming() || naming() || help_) return false;
+    if (browser_ != Browser::EngBrowser || confirming() || naming() || help_.visible) return false;
     const auto action = command.action;
     if (action != InputAction::Steer && action != InputAction::Pane &&
         action != InputAction::PageStep && action != InputAction::Unwind) return false;

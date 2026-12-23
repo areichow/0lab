@@ -112,7 +112,7 @@ void TrackViewModel::open_patch_manager() {
     tracks_add_choice_.reset();
     tools_chooser_.reset();
     scale_picker_.reset();
-    help_ = false;
+    help_.visible = false;
     browser_ = Browser::PatchManager;
 }
 

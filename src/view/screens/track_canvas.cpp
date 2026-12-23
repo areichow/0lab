@@ -454,9 +454,15 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
     const auto& p = c.p;
     auto keys = base_keys[int(v.screen)];
     if (v.files.audition) keys[3] = "7 STOP";
-    const bool midi = v.midi_monitor.visible && v.modal.kind == ModalKind::None;
+    const bool help = v.help.visible && v.modal.kind == ModalKind::None;
+    const bool midi = !help && v.midi_monitor.visible && v.modal.kind == ModalKind::None;
     std::string midi_type, midi_direction;
-    if (midi) {
+    if (help) {
+        if (v.help.toc_focus)
+            keys = {"TAB BDY", "F/X SEL", "Z/C SEC", "OK OPEN", "ESC CLS"};
+        else
+            keys = {"TAB TOC", "F/X SCR", "Z/C SEC", "3/9 PG", "ESC CLS"};
+    } else if (midi) {
         midi_type = "T:" + v.midi_monitor.type;
         midi_direction = "DIR " + v.midi_monitor.direction;
         keys = {"", "CLEAR", "RESET", midi_type, midi_direction};
@@ -525,8 +531,8 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
         (!v.time_drawer || v.go || top == Layer::Alt);
     const bool play_back = !v.keyboard.drums && v.keyboard.octave > 0;
     const bool play_forward = !v.keyboard.drums && v.keyboard.octave < model::KeyboardSettings::max_octave;
-    const bool back = midi ? v.midi_monitor.back : page_keys && top != Layer::Alt && (v.go || (v.play_drawer ? play_back : v.page_back));
-    const bool forward = midi ? v.midi_monitor.forward : page_keys && (v.go || top == Layer::Alt || (v.play_drawer ? play_forward : v.page_forward));
+    const bool back = help ? v.help.page_back : midi ? v.midi_monitor.back : page_keys && top != Layer::Alt && (v.go || (v.play_drawer ? play_back : v.page_back));
+    const bool forward = help ? v.help.page_forward : midi ? v.midi_monitor.forward : page_keys && (v.go || top == Layer::Alt || (v.play_drawer ? play_forward : v.page_forward));
     c.label(1, 157, 18, "<3", back ? p.peach : p.muted, GfxFont::kDinaCompact, Align::Center);
     for (int i = 0; i < 5; ++i) {
         const int x = 21 + i * 57;
@@ -1734,6 +1740,57 @@ void learn_manager_screen(const Canvas& c, const TrackView& v) {
     }
 }
 
+void help_screen(const Canvas& c, const HelpView& v) {
+    const auto& p = c.p;
+    c.box(2, 20, 316, 133, p.panel, p.cyan);
+    c.label(8, 22, 34, "HELP", p.cyan, GfxFont::kDinaBold);
+    c.label(44, 23, 178, v.section_title, p.peach, GfxFont::kDinaCompact);
+    c.label(226, 23, 86, v.position_label, p.muted, GfxFont::kDinaCompact, Align::Right);
+
+    c.label(8, 36, 220, v.topic_title, p.text, GfxFont::kDinaBold);
+    c.box(232, 35, 36, 12, v.toc_focus ? p.cyanDim : p.card, v.toc_focus ? focus_outline(p.cyan) : p.border);
+    c.label(232, 36, 36, "TOC", v.toc_focus ? p.cyan : p.muted, GfxFont::kDinaCompact, Align::Center);
+    c.box(272, 35, 40, 12, !v.toc_focus ? p.cyanDim : p.card, !v.toc_focus ? focus_outline(p.cyan) : p.border);
+    c.label(272, 36, 40, "BODY", !v.toc_focus ? p.cyan : p.muted, GfxFont::kDinaCompact, Align::Center);
+    c.gfx.fillRect(5, 49, 310, 1, p.border);
+
+    for (int i = 0; i < v.row_count; ++i) {
+        const auto& row = v.rows[i];
+        const int y = 52 + i * 12;
+        if (v.toc_focus) {
+            if (row.section) {
+                c.label(8, y + 1, 298, row.text, p.peach, GfxFont::kDinaBold);
+            } else {
+                if (row.selected) c.box(6, y, 302, 12, p.cyanDim, focus_outline(p.cyan));
+                else if (i % 2 == 0) c.gfx.fillRect(6, y, 302, 12, p.card);
+                if (row.current) c.label(10, y + 1, 10, "*", p.mint, GfxFont::kDinaBold);
+                c.label(22, y + 1, 282, row.text, row.selected ? p.cyan : p.text, GfxFont::kDinaCompact);
+            }
+        } else {
+            if (row.section) {
+                c.label(8, y + 1, 298, row.text, p.peach, GfxFont::kDinaBold);
+            } else {
+                if (i % 2 == 0) c.gfx.fillRect(6, y, 302, 12, p.card);
+                if (!row.key.empty()) {
+                    c.label(8, y + 1, 66, row.key, p.cyan, GfxFont::kDinaCompact);
+                    c.label(76, y + 1, 230, row.text, p.text, GfxFont::kDinaCompact);
+                } else {
+                    c.label(8, y + 1, 298, row.text, p.muted, GfxFont::kDinaCompact);
+                }
+            }
+        }
+    }
+
+    if (v.total_rows > HelpView::kVisibleRows) {
+        const int track_h = 96;
+        c.gfx.fillRect(311, 52, 3, track_h, p.card);
+        const int thumb_h = std::max(10, track_h * HelpView::kVisibleRows / v.total_rows);
+        const int max_first = v.total_rows - HelpView::kVisibleRows;
+        const int thumb_y = 52 + (max_first > 0 ? (track_h - thumb_h) * v.first_row / max_first : 0);
+        c.gfx.fillRect(311, thumb_y, 3, thumb_h, p.cyan);
+    }
+}
+
 void midi_monitor_screen(const Canvas& c, const MidiMonitorView& v) {
     const auto& p = c.p;
     c.box(2, 34, 316, 119, p.panel, p.cyan);
@@ -1856,7 +1913,7 @@ void fallback(const Canvas& c, const TrackView& v) {
 void draw_tracks(IGfx& gfx, const TrackView& v, const model::ThemeColors& colors) {
     const Palette palette = make_palette(colors);
     const Canvas c{gfx, palette};
-    const bool overlay = v.midi_monitor.visible || v.input_overlay || v.fx.choice >= 0 || v.fx.destination >= 0 || v.modal.kind != ModalKind::None;
+    const bool overlay = v.help.visible || v.midi_monitor.visible || v.input_overlay || v.fx.choice >= 0 || v.fx.destination >= 0 || v.modal.kind != ModalKind::None;
     const auto top = overlay ? Layer::Normal : layer(v);
     const int ribbon = v.screen <= Screen::Play ? int(v.screen) : -1;
     gfx.clear(c.p.bg);
@@ -1887,6 +1944,7 @@ void draw_tracks(IGfx& gfx, const TrackView& v, const model::ThemeColors& colors
     else if (v.fx.visible) fx_rack(c, v.fx);
     else fallback(c, v);
     if (v.modal.kind != ModalKind::None) modal(c, v.modal);
+    else if (v.help.visible) help_screen(c, v.help);
     else if (v.midi_monitor.visible) midi_monitor_screen(c, v.midi_monitor);
     else if (v.play_drawer && v.keyboard.picker.visible) {
         play_panel(c, v.keyboard);

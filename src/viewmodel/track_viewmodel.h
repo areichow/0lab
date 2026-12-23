@@ -248,6 +248,10 @@ private:
     void midi_monitor_view(TrackView&) const;
     bool setup_input(app::InputCommand);
     void setup_view(TrackView&, const model::PolyphonicSession&) const;
+    void toggle_help();
+    bool help_input(app::InputCommand);
+    void help_view(TrackView&) const;
+    std::pair<int, std::string> detect_help_context() const;
     bool setup_dirty() const;
     void setup_sync_draft();
     bool tracks_input(app::InputCommand);
@@ -373,7 +377,17 @@ private:
     };
     std::optional<ToolsChooser> tools_chooser_;
     std::string seq_notice_;
-    bool help_ = false, confirmed_ = false, new_quantized_ = false;
+    struct HelpState {
+        bool visible = false;
+        bool toc_focus = false;
+        int topic = 0;
+        int toc_cursor = 0;
+        int toc_scroll = 0;
+        int body_scroll = 0;
+        int context_topic = 0;
+        std::string context_label;
+    } help_;
+    bool confirmed_ = false, new_quantized_ = false;
     unsigned take_serial_ = 0;
     bool clear_notes_ = true, clear_automation_ = true;
     struct Dialog : Confirmation {

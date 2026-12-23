@@ -402,7 +402,7 @@ bool TrackViewModel::install(LabProject& settings, TrackProject p, std::string n
     song_header_focus_ = false;
     song_header_field_ = 0;
     song_notice_.clear();
-    help_ = false;
+    help_.visible = false;
     dialog_ = {};
     browser_ = Browser::None;
     close_fx_overlay();
@@ -734,13 +734,12 @@ void TrackViewModel::name_key(int key) {
 void TrackViewModel::action(std::string_view key, bool shift) {
     if (confirming()) return;
     const bool monitor_take = midi_monitor_.visible && key == "take";
-    if (key == "help" && browsing()) { browser_ = Browser::None; return; }
+    if (key == "help") { toggle_help(); return; }
+    if (help_.visible) return;
     if (!monitor_take && browsing() && !((browser_ == Browser::LearnManager || browser_ == Browser::PatchManager) && (key == "undo" || key == "redo" || key == "save"))) {
         browser_action(key, false);
         return;
     }
-    if (key == "help") { help_ = !help_; return; }
-    if (help_ && !monitor_take) return;
     if (key == "files") { show(Screen::Files); return; }
     if (key == "automation") { show(Screen::Auto); return; }
     if (key == "sequencer") { show(Screen::Seq); return; }
@@ -1268,7 +1267,7 @@ void TrackViewModel::arm_take(PolyphonicSession& session, TrackId owner, Pattern
 }
 
 void TrackViewModel::note(int token, int key_index) {
-    if (help_ || (browsing() && browser_ != Browser::PatchManager) || confirming() || naming() || tools_chooser_ || scale_picker_ ||
+    if (help_.visible || (browsing() && browser_ != Browser::PatchManager) || confirming() || naming() || tools_chooser_ || scale_picker_ ||
         unsigned(key_index) >= musical_keys.size()) return;
     const auto key = musical_keys[key_index];
     app_.with_polyphonic([&](auto& s) {
@@ -1563,10 +1562,11 @@ TrackView TrackViewModel::snapshot() {
         return v;
     }
     if (midi_monitor_.visible) midi_monitor_view(v);
+    if (help_.visible) help_view(v);
     v.recording_master = app_.recording_master();
-    if (!help_ && body_screen() == Screen::Files)
+    if (!help_.visible && body_screen() == Screen::Files)
         files_view(v);
-    v.input_overlay = browsing() || help_ || fx_destination_ >= 0 || plugin_category_ || native_category_ ||
+    v.input_overlay = browsing() || help_.visible || fx_destination_ >= 0 || plugin_category_ || native_category_ ||
         auto_chooser_ || tracks_add_choice_ || tools_chooser_ || scale_picker_;
     v.time_drawer = page_ == Screen::TimeDrawer;
     v.play_drawer = page_ == Screen::Play;
@@ -1771,14 +1771,6 @@ TrackView TrackViewModel::snapshot() {
                 v.modal.hint = file_notice_;
             if (prompt_ == Prompt::Synth || prompt_ == Prompt::Drum || prompt_ == Prompt::Midi)
                 v.modal.hint = new_quantized_ ? "TAB: Q16" : "TAB: FREE";
-        }
-        if (help_) {
-            v.rows = {"P Q A E R L    Track ribbon", "T I S W O U    Global views",
-                      "F Z X C steer    K B N M adjust", "G GO   V scope   0 DUB / TAKE",
-                      "Shift KEYB    Alt PERF", "Ctrl+Esc panic    Hold Esc to quit", "Esc returns"};
-            if (v.screen == Screen::Seq && v.mode == SeqViewMode::Poly)
-                v.rows[4] = "Ctrl+3/9 pitch  Ctrl+B/M zoom";
-            return;
         }
         if (v.screen == Screen::Eng) {
             if (v.type == TrackType::Midi) routing_view(v, s, slot);

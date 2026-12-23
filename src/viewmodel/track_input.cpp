@@ -11,20 +11,21 @@ using app::InputAction;
 using app::Scope;
 
 app::InputContext TrackViewModel::input_context() {
+    const bool help = help_.visible;
     return {confirming(), naming(),
-            midi_monitor_.visible || browsing() || help_ || fx_destination_ >= 0 || plugin_category_ || native_category_ ||
+            midi_monitor_.visible || browsing() || help || fx_destination_ >= 0 || plugin_category_ || native_category_ ||
             auto_chooser_ || tracks_add_choice_ || tools_chooser_ || scale_picker_,
-            page_ == Screen::Play,
-            seq_view_mode() == SeqViewMode::Drum, page_ == Screen::TimeDrawer,
-            page_ == Screen::Seq && ribbon_selection_ < 0,
-            (page_ == Screen::Seq && ribbon_selection_ < 0) || page_ == Screen::Pat,
+            !help && page_ == Screen::Play,
+            seq_view_mode() == SeqViewMode::Drum, !help && page_ == Screen::TimeDrawer,
+            !help && page_ == Screen::Seq && ribbon_selection_ < 0,
+            !help && ((page_ == Screen::Seq && ribbon_selection_ < 0) || page_ == Screen::Pat),
             dialog_.action == PatternAction::Clear,
-            bool(plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_ ||
+            bool(help || plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_ ||
                  tools_chooser_ || scale_picker_ || browser_ == Browser::EngBrowser ||
                  browser_ == Browser::LearnManager || browser_ == Browser::PatchManager),
-            page_ == Screen::Files, !midi_monitor_.visible && app_.wav_audition().active(),
-            browser_ == Browser::LearnManager, !midi_monitor_.visible && browser_ == Browser::PatchManager,
-            midi_monitor_.visible};
+            !help && page_ == Screen::Files, !help && !midi_monitor_.visible && app_.wav_audition().active(),
+            !help && browser_ == Browser::LearnManager, !help && !midi_monitor_.visible && browser_ == Browser::PatchManager,
+            !help && midi_monitor_.visible};
 }
 
 void TrackViewModel::show(Screen screen) {
@@ -157,7 +158,7 @@ void TrackViewModel::page_pattern_bank(int direction) {
 }
 
 void TrackViewModel::steer(int key) {
-    if (help_) return;
+    if (help_.visible) return;
     if (browser_ == Browser::NativeVoice) {
         native_picker_action(key);
         return;
@@ -742,7 +743,7 @@ void TrackViewModel::tracks_add_chooser_input(int key) {
 }
 
 bool TrackViewModel::tracks_input(app::InputCommand command) {
-    if (page_ != Screen::Tracks || browsing() || confirming() || naming() || help_ ||
+    if (page_ != Screen::Tracks || browsing() || confirming() || naming() || help_.visible ||
         ribbon_selection_ >= 0 || tracks_add_choice_) return false;
     const int key = command.value;
 
@@ -1720,6 +1721,7 @@ void TrackViewModel::input(app::InputCommand command) {
 }
 
 void TrackViewModel::dispatch_input(app::InputCommand command) {
+    if (help_input(command)) return;
     if (midi_monitor_input(command)) return;
     const bool monitor_performance = midi_monitor_.visible &&
         (command.action == InputAction::Transport || command.action == InputAction::Dub || command.action == InputAction::Take);
@@ -1800,7 +1802,7 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
             browser_ = Browser::None;
             fx_notice_ = routing_notice_ = "PANIC - ALL SOUND OFF";
             routing_cc_ = false;
-            help_ = overdub_ = false;
+            help_.visible = overdub_ = false;
             app_.with_polyphonic([](auto& s) { s.panic(); });
             app_.set_playing(false);
             status_ = file_notice_ = "PANIC - ALL SOUND OFF";
@@ -1811,7 +1813,7 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
             break;
         case InputAction::Unwind:
             if (browsing()) browser_ = Browser::None;
-            else if (help_) help_ = false;
+            else if (help_.visible) help_.visible = false;
             else if (panel_open()) show(panel_underlay_);
             else if (ribbon_selection_ >= 0) ribbon_selection_ = -1;
             else if (second_pane_) second_pane_ = false;
@@ -1929,7 +1931,7 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
                 else if (page_ == Screen::Auto && !second_pane_) open_auto_chooser();
                 else action("enter");
             } else if (key == '\b' || key == 127) {
-                if (page_ == Screen::Seq && !help_ && !confirming() && ribbon_selection_ < 0) delete_seq();
+                if (page_ == Screen::Seq && !help_.visible && !confirming() && ribbon_selection_ < 0) delete_seq();
                 else if (scope_ != Scope::None && page_ != Screen::Seq) scope_edit(key);
                 else action("backspace");
             }

@@ -431,6 +431,30 @@ struct FilesView {
     bool visible = false, tabs_focused = true, audition = false;
 };
 
+struct HelpView {
+    static constexpr int kVisibleRows = 8;
+    struct Row {
+        std::string key;
+        std::string text;
+        bool section = false;
+        bool selected = false;
+        bool current = false;
+    };
+    bool visible = false;
+    bool toc_focus = false;
+    std::string topic_id;
+    std::string section_title;
+    std::string topic_title;
+    std::string context_label;
+    std::string position_label;
+    std::array<Row, kVisibleRows> rows;
+    int row_count = 0;
+    int total_rows = 0;
+    int first_row = 0;
+    bool page_back = false;
+    bool page_forward = false;
+};
+
 struct TrackView {
     SequencerView seq;
     PatternBankView bank;
@@ -447,6 +471,7 @@ struct TrackView {
     SetupView setup;
     MidiMonitorView midi_monitor;
     FilesView files;
+    HelpView help;
     TracksView tracks;
     MixerView mixer;
     SongView song_matrix;

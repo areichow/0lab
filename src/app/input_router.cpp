@@ -290,6 +290,8 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
         constexpr uint32_t nav[]{kKeyHome, kKeyEnd, kKeyPageUp, kKeyPageDown};
         key = nav[fn_nav];
     }
+    if (fn_down_ && key == 'h') key = static_cast<int>(kKeyHelp);
+    if (fn_down_ && key == 'j') key = static_cast<int>(kKeyPrintScreen);
     const int fn_key = fn_down_ ? index("asdui", key) : -1;
     if (fn_key >= 0) {
         if (!event.released && (fn_key != 0 || !event.repeat)) emit(InputAction::System, kKeyMute + fn_key);

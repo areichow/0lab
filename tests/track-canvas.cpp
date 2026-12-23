@@ -1031,6 +1031,60 @@ static void midi_log() {
     assert(fb.says("P:PAT") && fb.says("Q:SEQ"));
 }
 
+static void wp515_help_overlay() {
+    viewmodel::TrackView view;
+    view.screen = model::Screen::Seq;
+    view.help.visible = true;
+    view.help.toc_focus = false;
+    view.help.section_title = "RIBBON SCREENS";
+    view.help.topic_title = "SEQ [Q] POLY PIANO ROLL";
+    view.help.position_label = "PG 1/2";
+    view.help.total_rows = 13;
+    view.help.first_row = 0;
+    view.help.row_count = 3;
+    view.help.page_back = false;
+    view.help.page_forward = true;
+    view.help.rows[0] = {"", "SEQ [Q] POLY PIANO ROLL", true, false, false};
+    view.help.rows[1] = {"Ctrl+B/M", "Zoom piano roll out / in", false, false, false};
+    view.help.rows[2] = {"Fn+K/N", "Jump to current bar start / end", false, false, false};
+
+    for (const bool dark : {true, false}) {
+        const auto theme = dark ? model::default_theme_colors() : model::legacy_light_theme_colors();
+        Framebuffer fb;
+        screen::draw_tracks(fb, view, theme);
+        assert(fb.says("HELP") && fb.says("RIBBON SCREENS") && fb.says("PG 1/2"));
+        assert(fb.says("SEQ [Q] POLY PIANO ROLL") && fb.says("TOC") && fb.says("BODY"));
+        assert(fb.says("Ctrl+B/M") && fb.says("Zoom piano roll out / in"));
+        assert(fb.says("TAB TOC") && fb.says("F/X SCR") && fb.says("Z/C SEC") && fb.says("3/9 PG") && fb.says("ESC CLS"));
+        // Verify panel fill and scrollbar thumb are drawn with theme colors.
+        assert(fb.at(2, 20) == theme.cyan);
+        assert(fb.at(311, 52) == theme.cyan);
+        assert(fb.at(272, 35) != fb.at(232, 35)); // BODY pill focused vs TOC pill unfocused
+    }
+
+    // Switch to TOC mode
+    view.help.toc_focus = true;
+    view.help.topic_title = "SECTION INDEX (TOC)";
+    view.help.position_label = "6/30";
+    view.help.total_rows = 35;
+    view.help.first_row = 2;
+    view.help.page_back = true;
+    view.help.page_forward = true;
+    view.help.row_count = 3;
+    view.help.rows[0] = {"", "3. RIBBON SCREENS", true, false, false};
+    view.help.rows[1] = {"", "SEQ [Q] Poly Piano Roll", false, true, true};
+    view.help.rows[2] = {"", "SEQ [Q] Mono Acid", false, false, false};
+    for (const bool dark : {true, false}) {
+        const auto theme = dark ? model::default_theme_colors() : model::legacy_light_theme_colors();
+        Framebuffer fb;
+        screen::draw_tracks(fb, view, theme);
+        assert(fb.says("SECTION INDEX (TOC)") && fb.says("6/30"));
+        assert(fb.says("3. RIBBON SCREENS") && fb.says("SEQ [Q] Poly Piano Roll") && fb.says("*"));
+        assert(fb.says("TAB BDY") && fb.says("F/X SEL") && fb.says("OK OPEN") && fb.says("ESC CLS"));
+        assert(fb.at(232, 35) != fb.at(272, 35)); // TOC pill focused vs BODY pill unfocused
+    }
+}
+
 int main() {
     midi_log();
     chrome();
@@ -1047,5 +1101,6 @@ int main() {
     wp57_zoom_transpose_scale_picker();
     wp510_eng_browser();
     wp512_learn_manager();
-    std::cout << "Default theme, chrome, three sequencer grids, PAT, AUTO, ENG, FX, PLAY, TRACKS, MIXER, SONG, HUDs, WP 5.7/5.10/5.12 views and all modals passed\n";
+    wp515_help_overlay();
+    std::cout << "Default theme, chrome, three sequencer grids, PAT, AUTO, ENG, FX, PLAY, TRACKS, MIXER, SONG, HUDs, WP 5.7/5.10/5.12/5.15 views and all modals passed\n";
 }

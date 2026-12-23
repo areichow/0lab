@@ -280,7 +280,7 @@ void TrackViewModel::files_softkey(int key) {
 }
 
 bool TrackViewModel::files_input(app::InputCommand command) {
-    if (page_ != Screen::Files || naming() || confirming() || help_) return false;
+    if (page_ != Screen::Files || naming() || confirming() || help_.visible) return false;
     switch (command.action) {
         case app::InputAction::Pane:
             file_tabs_focus_ = !file_tabs_focus_;
