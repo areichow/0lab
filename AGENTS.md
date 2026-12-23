@@ -15,7 +15,6 @@ ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=5 rev@zero '
 
 The verified response is `rev`, `zero`, `aarch64`. If the network sandbox requires approval, request it for the specific SSH operation. Report the actual connection error if the device is unavailable. Identify the build running on the device when reporting measurements, and check for another active test before starting a timed run.
 
-
 If 0lab is already running on the Zero, the owner authorizes quitting or terminating 0lab as needed for deployment or testing without asking. Use a normal quit when practical.
 
 ## UI Standards
