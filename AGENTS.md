@@ -17,6 +17,8 @@ The verified response is `rev`, `zero`, `aarch64`. If the network sandbox requir
 
 If 0lab is already running on the Zero, the owner authorizes quitting or terminating 0lab as needed for deployment or testing without asking. Use a normal quit when practical.
 
+The Legacy Light UI theme should never be used in tests - only the Default (dark) theme should be used for testing.
+
 ## UI Standards
 
 - Allowing the user to move fast and efficiently is a high priority goal. If we are performing an action we can Undo safely, perform the action without a confirmation dialog.
@@ -82,8 +84,9 @@ The owner should be able to begin hardware acceptance immediately without manual
 
 - Update `README.md` in the same change when major user-facing features, navigation, setup, or project status change. Refresh affected screenshots with `scripts/generate-screenshots.py` and keep README links aligned with the canonical HTML guides.
 - `docs/v2-implementation-plan.md` is the authoritative source for implementation scope, work-package sequencing, owner decisions, findings, acceptance criteria and progress.
-- The canonical navigation map and screen layouts define the intended UI and physical control behavior.
 - AGENTS.md defines standing contributor procedures.
+- The canonical navigation map and screen layouts define the intended UI and physical control behavior.
+- The canonical navigation map and screen layout should be updated to reflect changes made to UI and behavior.
 - Update existing documents in place. Do not create separate plans, handoff documents, status reports or competing specifications without owner approval.
 - Resolve discrepancies between specifications explicitly. Do not silently reinterpret requirements or change established design decisions.
 - Maintain one authoritative current implementation and acceptance status table in the canonical implementation plan.
@@ -92,17 +95,16 @@ The owner should be able to begin hardware acceptance immediately without manual
 - Consolidate resolved findings and superseded verification records. Use Git history for historical implementation and test evidence.
 - Do not duplicate detailed test logs or chat handoffs in the implementation plan.
 - Update `config/0lab.conf` whenever a supported setting or its default changes. List all options the current application uses, remove entries it no longer uses, and show each option at its actual default with the assignment commented out.
-- When a feature, screen, or UI element introduces a semantic color choice, add a configurable role and document its default and purpose in both the commented Default (dark) example in `config/0lab.conf` and `docs/THEMING.md`. Keep the legacy Light example complete for the same set of roles.
-
+- When a feature, screen, or UI element introduces a semantic color choice, add a configurable role and document its default and purpose in both the commented Default (dark) example in `config/0lab.conf` and `docs/THEMING.md`. 
 
 ## Roles and authority
 
 Perform only the assigned role.
 
+- **Owner:** Approves consequential design decisions, scope changes, hardware acceptance and exceptions to progression gates. The Owner's word is law - if you cannot execute the Owner's directives, explain why and get further direction.
 - **Planner:** Define scope, architecture, dependencies, work packages and acceptance criteria. Do not implement production code or tests unless explicitly authorized.
 - **Imp:** Implement assigned work, investigate defects, maintain regression coverage and execute verification. Do not independently expand scope or revise architectural requirements.
 - **Reviewer:** Independently evaluate implementation and evidence against documented requirements. Record findings and disposition. Do not implement corrections.
-- **Owner:** Approves consequential design decisions, scope changes, hardware acceptance and exceptions to progression gates.
 
 Changing roles requires explicit owner direction.
 
