@@ -19,7 +19,8 @@ using namespace model;
 namespace {
 constexpr const char* templates[] = {
     "Groove.0tr", "16-MIDI.0tr", "32-Mixed.0tr", "Blank.0tr",
-    "Midnight-House.0tr", "Bark-Funk.0tr", "Velvet-Techno.0tr", "Solar-Crescendo.0tr"
+    "Midnight-House.0tr", "Bark-Funk.0tr", "Velvet-Techno.0tr", "Solar-Crescendo.0tr",
+    "Acid-Cathedral.0tr", "Velvet-Lofi.0tr", "Electric-Funk.0tr"
 };
 
 std::string uppercase(std::string name) {

@@ -1,0 +1,698 @@
+ZEROACID TRACKS 16
+settings 86 63 1
+tracks 10 11
+slot 0 1 0 0 0 0
+track a drum 8w8 0 82 0 10 0 0 Dusty808
+part a 6w6
+endkit
+controls a 6w6 0
+endcontrols
+part a 8w8
+endkit
+controls a 8w8 0
+endcontrols
+part a 9w9
+endkit
+controls a 9w9 0
+endcontrols
+slot 1 2 0 1 0 14
+track b drum 6w6 0 64 0 11 0 0 VinylHat
+part b 6w6
+endkit
+controls b 6w6 0
+endcontrols
+part b 8w8
+endkit
+controls b 8w8 0
+endcontrols
+part b 9w9
+endkit
+controls b 9w9 0
+endcontrols
+slot 2 3 0 0 0 -14
+track c melody midi 0 82 0 1 0 0 BarkRhodes
+output - 1 0 0 1 7 10 74
+part c midi
+endkit
+controls c midi 0
+endcontrols
+slot 3 4 0 0 0 18
+track d melody midi 0 64 0 2 0 0 SoftKeys
+output - 2 0 0 1 7 10 74
+part d midi
+endkit
+controls d midi 0
+endcontrols
+slot 4 5 0 0 0 24
+track e melody midi 0 68 0 3 0 0 SoulGuitar
+output - 3 0 0 1 7 10 74
+part e midi
+endkit
+controls e midi 0
+endcontrols
+slot 5 6 1 0 0 0
+track f melody amy 31 84 0 4 0 0 WarmBass
+part f amy
+endkit
+controls f amy 0
+endcontrols
+slot 6 7 4 0 0 -20
+track g melody amy 47 54 0 5 0 0 LofiPad
+part g amy
+endkit
+controls g amy 0
+endcontrols
+slot 7 8 2 0 0 -26
+track h melody amy 66 60 0 6 0 0 JazzVibes
+part h amy
+endkit
+controls h amy 0
+endcontrols
+slot 8 9 4 0 0 20
+track i melody amy 4 54 0 7 0 0 SoulStrgs
+part i amy
+endkit
+controls i amy 0
+endcontrols
+slot 9 10 1 0 0 -6
+track j melody amy 3 70 0 8 0 0 SoulFlute
+part j amy
+endkit
+controls j amy 0
+endcontrols
+sync 0 -
+timeline 13 1 1
+keyboard 5 2 3
+master -1
+input_quantize 0
+part 1 1 0 1 1 0 1 0 ""
+capture 0
+transpose 0
+part_quantize 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 1 7 "" 0 4 0 0 12 2 -2 28
+fx 1 6 "" 0 6 0 0 -16 3.0 14 110 2 100
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+cc_routes 0
+pattern 1 64 54 0 "DillaBeat"
+timing 0 0
+note 0 1 36 118
+note 48000 1 70 52
+note 96900 1 37 68
+note 97400 1 38 104
+note 144000 1 70 52
+note 168000 1 36 112
+note 216000 1 38 42
+note 240000 1 36 112
+note 240000 1 70 52
+note 288900 1 37 68
+note 289400 1 38 104
+note 336000 1 38 42
+note 336000 1 70 52
+note 384000 1 36 118
+note 432000 1 70 52
+note 480900 1 37 68
+note 481400 1 38 104
+note 528000 1 70 52
+note 552000 1 36 112
+note 600000 1 38 42
+note 624000 1 36 112
+note 624000 1 70 52
+note 672900 1 37 68
+note 673400 1 38 104
+note 720000 1 38 42
+note 720000 1 70 52
+note 744000 1 36 86
+note 768000 1 36 118
+note 816000 1 70 52
+note 864900 1 37 68
+note 865400 1 38 104
+note 912000 1 70 52
+note 936000 1 36 112
+note 984000 1 38 42
+note 1008000 1 36 112
+note 1008000 1 70 52
+note 1056900 1 37 68
+note 1057400 1 38 104
+note 1104000 1 38 42
+note 1104000 1 70 52
+note 1152000 1 36 118
+note 1200000 1 70 52
+note 1248900 1 37 68
+note 1249400 1 38 104
+note 1296000 1 70 52
+note 1320000 1 36 112
+note 1368000 1 38 42
+note 1392000 1 36 112
+note 1392000 1 70 52
+note 1440900 1 37 68
+note 1441400 1 38 104
+note 1488000 1 38 42
+note 1488000 1 70 52
+note 1512000 1 36 86
+part 2 1 0 2 2 0 1 0 ""
+capture 0
+transpose 0
+part_quantize 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 2 0 "http://drobilla.net/plugins/mda/Degrade" 0 6 0 0 0.85 0.72 0.78 0.65 0.45 0.52
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+cc_routes 0
+pattern 2 64 36 0 "DustyHats"
+timing 0 0
+note 600 1 42 82
+note 48600 1 42 68
+note 96600 1 42 82
+note 144600 1 42 68
+note 192600 1 42 82
+note 240600 1 42 68
+note 288600 1 42 82
+note 336600 1 42 68
+note 336800 1 46 74
+note 384600 1 42 82
+note 432600 1 42 68
+note 480600 1 42 82
+note 528600 1 42 68
+note 576600 1 42 82
+note 624600 1 42 68
+note 672600 1 42 82
+note 720600 1 42 68
+note 720800 1 46 74
+note 768600 1 42 82
+note 816600 1 42 68
+note 864600 1 42 82
+note 912600 1 42 68
+note 960600 1 42 82
+note 1008600 1 42 68
+note 1056600 1 42 82
+note 1104600 1 42 68
+note 1104800 1 46 74
+note 1152600 1 42 82
+note 1200600 1 42 68
+note 1248600 1 42 82
+note 1296600 1 42 68
+note 1344600 1 42 82
+note 1392600 1 42 68
+note 1440600 1 42 82
+note 1488600 1 42 68
+note 1488800 1 46 74
+part 3 3 0 3 3 0 2 0 "https://github.com/areichow/bark-ep#lv2"
+capture 0
+transpose 0
+part_quantize 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+plugin 0 0 0 0
+fx 2 0 "http://calf.sourceforge.net/plugins/TapeSimulator" 0 10 0 0 0 0.85 1.0 0.85 8500 0 0.08 0.28 0.65 0
+fx 2 0 "urn:dragonfly:plate" 0 9 0 0 82 24 1 100 16 2.2 160 8800 6800
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+cc_routes 0
+pattern 3 64 40 0 "NeoSoulA"
+timing 0 0
+note 0 192000 50 86
+note 1800 190200 57 84
+note 3600 188400 60 82
+note 5400 186600 64 80
+note 7200 184800 67 78
+note 240000 120000 50 74
+note 241400 118600 57 72
+note 242800 117200 60 70
+note 244200 115800 64 68
+note 245600 114400 67 66
+note 384000 192000 53 86
+note 385800 190200 55 84
+note 387600 188400 59 82
+note 389400 186600 62 80
+note 391200 184800 64 78
+note 624000 120000 53 74
+note 625400 118600 55 72
+note 626800 117200 59 70
+note 628200 115800 62 68
+note 629600 114400 64 66
+note 768000 192000 48 86
+note 769800 190200 55 84
+note 771600 188400 59 82
+note 773400 186600 62 80
+note 775200 184800 64 78
+note 1008000 120000 48 74
+note 1009400 118600 55 72
+note 1010800 117200 59 70
+note 1012200 115800 62 68
+note 1013600 114400 64 66
+note 1152000 192000 45 86
+note 1153800 190200 52 84
+note 1155600 188400 55 82
+note 1157400 186600 60 80
+note 1159200 184800 61 78
+note 1392000 120000 45 74
+note 1393400 118600 52 72
+note 1394800 117200 55 70
+note 1396200 115800 60 68
+note 1397600 114400 61 66
+pattern 4 64 40 0 "BridgeB"
+timing 0 0
+note 0 216000 46 88
+note 2000 214000 53 86
+note 4000 212000 57 84
+note 6000 210000 60 82
+note 8000 208000 62 80
+note 264000 96000 46 76
+note 265200 94800 53 74
+note 266400 93600 57 72
+note 267600 92400 60 70
+note 268800 91200 62 68
+note 384000 216000 45 88
+note 386000 214000 55 86
+note 388000 212000 57 84
+note 390000 210000 61 82
+note 392000 208000 65 80
+note 648000 96000 45 76
+note 649200 94800 55 74
+note 650400 93600 57 72
+note 651600 92400 61 70
+note 652800 91200 65 68
+note 768000 216000 50 88
+note 770000 214000 57 86
+note 772000 212000 60 84
+note 774000 210000 64 82
+note 776000 208000 67 80
+note 1032000 96000 50 76
+note 1033200 94800 57 74
+note 1034400 93600 60 72
+note 1035600 92400 64 70
+note 1036800 91200 67 68
+note 1152000 216000 53 88
+note 1154000 214000 55 86
+note 1156000 212000 59 84
+note 1158000 210000 62 82
+note 1160000 208000 64 80
+note 1416000 96000 53 76
+note 1417200 94800 55 74
+note 1418400 93600 59 72
+note 1419600 92400 62 70
+note 1420800 91200 64 68
+part 4 3 0 5 5 0 1 0 "http://drobilla.net/plugins/mda/EPiano"
+capture 0
+transpose 0
+part_quantize 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+plugin 12 0 0 0
+control "env_decay" 1 0.58 0
+control "env_release" 1 0.62 0
+control "hardness" 1 0.35 0
+control "treble_boost" 1 0.42 0
+control "modulation" 1 0.45 0
+control "lfo_rate" 1 0.55 0
+control "vel_sense" 1 0.35 0
+control "stereo_width" 1 0.68 0
+control "polyphonic" 1 1.0 0
+control "fine_tuning" 1 0.5 0
+control "random_tuning" 1 0.22 0
+control "overdrive" 1 0.08 0
+fx 1 2 "" 0 4 0 0 0 0.42 48 36
+fx 2 0 "http://distrho.sf.net/plugins/MVerb" 0 9 0 0 58 62 55 64 20 76 100 30 45
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+cc_routes 0
+pattern 5 64 24 0 "BellAnswer"
+timing 0 0
+note 96000 120000 69 72
+note 97500 118500 72 70
+note 99000 117000 76 68
+note 288000 72000 69 64
+note 289100 70900 72 62
+note 290200 69800 76 60
+note 480000 120000 67 72
+note 481500 118500 71 70
+note 483000 117000 76 68
+note 672000 72000 67 64
+note 673100 70900 71 62
+note 674200 69800 76 60
+note 864000 120000 67 72
+note 865500 118500 71 70
+note 867000 117000 74 68
+note 1056000 72000 67 64
+note 1057100 70900 71 62
+note 1058200 69800 74 60
+note 1248000 120000 67 72
+note 1249500 118500 72 70
+note 1251000 117000 76 68
+note 1440000 72000 67 64
+note 1441100 70900 72 62
+note 1442200 69800 76 60
+part 5 3 0 6 6 0 1 0 "http://distrho.sf.net/plugins/Kars"
+capture 0
+transpose 0
+part_quantize 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+plugin 3 0 0 0
+control "sustain" 1 0.65 0
+control "release" 1 0.45 0
+control "volume" 1 82.0 0
+fx 1 3 "" 0 7 0 0 3 30 3800 18 1 24 350
+fx 1 4 "" 0 5 0 0 2.2 18 5200 85 24
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+cc_routes 0
+pattern 6 64 20 0 "SoulPluck"
+timing 0 0
+note 48000 48000 62 82
+note 96000 48000 65 86
+note 144000 72000 69 92
+note 240000 48000 72 88
+note 288000 72000 76 94
+note 432000 48000 62 80
+note 480000 48000 67 86
+note 528000 72000 71 90
+note 624000 48000 74 88
+note 672000 72000 76 92
+note 816000 48000 64 82
+note 864000 48000 67 86
+note 912000 72000 71 92
+note 1008000 48000 74 88
+note 1056000 72000 76 94
+note 1200000 48000 64 82
+note 1248000 48000 67 88
+note 1296000 72000 72 94
+note 1392000 48000 73 90
+note 1440000 72000 76 94
+part 6 0 1 7 7 0 2 0 ""
+capture 0
+transpose 0
+part_quantize 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 1 5 "" 0 5 0 0 0 950 0.75 2 100
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+cc_routes 0
+pattern 7 64 16 0 "WarmWalkA"
+timing 0 0
+note 0 96000 38 108
+note 168000 48000 41 94
+note 240000 96000 45 102
+note 336000 48000 43 92
+note 384000 96000 43 108
+note 552000 48000 42 94
+note 624000 96000 40 100
+note 720000 48000 38 92
+note 768000 96000 36 108
+note 936000 48000 40 94
+note 1008000 96000 43 102
+note 1104000 48000 45 96
+note 1152000 96000 45 108
+note 1296000 48000 43 96
+note 1344000 96000 40 102
+note 1488000 48000 41 94
+pattern 8 64 12 0 "BridgeBs"
+timing 0 0
+note 0 120000 34 108
+note 168000 48000 38 94
+note 240000 96000 41 102
+note 384000 120000 33 108
+note 552000 48000 37 94
+note 624000 96000 40 102
+note 768000 120000 38 108
+note 936000 48000 41 94
+note 1008000 96000 45 102
+note 1152000 120000 43 108
+note 1320000 48000 45 96
+note 1392000 96000 43 100
+part 7 0 0 9 9 0 1 0 ""
+capture 0
+transpose 0
+part_quantize 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 2 0 "http://drobilla.net/plugins/mda/Degrade" 0 6 0 0 0.85 0.76 0.82 0.6 0.4 0.5
+fx 1 4 "" 0 5 0 0 3.2 24 4600 95 34
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+cc_routes 0
+pattern 9 64 16 0 "HazePad"
+timing 0 0
+note 0 360000 50 68
+note 1200 358800 57 66
+note 2400 357600 60 64
+note 3600 356400 64 62
+note 384000 360000 53 68
+note 385200 358800 55 66
+note 386400 357600 59 64
+note 387600 356400 62 62
+note 768000 360000 48 68
+note 769200 358800 55 66
+note 770400 357600 59 64
+note 771600 356400 62 62
+note 1152000 360000 45 68
+note 1153200 358800 52 66
+note 1154400 357600 55 64
+note 1155600 356400 60 62
+part 8 0 0 10 10 0 1 0 ""
+capture 0
+transpose 0
+part_quantize 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 1 3 "" 0 7 0 0 3 34 4600 14 1 24 350
+fx 1 4 "" 0 5 0 0 2.4 18 5400 90 26
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+cc_routes 0
+pattern 10 64 12 0 "VibeGlow"
+timing 0 0
+note 144000 72000 76 80
+note 240000 72000 79 84
+note 336000 48000 76 76
+note 528000 72000 74 80
+note 624000 72000 76 84
+note 720000 48000 71 76
+note 912000 72000 74 82
+note 1008000 72000 76 86
+note 1104000 48000 79 84
+note 1296000 72000 76 82
+note 1392000 96000 73 86
+note 1488000 48000 72 78
+part 9 0 0 11 11 0 1 0 ""
+capture 0
+transpose 0
+part_quantize 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 2 0 "http://distrho.sf.net/plugins/MVerb" 0 9 0 0 60 70 58 68 22 82 100 34 48
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+cc_routes 0
+pattern 11 64 16 0 "VinylStr"
+timing 0 0
+note 0 360000 69 70
+note 1400 358600 72 68
+note 2800 357200 76 66
+note 4200 355800 79 64
+note 384000 360000 67 70
+note 385400 358600 71 68
+note 386800 357200 74 66
+note 388200 355800 76 64
+note 768000 360000 67 70
+note 769400 358600 71 68
+note 770800 357200 74 66
+note 772200 355800 79 64
+note 1152000 360000 67 70
+note 1153400 358600 72 68
+note 1154800 357200 73 66
+note 1156200 355800 76 64
+part 10 0 1 12 12 0 1 0 ""
+capture 0
+transpose 0
+part_quantize 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 1 3 "" 0 7 0 0 3 32 4200 16 1 22 350
+fx 1 4 "" 0 5 0 0 2.6 20 5200 90 28
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+cc_routes 0
+pattern 12 64 15 0 "SoulTheme"
+timing 0 0
+note 48000 72000 72 86
+note 144000 96000 76 94
+note 264000 48000 74 84
+note 336000 48000 72 82
+note 384000 120000 71 92
+note 528000 72000 74 88
+note 624000 96000 76 94
+note 768000 96000 79 98
+note 888000 48000 76 86
+note 960000 120000 74 92
+note 1104000 48000 72 84
+note 1152000 96000 73 94
+note 1272000 72000 76 96
+note 1392000 96000 79 98
+note 1488000 48000 76 86
+sections 6
+section 64 1 10 "TapeIntro"
+assign 1 0 0
+assign 2 0 0
+assign 3 1 3
+assign 4 0 0
+assign 5 1 6
+assign 6 0 0
+assign 7 1 9
+assign 8 0 0
+assign 9 0 0
+assign 10 0 0
+section 64 1 10 "LoFiBeat"
+assign 1 1 1
+assign 2 1 2
+assign 3 1 3
+assign 4 0 0
+assign 5 0 0
+assign 6 1 7
+assign 7 1 9
+assign 8 0 0
+assign 9 0 0
+assign 10 0 0
+section 64 1 10 "SoulVerse"
+assign 1 1 1
+assign 2 1 2
+assign 3 1 3
+assign 4 1 5
+assign 5 1 6
+assign 6 1 7
+assign 7 1 9
+assign 8 1 10
+assign 9 0 0
+assign 10 0 0
+section 64 1 10 "JazzBridge"
+assign 1 1 1
+assign 2 0 0
+assign 3 1 4
+assign 4 0 0
+assign 5 0 0
+assign 6 1 8
+assign 7 0 0
+assign 8 0 0
+assign 9 1 11
+assign 10 1 12
+section 64 2 10 "FullSoul"
+assign 1 1 1
+assign 2 1 2
+assign 3 1 3
+assign 4 1 5
+assign 5 1 6
+assign 6 1 7
+assign 7 1 9
+assign 8 1 10
+assign 9 1 11
+assign 10 1 12
+section 64 1 10 "FadeOut"
+assign 1 0 0
+assign 2 0 0
+assign 3 1 3
+assign 4 1 5
+assign 5 0 0
+assign 6 0 0
+assign 7 1 9
+assign 8 1 10
+assign 9 0 0
+assign 10 0 0
+end
