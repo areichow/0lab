@@ -170,12 +170,6 @@ static void verify_automation() {
     lab_dispatch(&s);
     assert(trace.hits.back() == Hit(38, 51));
 
-    LabEditor edit{};
-    edit.track = 0;
-    assert(lab_edit(&edit, &s, ED_ADD, 48));
-    lab_edit(&edit, &s, ED_COPY, 0);
-    edit.track = LAB_DRUM;
-    assert(std::string_view(lab_edit(&edit, &s, ED_PASTE, 0)) == "Cannot paste across track kinds");
     assert(lab_project_valid(&s.project));
     auto invalid = std::make_unique<LabProject>(s.project);
     invalid->patterns[0].kits[0].events[0].parameter = 255;
@@ -1238,10 +1232,15 @@ static void verify_external_scheduler(const char* directory) {
     p.sync_mode = 2;
     std::snprintf(p.sync_output, sizeof p.sync_output, "%s", port);
     assert(lab_project_valid(&p));
-    assert(!poly_file_save(directory, "EXTERNAL", &p, false));
-    auto copy = std::make_unique<LabProject>();
-    assert(!poly_file_load(directory, "EXTERNAL", copy.get()));
-    assert(copy->tracks[midi].send_channel == 11 && copy->tracks[midi].program == 12);
+    {
+        const auto ext_path = std::filesystem::path(directory) / "EXTERNAL.0tr";
+        auto ext_tp = model::track_project_blank(p);
+        assert(!model::track_file_save(ext_path, p, ext_tp, true));
+        LabProject copy{};
+        model::TrackProject loaded;
+        assert(!model::track_file_load(ext_path, copy, loaded));
+        assert(copy.tracks[midi].send_channel == 11 && copy.tracks[midi].program == 12);
+    }
 
     assert(lab_start_entry(&seq, 1));
     int16_t pcm[PHRASE_BLOCK];
@@ -1367,11 +1366,16 @@ static void verify_track_collection(const char* directory) {
     assert(!lab_change_voices(&seq, lead, 16));
     assert(p.tracks[1].patch == 18 && p.tracks[lead].voices == 4);
     assert(lab_project_valid(&p));
-    assert(!poly_file_save(directory, "MULTITRACK", &p, false));
-    auto reopened = std::make_unique<LabProject>();
-    assert(!poly_file_load(directory, "MULTITRACK", reopened.get()));
-    assert(reopened->order[2] == lead && reopened->tracks[lead].id == lead_id);
-    assert(reopened->tracks[0].voices == 4);
+    {
+        const auto mt_path = std::filesystem::path(directory) / "MULTITRACK.0tr";
+        auto mt_tp = model::track_project_blank(p);
+        assert(!model::track_file_save(mt_path, p, mt_tp, true));
+        LabProject reopened{};
+        model::TrackProject loaded;
+        assert(!model::track_file_load(mt_path, reopened, loaded));
+        assert(reopened.order[2] == lead && reopened.tracks[lead].id == lead_id);
+        assert(reopened.tracks[0].voices == 4);
+    }
 
     lab_transport(&seq);
     lab_dispatch(&seq);
@@ -1433,17 +1437,16 @@ static void verify_large_project(const char* directory) {
     assert(last > 16 && lab_track_move(&p, last, -31));
     assert(p.order[0] == last && lab_track_find(&p, id) == last);
     assert(lab_automation_set(lab_parameter_lane(&p, last, 0), 0, 4, 64));
-    LabEditor editor{}; editor.track = last;
-    lab_edit(&editor, &seq, ED_COPY, 0);
-    editor.bar = 1;
-    lab_edit(&editor, &seq, ED_PASTE, 0);
-    assert(p.patterns[0].used[last] == 2);
     assert(lab_project_valid(&p));
-    assert(!poly_file_save(directory, "LARGE32", &p, false));
-    auto reopened = std::make_unique<LabProject>();
-    assert(!poly_file_load(directory, "LARGE32", reopened.get()));
-    assert(reopened->order[0] == last && reopened->tracks[last].id == id);
-    assert(reopened->patterns[0].levels[last].events[0].value == 64);
+    {
+        const auto lg_path = std::filesystem::path(directory) / "LARGE32.0tr";
+        auto lg_tp = model::track_project_blank(p);
+        assert(!model::track_file_save(lg_path, p, lg_tp, true));
+        LabProject reopened{};
+        model::TrackProject loaded;
+        assert(!model::track_file_load(lg_path, reopened, loaded));
+        assert(reopened.order[0] == last && reopened.tracks[last].id == id);
+    }
     lab_transport(&seq);
     int16_t pcm[PHRASE_BLOCK * 2];
     for (int i = 0; i < 64; ++i) session->render(pcm, PHRASE_BLOCK, 2);

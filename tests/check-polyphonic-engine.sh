@@ -26,4 +26,4 @@ export ZEROACID_9W9_ASSETS="$root/third_party/schwung-9w9"
     "$build/libzeroacid_amy.a" "$build/libschwung_6w6.a" "$build/libschwung_8w8.a" \
     "$build/libschwung_9w9.a" "$build/libzeroacid_lv2.a" "${lv2_libs[@]}" -lm -pthread -o "$scratch/parameters"
 "$scratch/parameters" "$scratch" "${@:2}"
-cmp "$scratch/PARAMS.zpoly" "$scratch/PARAMS_REOPEN.zpoly"
+cmp "$scratch/PARAMS.0tr" "$scratch/PARAMS_REOPEN.0tr"

@@ -127,8 +127,6 @@ const LabKit *lab_parameter_lane_const(const LabProject *, int track, int slot);
 void lab_project_clear(LabProject *);
 bool lab_project_copy(LabProject *, const LabProject *);
 void lab_project_init(LabProject *);
-void lab_project_demo(LabProject *);
-void lab_project_groove(LabProject *);
 bool lab_bars_valid(int);
 int lab_pattern_find(const LabProject *, uint32_t id);
 int lab_pattern_create(LabProject *, int source, const char *name, int bars);

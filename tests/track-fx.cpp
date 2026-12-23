@@ -1550,7 +1550,7 @@ static void wp512_midi_ownership() {
     feed("KnobBox:0", {0}); // stale byte after blank load must not fire
     render();
     LabProject legacy_settings{};
-    lab_project_demo(&legacy_settings);
+    lab_project_init(&legacy_settings);
     legacy_settings.midi = 1;
     assert(session.install(legacy_settings));
     session.set_primary_midi_source("Primary:0");

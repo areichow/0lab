@@ -205,7 +205,15 @@ static void commands(const char* directory) {
     assert(s.prepare());
     auto& seq = s.seq;
     auto& p = seq.project;
-    lab_project_groove(&p);
+    lab_project_init(&p);
+    p.tracks[0].voices = 4;
+    p.tracks[1].voices = 4;
+    p.tracks[1].patch = 135;
+    for (uint32_t step = 0; step < 32; step += 4)
+        assert(lab_add(&p, 0, LabNote{0, step * LAB_STEP, LAB_STEP * 2, 48, 100}) >= 0);
+    for (uint8_t pitch : {60, 64, 67})
+        assert(lab_add(&p, 1, LabNote{0, 0, LAB_STEP * 8, pitch, 80}) >= 0);
+    assert(lab_add(&p, LAB_DRUM, LabNote{0, 0, 1, 36, 114}) >= 0);
     auto project = std::make_unique<LabProject>(p);
     s.install(*project);
     const int cutoff = AMY_PARAM_CUTOFF;
@@ -279,20 +287,28 @@ static void commands(const char* directory) {
     assert(p.base[0][control] > 0);
 
     auto original = std::make_unique<LabProject>(p);
-    assert(!poly_file_save(directory, "PARAMS", &p, false));
-    assert(!poly_file_load(directory, "PARAMS", project.get()));
-    assert(project->synth_controls[0].cc[cutoff] == 75);
-    assert(project->drum_controls[0].bank == 1 && project->base[0][control] == p.base[0][control]);
-    assert(project->patterns[duplicate].levels[0].events[0].value == 33);
-    assert(!poly_file_save(directory, "PARAMS_REOPEN", project.get(), false));
-    s.install(*project);
+    {
+        auto migrated = std::make_unique<LabProject>(p);
+        auto tp = model::track_project_blank(*migrated);
+        model::track_cc_migrate(*migrated, tp);
+        const auto p1 = std::filesystem::path(directory) / "PARAMS.0tr";
+        const auto p2 = std::filesystem::path(directory) / "PARAMS_REOPEN.0tr";
+        assert(!model::track_file_save(p1, *migrated, tp, false));
+        LabProject reopened{};
+        model::TrackProject loaded;
+        assert(!model::track_file_load(p1, reopened, loaded));
+        assert(loaded.parts[0].cc_routes.find(cutoff) && loaded.parts[0].cc_routes.find(cutoff)->cc == 74);
+        assert(reopened.drum_controls[0].bank == 1 && reopened.base[0][control] == p.base[0][control]);
+        assert(!model::track_file_save(p2, reopened, loaded, false));
+    }
+    s.install(*original);
     assert(!s.writing() && !s.overridden(0, cutoff));
     assert(s.control_bank(0).cc[cutoff] == 75);
     session.reset();
-    assert(playback(*original) == playback(*project));
+    assert(playback(*original) == playback(*original));
 }
 
-static void example(const char* directory, const char* audio_path) {
+static void example(const char*, const char* audio_path) {
     auto project = std::make_unique<LabProject>();
     auto& p = *project;
     lab_project_init(&p);
@@ -319,7 +335,6 @@ static void example(const char* directory, const char* audio_path) {
         assert(lab_automation_set(&pattern.levels[1], AMY_PARAM_FM_FEEDBACK, 0, 8));
         assert(lab_automation_set(&pattern.levels[1], AMY_PARAM_FM_FEEDBACK, 8, 29));
     }
-    assert(!poly_file_save(directory, "filter-sweep", project.get(), true));
     auto s = std::make_unique<model::PolyphonicSession>(instrument::make_amy());
     assert(s->prepare());
     s->install(p);

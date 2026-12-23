@@ -1,5 +1,4 @@
 #include "project.h"
-#include "timing_demo.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -481,51 +480,6 @@ int lab_add_to(LabProject *p, LabPattern *pattern, int track, LabNote note)
 int lab_add(LabProject *p, int track, LabNote note)
 {
     return lab_add_to(p, &p->patterns[p->edit], track, note);
-}
-
-static void append_demo_note(void *context, int track, int pitch, unsigned start,
-                             unsigned duration, bool accent)
-{
-    lab_add(context, track, (LabNote){.start=start, .duration=duration,
-                                     .pitch=pitch, .velocity=accent ? 104 : 89});
-}
-
-void lab_project_demo(LabProject *p)
-{
-    lab_project_init(p);
-    p->tracks[1].swing = 50;
-    strcpy(p->tracks[1].name, "Reference");
-    timing_demo_notes(append_demo_note, p);
-}
-
-void lab_project_groove(LabProject *p)
-{
-    lab_project_demo(p);
-    strcpy(p->tracks[1].name, "Chords");
-    p->tracks[1].patch = 135;
-    p->swing = 55;
-    p->tracks[0].swing = 60;
-    p->tracks[LAB_DRUM].swing = 65;
-    for (int bar = 0; bar < p->patterns[0].bars; ++bar) {
-        for (int step = 0; step < LAB_STEPS; ++step) {
-            unsigned start = (bar * LAB_STEPS + step) * LAB_STEP;
-            if (step % 4 == 0 || step == 14)
-                lab_add(p, LAB_DRUM, (LabNote){.start=start, .duration=1, .pitch=36, .velocity=114});
-            if (step == 4 || step == 12)
-                lab_add(p, LAB_DRUM, (LabNote){.start=start, .duration=1, .pitch=38, .velocity=106});
-            if (step % 2 == 0 || step == 11)
-                lab_add(p, LAB_DRUM, (LabNote){.start=start, .duration=1, .pitch=42,
-                                              .velocity=step % 4 ? 91 : 67});
-            if (step == 7 || step == 15)
-                lab_add(p, LAB_DRUM, (LabNote){.start=start, .duration=1, .pitch=46, .velocity=89});
-        }
-    }
-    const InstrumentDescriptor *d = instrument_descriptor(ENGINE_6W6);
-    int decay = instrument_parameter(d, "oh_decay", 46);
-    lab_automation_set(&p->patterns[0].kits[0], decay, 7, 22);
-    lab_automation_set(&p->patterns[0].kits[0], decay, 15, 127);
-    lab_automation_set(&p->patterns[0].kits[0], decay, 23, 30);
-    lab_automation_set(&p->patterns[0].kits[0], decay, 31, 120);
 }
 
 int lab_automation_find(const LabKit *kit, int parameter, int step)

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 #pragma once
-#include "editor.h"
 #include "midi_route.h"
 #include "../../platform/midi_monitor_log.h"
 #include "track_transport.h"
