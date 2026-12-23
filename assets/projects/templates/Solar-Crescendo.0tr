@@ -73,13 +73,13 @@ part h amy
 endkit
 controls h amy 0
 endcontrols
-slot 8 9 3 0 0 -28
+slot 8 9 4 0 0 -28
 track i melody amy 120 58 0 6 0 0 LowStrings
 part i amy
 endkit
 controls i amy 0
 endcontrols
-slot 9 10 3 0 0 28
+slot 9 10 4 0 0 28
 track j melody amy 23 54 0 7 0 0 HighStrgs
 part j amy
 endkit
@@ -91,19 +91,19 @@ part k amy
 endkit
 controls k amy 0
 endcontrols
-slot 11 12 3 0 0 18
+slot 11 12 2 0 0 18
 track l melody amy 52 62 0 9 0 0 PluckArp
 part l amy
 endkit
 controls l amy 0
 endcontrols
-slot 12 13 3 0 0 -30
+slot 12 13 2 0 0 -30
 track m melody amy 66 56 0 13 0 0 JazzVibes
 part m amy
 endkit
 controls m amy 0
 endcontrols
-slot 13 14 3 0 0 30
+slot 13 14 2 0 0 30
 track n melody amy 22 58 0 14 0 0 Pizzicato
 part n amy
 endkit

@@ -47,7 +47,7 @@ part e amy
 endkit
 controls e amy 0
 endcontrols
-slot 5 6 3 0 0 -24
+slot 5 6 2 0 0 -24
 track f melody amy 138 64 0 4 0 0 FMArp
 part f amy
 endkit

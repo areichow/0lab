@@ -21,13 +21,13 @@ part b amy
 endkit
 controls b amy 0
 endcontrols
-slot 2 3 5 0 0 -14
+slot 2 3 6 0 0 -14
 track c melody amy 14 72 0 2 0 0 JunoChords
 part c amy
 endkit
 controls c amy 0
 endcontrols
-slot 3 4 3 0 0 18
+slot 3 4 4 0 0 18
 track d melody amy 52 68 0 3 0 0 GlassPluck
 part d amy
 endkit

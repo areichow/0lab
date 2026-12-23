@@ -28,7 +28,7 @@ part c 9w9
 endkit
 controls c 9w9 0
 endcontrols
-slot 3 4 3 0 0 24
+slot 3 4 4 0 0 24
 track d melody amy 41 66 0 3 0 0 Clavinet
 part d amy
 endkit
@@ -46,7 +46,7 @@ part f amy
 endkit
 controls f amy 0
 endcontrols
-slot 6 7 3 0 0 -26
+slot 6 7 2 0 0 -26
 track g melody amy 66 62 0 6 0 0 JazzVibes
 part g amy
 endkit
