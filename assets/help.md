@@ -38,6 +38,7 @@
 #### PROJECT & SAFETY
 - `Ctrl+S` - Save current .0tr project
 - `Ctrl+O` - Open FILES project tab
+- `Ctrl+Shift+O` - Open project by name
 - `Ctrl+N` - Create new project (confirm if dirty)
 - `Ctrl+Z/Y` - Undo / Redo last project change
 - `Ctrl+Esc` - PANIC: silence all sound & stop
@@ -372,17 +373,42 @@
 - `Launch Q` - Bar, Beat or Immediate pattern launch
 - `Esc / W` - Close TIME drawer to prior screen
 
-### FILES [O] Projects & WAV
+### FILES [O] Projects, WAV & MIDI
 <!-- id: files_screen -->
 
-- `Tab` - Toggle top tabs vs file list
-- `Z / C` - Switch tab: .0TR / TMPL / WAV / SETUP
-- `F / X` - Select file or template in list
-- `Enter` - Open project, load template, play WAV
-- `D` - Rename selected .0tr or .wav file
-- `Backspace` - Delete selected file (with confirm)
-- `7 STOP` - Stop active WAV audition playback
-- `Esc` - Stop WAV audition or return screen
+- `Tab` - Toggle focus between tabs and list
+- `Z / C` - PROJECTS, TEMPLATES, WAV, MIDI
+- `F / X` - Select a file
+- `4 LOAD / Enter` - Open, audition or import
+- `5 SAVE` - Save project as .0tr
+- `6 RENAME` - Rename selected user file
+- `7 DUPE` - Copy file under a new name
+- `8 ALL` - Browse filesystem from home
+- `Backspace` - Confirm deletion of user file
+- `Esc` - Stop WAV audition or close picker
+- `U` - Open SETUP directly
+
+#### ALL FILES
+- `Arrows / F Z X C` - Move selection
+- `Enter` - Open directory or supported file
+- `.` - Refresh directory
+- `..` - Go to parent directory
+- `Esc` - Restore FILES pane and selection
+- `DUPE template` - Copy to 0lab/midi. Open via ALL.
+
+#### MIDI IMPORT
+- `.mid / .midi` - Put files in 0lab/midi or use ALL
+- `One Track` - Pick destination and tick source rows
+- `Multiple Tracks` - Set destination or Skip per source
+- `Full Import` - Map in order and add MIDI tracks
+- `F / X` - Select mode or mapping row
+- `Z / C` - Change destination or source selection
+- `Enter` - Review import, then DO IT
+- `Esc` - Cancel review or return to FILES
+- `Timing` - Keep offsets and lengths on the project grid
+- `Review` - Source tempo, meter and omitted MIDI data
+- `PAT / SONG` - Play split windows in order to sustain ties
+- `Ctrl+Z / Y` - Undo or redo the import
 
 ### SETUP [U] System & Theme
 <!-- id: setup_screen -->

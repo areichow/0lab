@@ -62,7 +62,7 @@ def exercise(trial):
         time.sleep(.1)
 
     with trial.launch("time"):
-        keys("ctrl+o", "4", *"time", "return")
+        keys("ctrl+shift+o", *"time", "return")
         trial.wait(lambda: "Tracks Opened TIME" in trial.log.read_text(), "open timing fixture")
         keys("c", "tab")
         seq = shot("seq-before")

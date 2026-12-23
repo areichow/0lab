@@ -56,7 +56,7 @@ def exercise(binary, root):
 
             with trial.launch("midi-monitor"):
                 trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
-                change("ctrl+o", "4", *"monitor", "return")
+                change("ctrl+shift+o", *"monitor", "return")
                 trial.wait(lambda: "Tracks Opened MONITOR" in trial.log.read_text(), "open fixture")
                 trial.wait(lambda: "Groovebox MIDI output opened" in trial.log.read_text(), "PTY output")
                 trial.wait(lambda: "Polyphonic MIDI input opened" in trial.log.read_text(), "PTY input")

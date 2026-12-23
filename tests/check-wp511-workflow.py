@@ -36,7 +36,7 @@ def exercise(root, binary):
             trial = WORKFLOW["Trial"](root, str(binary), keyboard, None, os.ttyname(slave))
             keys = trial.keys
             with trial.launch("wp511"):
-                keys("ctrl+o", "4", *"wp511", "return")
+                keys("ctrl+shift+o", *"wp511", "return")
                 trial.wait(lambda: "Tracks Opened WP511" in trial.log.read_text(), "DX7 project")
                 keys("ctrl+s")
                 trial.wait(lambda: "Tracks Saved WP511" in trial.log.read_text(), "normalize project")
@@ -50,7 +50,7 @@ def exercise(root, binary):
                 assert SCREENSHOT(trial, "seq-after-patches") == seq
                 keys("ctrl+p", "t")
                 assert SCREENSHOT(trial, "tracks-after-patches") == tracks_view
-                keys("ctrl+p", "ctrl+o", "4", *"wp511", "return")
+                keys("ctrl+p", "ctrl+shift+o", *"wp511", "return")
                 trial.wait(lambda: trial.log.read_text().count("Tracks Opened WP511") == 2, "open Files from Patch Manager")
                 keys("w")
                 time_view = SCREENSHOT(trial, "time-before-patches")
@@ -121,7 +121,7 @@ def exercise(root, binary):
                 keys("ctrl+q")
 
             with trial.launch("reopen"):
-                keys("ctrl+o", "4", *"wp511", "return")
+                keys("ctrl+shift+o", *"wp511", "return")
                 trial.wait(lambda: "Tracks Opened WP511" in trial.log.read_text(), "reopen v17")
                 keys("ctrl+p", "ctrl+s")
                 trial.wait(lambda: "Tracks Saved WP511" in trial.log.read_text(), "save reopened")
@@ -129,7 +129,7 @@ def exercise(root, binary):
                 keys("ctrl+q")
 
             with trial.launch("lv2-library"):
-                keys("ctrl+o", "4", *"sampler", "return")
+                keys("ctrl+shift+o", *"sampler", "return")
                 trial.wait(lambda: "Tracks Opened SAMPLER" in trial.log.read_text(), "open embedded sampler fixture")
                 keys("2", "2", "2", "2", "e")
                 # Change a Base parameter in the instrument panel before saving the sound.

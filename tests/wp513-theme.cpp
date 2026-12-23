@@ -161,6 +161,14 @@ void test_parser_validation_and_edge_cases(const std::string& dark_example) {
     assert(spaced_res.block_present && spaced_res.valid);
     assert(spaced_res.colors.bg == 0x123456);
 
+    // Themes saved before the Files scrollbar role was introduced still resolve.
+    std::string older_theme = dark_example;
+    const auto scrollbar = older_theme.find("filesScrollbar=");
+    assert(scrollbar != std::string::npos);
+    older_theme.erase(scrollbar, older_theme.find('\n', scrollbar) - scrollbar + 1);
+    const auto older = model::parse_theme_block(older_theme);
+    assert(older.valid && older.colors == model::default_theme_colors());
+
     // Partial block (missing 1 key).
     std::string partial = dark_example;
     const auto rm = partial.find("white=#FFFFFF");

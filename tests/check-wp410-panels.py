@@ -52,7 +52,7 @@ def main():
             return project.read_bytes()
 
         with trial.launch("wp410-panels"):
-            keys("ctrl+o", "4", *"panels", "return")
+            keys("ctrl+shift+o", *"panels", "return")
             trial.wait(lambda: "Tracks Opened PANELS" in trial.log.read_text(), "open mixed fixture")
             keys("e")
             keys("3")
@@ -101,7 +101,7 @@ def main():
             assert save() == dx
             keys("ctrl+y")
             assert save() == reset
-            keys("space", "ctrl+o", "4", *"clear", "return")
+            keys("space", "ctrl+shift+o", *"clear", "return")
             trial.wait(lambda: "Tracks Opened CLEAR" in trial.log.read_text(), "open Clear fixture")
             keys("p")
             original_length = save(clear)
@@ -133,7 +133,7 @@ def main():
             keys("m", "6", "6", "6", "m")
             assert b"note 744101 6001 60 90\n" in save(clear)
             for kit, total in kits.items():
-                keys("ctrl+o", "4", *f"kit{kit[0]}", "return")
+                keys("ctrl+shift+o", *f"kit{kit[0]}", "return")
                 trial.wait(lambda: f"Tracks Opened KIT{kit[0]}" in trial.log.read_text(), f"open {kit}")
                 keys("g", "2", "return", "e")
                 for _ in range(total):

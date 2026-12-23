@@ -56,7 +56,7 @@ def exercise(trial):
 
     with trial.launch("wp58"):
         # 1. Open legacy v10 fixture -> defaults to input_quantize 0 (OFF) and part_quantize 0 (INH).
-        keys("ctrl+o", "4", *"wp58", "return")
+        keys("ctrl+shift+o", *"wp58", "return")
         trial.wait(lambda: "Tracks Opened WP58" in trial.log.read_text(), "open WP58")
         initial = save()
         assert initial.startswith("ZEROACID TRACKS 16\n")

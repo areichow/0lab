@@ -13,10 +13,15 @@ bool track_name_valid(const std::string& name) {
 
 void TrackPattern::prepare() {
     events.clear();
+    tie_starts.reset();
     events.reserve(notes.size() * 2 + points.size());
     for (const auto& n : notes) {
-        events.push_back({n.start, TrackEvent::Attack, n.pitch, float(n.velocity)});
+        const bool tie_in = continued_from && n.start == 0 && (n.ties & TieIn);
         const auto end = std::min<uint64_t>(duration(), uint64_t(n.start) + n.duration);
+        if (tie_in) tie_starts.set(n.pitch);
+        const bool tie_out = continues_to && uint64_t(n.start) + n.duration == duration() && (n.ties & TieOut);
+        const auto ties = uint8_t((tie_in ? TieIn : 0) | (tie_out ? TieOut : 0));
+        events.push_back({n.start, TrackEvent::Attack, n.pitch, float(n.velocity), ties});
         if (end < duration()) events.push_back({uint32_t(end), TrackEvent::Release, n.pitch, 0});
     }
     for (const auto& p : points)
@@ -144,7 +149,7 @@ const char* edit_pattern(TrackPattern& pattern, PatternAction action, size_t roo
         break;
     case PatternAction::Double: {
         const auto notes = pattern.notes.size(), points = pattern.points.size();
-        if (pattern.steps > track_steps_max / 2) return "Double exceeds 1024 steps";
+        if (pattern.steps > track_steps_max / 2) return "Double exceeds pattern limit";
         if (notes > track_notes_max / 2 || points > track_points_max / 2 || notes + points > room)
             return "Double exceeds event capacity";
         pattern.notes.reserve(notes * 2);
@@ -274,6 +279,10 @@ PatternId TrackProject::create(TrackId owner, std::string name, int steps, Patte
         const auto* from = part->find(source);
         if (!from || from->notes.size() + from->points.size() > content_room()) return 0;
         pattern = *from;
+        if (pattern.continued_from || pattern.continues_to) {
+            pattern.continued_from = pattern.continues_to = 0;
+            pattern.prepare();
+        }
     } else { pattern.steps = steps; pattern.quantized = part->quantized; }
     pattern.id = next_pattern;
     pattern.name = std::move(name);
@@ -490,7 +499,7 @@ bool TrackProject::valid(const LabProject& settings) const {
             content += p.notes.size() + p.points.size();
             for (auto n : p.notes)
                 if (n.start >= p.duration() || !n.duration || n.duration > p.duration() || n.pitch > 127 ||
-                    !n.velocity || n.velocity > 127 || (part.engine.type == TrackType::Drums &&
+                    !n.velocity || n.velocity > 127 || n.ties > (TieIn | TieOut) || (part.engine.type == TrackType::Drums &&
                     instrument_voice(lab_descriptor(&settings, t), n.pitch) < 0)) return false;
             for (auto point : p.points) {
                 if (point.tick >= p.duration() || !std::isfinite(point.value) || point.parameter >= track_parameters_max) return false;

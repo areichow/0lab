@@ -70,7 +70,7 @@ def mig_check(trial, r):
     assert not (r / "data/zeroacid").exists()
     assert (r / "data/0lab/tracks/LEGACY.0tr").read_bytes() == sample_0tr
     assert (r / "data/0lab/recordings/take.wav").read_bytes() == b"RIFFdemo"
-    trial.keys("ctrl+o", "4", *"legacy", "return")
+    trial.keys("ctrl+shift+o", *"legacy", "return")
     trial.wait(lambda: "Tracks Opened LEGACY" in trial.log.read_text(), "open migrated LEGACY")
 
 # Use a fresh Trial setup without overwriting pre-seeded .zeroacid.conf:
@@ -96,7 +96,7 @@ with workflow.DesktopKeyboard(mig, root / "tests/polyphonic-sdl-input.c") as kb:
         assert not (mig / "home/.zeroacid.conf").exists()
         assert not (mig / "data/zeroacid").exists()
         assert (mig / "data/0lab/tracks/LEGACY.0tr").read_bytes() == sample_0tr
-        kb.keys("ctrl+o", "4", *"legacy", "return")
+        kb.keys("ctrl+shift+o", *"legacy", "return")
         deadline = time.monotonic() + 5
         while "Tracks Opened LEGACY" not in log.read_text():
             assert time.monotonic() < deadline and proc.poll() is None, log.read_text()
@@ -111,7 +111,7 @@ fb.mkdir()
 (fb / "data/0lab/tracks").mkdir(parents=True)
 (fb / "data/0lab/tracks/OLDFMT.ztrack").write_bytes(sample_0tr)
 def fb_check(trial, r):
-    trial.keys("ctrl+o", "4", *"oldfmt", "return")
+    trial.keys("ctrl+shift+o", *"oldfmt", "return")
     trial.wait(lambda: "Tracks Opened OLDFMT" in trial.log.read_text(), "open fallback .ztrack")
     trial.keys("ctrl+s")
     p = r / "data/0lab/tracks/OLDFMT.0tr"

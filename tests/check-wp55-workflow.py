@@ -276,7 +276,7 @@ def exercise(root: Path, binary: Path):
             trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
 
             # Open 26-track 6-section polyrhythmic project.
-            trial.keys("ctrl+o", "4", *"wp55song", "return")
+            trial.keys("ctrl+shift+o", *"wp55song", "return")
             trial.wait(lambda: "Tracks Opened WP55SONG" in trial.log.read_text(), "open WP55SONG")
 
             # Jump to SONG [S].
@@ -411,7 +411,7 @@ def exercise(root: Path, binary: Path):
         # 12. Relaunch & reopen saved .0tr to verify lossless reload!
         with trial.launch(f"wp55-reopen-{palette_name}"):
             trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot reopen")
-            trial.keys("ctrl+o", "4", *"wp55song", "return")
+            trial.keys("ctrl+shift+o", *"wp55song", "return")
             trial.wait(lambda: "Tracks Opened WP55SONG" in trial.log.read_text(), "reopen WP55SONG")
             trial.keys("ctrl+s")
             trial.wait(lambda: "Tracks Saved WP55SONG" in trial.log.read_text(), "resave WP55SONG")

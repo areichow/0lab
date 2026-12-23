@@ -63,7 +63,7 @@ def play(trial, midi, port, lv2_index):
 
     with trial.launch("play"):
         assert "0lab boot: SEQ [Q]" in trial.log.read_text()
-        keys("ctrl+o", "4", *"playtest", "return")
+        keys("ctrl+shift+o", *"playtest", "return")
         trial.wait(lambda: "Tracks Opened PLAYTEST" in trial.log.read_text(), "open PLAY fixture")
         keys("e", "tab")
         engine = shot("engine-before-play")
@@ -198,7 +198,7 @@ def play(trial, midi, port, lv2_index):
         saved = save()
         assert saved.startswith("ZEROACID TRACKS 16\n") and "\nkeyboard 2 1 5\nmaster 0\ninput_quantize 0\n" in saved
         count = trial.log.read_text().count("Tracks Opened PLAYTEST")
-        keys("ctrl+o", "4", *"playtest", "return")
+        keys("ctrl+shift+o", *"playtest", "return")
         trial.wait(lambda: trial.log.read_text().count("Tracks Opened PLAYTEST") > count, "reopen PLAYTEST")
         keys("2", "2", "l")
         event("a", 0)

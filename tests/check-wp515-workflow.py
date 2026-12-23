@@ -82,7 +82,7 @@ def exercise(binary, root, theme="default"):
 
         with trial.launch(f"wp515-{theme}"):
             trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
-            trial.keys("ctrl+o", "4", *"helptour", "return")
+            trial.keys("ctrl+shift+o", *"helptour", "return")
             trial.wait(lambda: "Tracks Opened HELPTOUR" in trial.log.read_text(), "open HELPTOUR")
 
             # Helper: open Help on current screen, verify Help border, capture title, close with Esc or Fn+H, verify exact restore.

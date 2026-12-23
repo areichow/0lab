@@ -175,7 +175,7 @@ def exercise(root, binary):
 
         with trial.launch(f"wp513a-{palette_name}"):
             trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
-            trial.keys("ctrl+o", "4", *"meter", "return")
+            trial.keys("ctrl+shift+o", *"meter", "return")
             trial.wait(lambda: "Tracks Opened METER" in trial.log.read_text(), "open METER")
 
             # --- 1. Row-1 Global Stereo Master Meter at silence (SEQ) + preserved ribbon nav ---
@@ -315,7 +315,7 @@ def exercise(root, binary):
             )
 
             # --- 4. High-gain clip fixture: transient red header latch & release ---
-            trial.keys("ctrl+o", "4", *"clip", "return")
+            trial.keys("ctrl+shift+o", *"clip", "return")
             trial.wait(lambda: "Tracks Opened CLIP" in trial.log.read_text(), "open CLIP")
             trial.keys("space")
             time.sleep(0.35)

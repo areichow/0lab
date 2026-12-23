@@ -56,7 +56,7 @@ def exercise(trial, lv2_uri):
 
     def open_project():
         count = trial.log.read_text().count("Tracks Opened REFINE")
-        keys("ctrl+o", "4", *"refine", "return")
+        keys("ctrl+shift+o", *"refine", "return")
         trial.wait(lambda: trial.log.read_text().count("Tracks Opened REFINE") > count, "open fixture")
 
     def save():

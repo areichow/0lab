@@ -679,11 +679,11 @@
         pagerBase: 'PG', pagerCur: 1, pagerMax: 1,
         props: ['32 TRK', 'USB-C2'],
         softkeys: ['LOAD', 'SAVE', 'RENAME', 'DUPE', 'ALL'],
-        desc: 'The planned WP 5.16 FILES layout covers projects, templates, WAV audition and MIDI import. SETUP opens separately with U.',
+        desc: 'FILES covers projects, templates, WAV audition and MIDI import. SETUP opens separately with U.',
         regions: 'Row 1 displays the global stereo master meter and right-aligned battery status. FILES Row 2 shows PROJECTS, TEMPLATES, WAV and MIDI. The bright cyan outline follows focus and the inactive outline is dim cyan. A 1 px bright cyan scrollbar at the right edge of the list shows the visible fraction and scroll position. The right pane shows file metadata and System & I/O. SETUP puts its settings beside Diagnostics and shows the boxed per-core CPU% at the bottom. Toasts briefly show action results.',
         controls: [
           '<strong>FILES [O]</strong>: <strong>Tab</strong> switches focus, <strong>Z / C</strong> switches tabs, and <strong>F / X</strong> selects a file. <strong>Enter</strong> opens, auditions or imports. <strong>Backspace</strong> deletes user files with confirmation. <strong>Esc</strong> closes a dialog, stops audition or returns.',
-          '<strong>MIDI</strong>: The import dialog offers One Track, Multiple Tracks and Full Import. Choose source tracks and a destination in One Track. In Multiple Tracks scroll the source list and choose a destination or Skip on each row. Full Import uses project order and adds External MIDI tracks for the remaining source tracks.',
+          '<strong>MIDI</strong>: The import dialog offers One Track, Multiple Tracks and Full Import. Choose source tracks and a destination in One Track. In Multiple Tracks scroll the source list and choose a destination or Skip on each row. Full Import uses project order and adds External MIDI tracks for the remaining source tracks. F/X selects mapping rows and Z/C changes their values. Enter reviews tempo, meter and omitted data before import. Ctrl+Z/Y undoes or redoes the import.',
           '<strong>ALL</strong>: Show the current path above the scrollable directory and file list. Begin in home or the last browsed directory this session. Include <code>.</code> and <code>..</code>. Arrows move selection, Enter opens a directory or handles a supported file, and Esc restores FILES focus. Unsupported files show a toast.',
           '<strong>SETUP [U]</strong>: <strong>F / X</strong> selects setting row (scrolls to LRN CH, CC MAP &amp; MIDI MON); <strong>Z / C</strong> or <strong>B / M / K / N</strong> edits; <strong>Tab</strong> or <strong>↵ OK</strong> on CC MAP opens Learn Assignment Manager; <strong>THEME</strong> changes Default/User on its row. The unnumbered ribbon maps to <strong>4 LOG · 5 AUDIO · 6 SCN MIDI · 7 SAVE / Ctrl+S · 8 RESET</strong>; <strong>Esc</strong> returns.',
           '<strong>MIDI LOG</strong>: <strong>Ctrl+L</strong> or <strong>Enter</strong> on MIDI MON opens the cyan popover over the current screen. From Row 3 it shows the title, boxed live CPU% readout with fixed-width per-core values and dropped counter, a single Endpoint/Source/Channel filter strip with muted labels and primary-text values, and a six-row event list with Time, Direction, Port, Source, Channel, Type and Data. The ribbon shows the colored play/pause glyph, CLEAR, RESET, Type and Direction without key numbers, with availability colors on the page arrows. Tab switches focus. In the list, F/X scrolls and 3/9 pages. On the strip, Z/C moves focus, F/X changes values, and Enter opens the filter menu. Endpoint and Channel support multiple selections. Esc closes the menu or popover, and long Esc requests app quit.'
@@ -1058,9 +1058,11 @@
       } else if (scr.id === 'song') {
         txt(ctx, 'MODE:SNG · LOOP:OFF · SEC 2/5', 6, 22, p.yellow, 7, true);
       } else if (scr.id === 'files') {
-        rRect(ctx, 6, 20, 56, 12, p.card, true, scopeFocus ? p.cyan : p.cyanDim);
-        txt(ctx, 'PROJECTS', 10, 22, p.text, 7, true);
-        txt(ctx, 'TEMPLATES     WAV     MIDI', 69, 22, p.muted, 7, true);
+        const tabs = [['PROJECTS', 6, 78], ['TEMPLATES', 88, 85], ['WAV', 177, 65], ['MIDI', 246, 68]];
+        tabs.forEach(([label, x, width], i) => {
+          rRect(ctx, x, 19, width, 13, i === 0 ? p.cyanDim : p.card, true, i === 0 ? (scopeFocus ? p.cyan : p.cyanDim) : p.border);
+          txt(ctx, label, x + width / 2, 20, i === 0 ? p.cyan : p.muted, 7, true, 'center');
+        });
       }
     }
 
@@ -1516,16 +1518,15 @@
         '  LIVE_SET_128.0tr',
         '  MINIMAL_8W8.0tr',
         '  LEGACY.ztrack',
-        '  STUDIO_TAKE.0tr',
-        '  REHEARSAL.0tr'
+        '  STUDIO_TAKE.0tr'
       ];
       rRect(ctx, 6, 36, 174, 114, p.card, true, p.border);
       files.forEach((f, i) => {
-        const y = 40 + i * 18;
+        const y = 40 + i * 17;
         if (i === 0) rRect(ctx, 9, y - 1, 165, 15, p.card, true, tabsFocused ? p.cyanDim : p.cyan);
         txt(ctx, f, 12, y + 2, i === 0 ? p.cyan : (i === 3 ? p.peach : p.text), 8, i === 0);
       });
-      rRect(ctx, 177, 38, 1, 67, p.cyan); // Example viewport showing 6 of 10 files
+      rRect(ctx, 176, 40, 1, 41, p.cyan); // Example viewport showing 5 of 10 files
       rRect(ctx, 184, 36, 130, 114, p.panel, true, p.border);
       txt(ctx, '14 tracks  14 voices', 190, 41, p.text, 8);
       txt(ctx, '124 BPM', 190, 55, p.text, 8);

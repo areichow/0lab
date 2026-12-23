@@ -16,7 +16,7 @@ enum class ThemeSelection : uint8_t {
 
 // Resolved RGB888 semantic colors shared across track canvas, splash, LVGL widgets, and toasts.
 struct ThemeColors {
-    // Track canvas (22 keys)
+    // Track canvas (23 keys)
     uint32_t bg = 0x0F131A;
     uint32_t panel = 0x171D27;
     uint32_t card = 0x1B2230;
@@ -28,6 +28,7 @@ struct ThemeColors {
     uint32_t peach = 0xF4A27E;
     uint32_t peach_dim = 0x4A2E25;
     uint32_t cyan = 0x22D3EE;
+    uint32_t files_scrollbar = 0x22D3EE;
     uint32_t cyan_dim = 0x163946;
     uint32_t mint = 0x35C99A;
     uint32_t mint_dim = 0x153B31;
@@ -74,7 +75,7 @@ struct ThemeKeyDescriptor {
     uint32_t ThemeColors::* member;
 };
 
-constexpr std::size_t kThemeKeyCount = 41;
+constexpr std::size_t kThemeKeyCount = 42;
 
 const std::array<ThemeKeyDescriptor, kThemeKeyCount>& theme_key_descriptors();
 

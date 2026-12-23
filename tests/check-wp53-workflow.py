@@ -83,7 +83,7 @@ def exercise(root, binary):
             trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
 
             # 1. Open legacy v10 .ztrack project cleanly (backwards compatibility: transpose defaults to 0).
-            trial.keys("ctrl+o", "4", *"wp53v11", "return")
+            trial.keys("ctrl+shift+o", *"wp53v11", "return")
             trial.wait(lambda: "Tracks Opened WP53V11" in trial.log.read_text(), "open legacy project")
 
             # 2. Check PAT [P] start-pattern indicator when stopped (cyan start triangle on A1 card).
@@ -212,7 +212,7 @@ def exercise(root, binary):
             assert pairs3[0] == (0, 12), f"Expected Synth track 0 transpose +12 after undo, got {pairs3[0]}"
 
             # Reopen saved v12 .0tr and verify round-trip!
-            trial.keys("ctrl+o", "4", *"wp53v11", "return")
+            trial.keys("ctrl+shift+o", *"wp53v11", "return")
             trial.wait(lambda: trial.log.read_text().count("Tracks Opened WP53V11") == 2, "reopen v12 .0tr")
             trial.keys("ctrl+q")
 

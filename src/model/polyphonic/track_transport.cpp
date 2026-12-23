@@ -70,6 +70,7 @@ void TrackTransport::clear(const TrackProject& p, int t, Source source) {
     }
     if (source == Sequence) {
         gates.seq_hold_count = 0;
+        gates.carried.reset();
         if (gates.sequence_pedal) send_(context_, LAB_CC, t, 64, 0);
         gates.sequence_pedal = false;
         for (int pitch = 0; pitch < 128; ++pitch) if (gates.sequence_up[pitch]) {
@@ -217,9 +218,34 @@ void TrackTransport::release_keyboard_capture(const TrackProject& p, int slot, i
 
 void TrackTransport::enter(const TrackProject& p, int t, PatternId id, uint64_t origin) {
     auto& cursor = cursors_[t];
-    clear(p, t, Sequence);
+    const auto* previous = cursor.pattern;
+    const auto* next = p.parts[t].find(id);
+    const bool adjacent = previous && next && previous != next && previous->continues_to == id &&
+        next->continued_from == previous->id && origin == cursor.origin + previous->duration();
+    if (adjacent && p.parts[t].engine.type != TrackType::Drums) {
+        auto& gates = gates_[t];
+        gates.carried.reset();
+        auto& held = gates.held[Sequence];
+        if (gates.sequence_pedal) send_(context_, LAB_CC, t, 64, 0);
+        gates.sequence_pedal = false;
+        gates.sequence_up.reset();
+        uint16_t kept = 0;
+        for (uint16_t i = 0; i < gates.seq_hold_count; ++i) {
+            auto hold = gates.seq_holds[i];
+            if (hold.tie_out && next->tie_starts[hold.raw] && !gates.carried[hold.raw]) {
+                gates.carried.set(hold.raw);
+                gates.seq_holds[kept++] = hold;
+            } else if (hold.sounding >= 0 && held[hold.sounding].count) {
+                --held[hold.sounding].count;
+            }
+        }
+        gates.seq_hold_count = kept;
+        if (p.parts[t].voice == VoiceMode::Mono) reconcile(p, t, 0);
+        else for (int pitch = 0; pitch < 128; ++pitch)
+            if (gates.sounding[pitch]) reconcile(p, t, pitch);
+    } else clear(p, t, Sequence);
     cursor.active = id;
-    cursor.pattern = p.parts[t].find(id);
+    cursor.pattern = next;
     cursor.origin = origin;
     cursor.event = 0;
     cursor.step = id ? 0 : -1;
@@ -436,10 +462,18 @@ void TrackTransport::track_until(TrackProject& p, const LabProject& settings, in
             } else if (!drums) {
                 if (e.kind == TrackEvent::Attack) {
                     if (!audible) continue;
+                    if ((e.ties & TieIn) && gates.carried[e.item]) {
+                        gates.carried.reset(e.item);
+                        for (uint16_t i = 0; i < gates.seq_hold_count; ++i) {
+                            auto& hold = gates.seq_holds[i];
+                            if (hold.raw == e.item) { hold.tie_out = e.ties & TieOut; break; }
+                        }
+                        continue;
+                    }
                     if (e.tick == 0 && consume_suppress_zero(t, pattern.id, e.item, c.origin)) continue;
                     const int sounding = transposed_pitch(e.item, p.parts[t].transpose);
                     if (gates.seq_hold_count < gates.seq_holds.size())
-                        gates.seq_holds[gates.seq_hold_count++] = {uint8_t(e.item), int8_t(sounding)};
+                        gates.seq_holds[gates.seq_hold_count++] = {uint8_t(e.item), int8_t(sounding), bool(e.ties & TieOut)};
                     if (sounding >= 0) {
                         gates.sequence_up.reset(sounding);
                         set(p, t, Sequence, sounding, int(e.value), true);
@@ -569,7 +603,8 @@ void TrackTransport::rebind(const TrackProject& previous, const TrackProject& pr
         if (cursor.chain >= 0 && (cursor.chain >= int(part.chain.size()) ||
             part.chain[cursor.chain].pattern != cursor.active)) cursor.chain = -1;
         const bool timing_changed = !old || old->steps != cursor.pattern->steps ||
-            old->straight_time != cursor.pattern->straight_time;
+            old->straight_time != cursor.pattern->straight_time ||
+            old->continued_from != cursor.pattern->continued_from || old->continues_to != cursor.pattern->continues_to;
         const bool notes_changed = refresh_gates[slot] || timing_changed || old->notes != cursor.pattern->notes;
         if (notes_changed || old->points != cursor.pattern->points) refresh(project, settings, slot, notes_changed);
     }
@@ -832,6 +867,7 @@ void TrackTransport::refresh(const TrackProject& p, const LabProject& settings, 
     if (notes && type == TrackType::Drums && p.parts[slot].drum_route.port[0]) clear(p, slot, Sequence);
     const bool previous_pedal = gates.sequence_pedal;
     if (rebuild) {
+        gates.carried.reset();
         gates.seq_hold_count = 0;
         gates.sequence_up.reset();
         gates.sequence_pedal = false;
@@ -859,7 +895,7 @@ void TrackTransport::refresh(const TrackProject& p, const LabProject& settings, 
             if (event.kind == TrackEvent::Attack) {
                 const int sounding = transposed_pitch(event.item, p.parts[slot].transpose);
                 if (gates.seq_hold_count < gates.seq_holds.size())
-                    gates.seq_holds[gates.seq_hold_count++] = {uint8_t(event.item), int8_t(sounding)};
+                    gates.seq_holds[gates.seq_hold_count++] = {uint8_t(event.item), int8_t(sounding), bool(event.ties & TieOut)};
                 if (sounding >= 0) {
                     auto& hold = gates.held[Sequence][sounding];
                     ++hold.count;

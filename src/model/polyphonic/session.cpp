@@ -516,15 +516,22 @@ bool PolyphonicSession::restore_native_base(const LabProject& saved, TrackId own
 }
 
 bool PolyphonicSession::restore_live_project(const LabProject& saved, TrackProject project,
-                                             std::string& error, PreparedFxRecall* prepared) {
+                                             std::string& error, PreparedFxRecall* prepared, bool midi_import) {
     auto& settings = seq.project;
     if (tracks->song != project.song || track_transport.section() >= int(project.sections.size())) {
         error = "Stop before changing the current song structure";
         return false;
     }
+    std::bitset<LAB_TRACKS> changed_slots;
     for (int slot = 0; slot < LAB_TRACKS; ++slot) {
         const auto& before = settings.tracks[slot];
         const auto& after = saved.tracks[slot];
+        // Only an import history entry can add or remove inactive-engine MIDI slots live.
+        if (midi_import && ((!before.id && after.id && after.engine == ENGINE_MIDI) ||
+                            (!after.id && before.id && before.engine == ENGINE_MIDI))) {
+            changed_slots.set(slot);
+            continue;
+        }
         const auto& old = tracks->parts[slot];
         const auto& next = project.parts[slot];
         if (before.id != after.id || before.engine != after.engine || before.patch != after.patch ||
@@ -534,10 +541,10 @@ bool PolyphonicSession::restore_live_project(const LabProject& saved, TrackProje
             return false;
         }
     }
-    project.prepare();
+    if (!midi_import || prepared) project.prepare();
     if (prepared) {
         if (!publish_fx_recall(*prepared, error)) return false;
-    } else {
+    } else if (!midi_import) {
         std::array<FxChain, LAB_TRACKS> chains;
         for (int slot = 0; slot < LAB_TRACKS; ++slot) chains[slot] = project.parts[slot].fx_slots;
         if (!recall_fx(saved, chains, error)) return false;
@@ -545,6 +552,22 @@ bool PolyphonicSession::restore_live_project(const LabProject& saved, TrackProje
     std::bitset<LAB_TRACKS> refresh_gates;
     for (int slot = 0; slot < LAB_TRACKS; ++slot) {
         const auto& before = settings.tracks[slot];
+        if (changed_slots[slot]) {
+            if (before.id) {
+                track_transport.silence(*tracks, slot);
+                finish_play_dubs(before.id);
+                track_transport.release_track_source(*tracks, slot, TrackTransport::Keyboard);
+                track_transport.release_track_source(*tracks, slot, TrackTransport::Midi);
+                lab_panic_track(&seq, slot);
+            }
+            seq.playback[slot] = {};
+            seq.effective[slot] = saved.tracks[slot].swing ? saved.tracks[slot].swing : saved.swing;
+            drum_input_held_[slot].fill(0);
+            track_overrides_[slot].set.reset();
+            reset_external_parameters(slot);
+            parameters_[slot].step = -2;
+            continue;
+        }
         if (!before.id) continue;
         const auto& after = saved.tracks[slot];
         const auto& old = tracks->parts[slot];

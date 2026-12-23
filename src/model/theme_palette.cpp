@@ -81,6 +81,7 @@ const std::array<ThemeKeyDescriptor, kThemeKeyCount>& theme_key_descriptors() {
         {"peachDim", &ThemeColors::peach_dim},
         {"cyan", &ThemeColors::cyan},
         {"cyanDim", &ThemeColors::cyan_dim},
+        {"filesScrollbar", &ThemeColors::files_scrollbar},
         {"mint", &ThemeColors::mint},
         {"mintDim", &ThemeColors::mint_dim},
         {"purple", &ThemeColors::purple},
@@ -139,6 +140,7 @@ ThemeColors legacy_light_theme_colors() {
     c.peach_dim = 0xFFEDD5;
     c.cyan = 0x0284C7;
     c.cyan_dim = 0xE0F2FE;
+    c.files_scrollbar = c.cyan;
     c.mint = 0x18A058;
     c.mint_dim = 0xDCFCE7;
     c.purple = 0x9333EA;
@@ -316,7 +318,7 @@ ThemeParseResult parse_theme_block(std::string_view text) {
         std::size_t missing_count = 0;
         const char* first_missing = nullptr;
         for (std::size_t i = 0; i < kThemeKeyCount; ++i) {
-            if (!seen[i]) {
+            if (!seen[i] && keys[i].member != &ThemeColors::files_scrollbar) {
                 if (!first_missing) first_missing = keys[i].name;
                 ++missing_count;
             }

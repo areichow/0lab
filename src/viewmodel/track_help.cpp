@@ -242,7 +242,8 @@ std::pair<std::string, std::string> TrackViewModel::detect_help_context() const 
         case Screen::Song:
             return {"song_screen", song_header_focus_ ? "SONG HEADER" : "SONG MATRIX"};
         case Screen::Files:
-            return {"files_screen", file_tabs_focus_ ? "FILES TABS" : "FILES LIST"};
+            return {"files_screen", midi_import_ ? "MIDI IMPORT" : file_picker_ ? "BROWSE FILES" :
+                   file_tabs_focus_ ? "FILES TABS" : "FILES LIST"};
         case Screen::Setup:
             return {"setup_screen", "SETUP"};
         default:

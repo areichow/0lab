@@ -14,7 +14,7 @@ app::InputContext TrackViewModel::input_context() {
     const bool help = help_.visible;
     return {confirming(), naming(),
             midi_monitor_.visible || browsing() || help || fx_destination_ >= 0 || plugin_category_ || native_category_ ||
-            auto_chooser_ || tracks_add_choice_ || tools_chooser_ || scale_picker_,
+            auto_chooser_ || tracks_add_choice_ || tools_chooser_ || scale_picker_ || file_picker_ || midi_import_,
             !help && page_ == Screen::Play,
             seq_view_mode() == SeqViewMode::Drum, !help && page_ == Screen::TimeDrawer,
             !help && page_ == Screen::Seq && ribbon_selection_ < 0,
@@ -22,7 +22,7 @@ app::InputContext TrackViewModel::input_context() {
             dialog_.action == PatternAction::Clear,
             bool(help || plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_ ||
                  tools_chooser_ || scale_picker_ || browser_ == Browser::EngBrowser ||
-                 browser_ == Browser::LearnManager || browser_ == Browser::PatchManager),
+                 browser_ == Browser::LearnManager || browser_ == Browser::PatchManager || file_picker_ || midi_import_),
             !help && page_ == Screen::Files, !help && !midi_monitor_.visible && app_.wav_audition().active(),
             !help && browser_ == Browser::LearnManager, !help && !midi_monitor_.visible && browser_ == Browser::PatchManager,
             !help && midi_monitor_.visible};
@@ -1723,6 +1723,7 @@ void TrackViewModel::input(app::InputCommand command) {
 void TrackViewModel::dispatch_input(app::InputCommand command) {
     if (help_input(command)) return;
     if (midi_monitor_input(command)) return;
+    if (file_overlay_input(command)) return;
     const bool monitor_performance = midi_monitor_.visible &&
         (command.action == InputAction::Transport || command.action == InputAction::Dub || command.action == InputAction::Take);
     if (command.action != InputAction::NoteUp && command.action != InputAction::System)
@@ -1800,6 +1801,8 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
             dialog_ = {};
             prompt_ = Prompt::None;
             browser_ = Browser::None;
+            file_picker_.reset();
+            midi_import_.reset();
             fx_notice_ = routing_notice_ = "PANIC - ALL SOUND OFF";
             routing_cc_ = false;
             help_.visible = overdub_ = false;
@@ -1946,6 +1949,10 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
                 show(Screen::Files);
                 select_file_tab(FileTab::Projects);
                 file_tabs_focus_ = true;
+                if (command.argument) {
+                    prompt_ = Prompt::Open;
+                    typed_.clear();
+                }
             }
             if (key == 'n') discard_or("New project", [this] { example(false, true); });
             if (key == 'c' || key == 'x') {

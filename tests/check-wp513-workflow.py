@@ -66,7 +66,7 @@ def capture_theme(root, binary, name, conf_text, *, capture_splash=False, captur
                     splash_files = sorted(shots_dir.glob("*.png")) if shots_dir.exists() else []
                     assert splash_files, f"Expected splash capture in {shots_dir}"
                     out["splash"] = Image.open(splash_files[0]).convert("RGB")
-                trial.keys("ctrl+o", "4", *"wp513", "return")
+                trial.keys("ctrl+shift+o", *"wp513", "return")
                 trial.wait(lambda: "Tracks Opened WP513" in trial.log.read_text(), f"{name} open")
                 out["seq"] = shot_img(trial, f"{name}-seq")
                 if capture_toast:

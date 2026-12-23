@@ -98,7 +98,7 @@ with keyboard:
                 break
 
     def reopen():
-        trial.keys("ctrl+o", "4", *"oddtrack", "return")
+        trial.keys("ctrl+shift+o", *"oddtrack", "return")
         trial.wait(lambda: "Tracks Opened ODDTRACK" in trial.log.read_text(), "open track project")
 
     def save(number=1):

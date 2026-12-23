@@ -6,7 +6,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -28,12 +30,24 @@ std::string uppercase(std::string name) {
     return name;
 }
 
+int keep_visible(int first, int row, int total, int visible) {
+    return std::clamp(first, std::max(0, row - visible + 1), std::min(row, std::max(0, total - visible)));
+}
+
 std::string byte_count(uintmax_t bytes) {
     if (bytes < 1024) return std::to_string(bytes) + " B";
     const auto unit = bytes < 1024 * 1024 ? 1024 : 1024 * 1024;
     return std::to_string(bytes / unit) + "." + std::to_string(bytes % unit * 10 / unit) +
            (unit == 1024 ? " KiB" : " MiB");
 }
+}
+
+TrackViewModel::FileKind TrackViewModel::file_kind(const fs::path& path) {
+    const auto ext = uppercase(path.extension().string());
+    if (ext == ".0TR" || ext == ".ZTRACK") return FileKind::Project;
+    if (ext == ".WAV") return FileKind::Wav;
+    if (ext == ".MID" || ext == ".MIDI") return FileKind::Midi;
+    return FileKind::Unsupported;
 }
 
 std::optional<TrackViewModel::FileStamp> TrackViewModel::file_stamp(const fs::path& path) {
@@ -65,14 +79,15 @@ void TrackViewModel::refresh_files() {
             const auto path = template_folder_.empty() ? fs::path{} : template_folder_ / name;
             files_.push_back({path, file_stamp(path)});
         }
-    } else if (file_tab_ != FileTab::Setup) {
-        const auto folder = file_tab_ == FileTab::Wav ? data_home() / "recordings" : folder_;
+    } else {
+        const auto folder = file_tab_ == FileTab::Wav ? data_home() / "recordings" :
+                            file_tab_ == FileTab::Midi ? data_home() / "midi" : folder_;
+        const auto kind = file_tab_ == FileTab::Wav ? FileKind::Wav :
+                          file_tab_ == FileTab::Midi ? FileKind::Midi : FileKind::Project;
         std::error_code error;
         for (auto it = fs::directory_iterator(folder, error); !error && it != fs::directory_iterator(); it.increment(error)) {
             const auto& path = it->path();
-            const auto ext = uppercase(path.extension().string());
-            const bool visible = file_tab_ == FileTab::Wav ? ext == ".WAV" : ext == ".0TR" || ext == ".ZTRACK";
-            if (!visible) continue;
+            if (file_kind(path) != kind) continue;
             if (auto stamp = file_stamp(path)) files_.push_back({path, stamp});
         }
         if (error && error != std::errc::no_such_file_or_directory) file_notice_ = "Cannot read folder";
@@ -84,12 +99,16 @@ void TrackViewModel::refresh_files() {
 }
 
 void TrackViewModel::inspect_file() {
-    file_scroll_ = std::clamp(file_scroll_, std::max(0, file_row_ - FilesView::kVisibleRows + 1), file_row_);
-    file_scroll_ = std::min(file_scroll_, std::max(0, int(files_.size()) - FilesView::kVisibleRows));
+    file_scroll_ = keep_visible(file_scroll_, file_row_, int(files_.size()), FilesView::kVisibleRows);
     file_detail_ = {};
     const auto* entry = selected_file();
     if (!entry) return;
     if (!entry->stamp) { file_detail_[0] = "File unavailable"; return; }
+    if (file_tab_ == FileTab::Midi) {
+        file_detail_[0] = "Standard MIDI file";
+        file_detail_[2] = byte_count(entry->stamp->bytes);
+        return;
+    }
     if (file_tab_ == FileTab::Wav) {
         std::ifstream stream(entry->path, std::ios::binary);
         const auto take = read_wav_take(stream);
@@ -222,15 +241,62 @@ void TrackViewModel::rename_file() {
     refresh_files();
 }
 
+void TrackViewModel::file_name_prompt(bool duplicate) {
+    if (!duplicate && file_tab_ == FileTab::Templates) {
+        file_notice_ = "Factory templates are read-only";
+        return;
+    }
+    if (file_tab_ == FileTab::Wav && app_.recording_busy()) {
+        file_notice_ = "Finish recording first";
+        return;
+    }
+    const auto* entry = selected_file();
+    if (!entry || !file_unchanged(*entry)) return;
+    app_.wav_audition().stop();
+    rename_target_ = *entry;
+    typed_ = entry->path.stem().string();
+    file_notice_.clear();
+    prompt_ = duplicate ? Prompt::DuplicateFile : Prompt::RenameFile;
+}
+
+void TrackViewModel::duplicate_file() {
+    if (!lab_file_name(typed_.c_str())) { file_notice_ = "Invalid file name"; return; }
+    if (file_tab_ == FileTab::Wav && app_.recording_busy()) { file_notice_ = "Finish recording first"; return; }
+    if (!file_unchanged(rename_target_)) return;
+    const auto& source = rename_target_.path;
+    const auto folder = file_tab_ == FileTab::Templates ? data_home() / "midi" : source.parent_path();
+    std::error_code error;
+    fs::create_directories(folder, error);
+    const auto destination = folder / (typed_ + source.extension().string());
+    auto temporary = (folder / ".0lab-copy-XXXXXX").string();
+    const int descriptor = error ? -1 : mkstemp(temporary.data());
+    if (descriptor < 0) { file_notice_ = "Cannot create file copy"; return; }
+    close(descriptor);
+    const bool copied = fs::copy_file(source, temporary, fs::copy_options::overwrite_existing, error);
+    if (copied) fs::permissions(temporary, fs::perms::owner_read | fs::perms::owner_write, error);
+    if (!copied || error) file_notice_ = "Cannot copy file";
+    else if (file_unchanged(rename_target_)) {
+        if (link(temporary.c_str(), destination.string().c_str())) {
+            file_notice_ = errno == EEXIST ? "Name already exists" : "Cannot publish file copy";
+        } else {
+            prompt_ = Prompt::None;
+            file_notice_ = "Copied " + destination.filename().string();
+            refresh_files();
+        }
+    }
+    unlink(temporary.c_str());
+}
+
 void TrackViewModel::delete_file() {
     const auto* selected = selected_file();
     if (!selected) return;
     const auto entry = *selected;
     const bool wav = file_tab_ == FileTab::Wav;
+    const bool midi = file_tab_ == FileTab::Midi;
     const bool current = entry.path == active_file_ && entry.stamp == active_file_stamp_;
     if (wav && app_.recording_busy()) { file_notice_ = "Finish recording first"; return; }
     app_.wav_audition().stop();
-    ask(wav ? "Delete recording" : "Delete project", entry.path.filename().string(),
+    ask(wav ? "Delete recording" : midi ? "Delete MIDI file" : "Delete project", entry.path.filename().string(),
         current ? "Saved copy lost. Open project stays in memory." : "File permanently removed from disk",
         [this, entry, current, wav] {
             if (wav && app_.recording_busy()) { file_notice_ = "Finish recording first"; return; }
@@ -246,40 +312,51 @@ void TrackViewModel::delete_file() {
             file_notice_ = "Deleted " + entry.path.filename().string();
             refresh_files();
         });
-    dialog_.scope_label = wav ? "One WAV recording" : "One project file";
+    dialog_.scope_label = wav ? "One WAV recording" : midi ? "One MIDI file" : "One project file";
 }
 
-void TrackViewModel::audition_file() {
+void TrackViewModel::audition_file(const FileEntry& file) {
     auto& audition = app_.wav_audition();
     if (audition.active()) { audition.stop(); file_notice_ = "Audition stopped"; return; }
-    const auto* file = selected_file();
-    if (!file) return;
     if (app_.is_playing()) { file_notice_ = "Stop transport to audition"; return; }
     if (app_.playback_state() == platform::PlaybackState::Error) { file_notice_ = "Audio unavailable"; return; }
-    if (!file_unchanged(*file)) return;
+    if (!file_unchanged(file)) return;
     audition_failed_ = false;
     file_notice_.clear();
-    audition.start(file->path);
+    audition.start(file.path);
+}
+
+void TrackViewModel::load_file() {
+    const auto* entry = selected_file();
+    if (!entry) return;
+    switch (file_tab_) {
+        case FileTab::Projects: open_entry(*entry, false); break;
+        case FileTab::Templates: open_entry(*entry, true); break;
+        case FileTab::Wav: audition_file(*entry); break;
+        case FileTab::Midi: start_midi_import(*entry); break;
+    }
 }
 
 void TrackViewModel::files_softkey(int key) {
     switch (key) {
-        case 4:
-            if (file_tab_ == FileTab::Projects && !file_tabs_focus_ && selected_file()) {
-                open_entry(*selected_file(), false);
-            } else {
-                select_file_tab(FileTab::Projects);
-                prompt_ = Prompt::Open;
-                typed_.clear();
-            }
-            break;
+        case 4: load_file(); break;
         case 5: save_prompt(); break;
-        case 6: select_file_tab(FileTab::Templates); file_tabs_focus_ = false; break;
-        case 7:
-            if (file_tab_ == FileTab::Wav) audition_file();
-            else { select_file_tab(FileTab::Wav); file_tabs_focus_ = false; }
+        case 6: file_name_prompt(false); break;
+        case 7: file_name_prompt(true); break;
+        case 8:
+            open_file_picker([](const auto& path) { return file_kind(path) != FileKind::Unsupported; },
+                [this](const auto& file) {
+                    switch (file_kind(file.path)) {
+                        case FileKind::Project:
+                            file_picker_.reset();
+                            open_entry(file, false);
+                            break;
+                        case FileKind::Wav: audition_file(file); break;
+                        case FileKind::Midi: start_midi_import(file); break;
+                        default: break;
+                    }
+                });
             break;
-        case 8: show(Screen::Setup); break;
     }
 }
 
@@ -304,23 +381,9 @@ bool TrackViewModel::files_input(app::InputCommand command) {
             }
             return true;
         case app::InputAction::Edit:
-            if (command.value == '\n') {
-                if (file_tab_ == FileTab::Setup) show(Screen::Setup);
-                else if (file_tab_ == FileTab::Wav) audition_file();
-                else if (const auto* file = selected_file()) open_entry(*file, file_tab_ == FileTab::Templates);
-            } else if (file_tab_ == FileTab::Projects || file_tab_ == FileTab::Wav) {
-                if (command.value == '\b' || command.value == 127) delete_file();
-                if (command.value == 'd') {
-                    if (file_tab_ == FileTab::Wav && app_.recording_busy()) file_notice_ = "Finish recording first";
-                    else if (const auto* entry = selected_file()) {
-                        app_.wav_audition().stop();
-                        rename_target_ = *entry;
-                        typed_ = entry->path.stem().string();
-                        file_notice_.clear();
-                        prompt_ = Prompt::RenameFile;
-                    }
-                }
-            }
+            if (command.value == '\n') load_file();
+            else if (file_tab_ != FileTab::Templates && (command.value == '\b' || command.value == 127))
+                delete_file();
             return true;
         case app::InputAction::TrackStep:
             if (command.value > 0) save_prompt();
@@ -340,8 +403,8 @@ void TrackViewModel::files_view(TrackView& v) {
     files.details = file_detail_;
     files.audition = app_.wav_audition().active();
     files.notice = files.audition ? "Auditioning - Esc stops" : file_notice_;
-    if (file_tab_ == FileTab::Setup) files.entries[0] = "Open device setup";
-    else if (files_.empty()) files.entries[0] = file_tab_ == FileTab::Wav ? "No recordings" : "No projects";
+    if (files_.empty()) files.entries[0] = file_tab_ == FileTab::Wav ? "No recordings" :
+        file_tab_ == FileTab::Midi ? "No MIDI files" : "No projects";
     else for (int row = 0; row < FilesView::kVisibleRows && file_scroll_ + row < files.total; ++row) {
         const auto i = file_scroll_ + row;
         files.entries[row] = file_tab_ == FileTab::Templates ? fs::path(templates[i]).stem().string() :
@@ -355,6 +418,111 @@ void TrackViewModel::files_view(TrackView& v) {
                  ext.output ? (settings.destination.empty() ? "Auto out" : settings.destination) : "Off";
     files.encoder = ext.encoder ? "Linked" : settings.encoder ? "Waiting" : "Off";
     if (device_status_.cpu_temp_c > 0) files.encoder += "  " + std::to_string(device_status_.cpu_temp_c) + "C";
+}
+
+void TrackViewModel::open_file_picker(std::function<bool(const fs::path&)> eligible,
+                                      std::function<void(const FileEntry&)> accept) {
+    app_.wav_audition().stop();
+    file_notice_.clear();
+    file_picker_.emplace();
+    file_picker_->eligible = std::move(eligible);
+    file_picker_->accept = std::move(accept);
+    const char* home = std::getenv("HOME");
+#if defined(_WIN32)
+    if (!home || !*home) home = std::getenv("USERPROFILE");
+#endif
+    const fs::path home_path = home && *home ? fs::path(home) : folder_;
+    if (!last_browsed_.empty() && browse_directory(last_browsed_)) return;
+    if (!browse_directory(home_path)) file_picker_.reset();
+}
+
+bool TrackViewModel::browse_directory(const fs::path& path, const fs::path& select) {
+    std::error_code error;
+    const auto folder = fs::absolute(path, error).lexically_normal();
+    if (error) { file_notice_ = "Cannot read folder"; return false; }
+    std::vector<FilePicker::Entry> entries{{folder, ".", true, {}}, {folder.parent_path(), "..", true, {}}};
+    for (auto it = fs::directory_iterator(folder, error);
+         !error && it != fs::directory_iterator(); it.increment(error)) {
+        const auto& child = it->path();
+        std::error_code entry_error;
+        const bool directory = it->is_directory(entry_error);
+        const auto stamp = !directory && file_picker_->eligible(child) ? file_stamp(child) : std::nullopt;
+        entries.push_back({child, child.filename().string(), directory, stamp});
+    }
+    if (error) { file_notice_ = "Cannot read folder"; return false; }
+    std::sort(entries.begin() + 2, entries.end(), [](const auto& a, const auto& b) {
+        if (a.directory != b.directory) return a.directory;
+        return a.label < b.label;
+    });
+    auto& picker = *file_picker_;
+    picker.directory = last_browsed_ = folder;
+    picker.entries = std::move(entries);
+    const auto selected = std::find_if(picker.entries.begin(), picker.entries.end(),
+        [&](const auto& entry) { return entry.path == select; });
+    picker.row = selected == picker.entries.end() ? 0 : int(selected - picker.entries.begin());
+    picker.first = keep_visible(0, picker.row, int(picker.entries.size()), FileOverlayView::kVisibleRows);
+    file_notice_.clear();
+    return true;
+}
+
+bool TrackViewModel::file_overlay_input(app::InputCommand command) {
+    if ((!midi_import_ && !file_picker_) || confirming() || naming()) return false;
+    using app::InputAction;
+    if (command.action == InputAction::Panic || command.action == InputAction::System ||
+        command.action == InputAction::NoteUp || command.action == InputAction::Reset) return false;
+    if (midi_import_) { midi_import_input(command); return true; }
+
+    auto& picker = *file_picker_;
+    if (command.action == InputAction::Unwind) {
+        file_picker_.reset();
+        app_.wav_audition().stop();
+        file_notice_.clear();
+    } else if (command.action == InputAction::Steer && command.value == '\n') {
+        const auto entry = picker.entries[picker.row];
+        if (entry.directory) {
+            app_.wav_audition().stop();
+            browse_directory(entry.path, entry.label == ".." ? picker.directory : fs::path{});
+        } else if (!picker.eligible(entry.path)) {
+            file_notice_ = "Unsupported file type";
+            setup_notice_ = SetupNotice{file_notice_, SetupNotice::Warning};
+        } else {
+            const FileEntry file{entry.path, entry.stamp};
+            if (file_unchanged(file)) {
+                const auto accept = picker.accept;
+                accept(file);
+            }
+        }
+    } else if (command.action == InputAction::Steer || command.action == InputAction::PageStep) {
+        int delta = command.value == 'f' || command.value == 'z' ? -1 :
+                    command.value == 'x' || command.value == 'c' ? 1 : 0;
+        if (command.action == InputAction::PageStep) delta = command.value * FileOverlayView::kVisibleRows;
+        const auto next = std::clamp(picker.row + delta, 0, int(picker.entries.size()) - 1);
+        if (next != picker.row) {
+            app_.wav_audition().stop();
+            picker.row = next;
+            picker.first = keep_visible(picker.first, picker.row, int(picker.entries.size()), FileOverlayView::kVisibleRows);
+            file_notice_.clear();
+        }
+    }
+    return true;
+}
+
+void TrackViewModel::file_overlay_view(FileOverlayView& view) const {
+    if (midi_import_) { midi_import_view(view); return; }
+    if (!file_picker_) return;
+    const auto& picker = *file_picker_;
+    view.title = "BROWSE FILES";
+    view.subtitle = picker.directory.string();
+    if (view.subtitle.size() > 48) view.subtitle = "..." + view.subtitle.substr(view.subtitle.size() - 45);
+    view.notice = app_.wav_audition().active() ? "Auditioning WAV" : file_notice_;
+    view.hint = "Arrows move     Enter open     Esc close";
+    view.first = picker.first;
+    view.total = int(picker.entries.size());
+    view.focus = picker.row - picker.first;
+    for (int i = 0; i < FileOverlayView::kVisibleRows && picker.first + i < view.total; ++i) {
+        const auto& entry = picker.entries[picker.first + i];
+        view.rows[i] = entry.directory && entry.label != "." && entry.label != ".." ? entry.label + "/" : entry.label;
+    }
 }
 
 }

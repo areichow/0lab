@@ -237,7 +237,7 @@ def exercise(root, binary):
             trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
 
             # Open 26-track 4-bank project cleanly.
-            trial.keys("ctrl+o", "4", *"wp54bank", "return")
+            trial.keys("ctrl+shift+o", *"wp54bank", "return")
             trial.wait(lambda: "Tracks Opened WP54BANK" in trial.log.read_text(), "open 26-track project")
 
             # Enter MIXER [I].
@@ -366,7 +366,7 @@ def exercise(root, binary):
             lvl, pan = parse_track_level_pan(proj.read_text(), "Bass")
             assert (lvl, pan) == (70, 11), f"Expected Bass (70, 11), got {(lvl, pan)}"
             assert "\nmaster 6\n" in proj.read_text()
-            trial.keys("ctrl+o", "4", *"wp54clip", "return")
+            trial.keys("ctrl+shift+o", *"wp54clip", "return")
             trial.wait(lambda: "Tracks Opened WP54CLIP" in trial.log.read_text(), "open overload fixture")
             trial.keys("i", "space", "8")
             time.sleep(1.2)

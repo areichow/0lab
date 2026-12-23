@@ -154,7 +154,7 @@ def exercise(root: Path, binary: str):
 
             def open_project(name):
                 count = log().count(f"Tracks Opened {name}")
-                trial.keys("ctrl+o", "4", *name.lower(), "return")
+                trial.keys("ctrl+shift+o", *name.lower(), "return")
                 trial.wait(lambda: log().count(f"Tracks Opened {name}") > count, f"open {name}")
 
             opened = f"Polyphonic CC controller input opened: {controller_port}"

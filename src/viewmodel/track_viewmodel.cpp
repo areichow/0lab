@@ -616,7 +616,7 @@ void TrackViewModel::name_key(int key) {
             if (key >= 32 && key < 127 && typed_.size() < 4095) typed_.insert(text_cursor_++, 1, char(key));
             return;
         }
-        const bool file_prompt = prompt_ == Prompt::Open || prompt_ == Prompt::Save || prompt_ == Prompt::RenameFile;
+        const bool file_prompt = prompt_ == Prompt::Open || prompt_ == Prompt::Save || prompt_ == Prompt::RenameFile || prompt_ == Prompt::DuplicateFile;
         if (key > 0 && key < 128 && typed_.size() < (file_prompt ? 20u : 12u) &&
             (std::isalnum(key) || key == ' ' || key == '_' || key == '-'))
             typed_.insert(text_cursor_++, 1, static_cast<char>(key));
@@ -667,6 +667,7 @@ void TrackViewModel::name_key(int key) {
         return;
     }
     if (prompt_ == Prompt::RenameFile) { rename_file(); return; }
+    if (prompt_ == Prompt::DuplicateFile) { duplicate_file(); return; }
     if (prompt_ == Prompt::Open || prompt_ == Prompt::Save) {
         if (prompt_ == Prompt::Save) request_save(typed_, page_ == Screen::Files);
         else open_file(typed_);
@@ -753,7 +754,7 @@ void TrackViewModel::action(std::string_view key, bool shift) {
     }
     if (key == "play") { app_.toggle_playback(); return; }
     if (page_ == Screen::Files) {
-        if (key == "3") { files_softkey(4); return; }
+        if (key == "3") { load_file(); return; }
         if (key == "2") { save_prompt(); return; }
         if (key == "v") { discard_or("Open mixed example", [this] { mixed_example(); }); return; }
         if (key == "g" || key == "t" || key == "d" || key == "n" || key == "i" || key == "l") {
@@ -930,7 +931,7 @@ void TrackViewModel::action(std::string_view key, bool shift) {
                                         part.voice == VoiceMode::Poly) ? poly_zoom_steps(poly_zoom_) : 16;
                 if (key == "s" && (shift ? step_ < page_steps : step_ / page_steps >= (pattern.steps - 1) / page_steps)) return;
                 const int move = key == "s" ? (shift ? -page_steps : page_steps) : key == "jump_back" ? -128 :
-                    key == "jump_forward" ? 128 : key == "home" ? -1024 : key == "end" ? 1024 : direction;
+                    key == "jump_forward" ? 128 : key == "home" ? -track_steps_max : key == "end" ? track_steps_max : direction;
                 step_ = lab_clamp(step_ + move, 0, pattern.steps - 1);
                 return;
             }
@@ -1564,10 +1565,10 @@ TrackView TrackViewModel::snapshot() {
     if (midi_monitor_.visible) midi_monitor_view(v);
     if (help_.visible) help_view(v);
     v.recording_master = app_.recording_master();
-    if (!help_.visible && body_screen() == Screen::Files)
-        files_view(v);
+    if (!help_.visible && body_screen() == Screen::Files) files_view(v);
+    if (!help_.visible && !confirming()) file_overlay_view(v.file_overlay);
     v.input_overlay = browsing() || help_.visible || fx_destination_ >= 0 || plugin_category_ || native_category_ ||
-        auto_chooser_ || tracks_add_choice_ || tools_chooser_ || scale_picker_;
+        auto_chooser_ || tracks_add_choice_ || tools_chooser_ || scale_picker_ || file_picker_ || midi_import_;
     v.time_drawer = page_ == Screen::TimeDrawer;
     v.play_drawer = page_ == Screen::Play;
     v.screen = body_screen();
@@ -1760,6 +1761,7 @@ TrackView TrackViewModel::snapshot() {
             v.modal.title = prompt_ == Prompt::Sample ? "Sample file path" :
                 prompt_ == Prompt::RenameSection ? "Rename section" :
                 prompt_ == Prompt::RenameFile ? "Rename " + rename_target_.path.filename().string() :
+                prompt_ == Prompt::DuplicateFile ? "Duplicate " + rename_target_.path.filename().string() :
                 prompt_ == Prompt::Open ? "Open project by name" :
                 prompt_ == Prompt::Save ? "Save project as .0tr" : "Enter name";
             const auto caret = std::min(text_cursor_, typed_.size());
@@ -1767,7 +1769,7 @@ TrackView TrackViewModel::snapshot() {
             v.modal.target.insert(caret, 1, '_');
             v.modal.target = v.modal.target.substr(caret > 38 ? caret - 38 : 0, 40);
             if (prompt_ == Prompt::Sample) v.modal.hint = status_;
-            if (prompt_ == Prompt::Open || prompt_ == Prompt::Save || prompt_ == Prompt::RenameFile)
+            if (prompt_ == Prompt::Open || prompt_ == Prompt::Save || prompt_ == Prompt::RenameFile || prompt_ == Prompt::DuplicateFile)
                 v.modal.hint = file_notice_;
             if (prompt_ == Prompt::Synth || prompt_ == Prompt::Drum || prompt_ == Prompt::Midi)
                 v.modal.hint = new_quantized_ ? "TAB: Q16" : "TAB: FREE";

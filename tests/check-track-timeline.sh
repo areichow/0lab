@@ -8,4 +8,5 @@ scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 c++ -std=c++17 -Wall -Wextra -Isrc/model tests/track-timeline.cpp \
     "$build/lib0lab_model.a" "$build/libzeroacid_amy.a" -pthread -o "$scratch/test"
+python3 tests/generate-wp516-fixtures.py --output "$scratch/fixtures"
 "$scratch/test" "$scratch"

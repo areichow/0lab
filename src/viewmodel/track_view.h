@@ -422,6 +422,13 @@ struct SongView {
     std::string notice;
 };
 
+struct FileOverlayView {
+    static constexpr int kVisibleRows = 5;
+    std::string title, subtitle, notice, hint;
+    std::array<std::string, kVisibleRows> rows;
+    int first = 0, total = 0, focus = 0;
+};
+
 struct FilesView {
     static constexpr int kVisibleRows = 5;
     std::array<std::string, kVisibleRows> entries;
@@ -471,6 +478,7 @@ struct TrackView {
     SetupView setup;
     MidiMonitorView midi_monitor;
     FilesView files;
+    FileOverlayView file_overlay;
     HelpView help;
     TracksView tracks;
     MixerView mixer;

@@ -109,7 +109,7 @@ def instrument_workflow(trial, root, midi, index, uri, ocr_language):
         assert any(pcm.read_bytes()[offset:]), "LV2 note playback was silent"
     with trial.launch("lv2-eng-reopen"):
         enter_v2(trial)
-        trial.keys("ctrl+o", "4", *"lv2eng", "return")
+        trial.keys("ctrl+shift+o", *"lv2eng", "return")
         trial.wait(lambda: "Tracks Opened LV2ENG" in trial.log.read_text(), "LV2 reopen")
         trial.keys("ctrl+s")
         trial.wait(lambda: "Tracks Saved LV2ENG" in trial.log.read_text(), "LV2 resave")
@@ -135,7 +135,7 @@ def instrument_workflow(trial, root, midi, index, uri, ocr_language):
         def reopen(label):
             nonlocal open_count
             open_count += 1
-            trial.keys("ctrl+o", "4", *"lv2eng", "return")
+            trial.keys("ctrl+shift+o", *"lv2eng", "return")
             trial.wait(lambda: trial.log.read_text().count("Tracks Opened LV2ENG") == open_count, label)
 
         def rows(data, prefix):
@@ -231,7 +231,7 @@ def sampler_workflow(trial, root, midi, index):
     wave_path.unlink()
     with trial.launch("sampler-reopen"):
         enter_v2(trial)
-        trial.keys("ctrl+o", "4", *"sampler", "return")
+        trial.keys("ctrl+shift+o", *"sampler", "return")
         trial.wait(lambda: "Tracks Opened SAMPLER" in trial.log.read_text(), "sampler reopen")
         trial.keys("space")
         time.sleep(.8)
@@ -252,7 +252,7 @@ def sampler_workflow(trial, root, midi, index):
         for name, data in unavailable.items():
             path = project.with_name(name + ".0tr")
             path.write_bytes(data)
-            trial.keys("ctrl+o", "4", *name.lower(), "return")
+            trial.keys("ctrl+shift+o", *name.lower(), "return")
             trial.wait(lambda: f"Tracks Opened {name}" in trial.log.read_text(), f"open unavailable track {name}")
             trial.keys("e", "8", "return", "ctrl+s")
             trial.wait(lambda: f"Tracks Saved {name}" in trial.log.read_text(), f"save unavailable track {name}")

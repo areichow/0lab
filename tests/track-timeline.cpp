@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "polyphonic/track_file.h"
+#include "polyphonic/midi_import.h"
 #include "polyphonic/track_transport.h"
 #include <algorithm>
 #include <cassert>
@@ -12,6 +13,102 @@ using Hit = std::tuple<LabSound, int, int, int>;
 static void output(void* raw, LabSound event, int track, int pitch, int velocity) {
     static_cast<std::vector<Hit>*>(raw)->emplace_back(event, track, pitch, velocity);
 }
+static void midi_import_timeline(const std::filesystem::path& scratch) {
+    const auto files = scratch / "fixtures/data/0lab/midi";
+    std::string error;
+    assert(!read_midi_import(files / "04-BROKEN.mid", error) && !error.empty());
+    const auto odd = read_midi_import(files / "02-ODD.midi", error);
+    assert(odd && odd->division == 480 && odd->tempos.size() == 2 && odd->meters.size() == 2);
+    assert(odd->tempos[0].micros_per_beat == 600000 && odd->tempos[1].tick == 3 * PHRASE_BEAT);
+    assert(odd->meters[0].numerator == 3 && odd->meters[1].denominator == 8 && odd->ignored_messages == 2);
+    {
+        LabProject setup{};
+        auto project = track_project_example(setup);
+        const auto launch = project.parts[0].launch;
+        const auto section = project.sections.front().assignments.front().pattern;
+        const auto original_tempo = setup.bpm;
+        assert(build_midi_import(*odd, {project.parts[0].owner}, false, setup, project, error) == 1);
+        const auto& pattern = project.parts[0].patterns.back();
+        assert(pattern.steps == 26 && pattern.straight_time && pattern.notes.size() == 2);
+        assert(pattern.notes[0].start == 72000 && pattern.notes[1].start == 312000);
+        assert(setup.bpm == original_tempo && project.parts[0].launch == launch);
+        assert(project.sections.front().assignments.front().pattern == section);
+        assert(build_midi_import(*odd, {project.parts[2].owner}, false, setup, project, error) == 0);
+        assert(error.find("No drum lane") != std::string::npos);
+    }
+    {
+        LabProject setup{};
+        auto project = track_project_example(setup);
+        const auto nine = read_midi_import(files / "05-NINE.mid", error);
+        assert(nine && nine->sources.size() == 9);
+        assert(build_midi_import(*nine, {}, true, setup, project, error) == 9);
+        assert(setup.track_count == 9 && project.parts[0].patterns.back().notes.empty());
+        assert(project.parts[1].patterns.back().notes.front().pitch == 61);
+        assert(project.parts[2].patterns.back().notes.front().pitch == 36);
+        for (int i = 3; i < 9; ++i) {
+            const auto slot = setup.order[i];
+            assert(setup.tracks[slot].engine == ENGINE_MIDI && !setup.tracks[slot].output[0]);
+            assert(project.parts[slot].patterns.front().notes.front().pitch == 60 + i);
+        }
+        auto too_many = *nine;
+        too_many.sources.resize(LAB_TRACKS + 1);
+        assert(build_midi_import(too_many, {}, true, setup, project, error) == 0);
+        assert(error.find("capacity") != std::string::npos);
+    }
+    LabProject setup{};
+    auto project = track_project_example(setup);
+    const auto long_file = read_midi_import(files / "03-LONG.mid", error);
+    assert(long_file && long_file->sources.size() == 2);
+    auto& first = project.parts[0];
+    auto& second = project.parts[1];
+    const auto start = first.patterns.size();
+    const auto other = second.patterns.size();
+    assert(build_midi_import(*long_file, {first.owner, second.owner}, false, setup, project, error) == 6);
+    assert(first.patterns[start].steps == track_steps_max && first.patterns[start + 1].steps == track_steps_max);
+    assert(first.patterns[start + 2].steps == 3 && first.patterns[start + 1].notes.front().duration == 6000);
+    assert(second.patterns[other + 1].notes.empty() && second.patterns[other + 2].notes.empty());
+    assert(first.patterns[start].notes.front().ties == TieOut && first.patterns[start + 1].notes.front().ties == TieIn);
+    assert(first.patterns[start].continues_to == first.patterns[start + 1].id);
+    const auto path = scratch / "midi.0tr";
+    assert(!track_file_save(path, setup, project, false));
+    assert(!track_file_load(path, setup, project));
+    auto& part = project.parts[0];
+    const auto a = part.patterns[start].id;
+    const auto b = part.patterns[start + 1].id;
+    const uint64_t boundary = uint64_t(track_steps_max) * LAB_STEP;
+    for (bool song : {false, true}) {
+        project.song = song;
+        if (song) project.sections = {
+            {"First", track_steps_max, 1, {{part.owner, SectionMode::Pattern, a}}},
+            {"Second", track_steps_max, 1, {{part.owner, SectionMode::Pattern, b}}}
+        };
+        else {
+            part.chain = {{a, 1}, {b, 1}};
+            part.use_chain = true;
+        }
+        std::vector<Hit> events;
+        TrackTransport transport(&events, output);
+        assert(transport.start(project, setup, 0));
+        transport.advance(project, setup, boundary - 12000);
+        assert(std::count(events.begin(), events.end(), Hit{LAB_ATTACK, 0, 60, 96}) == 1);
+        events.clear();
+        transport.advance(project, setup, boundary + 5999);
+        assert(transport.cursor(0).active == b);
+        assert(std::none_of(events.begin(), events.end(), [](auto hit) {
+            return std::get<1>(hit) == 0 && (std::get<0>(hit) == LAB_ATTACK || std::get<0>(hit) == LAB_RELEASE);
+        }));
+        transport.advance(project, setup, boundary + 6000);
+        assert(std::count(events.begin(), events.end(), Hit{LAB_RELEASE, 0, 60, 0}) == 1);
+        transport.stop(project);
+    }
+    std::vector<Hit> events;
+    TrackTransport standalone(&events, output);
+    assert(standalone.start(project, setup, 1));
+    standalone.advance(project, setup, boundary);
+    assert(std::count(events.begin(), events.end(), Hit{LAB_ATTACK, 0, 60, 96}) == 1);
+    std::cout << "MIDI metadata, capacity, aligned windows, sustained PAT and SONG boundaries, and v18 round trip passed\n";
+}
+
 int main(int argc, char** argv) {
     assert(argc == 2);
     LabProject settings{};
@@ -49,6 +146,7 @@ int main(int argc, char** argv) {
         assert(transport.cursor(0).has_automation[0] && transport.cursor(0).automation[0] == 73);
     }
     const std::filesystem::path dest(argv[1]);
+    midi_import_timeline(dest);
     const auto path = dest / "long.ztrack";
     assert(!track_file_save(path, settings, p, false));
     LabProject loaded{};
@@ -384,8 +482,8 @@ int main(int argc, char** argv) {
     assert(edits.steps == 3 && edits.notes[0].start + edits.notes[0].duration <= edits.duration());
     assert(!edit_pattern(edits, PatternAction::Double, track_content_max, 50));
     assert(edits.steps == 6 && edits.notes[1].start - edits.notes[0].start == 3 * LAB_STEP);
-    assert(edits.resize(1024, false) && edit_pattern(edits, PatternAction::Double, track_content_max, 50));
-    assert(edits.steps == 1024 && edits.notes.size() == 2);
+    assert(edits.resize(track_steps_max, false) && edit_pattern(edits, PatternAction::Double, track_content_max, 50));
+    assert(edits.steps == track_steps_max && edits.notes.size() == 2);
 
     // WP 5.7: Destructive pattern transpose (bounds, clamp/drop, zero no-op, summary).
     {
@@ -561,10 +659,12 @@ int main(int argc, char** argv) {
         for (auto a : section.assignments) assert(a.track != drums_id);
 
     // A rejected replacement cannot overwrite the last valid file.
-    copy.parts[1].patterns[0].steps = 1025;
+    copy.parts[1].patterns[0].steps = track_steps_max;
+    assert(!track_file_save(path, loaded, copy, true));
+    copy.parts[1].patterns[0].steps = track_steps_max + 1;
     assert(track_file_save(path, loaded, copy, true));
     assert(!track_file_load(path, loaded, copy));
-    assert(copy.parts[1].patterns[0].steps == 1024);
+    assert(copy.parts[1].patterns[0].steps == track_steps_max);
 
     // WP 5.3: Nondestructive track-wide transpose (OD-5.6), held-note ownership,
     // DUB/TAKE untransposed capture, out-of-range skipping, drum exclusion,
@@ -1180,5 +1280,5 @@ int main(int argc, char** argv) {
         assert(track_file_load(bad_iq, ls, lp) != nullptr);
     }
 
-    std::cout << "Track file, 1024 steps, step 900 automation, shared swing, chain queue, sections, mono, recording, WP 5.3 transpose, WP 5.5 song and WP 5.8 input quantize passed\n";
+    std::cout << "Track file, length limits, step 900 automation, shared swing, chain queue, sections, mono, recording, WP 5.3 transpose, WP 5.5 song and WP 5.8 input quantize passed\n";
 }

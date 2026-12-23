@@ -122,7 +122,7 @@ def run(trial, source, destination, output_end, port):
         time.sleep(.09)
 
     with trial.launch("routing"):
-        keys("ctrl+o", "4", *"midi", "return")
+        keys("ctrl+shift+o", *"midi", "return")
         trial.wait(lambda: "Tracks Opened MIDI" in trial.log.read_text(), "legacy project")
         trial.wait(lambda: "MIDI input opened" in trial.log.read_text(), "PTY source")
         assert sound((0x92, 60, 100)) < 2
@@ -247,7 +247,7 @@ def run(trial, source, destination, output_end, port):
         assert saved.startswith("ZEROACID TRACKS 16\n")
         assert f'drum_port "{port}" 2\ndrum_output 127 ' in saved
         assert "note 0 1 36 115\n" in saved
-        keys("ctrl+o", "4", *"midi", "return")
+        keys("ctrl+shift+o", *"midi", "return")
         trial.wait(lambda: trial.log.read_text().count("Tracks Opened MIDI") == 2, "reload routing")
         assert save() == saved
         send(0x99, 0, 98)
@@ -261,7 +261,7 @@ def run(trial, source, destination, output_end, port):
     trial.config.write_text("\n".join(f"source={port}" if line.startswith("source=") else line
                                      for line in config.splitlines()) + "\n")
     with trial.launch("self-port"):
-        keys("ctrl+o", "4", *"midi", "return")
+        keys("ctrl+shift+o", *"midi", "return")
         trial.wait(lambda: "Tracks Opened MIDI" in trial.log.read_text(), "self-port project")
         trial.wait(lambda: "Groovebox MIDI output opened" in trial.log.read_text(), "self-port endpoint")
         time.sleep(.18)
@@ -282,7 +282,7 @@ def run(trial, source, destination, output_end, port):
     missing = "MissingMIDI:0"
     path.write_text(path.read_text().replace(port, missing))
     with trial.launch("missing-port"):
-        keys("ctrl+o", "4", *"midi", "return")
+        keys("ctrl+shift+o", *"midi", "return")
         trial.wait(lambda: "Tracks Opened MIDI" in trial.log.read_text(), "missing-port project")
         keys("2", "2", "e")
         screenshot(trial, "missing-port")
@@ -297,7 +297,7 @@ def run(trial, source, destination, output_end, port):
     path.write_text(saved)
     assert not Path(port).exists()
     with trial.launch("reconnect-port"):
-        keys("ctrl+o", "4", *"midi", "return")
+        keys("ctrl+shift+o", *"midi", "return")
         trial.wait(lambda: "Tracks Opened MIDI" in trial.log.read_text(), "reconnect project")
         keys("2", "2", "e", "x", "return")
         assert "Groovebox MIDI output opened" not in trial.log.read_text()

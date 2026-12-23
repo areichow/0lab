@@ -162,7 +162,7 @@ with workflow["DesktopKeyboard"](root, Path(__file__).with_name("polyphonic-sdl-
         trial.keys("ctrl+q")
     with trial.launch("native-eng-reopen"):
         trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
-        trial.keys("ctrl+o", "4", *"engtest", "return")
+        trial.keys("ctrl+shift+o", *"engtest", "return")
         trial.wait(lambda: "Tracks Opened ENGTEST" in trial.log.read_text(), "reload native sound")
         trial.keys("ctrl+s")
         trial.wait(lambda: "Tracks Saved ENGTEST" in trial.log.read_text(), "resave native sound")

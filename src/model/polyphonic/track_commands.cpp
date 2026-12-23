@@ -68,6 +68,7 @@ TrackHistory::Entry::Entry(const PolyphonicSession& session, std::string descrip
 void TrackHistory::reset(const PolyphonicSession& session, bool clean) {
     entries_.clear();
     pending_native_ = {};
+    pending_midi_import_ = false;
     pending_performance_ = {};
     cursor_ = bytes_ = 0;
     pending_.clear();
@@ -86,9 +87,15 @@ bool TrackHistory::dirty() const { return token() != saved_; }
 
 void TrackHistory::describe(std::string label, std::string gesture) {
     pending_native_ = {};
+    pending_midi_import_ = false;
     pending_performance_ = {};
     pending_ = std::move(label);
     gesture_ = std::move(gesture);
+}
+
+void TrackHistory::describe_midi_import() {
+    describe("Import MIDI");
+    pending_midi_import_ = true;
 }
 
 void TrackHistory::describe_performance(std::shared_ptr<const PerformanceState> before,
@@ -118,6 +125,7 @@ void TrackHistory::collect(const PolyphonicSession& session) {
         }
         entries_.emplace_back(session, std::move(pending_), next_++);
         entries_.back().native = std::move(pending_native_);
+        entries_.back().midi_import = pending_midi_import_;
         entries_.back().performance = std::move(pending_performance_);
         const auto& e = entries_.back();
         entries_.back().bytes += e.native.controls.capacity() * sizeof(int) +
@@ -130,6 +138,7 @@ void TrackHistory::collect(const PolyphonicSession& session) {
         previous_gesture_ = gesture_;
     }
     pending_native_ = {};
+    pending_midi_import_ = false;
     pending_performance_ = {};
     pending_.clear();
     gesture_.clear();
@@ -233,7 +242,7 @@ bool TrackHistory::restore(PolyphonicSession& session, bool redo, std::string& m
                 message = "Engine control no longer available";
                 return false;
             }
-        } else if (!session.restore_live_project(entry.settings, entry.project, message, prepared)) return false;
+        } else if (!session.restore_live_project(entry.settings, entry.project, message, prepared, edit.midi_import)) return false;
     } else {
         // Keep identity allocators monotonic even on a new branch.
         auto settings = entry.settings;
@@ -356,6 +365,7 @@ bool TrackClipboard::paste(PolyphonicSession& session, int slot, TrackId& select
         if (pattern.notes.size() + pattern.points.size() > project.content_room()) {
             message = "Project event capacity exhausted"; return false;
         }
+        pattern.continued_from = pattern.continues_to = 0;
         pattern.prepare();
         const auto id = project.create(target.owner, pattern.name, pattern.steps);
         if (!id) { message = "Pattern bank or ID capacity exhausted"; return false; }
@@ -394,10 +404,16 @@ bool TrackClipboard::paste(PolyphonicSession& session, int slot, TrackId& select
                 for (auto& entry : part.chain) if (entry.pattern == old) entry.pattern = fresh;
                 pattern.id = fresh;
             }
-            // Remap the references by original pattern position.
-            for (size_t i = 0; i < part_.patterns.size(); ++i) {
-                if (part_.patterns[i].id == part_.selected) part.selected = part.patterns[i].id;
-                if (part_.patterns[i].id == part_.launch) part.launch = part.patterns[i].id;
+            const auto remap = [&](PatternId original) -> PatternId {
+                for (size_t i = 0; i < part_.patterns.size(); ++i)
+                    if (part_.patterns[i].id == original) return part.patterns[i].id;
+                return 0;
+            };
+            part.selected = remap(part_.selected);
+            part.launch = remap(part_.launch);
+            for (auto& pattern : part.patterns) {
+                pattern.continued_from = remap(pattern.continued_from);
+                pattern.continues_to = remap(pattern.continues_to);
             }
         }
         const auto* plugin = part.engine.type == TrackType::Plugin ? instrument::lv2_plugin(part.engine.plugin_uri) : nullptr;

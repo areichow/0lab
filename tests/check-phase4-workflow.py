@@ -95,7 +95,7 @@ def exercise(trial, source, destination, port):
     mixed_project(path, port)
 
     def open_project(name="INTEGRATED"):
-        keys("ctrl+o", "4", *name.lower(), "return")
+        keys("ctrl+shift+o", *name.lower(), "return")
         trial.wait(lambda: f"Tracks Opened {name}" in trial.log.read_text(), f"open {name}")
 
     def save(name="INTEGRATED"):

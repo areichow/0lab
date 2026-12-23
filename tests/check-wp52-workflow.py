@@ -66,7 +66,7 @@ def exercise(root, binary):
 
         with trial.launch(f"wp52-{palette_name}"):
             trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
-            trial.keys("ctrl+o", "4", *"wp52", "return")
+            trial.keys("ctrl+shift+o", *"wp52", "return")
             trial.wait(lambda: "Tracks Opened WP52" in trial.log.read_text(), "open WP52")
 
             # 1. Trigger <=15% discharging while playing + REC + TAK simultaneously.

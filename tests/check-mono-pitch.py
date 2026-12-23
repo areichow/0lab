@@ -36,7 +36,7 @@ with tempfile.TemporaryDirectory(prefix="zeroacid-mono-pitch-") as scratch:
                 ("LV2", plugin, ("2", "2"), 3)):
             path.write_text(project)
             with trial.launch(label):
-                trial.keys("ctrl+o", "4", *"monopitch", "return")
+                trial.keys("ctrl+shift+o", *"monopitch", "return")
                 trial.wait(lambda: "Tracks Opened MONOPITCH" in trial.log.read_text(), label)
                 trial.keys(*track)
                 pitch = [60, 4, 124]

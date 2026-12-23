@@ -1,6 +1,6 @@
 # 0lab
 
-0lab is a pocket music laboratory and keyboard-operated groovebox for CardputerZero, with a Linux desktop simulator. It combines a multitrack sequencer, instruments, effects, MIDI routing, and stereo WAV recording in a 320×170 interface. The current test build is **0.3.0-rev65**. [Implementation and verification status](docs/v2-implementation-plan.md)
+0lab is a pocket music laboratory and keyboard-operated groovebox for CardputerZero, with a Linux desktop simulator. It combines a multitrack sequencer, instruments, effects, MIDI routing, and stereo WAV recording in a 320×170 interface. The current test build is **0.3.0-rev76**. [Implementation and verification status](docs/v2-implementation-plan.md)
 
 ## What you can do
 
@@ -8,7 +8,7 @@
 - **Build sounds.** Use AMY Juno and DX-7 instruments, Schwung and built-in drum kits, installed LV2 instruments, and external MIDI across up to 32 tracks. AMY shares a pool of 64 voices and 416 oscillators. New AMY tracks default to six voices. Each audio track has four insert slots for built-in effects or installed LV2 effects. AUTO edits parameter and MIDI CC automation. ROUTE/FX also handles macros, multi-destination Track/Global MIDI Learn assignments, MIDI routing, and Grove 8Encoder bindings.
 - **Manage presets.** Press `Ctrl+P` to browse your AMY, drum and LV2 patch libraries by engine or save the active track's sound. Saved patches also appear in the ENG browser under User and, for LV2, under the instrument's presets. DX-7 tracks can import Yamaha single voices and banks from files or MIDI and export `.syx` files.
 - **Play and record.** Press `L` for the cyan PLAY keyboard or drum pads, and `Tab` then `Enter` on the scale/root strip for the two-column Scale Picker. Melodic PLAY captures held-note lengths in DUB and TAKE. The project remembers the keyboard key, scale, and octave. Shift opens the step-entry keyboard, Alt opens performance controls, and `W` opens the tempo, metronome, and count-in panel.
-- **Manage projects and audio.** FILES opens and saves `.0tr` projects, reads legacy `.ztrack` files, loads templates, and auditions WAV recordings. Record the stereo master with `Ctrl+R`. SETUP manages audio, MIDI, and the configurable display theme (`Default` built-in dark or `User` `[theme]` block in `~/.0lab.conf`, including a ready-to-uncomment Legacy Light example — see [Theming](docs/THEMING.md)). Open MIDI LOG with `Ctrl+L` or through SETUP to watch and filter MIDI input, output, and sequencer automation during playback.
+- **Manage projects and audio.** FILES opens and saves `.0tr` projects, reads legacy `.ztrack` files, loads templates, and auditions WAV recordings. Import MIDI into one or more tracks from the MIDI tab, or select ALL to browse for projects, WAVs or MIDI files. Record the stereo master with `Ctrl+R`. SETUP manages audio, MIDI, and the configurable display theme (`Default` built-in dark or `User` `[theme]` block in `~/.0lab.conf`, including a ready-to-uncomment Legacy Light example — see [Theming](docs/THEMING.md)). Open MIDI LOG with `Ctrl+L` or through SETUP to watch and filter MIDI input, output, and sequencer automation during playback.
 
 ## Getting started
 
@@ -22,11 +22,11 @@ cmake --build --preset linux-x86-64-dbg
 ./build/linux-x86-64/Debug/0lab
 ```
 
-0lab opens in **SEQ**. Press `O` then `6 TMP` to browse templates and load **Groove** with Enter. Press Space to play or stop, `1/2` to change tracks, and `3/9` to page. Use `F/Z/X/C` to move around the grid. Press `L` to play the selected instrument, then Esc to return to the same screen. Press `Ctrl+S` to save your project.
+0lab opens in **SEQ**. Press `Ctrl+O`, then `C` to select TEMPLATES and Enter to load **Groove**. Press Space to play or stop, `1/2` to change tracks, and `3/9` to page. Use `F/Z/X/C` to move around the grid. Press `L` to play the selected instrument, then Esc to return to the same screen. Press `Ctrl+S` to save your project.
 
 A user manual will be available soon. For controls and screen layouts, open or download the canonical HTML guides and view them in a browser. [Navigation map](docs/0lab-navigation-map.html) · [Screen layouts](docs/0lab-screen-layouts.html) · [Hotkey reference](HOTKEYS.md)
 
-Phase 5 plans MIDI import and FILES improvements, automatic AMY voice expansion, and Audio tracks that stream WAVs from disk. Online patch sync follows, pending owner approval. [Phase 5 roadmap](docs/v2-implementation-plan.md#phase-5--0lab-identity-global-views-workflow-extensions-and-release-sign-off)
+Upcoming Phase 5 work includes automatic AMY voice expansion and Audio tracks that stream WAVs from disk. Online patch sync follows, pending owner approval. [Phase 5 roadmap](docs/v2-implementation-plan.md#phase-5--0lab-identity-global-views-workflow-extensions-and-release-sign-off)
 
 ## Screenshots
 
@@ -40,6 +40,8 @@ Phase 5 plans MIDI import and FILES improvements, automatic AMY voice expansion,
 | ![Patch Manager](screenshot/patch-manager.png)                                   | ![Time and Transport popover with tempo, swing, metronome and count-in controls](screenshot/time-transport.png) |
 | **PLAY keyboard**                                                                | **MIDI Log**                                                                                                    |
 | ![Cyan PLAY popover with a chromatic keyboard](screenshot/play-keys.png)         | ![MIDI Log](screenshot/midi-monitor.png)                                                                        |
+| **FILES MIDI tab** | **MIDI import mapping** |
+| ![MIDI file list](screenshot/files-midi.png) | ![One Track mapping with source list](screenshot/midi-import.png) |
 
 Browse the [screenshot gallery](screenshot) for the other screens!
 

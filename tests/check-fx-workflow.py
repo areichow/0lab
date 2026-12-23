@@ -135,7 +135,7 @@ def timed_workflow():
             rack, moved_points, moved_notes = project_data(project)
             assert rack[1][3] == "urn:zeroacid:test:stereo-effect" and rack[2][1:3] == ["1", "1"], rack
             assert moved_points == points and moved_notes == notes
-            trial.keys("ctrl+o", "4", *"fxtest")
+            trial.keys("ctrl+shift+o", *"fxtest")
             time_keys("reopen", "return")
             trial.wait(lambda: "Tracks Opened FXTEST" in trial.log.read_text(), "reopen while playing")
             trial.keys("r", "space")
@@ -275,7 +275,7 @@ with workflow["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyb
     assert b"track b melody midi " in midi and b"part 2 2 " in midi
     project.with_name("FXMIDI.0tr").write_bytes(midi)
     with trial.launch("fx-reopen"):
-        trial.keys("ctrl+o", "4", *"fxtest", "return")
+        trial.keys("ctrl+shift+o", *"fxtest", "return")
         trial.wait(lambda: "Tracks Opened FXTEST" in trial.log.read_text(), "reopen FX project")
         trial.keys("r", "space")
         assert audio(trial, "fx-reopen") < -.65
@@ -336,13 +336,13 @@ with workflow["DesktopKeyboard"](root, TESTS / "polyphonic-sdl-input.c") as keyb
         trial.keys("ctrl+y")
         save(trial, project)
         assert controls() == unmapped
-        trial.keys("ctrl+o", "4", *"fxtest", "return")
+        trial.keys("ctrl+shift+o", *"fxtest", "return")
         trial.wait(lambda: trial.log.read_text().count("Tracks Opened FXTEST") == 2, "reopen unmapped macro")
         trial.keys("r", "9", "alt+q")
         save(trial, project)
         assert controls() == unmapped
 
-        trial.keys("ctrl+o", "4", *"fxmidi", "return")
+        trial.keys("ctrl+shift+o", *"fxmidi", "return")
         trial.wait(lambda: "Tracks Opened FXMIDI" in trial.log.read_text(), "open routing-only track fixture")
         trial.keys("2", "r")
         routing = screenshot(trial, "routing-only")

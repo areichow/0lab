@@ -17,7 +17,7 @@ using model::Screen;
 struct Palette {
     IGfxColor bg, panel, card, cellOff, border, borderStrong, text, muted;
     IGfxColor peach, peachDim, cyan, cyanDim, mint, mintDim, purple, purpleDim;
-    IGfxColor yellow, yellowDim, red, redDim, blackKey, white;
+    IGfxColor yellow, yellowDim, red, redDim, blackKey, white, filesScrollbar;
 };
 
 constexpr Palette make_palette(const model::ThemeColors& t) {
@@ -27,7 +27,7 @@ constexpr Palette make_palette(const model::ThemeColors& t) {
         IGfxColor(t.peach), IGfxColor(t.peach_dim), IGfxColor(t.cyan), IGfxColor(t.cyan_dim),
         IGfxColor(t.mint), IGfxColor(t.mint_dim), IGfxColor(t.purple), IGfxColor(t.purple_dim),
         IGfxColor(t.yellow), IGfxColor(t.yellow_dim), IGfxColor(t.red), IGfxColor(t.red_dim),
-        IGfxColor(t.black_key), IGfxColor(t.white)
+        IGfxColor(t.black_key), IGfxColor(t.white), IGfxColor(t.files_scrollbar)
     };
 }
 
@@ -122,7 +122,7 @@ constexpr Keys base_keys[] = {
     {"4 MUT","5 SLO","6 PAN","7 ALL","8 WAV"},
     {"4 +SCT","5 ASN","6 MOD","7 LOP","8 WAV"},
     {"4 TAP","5 MTR","6 CNT","7 QNT","8 MODE"},
-    {"4 LOD","5 SAV","6 TMP","7 WAV","8 DEV"},
+    {"LOAD","SAVE","RENAME","DUPE","ALL"},
     {"LOG","AUDIO","SCN MIDI","SAVE","RESET"}
 };
 
@@ -453,7 +453,7 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
 void softkeys(const Canvas& c, const TrackView& v, Layer top) {
     const auto& p = c.p;
     auto keys = base_keys[int(v.screen)];
-    if (v.files.audition) keys[3] = "7 STOP";
+    if (v.files.audition) keys[0] = "STOP";
     const bool help = v.help.visible && v.modal.kind == ModalKind::None;
     const bool midi = !help && v.midi_monitor.visible && v.modal.kind == ModalKind::None;
     std::string midi_type, midi_direction;
@@ -1865,16 +1865,23 @@ void setup_screen(const Canvas& c, const TrackView& v) {
     cpu_readout(c, 202, 136, s.cpu_cores);
 }
 
+void files_scrollbar(const Canvas& c, int x, int y, int h, int visible, int first, int total) {
+    if (total <= visible) return;
+    const int thumb = std::max(1, h * visible / total);
+    const int offset = (h - thumb) * first / (total - visible);
+    c.gfx.fillRect(x, y + offset, 1, thumb, c.p.filesScrollbar);
+}
+
 void files_screen(const Canvas& c, const FilesView& v) {
     const auto& p = c.p;
-    constexpr const char* tabs[]{".0TR", "TEMPLATES", "WAV", "SETUP[U]"};
-    constexpr int x[]{6, 67, 154, 215};
-    constexpr int widths[]{57, 83, 57, 99};
+    constexpr const char* tabs[]{"PROJECTS", "TEMPLATES", "WAV", "MIDI"};
+    constexpr int x[]{6, 88, 177, 246};
+    constexpr int widths[]{78, 85, 65, 68};
     c.box(0, 18, 320, 16, p.bg, p.bg);
     for (int i = 0; i < 4; ++i) {
         const bool current = i == v.tab;
         c.box(x[i], 19, widths[i], 13, current ? p.cyanDim : p.card,
-              current ? (v.tabs_focused ? focus_outline(p.cyan) : p.cyan) : p.border);
+              current ? (v.tabs_focused ? p.cyan : focus_outline(p.cyan)) : p.border);
         c.label(x[i], 20, widths[i], tabs[i], current ? p.cyan : p.muted, GfxFont::kDinaCompact, Align::Center);
     }
 
@@ -1883,15 +1890,11 @@ void files_screen(const Canvas& c, const FilesView& v) {
     for (int i = 0; i < FilesView::kVisibleRows; ++i) {
         const int y = 40 + i * 17;
         const bool current = i == v.focus && v.total;
-        if (current) c.box(9, y, 168, 15, p.cyanDim, v.tabs_focused ? p.cyan : focus_outline(p.cyan));
+        if (current) c.box(9, y, 164, 15, p.cyanDim, v.tabs_focused ? focus_outline(p.cyan) : p.cyan);
         c.label(13, y + 2, 160, v.entries[i], current ? p.cyan : p.text);
     }
-    if (v.total > FilesView::kVisibleRows)
-        c.label(9, 126, 164, std::to_string(v.first + v.focus + 1) + "/" + std::to_string(v.total),
-                p.muted, GfxFont::kDinaCompact, Align::Right);
-    const auto hints = v.tab == 0 || v.tab == 2 ? "D Rename  BS Delete" : "Enter Select";
-    c.label(11, 142, 164, v.notice.empty() ? hints : v.notice,
-            v.audition ? p.mint : v.notice.empty() ? p.muted : p.peach, GfxFont::kDinaCompact);
+    files_scrollbar(c, 176, 40, 83, FilesView::kVisibleRows, v.first, v.total);
+    c.label(11, 127, 164, v.notice, v.audition ? p.mint : p.peach, GfxFont::kDinaCompact);
 
     for (int i = 0; i < int(v.details.size()); ++i)
         c.label(190, 41 + i * 14, 118, v.details[i], p.text);
@@ -1899,6 +1902,30 @@ void files_screen(const Canvas& c, const FilesView& v) {
     c.label(190, 102, 118, "Audio " + v.audio, p.cyan);
     c.label(190, 116, 118, "MIDI  " + v.midi, p.purple);
     c.label(190, 130, 118, "8Enc  " + v.encoder, p.muted);
+}
+
+void file_overlay(const Canvas& c, const FileOverlayView& v) {
+    const auto& p = c.p;
+    c.box(6, 19, 308, 149, p.panel, p.cyan);
+    c.box(6, 19, 308, 16, p.cyanDim, p.cyan);
+    c.label(12, 20, 294, v.title, p.cyan, GfxFont::kDinaBold);
+    c.label(12, 37, 294, v.subtitle, p.muted);
+    for (int i = 0; i < FileOverlayView::kVisibleRows && v.first + i < v.total; ++i) {
+        const int y = 53 + 16 * i;
+        const bool active = i == v.focus;
+        c.box(10, y, 297, 14, active ? p.cyanDim : p.card, active ? p.cyan : p.border);
+        c.label(14, y + 1, 289, v.rows[i], active ? p.cyan : p.text);
+    }
+    files_scrollbar(c, 309, 53, 78, FileOverlayView::kVisibleRows, v.first, v.total);
+    constexpr size_t notice_width = 57;
+    if (v.notice.size() > notice_width) {
+        const auto space = v.notice.rfind(' ', notice_width);
+        const auto end = space == std::string::npos ? notice_width : space;
+        const auto next = space == std::string::npos ? end : end + 1;
+        c.label(12, 133, 294, std::string_view(v.notice).substr(0, end), p.peach);
+        c.label(12, 142, 294, std::string_view(v.notice).substr(next), p.peach);
+    } else c.label(12, 135, 294, v.notice, p.peach);
+    c.label(12, 153, 294, v.hint, p.text, GfxFont::kDinaCompact, Align::Center);
 }
 
 void fallback(const Canvas& c, const TrackView& v) {
@@ -1956,7 +1983,9 @@ void draw_tracks(IGfx& gfx, const TrackView& v, const model::ThemeColors& colors
         if (v.play_drawer && !overlay) play_panel(c, v.keyboard);
         hud(c, v, top);
     }
-    softkeys(c, v, top);
+    if (!v.file_overlay.title.empty() && !v.help.visible && !v.midi_monitor.visible && v.modal.kind == ModalKind::None)
+        file_overlay(c, v.file_overlay);
+    else softkeys(c, v, top);
 }
 
 void draw_tracks(IGfx& gfx, const TrackView& v, bool dark) {

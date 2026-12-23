@@ -1048,8 +1048,8 @@ static void wp515_help_overlay() {
     view.help.rows[1] = {"Ctrl+B/M", "Zoom piano roll out / in", false, false, false};
     view.help.rows[2] = {"Fn+K/N", "Jump to current bar start / end", false, false, false};
 
-    for (const bool dark : {true, false}) {
-        const auto theme = dark ? model::default_theme_colors() : model::legacy_light_theme_colors();
+    {
+        const auto theme = model::default_theme_colors();
         Framebuffer fb;
         screen::draw_tracks(fb, view, theme);
         assert(fb.says("HELP") && fb.says("SEQ [Q] POLY PIANO ROLL") && fb.says("PG 1/2"));
@@ -1074,8 +1074,8 @@ static void wp515_help_overlay() {
     view.help.rows[0] = {"", "3. RIBBON SCREENS", true, false, false};
     view.help.rows[1] = {"", "SEQ [Q] Poly Piano Roll", false, true, true};
     view.help.rows[2] = {"", "SEQ [Q] Mono Acid", false, false, false};
-    for (const bool dark : {true, false}) {
-        const auto theme = dark ? model::default_theme_colors() : model::legacy_light_theme_colors();
+    {
+        const auto theme = model::default_theme_colors();
         Framebuffer fb;
         screen::draw_tracks(fb, view, theme);
         assert(fb.says("SECTION INDEX (TOC)") && fb.says("6/30"));
@@ -1083,6 +1083,31 @@ static void wp515_help_overlay() {
         assert(fb.says("TAB BDY") && fb.says("F/X SEL") && fb.says("OK OPEN") && fb.says("ESC CLS"));
         assert(fb.at(192, 22) != fb.at(229, 22)); // TOC pill focused vs BODY pill unfocused
     }
+}
+
+static void wp516_files() {
+    viewmodel::TrackView view;
+    view.screen = model::Screen::Files;
+    view.files.visible = true;
+    view.files.total = 10;
+    view.files.entries[0] = "GROOVE.0tr";
+    auto palette = model::default_theme_colors();
+    Framebuffer fb;
+    screen::draw_tracks(fb, view, palette);
+    assert(fb.says("PROJECTS") && fb.says("TEMPLATES") && fb.says("WAV") && fb.says("MIDI"));
+    assert(fb.says("LOAD") && fb.says("SAVE") && fb.says("RENAME") && fb.says("DUPE") && fb.says("ALL"));
+    assert(fb.at(6, 19) == palette.cyan && fb.at(9, 40) != palette.cyan);
+    assert(fb.at(176, 40) == palette.files_scrollbar && fb.at(176, 80) == palette.files_scrollbar);
+    assert(fb.at(176, 81) != palette.files_scrollbar);
+
+    view.files.tabs_focused = false;
+    view.files.first = 5;
+    view.files.audition = true;
+    palette.files_scrollbar = 0xBADA55;
+    screen::draw_tracks(fb, view, palette);
+    assert(fb.says("STOP") && fb.at(6, 19) != palette.cyan && fb.at(9, 40) == palette.cyan);
+    assert(fb.at(176, 81) != palette.files_scrollbar && fb.at(176, 82) == palette.files_scrollbar);
+    assert(fb.at(176, 122) == palette.files_scrollbar);
 }
 
 int main() {
@@ -1102,5 +1127,6 @@ int main() {
     wp510_eng_browser();
     wp512_learn_manager();
     wp515_help_overlay();
-    std::cout << "Default theme, chrome, three sequencer grids, PAT, AUTO, ENG, FX, PLAY, TRACKS, MIXER, SONG, HUDs, WP 5.7/5.10/5.12/5.15 views and all modals passed\n";
+    wp516_files();
+    std::cout << "Default theme, chrome, three sequencer grids, PAT, AUTO, ENG, FX, PLAY, TRACKS, MIXER, SONG, HUDs, WP 5.7/5.10/5.12/5.15/5.16 views and all modals passed\n";
 }

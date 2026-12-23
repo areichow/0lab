@@ -6,6 +6,7 @@
 #include "track_view.h"
 #include "../app/input_router.h"
 #include "polyphonic/track_file.h"
+#include "polyphonic/midi_import.h"
 #include <chrono>
 #include <string_view>
 #include <functional>
@@ -58,7 +59,7 @@ public:
     void refresh();
 private:
     enum class Browser { None, Add, EngBrowser, NativeVoice, Fx, Macro, LearnManager, PatchManager };
-    enum class Prompt { None, Open, Save, RenameFile, Pattern, Duplicate, RenamePattern, RenameTrack, RenameSection, Synth, Drum, Midi, Sample, Patch };
+    enum class Prompt { None, Open, Save, RenameFile, DuplicateFile, Pattern, Duplicate, RenamePattern, RenameTrack, RenameSection, Synth, Drum, Midi, Sample, Patch };
     bool install(LabProject&, model::TrackProject, std::string name, bool clean,
                  ProgressPresenter startup_progress = {});
     void example(bool dense, bool blank = false, bool mc101 = false, bool sparse_long = false,
@@ -85,7 +86,7 @@ private:
         std::filesystem::path path;
         std::optional<FileStamp> stamp;
     };
-    enum class FileTab { Projects, Templates, Wav, Setup };
+    enum class FileTab { Projects, Templates, Wav, Midi };
     void save(const std::string&, std::optional<FileStamp>);
     void request_save(const std::string&, bool confirm_existing);
     void save_prompt();
@@ -97,8 +98,31 @@ private:
     void files_softkey(int);
     bool files_input(app::InputCommand);
     void files_view(TrackView&);
-    void audition_file();
+    void load_file();
+    void audition_file(const FileEntry&);
+    void file_name_prompt(bool duplicate);
     void rename_file();
+    void duplicate_file();
+    enum class FileKind { Unsupported, Project, Wav, Midi };
+    static FileKind file_kind(const std::filesystem::path&);
+    struct FilePicker {
+        struct Entry { std::filesystem::path path; std::string label; bool directory; std::optional<FileStamp> stamp; };
+        std::filesystem::path directory;
+        std::vector<Entry> entries;
+        std::function<bool(const std::filesystem::path&)> eligible;
+        std::function<void(const FileEntry&)> accept;
+        int row = 0, first = 0;
+    };
+    void open_file_picker(std::function<bool(const std::filesystem::path&)>,
+                          std::function<void(const FileEntry&)>);
+    bool browse_directory(const std::filesystem::path&, const std::filesystem::path& select = {});
+    bool file_overlay_input(app::InputCommand);
+    void file_overlay_view(FileOverlayView&) const;
+    void start_midi_import(const FileEntry&);
+    void midi_import_input(app::InputCommand);
+    void midi_import_view(FileOverlayView&) const;
+    void prepare_midi_import();
+    void commit_midi_import();
     void delete_file();
     bool file_unchanged(const FileEntry&);
     const FileEntry* selected_file() const;
@@ -148,6 +172,31 @@ private:
     std::optional<FileStamp> active_file_stamp_;
     std::vector<FileEntry> files_;
     FileEntry rename_target_;
+    std::optional<FilePicker> file_picker_;
+    std::filesystem::path last_browsed_;
+    struct MidiImportDialog {
+        enum class Stage { Mode, Mapping, Review };
+        enum class Mode { One, Multiple, Full };
+        struct Destination { model::TrackId id; std::string label; };
+        struct Candidate {
+            LabProject settings;
+            model::TrackProject project;
+            unsigned revision = 0;
+            int patterns = 0;
+        };
+        model::MidiImport midi;
+        std::vector<Destination> destinations;
+        std::vector<uint8_t> included;
+        std::vector<model::TrackId> mapped;
+        std::unique_ptr<Candidate> candidate;
+        std::string name, notice;
+        std::vector<std::string> summary;
+        int review_rows() const { return int(summary.size() + midi.tempos.size() + midi.meters.size()); }
+        Stage stage = Stage::Mode;
+        Mode mode = Mode::One;
+        int row = 0, first = 0, target = 0, mapping_row = 0, mapping_first = 0;
+    };
+    std::optional<MidiImportDialog> midi_import_;
     FileTab file_tab_ = FileTab::Projects;
     int file_row_ = 0, file_scroll_ = 0;
     bool file_tabs_focus_ = true, audition_failed_ = false, files_recording_busy_ = false;

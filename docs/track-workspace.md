@@ -8,6 +8,8 @@ ZeroAcid launches directly into **SEQ `[Q]`** with an independent 32-track proje
 
 0lab (formerly ZeroAcid v2) is a clean-slate replacement of V1: it boots exclusively into the Track Workspace (`SEQ [Q]`), with no Legacy MiniAcid or v5 card-ring compatibility mode. Project saves use `.0tr` under `$XDG_DATA_HOME/0lab/tracks/` (default `~/.local/share/0lab/tracks/`), while retaining read compatibility with legacy `.ztrack` files and existing `ZEROACID TRACKS <N>` format headers.
 
+FILES imports Standard MIDI Files in format 0 or 1 with PPQN timing. It adds straight-time patterns from a common origin and leaves existing launch choices and SONG assignments in place. Split windows use reciprocal pattern IDs and note ties. Version 18 stores these links and ties and continues to read earlier project versions. Consecutive linked windows in a PAT chain or SONG sustain held notes across their boundary. An isolated window remains playable on its own.
+
 ---
 
 ## Navigation & Core Editing Model

@@ -124,7 +124,7 @@ def exercise(root: Path, binary: str):
 
             with trial.launch(f"wp57-{palette_name}"):
                 trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
-                trial.keys("ctrl+o", "4", *"wp57", "return")
+                trial.keys("ctrl+shift+o", *"wp57", "return")
                 trial.wait(lambda: "Tracks Opened WP57" in trial.log.read_text(), "open WP57 fixture")
                 baseline = save()
                 assert baseline.startswith("ZEROACID TRACKS 16\n")

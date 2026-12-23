@@ -8,6 +8,7 @@
 #include "../../instrument/track_fx.h"
 #include <algorithm>
 #include <array>
+#include <bitset>
 #include <cmath>
 #include <deque>
 #include <optional>
@@ -102,11 +103,13 @@ struct EngineCapabilities {
     bool native_mono = false;
     bool legato = false;
 };
+enum NoteTie : uint8_t { TieIn = 1, TieOut = 2 };
 struct TrackNote {
     uint32_t start, duration;
     uint8_t pitch, velocity;
+    uint8_t ties = 0;
     bool operator==(const TrackNote& n) const {
-        return start == n.start && duration == n.duration && pitch == n.pitch && velocity == n.velocity;
+        return start == n.start && duration == n.duration && pitch == n.pitch && velocity == n.velocity && ties == n.ties;
     }
 };
 struct TrackPoint {
@@ -121,8 +124,12 @@ struct TrackEvent {
     enum Kind : uint8_t { Point, Release, Attack };
     uint32_t tick;
     Kind kind;
+    uint8_t ties;
     uint16_t item;
     float value;
+    TrackEvent() = default;
+    TrackEvent(uint32_t event_tick, Kind event_kind, uint16_t event_item, float event_value, uint8_t note_ties = 0)
+        : tick(event_tick), kind(event_kind), ties(note_ties), item(event_item), value(event_value) {}
 };
 struct TrackPattern {
     PatternId id = 0;
@@ -130,6 +137,8 @@ struct TrackPattern {
     int steps = 16;
     bool quantized = false;
     bool straight_time = false;
+    PatternId continued_from = 0, continues_to = 0;
+    std::bitset<128> tie_starts; // Derived from notes on their exact boundaries.
     std::vector<TrackNote> notes;
     std::vector<TrackPoint> points;
     std::vector<TrackEvent> events; // Derived on edit/load, never serialized.

@@ -404,7 +404,8 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
             emit(InputAction::PatternTool, key);
             return;
         }
-        if (!event.repeat && index("sonrcxvzyp", key) >= 0) emit(InputAction::Project, key);
+        if (!event.repeat && index("sonrcxvzyp", key) >= 0)
+            emit(InputAction::Project, key, key == 'o' && event.shift);
         return;
     }
     if (key == ' ') {

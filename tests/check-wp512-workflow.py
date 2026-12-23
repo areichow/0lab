@@ -113,7 +113,7 @@ def exercise(root: Path, binary: str):
             with trial.launch("wp512"):
                 trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
                 trial.wait(lambda: "Polyphonic MIDI input opened" in trial.log.read_text(), "MIDI in opened")
-                keys("ctrl+o", "4", *"wp512", "return")
+                keys("ctrl+shift+o", *"wp512", "return")
                 trial.wait(lambda: "Tracks Opened WP512" in trial.log.read_text(), "open WP512")
 
                 # 1. Default Learn scope = Track receive channel only (CH 1 on Track 1).
@@ -212,7 +212,7 @@ def exercise(root: Path, binary: str):
             # 5. Restart and verify ~/.0lab.conf persisted midi_learn_all_channels=yes AND v16 project reloads cleanly!
             with trial.launch("wp512-reload"):
                 trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "reload boot")
-                keys("ctrl+o", "4", *"wp512", "return")
+                keys("ctrl+shift+o", *"wp512", "return")
                 trial.wait(lambda: "Tracks Opened WP512" in trial.log.read_text(), "reload WP512")
                 reloaded = save()
                 assert parse_routes(reloaded) == routes, "v16 routes changed after reload"
