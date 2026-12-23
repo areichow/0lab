@@ -28,7 +28,7 @@ A user manual will be available soon. For controls and screen layouts, open or d
 
 ## Screenshots
 
-| Screen | Shots |
+| <!-- --> | <!-- --> |
 | --- | --- |
 | **Polyphonic SEQ**                                                               | **ENG Synth Parameters**                                                                                        |
 | ![Polyphonic sequencer showing note pitches and gates](screenshot/seq-poly.png)  | ![AMY synth engine showing oscillator controls](screenshot/eng-synth.png)                                       |
