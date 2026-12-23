@@ -27,6 +27,3 @@ export ZEROACID_9W9_ASSETS="$root/third_party/schwung-9w9"
     "$build/libschwung_9w9.a" "$build/libzeroacid_lv2.a" "${lv2_libs[@]}" -lm -pthread -o "$scratch/parameters"
 "$scratch/parameters" "$scratch" "${@:2}"
 cmp "$scratch/PARAMS.zpoly" "$scratch/PARAMS_REOPEN.zpoly"
-if (( $# == 3 )); then
-    cp "$scratch/filter-sweep.zpoly" assets/projects/filter-sweep.zpoly
-fi

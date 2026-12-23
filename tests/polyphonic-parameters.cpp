@@ -294,8 +294,18 @@ static void commands(const char* directory) {
 
 static void example(const char* directory, const char* audio_path) {
     auto project = std::make_unique<LabProject>();
-    assert(!poly_file_load("assets/projects", "arrangement-demo", project.get()));
     auto& p = *project;
+    lab_project_init(&p);
+    p.tracks[0].voices = 4;
+    p.tracks[1].voices = 4;
+    p.tracks[1].patch = 135;
+    for (uint32_t step = 0; step < 32; step += 4)
+        assert(lab_add(&p, 0, LabNote{0, step * LAB_STEP, LAB_STEP * 2, 48, 100}) >= 0);
+    for (uint8_t pitch : {60, 64, 67})
+        assert(lab_add(&p, 1, LabNote{0, 0, LAB_STEP * 16, pitch, 80}) >= 0);
+    p.entries[0] = {p.patterns[0].id, 1};
+    p.entry_count = 1;
+    p.song_mode = 1;
     p.synth_base[0][AMY_PARAM_RESONANCE] = 82;
     p.synth_base[1][AMY_PARAM_FM_ENVELOPE] = 41;
     p.synth_controls[0].cc[AMY_PARAM_CUTOFF] = 75;

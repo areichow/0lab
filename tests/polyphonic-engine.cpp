@@ -902,12 +902,11 @@ static void verify_master_gain_staging() {
 static void verify_groove() {
     auto storage = std::make_unique<LabProject>();
     auto& groove = *storage;
-    assert(!poly_file_load("assets/projects", "groove-demo", &groove));
-    assert(groove.tracks[LAB_DRUM].channel == 10 && groove.patterns[0].kits[0].count == 4);
+    lab_project_init(&groove);
+    groove.tracks[0].voices = 4;
+    groove.tracks[1].voices = 4;
+    assert(groove.tracks[LAB_DRUM].channel == 10);
     // Fill the first step with a four-note chord on each synth and every possible drum lane.
-    for (int t = 0; t < LAB_TRACKS; ++t)
-        for (int i = 0; i < groove.patterns[0].used[t]; ++i)
-            if (auto& note = lab_notes(&groove.patterns[0], t)[i]; note.start == 0) note = {};
     for (int track = 0; track < LAB_SYNTHS; ++track)
         for (uint8_t pitch : {48, 55, 60, 67})
             assert(lab_add(&groove, track, LabNote{0, 0, LAB_STEP * 3, pitch, 127}) >= 0);
@@ -2052,9 +2051,13 @@ int main(int argc, char** argv) {
     verify_polyphonic_conversion_default();
     patch_releases_held_eng_notes();
     if (std::getenv("ZEROACID_TEST_LV2_AUDITIONS")) lv2_releases_held_eng_notes(argv[1]);
-    for (const auto* name : {"large-groove", "external-16", "mixed-32"}) {
-        LabProject example{};
-        const char* error = poly_file_load("assets/projects", name, &example);
+    for (const auto* name : {"Groove.0tr", "16-MIDI.0tr", "32-Mixed.0tr", "Blank.0tr",
+                             "Midnight-House.0tr", "Bark-Funk.0tr", "Velvet-Techno.0tr",
+                             "Solar-Crescendo.0tr", "Acid-Cathedral.0tr", "Velvet-Lofi.0tr",
+                             "Electric-Funk.0tr"}) {
+        LabProject settings{};
+        model::TrackProject loaded;
+        const char* error = model::track_file_load(std::filesystem::path("assets/projects/templates") / name, settings, loaded);
         if (error) std::fprintf(stderr, "%s: %s\n", name, error);
         assert(!error);
     }
@@ -2080,7 +2083,15 @@ int main(int argc, char** argv) {
 
     auto storage = std::make_unique<LabProject>();
     auto& project = *storage;
-    assert(!poly_file_load("assets/projects", "timing-demo", &project));
+    lab_project_init(&project);
+    project.bpm = 120;
+    project.swing = 50;
+    project.tracks[0].voices = 4;
+    project.tracks[1].voices = 4;
+    project.tracks[1].swing = 50;
+    assert(lab_add(&project, 0, LabNote{0, 0, 18000, 48, 104}) >= 0);
+    for (uint32_t step = 0; step < 32; ++step)
+        assert(lab_add(&project, 1, LabNote{0, step * LAB_STEP, 8000, 84, static_cast<uint8_t>(step % 4 == 0 ? 104 : 89)}) >= 0);
     assert(project.bpm == 120 && project.tracks[1].swing == 50);
     assert(project.tracks[0].voices == 4 && project.tracks[1].voices == 4);
     session.install(project);
