@@ -1,0 +1,1200 @@
+ZEROACID TRACKS 16
+settings 126 54 1
+tracks 16 17
+slot 0 1 0 0 0 0
+track a drum 9w9 0 84 0 10 0 0 Kick909
+part a 6w6
+endkit
+controls a 6w6 0
+endcontrols
+part a 8w8
+endkit
+controls a 8w8 0
+endcontrols
+part a 9w9
+endkit
+controls a 9w9 0
+endcontrols
+slot 1 2 0 1 0 14
+track b drum 6w6 0 72 0 11 0 0 Hats606
+part b 6w6
+endkit
+controls b 6w6 0
+endcontrols
+part b 8w8
+endkit
+controls b 8w8 0
+endcontrols
+part b 9w9
+endkit
+controls b 9w9 0
+endcontrols
+slot 2 3 0 2 0 -16
+track c drum 8w8 0 68 0 12 0 0 Perc808
+part c 6w6
+endkit
+controls c 6w6 0
+endcontrols
+part c 8w8
+endkit
+controls c 8w8 0
+endcontrols
+part c 9w9
+endkit
+controls c 9w9 0
+endcontrols
+slot 3 4 1 0 0 0
+track d melody amy 31 82 0 1 0 0 SubBass
+part d amy
+endkit
+controls d amy 0
+endcontrols
+slot 4 5 1 0 0 6
+track e melody amy 36 66 0 2 0 0 MidBass
+part e amy
+endkit
+controls e amy 0
+endcontrols
+slot 5 6 4 0 0 -20
+track f melody amy 14 64 0 3 0 0 RhodesEP
+part f amy
+endkit
+controls f amy 0
+endcontrols
+slot 6 7 4 0 0 22
+track g melody amy 138 56 0 4 0 0 DX7Shimmer
+part g amy
+endkit
+controls g amy 0
+endcontrols
+slot 7 8 4 0 0 -12
+track h melody amy 47 54 0 5 0 0 WarmPad
+part h amy
+endkit
+controls h amy 0
+endcontrols
+slot 8 9 3 0 0 -28
+track i melody amy 120 58 0 6 0 0 LowStrings
+part i amy
+endkit
+controls i amy 0
+endcontrols
+slot 9 10 3 0 0 28
+track j melody amy 23 54 0 7 0 0 HighStrgs
+part j amy
+endkit
+controls j amy 0
+endcontrols
+slot 10 11 4 0 0 -24
+track k melody amy 1 58 0 8 0 0 BrassSwell
+part k amy
+endkit
+controls k amy 0
+endcontrols
+slot 11 12 3 0 0 18
+track l melody amy 52 62 0 9 0 0 PluckArp
+part l amy
+endkit
+controls l amy 0
+endcontrols
+slot 12 13 3 0 0 -30
+track m melody amy 66 56 0 13 0 0 JazzVibes
+part m amy
+endkit
+controls m amy 0
+endcontrols
+slot 13 14 3 0 0 30
+track n melody amy 22 58 0 14 0 0 Pizzicato
+part n amy
+endkit
+controls n amy 0
+endcontrols
+slot 14 15 4 0 0 0
+track o melody amy 6 50 0 15 0 0 ChoirAir
+part o amy
+endkit
+controls o amy 0
+endcontrols
+slot 15 16 1 0 0 0
+track p melody amy 33 74 0 16 0 0 LeadHook
+part p amy
+endkit
+controls p amy 0
+endcontrols
+sync 0 -
+timeline 21 1 1
+keyboard 9 1 3
+master -2
+input_quantize 0
+part 1 1 0 1 1 0 2 0 ""
+capture 0
+transpose 0
+part_quantize 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+cc_routes 0
+pattern 1 64 24 0 "HouseKick"
+timing 0 0
+note 0 1 36 114
+note 96000 1 36 114
+note 96000 1 39 92
+note 192000 1 36 114
+note 288000 1 36 114
+note 288000 1 39 92
+note 384000 1 36 114
+note 480000 1 36 114
+note 480000 1 39 92
+note 576000 1 36 114
+note 672000 1 36 114
+note 672000 1 39 92
+note 768000 1 36 114
+note 864000 1 36 114
+note 864000 1 39 92
+note 960000 1 36 114
+note 1056000 1 36 114
+note 1056000 1 39 92
+note 1152000 1 36 114
+note 1248000 1 36 114
+note 1248000 1 39 92
+note 1344000 1 36 114
+note 1440000 1 36 114
+note 1440000 1 39 92
+pattern 2 64 60 0 "Cresc909"
+timing 0 0
+note 0 1 36 114
+note 0 1 49 96
+note 0 1 51 70
+note 48000 1 51 84
+note 96000 1 36 114
+note 96000 1 39 92
+note 96000 1 51 70
+note 144000 1 51 84
+note 192000 1 36 114
+note 192000 1 51 70
+note 240000 1 51 84
+note 288000 1 36 114
+note 288000 1 39 92
+note 288000 1 51 70
+note 336000 1 51 84
+note 384000 1 36 114
+note 384000 1 51 70
+note 432000 1 51 84
+note 480000 1 36 114
+note 480000 1 39 92
+note 480000 1 51 70
+note 528000 1 51 84
+note 576000 1 36 114
+note 576000 1 51 70
+note 624000 1 51 84
+note 672000 1 36 114
+note 672000 1 39 92
+note 672000 1 51 70
+note 720000 1 51 84
+note 768000 1 36 114
+note 768000 1 51 70
+note 816000 1 51 84
+note 864000 1 36 114
+note 864000 1 39 92
+note 864000 1 51 70
+note 912000 1 51 84
+note 960000 1 36 114
+note 960000 1 51 70
+note 1008000 1 51 84
+note 1056000 1 36 114
+note 1056000 1 39 92
+note 1056000 1 51 70
+note 1104000 1 51 84
+note 1152000 1 36 114
+note 1152000 1 51 70
+note 1200000 1 51 84
+note 1248000 1 36 114
+note 1248000 1 39 92
+note 1248000 1 51 70
+note 1296000 1 51 84
+note 1344000 1 36 114
+note 1344000 1 51 70
+note 1392000 1 51 84
+note 1440000 1 36 114
+note 1440000 1 38 88
+note 1440000 1 39 92
+note 1440000 1 51 70
+note 1488000 1 38 88
+note 1488000 1 51 84
+note 1512000 1 38 106
+part 2 1 0 3 3 0 2 0 ""
+capture 0
+transpose 0
+part_quantize 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+cc_routes 0
+pattern 3 64 48 0 "HatGroove"
+timing 0 0
+note 0 1 42 62
+note 48000 1 46 86
+note 72000 1 42 62
+note 96000 1 42 62
+note 144000 1 46 86
+note 168000 1 42 62
+note 192000 1 42 62
+note 240000 1 46 86
+note 264000 1 42 62
+note 288000 1 42 62
+note 336000 1 46 86
+note 360000 1 42 62
+note 384000 1 42 62
+note 432000 1 46 86
+note 456000 1 42 62
+note 480000 1 42 62
+note 528000 1 46 86
+note 552000 1 42 62
+note 576000 1 42 62
+note 624000 1 46 86
+note 648000 1 42 62
+note 672000 1 42 62
+note 720000 1 46 86
+note 744000 1 42 62
+note 768000 1 42 62
+note 816000 1 46 86
+note 840000 1 42 62
+note 864000 1 42 62
+note 912000 1 46 86
+note 936000 1 42 62
+note 960000 1 42 62
+note 1008000 1 46 86
+note 1032000 1 42 62
+note 1056000 1 42 62
+note 1104000 1 46 86
+note 1128000 1 42 62
+note 1152000 1 42 62
+note 1200000 1 46 86
+note 1224000 1 42 62
+note 1248000 1 42 62
+note 1296000 1 46 86
+note 1320000 1 42 62
+note 1344000 1 42 62
+note 1392000 1 46 86
+note 1416000 1 42 62
+note 1440000 1 42 62
+note 1488000 1 46 86
+note 1512000 1 42 62
+pattern 4 64 64 0 "SnareBuild"
+timing 0 0
+note 0 1 38 66
+note 0 1 42 68
+note 48000 1 42 68
+note 96000 1 38 70
+note 96000 1 42 68
+note 144000 1 42 68
+note 192000 1 38 74
+note 192000 1 42 68
+note 240000 1 42 68
+note 288000 1 38 78
+note 288000 1 42 68
+note 336000 1 42 68
+note 384000 1 38 82
+note 384000 1 42 68
+note 432000 1 42 68
+note 480000 1 38 86
+note 480000 1 42 68
+note 528000 1 42 68
+note 576000 1 38 90
+note 576000 1 42 68
+note 624000 1 42 68
+note 672000 1 38 94
+note 672000 1 42 68
+note 720000 1 42 68
+note 768000 1 38 84
+note 768000 1 42 68
+note 816000 1 38 86
+note 816000 1 42 68
+note 864000 1 38 88
+note 864000 1 42 68
+note 912000 1 38 90
+note 912000 1 42 68
+note 960000 1 38 92
+note 960000 1 42 68
+note 1008000 1 38 94
+note 1008000 1 42 68
+note 1056000 1 38 96
+note 1056000 1 42 68
+note 1104000 1 38 98
+note 1104000 1 42 68
+note 1152000 1 38 96
+note 1152000 1 42 68
+note 1176000 1 38 98
+note 1200000 1 38 100
+note 1200000 1 42 68
+note 1224000 1 38 102
+note 1248000 1 38 104
+note 1248000 1 42 68
+note 1272000 1 38 106
+note 1296000 1 38 108
+note 1296000 1 42 68
+note 1320000 1 38 110
+note 1344000 1 38 112
+note 1344000 1 42 68
+note 1368000 1 38 114
+note 1392000 1 38 116
+note 1392000 1 42 68
+note 1416000 1 38 118
+note 1440000 1 38 120
+note 1440000 1 42 68
+note 1464000 1 38 122
+note 1488000 1 38 124
+note 1488000 1 42 68
+note 1512000 1 38 124
+part 3 1 0 5 5 0 1 0 ""
+capture 0
+transpose 0
+part_quantize 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 1 3 "" 0 7 0 0 3 30 4000 10 1 22 350
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+cc_routes 0
+pattern 5 64 46 0 "LatinPerc"
+timing 0 0
+note 24000 1 70 56
+note 48000 1 37 70
+note 72000 1 62 74
+note 120000 1 70 56
+note 144000 1 63 76
+note 216000 1 70 56
+note 240000 1 37 70
+note 264000 1 62 74
+note 312000 1 70 56
+note 336000 1 63 76
+note 360000 1 64 72
+note 408000 1 70 56
+note 432000 1 37 70
+note 456000 1 62 74
+note 504000 1 70 56
+note 528000 1 63 76
+note 600000 1 70 56
+note 624000 1 37 70
+note 648000 1 62 74
+note 672000 1 75 68
+note 696000 1 70 56
+note 720000 1 63 76
+note 744000 1 64 72
+note 792000 1 70 56
+note 816000 1 37 70
+note 840000 1 62 74
+note 888000 1 70 56
+note 912000 1 63 76
+note 984000 1 70 56
+note 1008000 1 37 70
+note 1032000 1 62 74
+note 1080000 1 70 56
+note 1104000 1 63 76
+note 1128000 1 64 72
+note 1176000 1 70 56
+note 1200000 1 37 70
+note 1224000 1 62 74
+note 1272000 1 70 56
+note 1296000 1 63 76
+note 1368000 1 70 56
+note 1392000 1 37 70
+note 1416000 1 62 74
+note 1440000 1 75 68
+note 1464000 1 70 56
+note 1488000 1 63 76
+note 1512000 1 64 72
+part 4 0 1 6 6 0 1 0 ""
+capture 0
+transpose 0
+part_quantize 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+cc_routes 0
+pattern 6 64 16 0 "SubRoot"
+timing 0 0
+note 0 72000 45 112
+note 144000 48000 45 98
+note 240000 48000 45 102
+note 336000 48000 43 96
+note 384000 72000 41 112
+note 528000 48000 41 98
+note 624000 48000 41 102
+note 720000 48000 40 96
+note 768000 72000 36 112
+note 912000 48000 36 98
+note 1008000 48000 36 102
+note 1104000 48000 38 96
+note 1152000 72000 43 110
+note 1296000 48000 43 98
+note 1344000 96000 40 112
+note 1488000 48000 40 102
+part 5 0 1 7 7 0 1 0 ""
+capture 0
+transpose 0
+part_quantize 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+cc_routes 0
+pattern 7 64 16 0 "MidPulse"
+timing 0 0
+note 48000 48000 57 94
+note 144000 48000 52 88
+note 288000 48000 55 92
+note 336000 48000 52 86
+note 432000 48000 53 94
+note 528000 48000 48 88
+note 672000 48000 52 92
+note 720000 48000 48 86
+note 816000 48000 48 94
+note 912000 48000 55 90
+note 1056000 48000 52 92
+note 1104000 48000 50 86
+note 1200000 48000 55 94
+note 1296000 48000 50 88
+note 1392000 48000 52 96
+note 1488000 48000 56 94
+part 6 0 0 8 8 0 2 0 ""
+capture 0
+transpose 0
+part_quantize 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 1 2 "" 0 4 0 0 0 0.5 48 36
+fx 1 4 "" 0 5 0 0 2.4 18 5400 90 26
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+cc_routes 0
+pattern 8 64 20 0 "WarmChords"
+timing 0 0
+note 0 360000 57 76
+note 1200 358800 60 74
+note 2400 357600 64 72
+note 3600 356400 67 70
+note 384000 360000 53 76
+note 385200 358800 57 74
+note 386400 357600 60 72
+note 387600 356400 64 70
+note 768000 360000 55 78
+note 769200 358800 59 76
+note 770400 357600 62 74
+note 771600 356400 64 72
+note 1152000 168000 55 76
+note 1153000 167000 59 74
+note 1154000 166000 62 72
+note 1155000 165000 64 70
+note 1344000 168000 56 80
+note 1345000 167000 59 78
+note 1346000 166000 62 76
+note 1347000 165000 64 74
+pattern 9 64 64 0 "HouseComp"
+timing 0 0
+note 0 72000 57 88
+note 600 71400 60 86
+note 1200 70800 64 84
+note 1800 70200 67 82
+note 144000 48000 57 76
+note 144500 47500 60 74
+note 145000 47000 64 72
+note 145500 46500 67 70
+note 240000 72000 57 84
+note 240600 71400 60 82
+note 241200 70800 64 80
+note 241800 70200 67 78
+note 336000 48000 57 74
+note 336500 47500 60 72
+note 337000 47000 64 70
+note 337500 46500 67 68
+note 384000 72000 53 88
+note 384600 71400 57 86
+note 385200 70800 60 84
+note 385800 70200 64 82
+note 528000 48000 53 76
+note 528500 47500 57 74
+note 529000 47000 60 72
+note 529500 46500 64 70
+note 624000 72000 53 84
+note 624600 71400 57 82
+note 625200 70800 60 80
+note 625800 70200 64 78
+note 720000 48000 53 74
+note 720500 47500 57 72
+note 721000 47000 60 70
+note 721500 46500 64 68
+note 768000 72000 55 88
+note 768600 71400 59 86
+note 769200 70800 62 84
+note 769800 70200 64 82
+note 912000 48000 55 76
+note 912500 47500 59 74
+note 913000 47000 62 72
+note 913500 46500 64 70
+note 1008000 72000 55 84
+note 1008600 71400 59 82
+note 1009200 70800 62 80
+note 1009800 70200 64 78
+note 1104000 48000 55 74
+note 1104500 47500 59 72
+note 1105000 47000 62 70
+note 1105500 46500 64 68
+note 1152000 72000 55 86
+note 1152600 71400 59 84
+note 1153200 70800 62 82
+note 1153800 70200 64 80
+note 1296000 48000 55 76
+note 1296500 47500 59 74
+note 1297000 47000 62 72
+note 1297500 46500 64 70
+note 1344000 72000 56 90
+note 1344600 71400 59 88
+note 1345200 70800 62 86
+note 1345800 70200 64 84
+note 1488000 48000 56 84
+note 1488500 47500 59 82
+note 1489000 47000 62 80
+note 1489500 46500 64 78
+part 7 0 0 10 10 0 1 0 ""
+capture 0
+transpose 0
+part_quantize 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 1 4 "" 0 5 0 0 2.6 20 6000 95 28
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+cc_routes 0
+pattern 10 64 20 0 "BellVoicing"
+timing 0 0
+note 0 336000 69 72
+note 1400 334600 72 70
+note 2800 333200 76 68
+note 4200 331800 79 66
+note 384000 336000 65 72
+note 385400 334600 69 70
+note 386800 333200 72 68
+note 388200 331800 76 66
+note 768000 336000 67 72
+note 769400 334600 71 70
+note 770800 333200 74 68
+note 772200 331800 76 66
+note 1152000 168000 67 72
+note 1153400 166600 71 70
+note 1154800 165200 74 68
+note 1156200 163800 76 66
+note 1344000 168000 68 72
+note 1345400 166600 71 70
+note 1346800 165200 74 68
+note 1348200 163800 76 66
+part 8 0 0 11 11 0 1 0 ""
+capture 0
+transpose 0
+part_quantize 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 1 2 "" 0 4 0 0 1 0.35 50 38
+fx 1 4 "" 0 5 0 0 3.2 24 4800 100 34
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+cc_routes 0
+pattern 11 64 20 0 "AnalogBed"
+timing 0 0
+note 0 360000 57 70
+note 800 359200 60 68
+note 1600 358400 64 66
+note 2400 357600 67 64
+note 384000 360000 53 70
+note 384800 359200 57 68
+note 385600 358400 60 66
+note 386400 357600 64 64
+note 768000 360000 55 70
+note 768800 359200 59 68
+note 769600 358400 62 66
+note 770400 357600 64 64
+note 1152000 168000 55 70
+note 1152800 167200 59 68
+note 1153600 166400 62 66
+note 1154400 165600 64 64
+note 1344000 168000 56 70
+note 1344800 167200 59 68
+note 1345600 166400 62 66
+note 1346400 165600 64 64
+part 9 0 0 12 12 0 1 0 ""
+capture 0
+transpose 0
+part_quantize 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 1 4 "" 0 5 0 0 2.8 22 4600 95 30
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+cc_routes 0
+pattern 12 64 15 0 "CelloBed"
+timing 0 0
+note 0 360000 45 76
+note 0 360000 52 74
+note 0 360000 60 72
+note 384000 360000 41 76
+note 384000 360000 48 74
+note 384000 360000 57 72
+note 768000 360000 48 76
+note 768000 360000 55 74
+note 768000 360000 59 72
+note 1152000 168000 43 76
+note 1152000 168000 50 74
+note 1152000 168000 59 72
+note 1344000 168000 44 76
+note 1344000 168000 52 74
+note 1344000 168000 59 72
+part 10 0 0 13 13 0 1 0 ""
+capture 0
+transpose 0
+part_quantize 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 1 4 "" 0 5 0 0 3.2 24 5800 100 34
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+cc_routes 0
+pattern 13 64 15 0 "ViolinLift"
+timing 0 0
+note 0 360000 72 74
+note 1000 359000 76 72
+note 2000 358000 79 70
+note 384000 360000 72 74
+note 385000 359000 76 72
+note 386000 358000 81 70
+note 768000 360000 74 74
+note 769000 359000 79 72
+note 770000 358000 83 70
+note 1152000 168000 74 74
+note 1153000 167000 79 72
+note 1154000 166000 83 70
+note 1344000 168000 76 74
+note 1345000 167000 80 72
+note 1346000 166000 83 70
+part 11 0 0 14 14 0 1 0 ""
+capture 0
+transpose 0
+part_quantize 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 1 4 "" 0 5 0 0 2.6 20 5400 90 28
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+cc_routes 0
+pattern 14 64 20 0 "BrassLift"
+timing 0 0
+note 0 336000 57 80
+note 900 335100 64 78
+note 1800 334200 67 76
+note 2700 333300 71 74
+note 384000 336000 53 80
+note 384900 335100 60 78
+note 385800 334200 64 76
+note 386700 333300 67 74
+note 768000 336000 60 80
+note 768900 335100 64 78
+note 769800 334200 67 76
+note 770700 333300 71 74
+note 1152000 168000 55 80
+note 1152900 167100 62 78
+note 1153800 166200 64 76
+note 1154700 165300 71 74
+note 1344000 168000 56 80
+note 1344900 167100 62 78
+note 1345800 166200 64 76
+note 1346700 165300 71 74
+part 12 0 0 15 15 0 1 0 ""
+capture 0
+transpose 0
+part_quantize 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 1 3 "" 0 7 0 0 3 40 4400 12 1 30 350
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+cc_routes 0
+pattern 15 64 64 0 "SolarArp"
+timing 0 0
+note 0 24000 64 86
+note 24000 24000 67 62
+note 48000 24000 71 72
+note 72000 24000 72 62
+note 96000 24000 76 86
+note 120000 24000 72 62
+note 144000 24000 71 72
+note 168000 24000 67 62
+note 192000 24000 64 86
+note 216000 24000 67 62
+note 240000 24000 71 72
+note 264000 24000 72 62
+note 288000 24000 76 86
+note 312000 24000 72 62
+note 336000 24000 71 72
+note 360000 24000 67 62
+note 384000 24000 60 86
+note 408000 24000 64 62
+note 432000 24000 67 72
+note 456000 24000 69 62
+note 480000 24000 72 86
+note 504000 24000 69 62
+note 528000 24000 67 72
+note 552000 24000 64 62
+note 576000 24000 60 86
+note 600000 24000 64 62
+note 624000 24000 67 72
+note 648000 24000 69 62
+note 672000 24000 72 86
+note 696000 24000 69 62
+note 720000 24000 67 72
+note 744000 24000 64 62
+note 768000 24000 62 86
+note 792000 24000 64 62
+note 816000 24000 67 72
+note 840000 24000 71 62
+note 864000 24000 74 86
+note 888000 24000 71 62
+note 912000 24000 67 72
+note 936000 24000 64 62
+note 960000 24000 62 86
+note 984000 24000 64 62
+note 1008000 24000 67 72
+note 1032000 24000 71 62
+note 1056000 24000 74 86
+note 1080000 24000 71 62
+note 1104000 24000 67 72
+note 1128000 24000 64 62
+note 1152000 24000 62 86
+note 1176000 24000 64 62
+note 1200000 24000 67 72
+note 1224000 24000 71 62
+note 1248000 24000 64 86
+note 1272000 24000 68 62
+note 1296000 24000 71 72
+note 1320000 24000 76 62
+note 1344000 24000 62 86
+note 1368000 24000 64 62
+note 1392000 24000 67 72
+note 1416000 24000 71 62
+note 1440000 24000 64 86
+note 1464000 24000 68 62
+note 1488000 24000 71 72
+note 1512000 24000 76 62
+part 13 0 0 16 16 0 1 0 ""
+capture 0
+transpose 0
+part_quantize 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 1 3 "" 0 7 0 0 2 32 5000 10 1 24 350
+fx 1 4 "" 0 5 0 0 2.2 18 5800 90 24
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+cc_routes 0
+pattern 16 64 12 0 "VibeSpark"
+timing 0 0
+note 72000 72000 71 78
+note 192000 72000 76 82
+note 288000 72000 79 86
+note 456000 72000 67 78
+note 576000 72000 72 82
+note 672000 72000 76 86
+note 840000 72000 71 80
+note 960000 72000 74 84
+note 1056000 72000 79 88
+note 1224000 72000 74 80
+note 1392000 72000 76 86
+note 1464000 72000 80 90
+part 14 0 0 17 17 0 1 0 ""
+capture 0
+transpose 0
+part_quantize 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 1 4 "" 0 5 0 0 1.8 14 6200 85 22
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+cc_routes 0
+pattern 17 64 20 0 "PizzPulse"
+timing 0 0
+note 0 24000 69 84
+note 72000 24000 72 84
+note 144000 24000 76 84
+note 240000 24000 72 84
+note 336000 24000 71 84
+note 384000 24000 69 84
+note 456000 24000 72 84
+note 528000 24000 76 84
+note 624000 24000 72 84
+note 720000 24000 69 84
+note 768000 24000 67 84
+note 840000 24000 71 84
+note 912000 24000 74 84
+note 1008000 24000 76 84
+note 1104000 24000 74 84
+note 1152000 24000 67 84
+note 1224000 24000 71 84
+note 1344000 24000 68 84
+note 1416000 24000 71 84
+note 1488000 24000 76 84
+part 15 0 0 18 18 0 1 0 ""
+capture 0
+transpose 0
+part_quantize 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 1 4 "" 0 5 0 0 3.8 28 5200 100 40
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+cc_routes 0
+pattern 18 64 20 0 "AngelAir"
+timing 0 0
+note 0 360000 64 68
+note 1000 359000 67 66
+note 2000 358000 71 64
+note 3000 357000 72 62
+note 384000 360000 64 68
+note 385000 359000 67 66
+note 386000 358000 69 64
+note 387000 357000 72 62
+note 768000 360000 64 68
+note 769000 359000 67 66
+note 770000 358000 71 64
+note 771000 357000 74 62
+note 1152000 168000 62 68
+note 1153000 167000 67 66
+note 1154000 166000 71 64
+note 1155000 165000 74 62
+note 1344000 168000 64 68
+note 1345000 167000 68 66
+note 1346000 166000 71 64
+note 1347000 165000 76 62
+part 16 0 1 19 19 0 2 0 ""
+capture 0
+transpose 0
+part_quantize 0
+drum_input 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+drum_port "" 1
+drum_output 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+fx 1 3 "" 0 7 0 0 3 38 4600 12 1 28 350
+fx 1 4 "" 0 5 0 0 2.6 20 5600 95 28
+fx 0 0 "" 0 0 0 0
+fx 0 0 "" 0 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+macro 0 0 0
+cc_routes 0
+pattern 19 64 6 0 "LeadTease"
+timing 0 0
+note 0 96000 76 86
+note 144000 48000 79 84
+note 192000 144000 81 92
+note 768000 96000 79 88
+note 912000 48000 76 84
+note 960000 144000 74 90
+pattern 20 64 21 0 "AnthemHook"
+timing 0 0
+note 0 72000 76 100
+note 72000 72000 79 98
+note 144000 96000 81 108
+note 240000 48000 79 94
+note 288000 48000 76 92
+note 336000 48000 74 90
+note 384000 96000 76 102
+note 480000 48000 79 96
+note 528000 96000 81 106
+note 672000 48000 79 94
+note 720000 48000 76 92
+note 768000 72000 79 104
+note 840000 72000 83 106
+note 912000 96000 84 114
+note 1008000 48000 83 100
+note 1056000 96000 79 98
+note 1152000 72000 79 102
+note 1224000 72000 76 96
+note 1296000 96000 79 104
+note 1392000 48000 80 106
+note 1440000 96000 83 110
+sections 7
+section 64 1 16 "Intro"
+assign 1 0 0
+assign 2 0 0
+assign 3 0 0
+assign 4 0 0
+assign 5 0 0
+assign 6 1 8
+assign 7 0 0
+assign 8 1 11
+assign 9 0 0
+assign 10 0 0
+assign 11 0 0
+assign 12 0 0
+assign 13 0 0
+assign 14 0 0
+assign 15 1 18
+assign 16 0 0
+section 64 1 16 "Pulse"
+assign 1 1 1
+assign 2 1 3
+assign 3 0 0
+assign 4 1 6
+assign 5 0 0
+assign 6 1 9
+assign 7 0 0
+assign 8 1 11
+assign 9 0 0
+assign 10 0 0
+assign 11 0 0
+assign 12 1 15
+assign 13 0 0
+assign 14 0 0
+assign 15 1 18
+assign 16 0 0
+section 64 1 16 "Groove"
+assign 1 1 1
+assign 2 1 3
+assign 3 1 5
+assign 4 1 6
+assign 5 1 7
+assign 6 1 9
+assign 7 1 10
+assign 8 1 11
+assign 9 0 0
+assign 10 0 0
+assign 11 0 0
+assign 12 1 15
+assign 13 1 16
+assign 14 1 17
+assign 15 1 18
+assign 16 0 0
+section 64 1 16 "Break"
+assign 1 0 0
+assign 2 0 0
+assign 3 0 0
+assign 4 0 0
+assign 5 0 0
+assign 6 1 8
+assign 7 1 10
+assign 8 1 11
+assign 9 1 12
+assign 10 1 13
+assign 11 1 14
+assign 12 1 15
+assign 13 1 16
+assign 14 0 0
+assign 15 1 18
+assign 16 0 0
+section 64 1 16 "Build"
+assign 1 0 0
+assign 2 1 4
+assign 3 1 5
+assign 4 0 0
+assign 5 1 7
+assign 6 1 9
+assign 7 1 10
+assign 8 1 11
+assign 9 1 12
+assign 10 1 13
+assign 11 1 14
+assign 12 1 15
+assign 13 0 0
+assign 14 1 17
+assign 15 1 18
+assign 16 1 19
+section 64 2 16 "Crescendo"
+assign 1 1 2
+assign 2 1 3
+assign 3 1 5
+assign 4 1 6
+assign 5 1 7
+assign 6 1 9
+assign 7 1 10
+assign 8 1 11
+assign 9 1 12
+assign 10 1 13
+assign 11 1 14
+assign 12 1 15
+assign 13 1 16
+assign 14 1 17
+assign 15 1 18
+assign 16 1 20
+section 64 1 16 "Outro"
+assign 1 1 1
+assign 2 0 0
+assign 3 0 0
+assign 4 0 0
+assign 5 0 0
+assign 6 1 8
+assign 7 0 0
+assign 8 1 11
+assign 9 0 0
+assign 10 0 0
+assign 11 0 0
+assign 12 1 15
+assign 13 0 0
+assign 14 0 0
+assign 15 1 18
+assign 16 0 0
+end

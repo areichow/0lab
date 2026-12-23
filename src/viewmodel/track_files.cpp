@@ -17,7 +17,10 @@ namespace fs = std::filesystem;
 using namespace model;
 
 namespace {
-constexpr const char* templates[] = {"Groove.0tr", "16-MIDI.0tr", "32-Mixed.0tr", "Blank.0tr"};
+constexpr const char* templates[] = {
+    "Groove.0tr", "16-MIDI.0tr", "32-Mixed.0tr", "Blank.0tr",
+    "Midnight-House.0tr", "Bark-Funk.0tr", "Velvet-Techno.0tr", "Solar-Crescendo.0tr"
+};
 
 std::string uppercase(std::string name) {
     for (auto& c : name) c = char(std::toupper(static_cast<unsigned char>(c)));
