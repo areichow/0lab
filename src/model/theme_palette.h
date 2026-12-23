@@ -56,8 +56,6 @@ struct ThemeColors {
     uint32_t lvgl_info = 0x70C0E8;
     uint32_t lvgl_warning = 0xF2C97D;
     uint32_t lvgl_error = 0xE88080;
-    uint32_t help_scrim = 0x000000;
-    uint32_t help_shadow = 0x000000;
 
     // Toasts (6 keys)
     uint32_t toast_panel = 0x232632;
@@ -76,7 +74,7 @@ struct ThemeKeyDescriptor {
     uint32_t ThemeColors::* member;
 };
 
-constexpr std::size_t kThemeKeyCount = 43;
+constexpr std::size_t kThemeKeyCount = 41;
 
 const std::array<ThemeKeyDescriptor, kThemeKeyCount>& theme_key_descriptors();
 

@@ -1,6 +1,6 @@
 # 0lab themes and colors
 
-0lab uses a single resolved set of 43 semantic RGB888 colors across the 320×170 track canvas, startup splash, LVGL widget surfaces, help popup, and toasts. **Default** is the built-in dark palette and the sole built-in theme. **User** loads a complete `[theme]` block from `~/.0lab.conf` (or `/etc/0lab.conf` if the user file has no `[theme]` block).
+0lab uses a single resolved set of 41 semantic RGB888 colors across the 320×170 track canvas, startup splash, LVGL widget surfaces, and toasts. **Default** is the built-in dark palette and the sole built-in theme. **User** loads a complete `[theme]` block from `~/.0lab.conf` (or `/etc/0lab.conf` if the user file has no `[theme]` block).
 
 ## Selecting and configuring a theme
 
@@ -11,7 +11,7 @@ Under `[application]` in `~/.0lab.conf` (seeded from `$XDG_CONFIG_HOME/0lab/0lab
 
 In **SETUP `[U]`**, the `THEME` row and softkey `4 THM` toggle between `Default` and `User` with immediate redraw across all surfaces. Selecting `User` reloads the current config files from disk. Press `7 SAV` or `Ctrl+S` to persist `theme=default` or `theme=user` atomically to `~/.0lab.conf`, or `8 RST` to discard unsaved edits and restore the saved palette.
 
-- **Complete-block validation:** The selected file must contain exactly one `[theme]` section with exactly one occurrence of all 43 documented keys, each set to an RGB888 `#RRGGBB` hex color (optional trailing ` # comment` is allowed; spaces around `=` preserve the leading `#`).
+- **Complete-block validation:** The selected file must contain exactly one `[theme]` section with exactly one occurrence of all 41 documented keys, each set to an RGB888 `#RRGGBB` hex color (optional trailing ` # comment` is allowed; spaces around `=` preserve the leading `#`).
 - **Precedence without merging:** If `~/.0lab.conf` contains a `[theme]` block (even an incomplete or malformed one), it replaces the factory `[theme]` block as a whole; partial blocks are never combined.
 - **Atomic fallback:** If `User` is requested and the `[theme]` block is absent, incomplete, malformed, duplicated, or contains unknown/invalid keys or values, 0lab falls back to the full **Default** palette, keeps the requested `User` selection (displayed as `User (Default)` in SETUP along with the failure reason), preserves the original `[theme]` text and all other valid preferences untouched on fallback or save, and re-applies the block once corrected and reloaded or re-selected.
 - **Upgrade compatibility:** The obsolete `[application] dark_mode` setting is ignored. To restore the previous Light appearance, uncomment the **Legacy Light** `[theme]` example in `~/.0lab.conf` and select `User` (or set `theme=user`).
@@ -68,8 +68,6 @@ Converted in [theme.cpp](../src/view/theme.cpp) and bound via [bindings.cpp](../
 | `lvglInfo` | `#70C0E8` | `#2080F0` | Information accent |
 | `lvglWarning` | `#F2C97D` | `#F0A020` | Warning accent |
 | `lvglError` | `#E88080` | `#D03050` | Error accent |
-| `helpScrim` | `#000000` | `#000000` | Help overlay scrim behind the popup |
-| `helpShadow` | `#000000` | `#000000` | Help popup drop shadow |
 
 ## Toasts (6 keys)
 

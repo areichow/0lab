@@ -113,6 +113,7 @@ public:
           router_([this](InputCommand command) { dispatch(command); }) {
         tracks_.set_file_templates(assets.resolve("projects/templates"));
         tracks_.set_dx7_factory(assets.resolve("patches/dx7"));
+        tracks_.set_help_file(assets.resolve("help.md"));
         toast_.build();
         theme_redraw_observer_ = lv_subject_add_observer(
             model_.theme_subject(),

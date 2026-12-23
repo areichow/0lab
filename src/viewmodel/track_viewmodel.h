@@ -34,6 +34,7 @@ public:
     bool naming() const { return prompt_ != Prompt::None; }
     void name_key(int);
     void set_dx7_factory(std::filesystem::path folder) { dx7_factory_ = std::move(folder); }
+    void set_help_file(std::filesystem::path file) { help_.path = std::move(file); help_.loaded = false; }
     void set_file_templates(std::filesystem::path folder) { template_folder_ = std::move(folder); }
     void action(std::string_view, bool shift = false);
     app::InputContext input_context();
@@ -251,7 +252,8 @@ private:
     void toggle_help();
     bool help_input(app::InputCommand);
     void help_view(TrackView&) const;
-    std::pair<int, std::string> detect_help_context() const;
+    void load_help_catalog();
+    std::pair<std::string, std::string> detect_help_context() const;
     bool setup_dirty() const;
     void setup_sync_draft();
     bool tracks_input(app::InputCommand);
@@ -377,9 +379,31 @@ private:
     };
     std::optional<ToolsChooser> tools_chooser_;
     std::string seq_notice_;
+    struct HelpLine {
+        std::string key;
+        std::string text;
+        bool section = false;
+    };
+    struct HelpTopic {
+        int section = 0;
+        std::string id;
+        std::string toc_title;
+        std::string title;
+        std::vector<HelpLine> lines;
+    };
+    struct HelpTocEntry {
+        bool is_section = false;
+        int index = 0;
+    };
     struct HelpState {
         bool visible = false;
         bool toc_focus = false;
+        bool loaded = false;
+        std::filesystem::path path;
+        std::filesystem::file_time_type mtime{};
+        std::vector<std::string> sections;
+        std::vector<HelpTopic> topics;
+        std::vector<HelpTocEntry> toc;
         int topic = 0;
         int toc_cursor = 0;
         int toc_scroll = 0;

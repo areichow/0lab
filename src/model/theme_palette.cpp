@@ -104,8 +104,6 @@ const std::array<ThemeKeyDescriptor, kThemeKeyCount>& theme_key_descriptors() {
         {"lvglInfo", &ThemeColors::lvgl_info},
         {"lvglWarning", &ThemeColors::lvgl_warning},
         {"lvglError", &ThemeColors::lvgl_error},
-        {"helpScrim", &ThemeColors::help_scrim},
-        {"helpShadow", &ThemeColors::help_shadow},
         {"toastPanel", &ThemeColors::toast_panel},
         {"toastText", &ThemeColors::toast_text},
         {"toastSuccess", &ThemeColors::toast_success},
@@ -164,8 +162,6 @@ ThemeColors legacy_light_theme_colors() {
     c.lvgl_info = 0x2080F0;
     c.lvgl_warning = 0xF0A020;
     c.lvgl_error = 0xD03050;
-    c.help_scrim = 0x000000;
-    c.help_shadow = 0x000000;
     c.toast_panel = 0x232632;
     c.toast_text = 0xECEAF0;
     c.toast_success = 0x9CDEC4;

@@ -22,8 +22,6 @@ ThemePalette palette(const model::ThemeColors& colors) {
         lv_color_hex(colors.lvgl_success),
         lv_color_hex(colors.lvgl_warning),
         lv_color_hex(colors.lvgl_error),
-        lv_color_hex(colors.help_scrim),
-        lv_color_hex(colors.help_shadow),
         lv_color_hex(colors.toast_panel),
         lv_color_hex(colors.toast_text),
         lv_color_hex(colors.toast_success),

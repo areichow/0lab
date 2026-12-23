@@ -29,8 +29,6 @@ struct ThemePalette {
     lv_color_t success;
     lv_color_t warning;
     lv_color_t error;
-    lv_color_t help_scrim;
-    lv_color_t help_shadow;
     lv_color_t toast_panel;
     lv_color_t toast_text;
     lv_color_t toast_success;
