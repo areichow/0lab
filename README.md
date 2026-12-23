@@ -24,27 +24,22 @@ cmake --build --preset linux-x86-64-dbg
 
 0lab opens in **SEQ**. Press `O` then `6 TMP` to browse templates and load **Groove** with Enter. Press Space to play or stop, `1/2` to change tracks, and `3/9` to page. Use `F/Z/X/C` to move around the grid. Press `L` to play the selected instrument, then Esc to return to the same screen. Press `Ctrl+S` to save your project.
 
-The user manual will be available soon. For controls and screen layouts, open or download the canonical HTML guides and view them in a browser. [Navigation map](docs/0lab-navigation-map.html) · [Screen layouts](docs/0lab-screen-layouts.html) · [Hotkey reference](HOTKEYS.md)
+A user manual will be available soon. For controls and screen layouts, open or download the canonical HTML guides and view them in a browser. [Navigation map](docs/0lab-navigation-map.html) · [Screen layouts](docs/0lab-screen-layouts.html) · [Hotkey reference](HOTKEYS.md)
 
 ## Screenshots
 
-![Factory voices in the Patch Manager](screenshot/patch-manager.png)
 
-| Polyphonic SEQ | ENG synth |
-| --- | --- |
-| ![Polyphonic sequencer showing note pitches and gates](screenshot/seq-poly.png) | ![AMY synth engine showing oscillator controls](screenshot/eng-synth.png) |
-| **SONG matrix** | **MIXER** |
-| ![Song arrangement with two sections and track assignments](screenshot/song.png) | ![Mixer with track and master strips](screenshot/mixer.png) |
-| **PLAY keyboard** | **TIME & TRANSPORT** |
-| ![Cyan PLAY popover with a chromatic keyboard](screenshot/play-keys.png) | ![Time and Transport popover with tempo, swing, metronome and count-in controls](screenshot/time-transport.png) |
+| **Polyphonic SEQ**                                                               | **ENG Synth Parameters**                                                                                        |
+| ![Polyphonic sequencer showing note pitches and gates](screenshot/seq-poly.png)  | ![AMY synth engine showing oscillator controls](screenshot/eng-synth.png)                                       |
+| **SONG matrix**                                                                  | **MIXER**                                                                                                       |
+| ![Song arrangement with two sections and track assignments](screenshot/song.png) | ![Mixer with track and master strips](screenshot/mixer.png)                                                     |
+| **Patch Manager**                                                                | **TIME & TRANSPORT**                                                                                            |
+| ![Patch Manager](screenshot/patch-manager.png)                                   | ![Time and Transport popover with tempo, swing, metronome and count-in controls](screenshot/time-transport.png) |
+| **PLAY keyboard**                                                                | **MIDI Log**                                                                                                    |
+| ![Cyan PLAY popover with a chromatic keyboard](screenshot/play-keys.png)         | ![MIDI Log](screenshot/midi-monitor.png)                                                                        |
 
-Browse the [screenshot gallery](screenshot) for the other screens, routing pages, and popovers, including the [MIDI Monitor](screenshot/midi-monitor.png). To refresh the gallery, build the Linux desktop simulator, then run:
+Browse the [screenshot gallery](screenshot) for the other screens!
 
-```sh
-python3 scripts/generate-screenshots.py
-```
-
-Pass a different simulator binary as a positional argument or use `--output PATH` to write to another directory. The script uses the bundled Groove template in an isolated temporary project directory.
 
 ## Development
 
