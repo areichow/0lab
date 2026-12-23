@@ -104,7 +104,7 @@
 
 ---
 
-## RIBBON SCREENS
+## TRACK SCREENS
 
 ### SEQ [Q] Poly Piano Roll
 <!-- id: seq_poly -->
@@ -319,7 +319,7 @@
 
 ---
 
-## GLOBAL SCREENS
+## TOOLS
 
 ### TRACKS [T] Overview
 <!-- id: tracks_screen -->
