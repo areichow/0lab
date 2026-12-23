@@ -14,7 +14,7 @@
 #### SIX CORE RULES
 - `F Z X C` - Steer cursor, row, lane or control
 - `K B N M` - Adjust focused value (coarse / fine)
-- `Tab` - Switch pane, ribbon or focus group
+- `Tab` - Switch pane or focus group
 - `<3 / 9>` - Page bars, banks, octaves or screens
 - `4..8` - Context action softkeys on bottom bar
 - `1 / 2` - Previous / next track anywhere
@@ -22,7 +22,7 @@
 - `Fn+H` - Open or close context-sensitive Help
 
 #### SCREEN SHORTCUTS
-- `P Q A E R L` - Track ribbon: PAT SEQ AUTO ENG FX PLAY
+- `P Q A E R L` - Track: PAT SEQ AUTO ENG FX PLAY
 - `T I S W O U` - Global: TRK MIX SONG TIME FILES SETUP
 
 ### Transport, Rec & System
@@ -186,6 +186,17 @@
 - `V` - Scope copy / duplicate / clear points
 - `BS` - Delete automation point at step
 - `4..8` - Softkeys: Lane, Smooth, Clear, Flw
+
+### ENG [E] Browser
+<!-- id: eng_browser -->
+
+- `Z / C` - Move to parent / child column
+- `F / X` - Select source, category, patch, preset
+- `Tab` - Expand / collapse detail inspector
+- `Space` - Audition highlighted instrument
+- `Enter` - Load selected engine / preset
+- `Esc` - Cancel and return to ENG
+- Sources: AMY, Drums, LV2, MIDI, User
 
 ### ENG [E] AMY Juno Synth
 <!-- id: eng_juno -->
@@ -384,21 +395,6 @@
 - `6 SCN` - Rescan external MIDI & 8Encoder
 - `7 SAVE` - Persist ~/.0lab.conf settings
 - `8 RST` - Revert unsaved draft edits
-
----
-
-## PHASE 5 TOOLS
-
-### ENG Browser
-<!-- id: eng_browser -->
-
-- `Z / C` - Move to parent / child column
-- `F / X` - Select source, category, patch, preset
-- `Tab` - Expand / collapse detail inspector
-- `Space` - Audition highlighted instrument
-- `Enter` - Load selected engine / preset
-- `Esc` - Cancel and return to ENG
-- Sources: AMY, Drums, LV2, MIDI, User
 
 ### Patch Manager (Ctrl+P)
 <!-- id: patch_manager -->
