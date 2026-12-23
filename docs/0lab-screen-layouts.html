@@ -225,6 +225,12 @@
       </ul>
     </section>
 
+    <section id="audio-eng" class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-3 text-sm">
+      <h2 class="font-semibold">Audio ENG · Planned for WP 5.18</h2>
+      <p>Show the ED pattern and its WAV filename in ENG. Provide a WAV selector that opens the same filesystem picker as FILES > ALL. Show editable playback start and stop times, loop start and end times, and Loop On/Off. The pattern stores the file and all four positions. Keep loop points visible when looping is off.</p>
+      <p>Use the normal track FX and MIXER screens for the Audio track. Select Audio from the TRACKS add chooser. PAT and SONG launch the associated WAV with the pattern.</p>
+    </section>
+
     <!-- 3. CONTACT SHEET -->
     <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-4">
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-[var(--card-border)] pb-3">
@@ -669,24 +675,26 @@
       },
       {
         id: 'files', short: 'FILES [O] & SETUP [U]', key: 'O / U', axis: 'Global · Project & I/O', ribbonIdx: -1,
-        trackName: 'FILES & SETUP', trackColor: 'purple',
+        trackName: 'FILES', trackColor: 'purple',
         pagerBase: 'PG', pagerCur: 1, pagerMax: 1,
         props: ['32 TRK', 'USB-C2'],
-        softkeys: ['4 LOD', '5 SAV', '6 TMP', '7 WAV', '8 DEV'],
-        desc: 'Browse .0tr projects, project templates, and recorded master WAV takes with audition, alongside Audio/MIDI/Grove 8Encoder hardware setup.',
-        regions: 'Row 1 displays the global stereo master meter (L/R bars with transient red clip latch) and right-aligned battery chrome (98% / +85% / non-modal 15%! per OD-5.7). FILES [O] shows [.0tr] TEMPLATES · WAV AUDITION · SETUP[U]. SETUP [U] places the 12 scrollable settings directly beneath Row 1 beside Diagnostics. Diagnostics shows Battery, CPU temperature/load, Audio, MIDI, 8Encoder and the boxed per-core CPU% at the bottom. An orange asterisk beside DIAGNOSTICS marks unsaved preferences. Toasts briefly show action results',
+        softkeys: ['LOAD', 'SAVE', 'RENAME', 'DUPE', 'ALL'],
+        desc: 'The planned WP 5.16 FILES layout covers projects, templates, WAV audition and MIDI import. SETUP opens separately with U.',
+        regions: 'Row 1 displays the global stereo master meter and right-aligned battery status. FILES Row 2 shows PROJECTS, TEMPLATES, WAV and MIDI. The bright cyan outline follows focus and the inactive outline is dim cyan. A 1 px bright cyan scrollbar at the right edge of the list shows the visible fraction and scroll position. The right pane shows file metadata and System & I/O. SETUP puts its settings beside Diagnostics and shows the boxed per-core CPU% at the bottom. Toasts briefly show action results.',
         controls: [
-          '<strong>FILES [O]</strong>: <strong>Tab</strong> switches focus; <strong>Z / C</strong> switches tabs; <strong>F / X</strong> selects an entry; <strong>↵ OK</strong> opens or auditions. <strong>D</strong> renames and <strong>Backspace</strong> deletes user files. <strong>Esc</strong> stops audition.',
+          '<strong>FILES [O]</strong>: <strong>Tab</strong> switches focus, <strong>Z / C</strong> switches tabs, and <strong>F / X</strong> selects a file. <strong>Enter</strong> opens, auditions or imports. <strong>Backspace</strong> deletes user files with confirmation. <strong>Esc</strong> closes a dialog, stops audition or returns.',
+          '<strong>MIDI</strong>: The import dialog offers One Track, Multiple Tracks and Full Import. Choose source tracks and a destination in One Track. In Multiple Tracks scroll the source list and choose a destination or Skip on each row. Full Import uses project order and adds External MIDI tracks for the remaining source tracks.',
+          '<strong>ALL</strong>: Show the current path above the scrollable directory and file list. Begin in home or the last browsed directory this session. Include <code>.</code> and <code>..</code>. Arrows move selection, Enter opens a directory or handles a supported file, and Esc restores FILES focus. Unsupported files show a toast.',
           '<strong>SETUP [U]</strong>: <strong>F / X</strong> selects setting row (scrolls to LRN CH, CC MAP &amp; MIDI MON); <strong>Z / C</strong> or <strong>B / M / K / N</strong> edits; <strong>Tab</strong> or <strong>↵ OK</strong> on CC MAP opens Learn Assignment Manager; <strong>THEME</strong> changes Default/User on its row. The unnumbered ribbon maps to <strong>4 LOG · 5 AUDIO · 6 SCN MIDI · 7 SAVE / Ctrl+S · 8 RESET</strong>; <strong>Esc</strong> returns.',
           '<strong>MIDI LOG</strong>: <strong>Ctrl+L</strong> or <strong>Enter</strong> on MIDI MON opens the cyan popover over the current screen. From Row 3 it shows the title, boxed live CPU% readout with fixed-width per-core values and dropped counter, a single Endpoint/Source/Channel filter strip with muted labels and primary-text values, and a six-row event list with Time, Direction, Port, Source, Channel, Type and Data. The ribbon shows the colored play/pause glyph, CLEAR, RESET, Type and Direction without key numbers, with availability colors on the page arrows. Tab switches focus. In the list, F/X scrolls and 3/9 pages. On the strip, Z/C moves focus, F/X changes values, and Enter opens the filter menu. Endpoint and Channel support multiple selections. Esc closes the menu or popover, and long Esc requests app quit.'
         ],
         softkeyHelp: [
           ['O / U', 'Open Files or Setup directly. Both page arrows are dim.'],
-          ['4 LOD', 'Open selected project, or enter its name from the tabs (CANCEL / DO IT if dirty)'],
-          ['5 SAV', 'Save / Save As (.0tr)'],
-          ['6 TMP', 'Choose Groove, 16-MIDI, 32-Mixed, or Blank'],
-          ['7 WAV', 'Open recordings tab, or toggle audition on the selected WAV'],
-          ['8 DEV', 'Jump directly to Audio / MIDI / 8Encoder setup']
+          ['4 LOAD', 'Open the selected project or template, audition WAV, or open MIDI import'],
+          ['5 SAVE', 'Save / Save As (.0tr)'],
+          ['6 RENAME', 'Prompt for a new name for the selected writable file'],
+          ['7 DUPE', 'Prompt for a copy name. Copy installed templates to the user MIDI directory'],
+          ['8 ALL', 'Browse and open supported files anywhere in the filesystem']
         ]
       }
     ];
@@ -825,13 +833,13 @@
 
       rRect(ctx, 0, 0, 320, 170, p.bg);
 
-      // 1. HEADER BAR WITH COMPACT RIBBON PIPS (y = 0..17)
+      // 1. HEADER BAR WITH STEREO MASTER METER (y = 0..17)
       rRect(ctx, 0, 0, 320, 18, p.panel);
       rRect(ctx, 0, 17, 320, 1, p.border);
       rRect(ctx, 0, 2, 3, 14, p[scr.trackColor] || p.cyan);
       txt(ctx, scr.trackName, 6, 4, p.text, 9, true);
 
-      // Global stereo master meter in the former 6-pip ribbon footprint (x=76..117, y=3..14)
+      // Global stereo master meter (x=76..117, y=3..14)
       rRect(ctx, 76, 3, 42, 12, p.bg, true, p.border);
       if (playing) {
         rRect(ctx, 78, 5, 28, 3, p.mint);
@@ -942,7 +950,7 @@
       else if (scr.id === 'tracks') drawTracks(ctx, p);
       else if (scr.id === 'mixer') drawMixer(ctx, p);
       else if (scr.id === 'song') drawSong(ctx, p, pagerVal, scopeFocus);
-      else if (scr.id === 'files') drawFiles(ctx, p);
+      else if (scr.id === 'files') drawFiles(ctx, p, scopeFocus);
 
       // OVERLAYS
       let softkeys = (scr.id === 'song' && scopeFocus)
@@ -1050,7 +1058,9 @@
       } else if (scr.id === 'song') {
         txt(ctx, 'MODE:SNG · LOOP:OFF · SEC 2/5', 6, 22, p.yellow, 7, true);
       } else if (scr.id === 'files') {
-        txt(ctx, '[.ZTRACK]  TEMPLATES  WAV  SETUP[U]', 6, 22, p.purple, 7, true);
+        rRect(ctx, 6, 20, 56, 12, p.card, true, scopeFocus ? p.cyan : p.cyanDim);
+        txt(ctx, 'PROJECTS', 10, 22, p.text, 7, true);
+        txt(ctx, 'TEMPLATES     WAV     MIDI', 69, 22, p.muted, 7, true);
       }
     }
 
@@ -1500,21 +1510,23 @@
       });
     }
 
-    function drawFiles(ctx, p) {
+    function drawFiles(ctx, p, tabsFocused) {
       const files = [
         '▶ ACID_JAM_04.0tr',
         '  LIVE_SET_128.0tr',
         '  MINIMAL_8W8.0tr',
-        '  LEGACY.ztrack'
+        '  LEGACY.ztrack',
+        '  STUDIO_TAKE.0tr',
+        '  REHEARSAL.0tr'
       ];
       rRect(ctx, 6, 36, 174, 114, p.card, true, p.border);
       files.forEach((f, i) => {
         const y = 40 + i * 18;
-        if (i === 0) rRect(ctx, 9, y - 1, 168, 15, p.cyanDim, true, p.cyan);
-        txt(ctx, f, 12, y + 2, i === 0 ? p.cyan : (i >= 3 ? p.peach : p.text), 8, i === 0);
+        if (i === 0) rRect(ctx, 9, y - 1, 165, 15, p.card, true, tabsFocused ? p.cyanDim : p.cyan);
+        txt(ctx, f, 12, y + 2, i === 0 ? p.cyan : (i === 3 ? p.peach : p.text), 8, i === 0);
       });
+      rRect(ctx, 177, 38, 1, 67, p.cyan); // Example viewport showing 6 of 10 files
       rRect(ctx, 184, 36, 130, 114, p.panel, true, p.border);
-      txt(ctx, 'D Rename   BS Delete', 12, 141, p.muted, 7);
       txt(ctx, '14 tracks  14 voices', 190, 41, p.text, 8);
       txt(ctx, '124 BPM', 190, 55, p.text, 8);
       txt(ctx, 'LV2 assets 2.4 MiB', 190, 69, p.text, 8);
@@ -1871,7 +1883,7 @@
     document.getElementById('hw-tab').addEventListener('click', () => {
       const scr = getActiveScreen();
       if (state.overlayId !== 'none') return;
-      if (scr.nativeFamily || ['pat', 'auto', 'eng_drum', 'eng_lv2', 'song'].includes(scr.id)) state.scopeFocus = !state.scopeFocus;
+      if (scr.nativeFamily || ['pat', 'auto', 'eng_drum', 'eng_lv2', 'song', 'files'].includes(scr.id)) state.scopeFocus = !state.scopeFocus;
       else if (scr.id.startsWith('seq') || scr.id === 'mixer') state.propIdx = (state.propIdx + 1) % scr.props.length;
       else if (scr.id === 'fx_slots') state.screenId = 'fx_macros';
       else if (scr.id === 'fx_macros') state.screenId = 'fx_slots';

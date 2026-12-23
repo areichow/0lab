@@ -17,6 +17,7 @@
 - `Tab` - Switch pane or focus group
 - `<3 / 9>` - Page bars, banks, octaves or screens
 - `4..8` - Context action softkeys on bottom bar
+- `Backspace` - Delete or clear the focused item
 - `1 / 2` - Previous / next track anywhere
 - `Esc` - Unwind overlay, pane or return screen
 - `Fn+H` - Open or close context-sensitive Help
@@ -379,7 +380,7 @@
 - `F / X` - Select file or template in list
 - `Enter` - Open project, load template, play WAV
 - `D` - Rename selected .0tr or .wav file
-- `BS` - Delete selected file (with confirm)
+- `Backspace` - Delete selected file (with confirm)
 - `7 STOP` - Stop active WAV audition playback
 - `Esc` - Stop WAV audition or return screen
 

@@ -26,6 +26,8 @@ cmake --build --preset linux-x86-64-dbg
 
 A user manual will be available soon. For controls and screen layouts, open or download the canonical HTML guides and view them in a browser. [Navigation map](docs/0lab-navigation-map.html) · [Screen layouts](docs/0lab-screen-layouts.html) · [Hotkey reference](HOTKEYS.md)
 
+Phase 5 plans MIDI import and FILES improvements, automatic AMY voice expansion, and Audio tracks that stream WAVs from disk. Online patch sync follows, pending owner approval. [Phase 5 roadmap](docs/v2-implementation-plan.md#phase-5--0lab-identity-global-views-workflow-extensions-and-release-sign-off)
+
 ## Screenshots
 
 | <!-- --> | <!-- --> |

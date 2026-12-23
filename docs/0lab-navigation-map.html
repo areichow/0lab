@@ -116,13 +116,16 @@
 
       <!-- Simulated 320x170 Top/Bottom Bar Preview -->
       <div class="max-w-5xl mx-auto border border-[var(--border)] rounded-lg overflow-hidden bg-[var(--background)]">
-        <!-- Top Status & Ribbon Bar -->
+        <!-- Top Status & Master Meter -->
         <div class="px-3 py-2 border-b border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
           <div class="flex items-center gap-2 flex-wrap">
             <span class="px-1.5 py-0.5 rounded border border-[var(--card-border)] text-[var(--muted-foreground)]">ESC Out · Hold Quit</span>
             <span id="sim-track" class="font-semibold text-[var(--foreground)]">T-03 JUNO-Z</span>
             <span class="text-[var(--muted-foreground)]">│</span>
-            <div id="sim-ribbon" class="flex items-center gap-1 flex-wrap"></div>
+            <div role="img" aria-label="Stereo master meter" class="w-11 grid gap-0.5 border border-[var(--card-border)] rounded p-0.5">
+              <span class="block h-1 w-3/4 bg-emerald-400"></span>
+              <span class="block h-1 w-4/5 bg-yellow-400"></span>
+            </div>
           </div>
           <div class="flex items-center gap-1.5 flex-wrap">
             <span id="sim-prop" class="px-1.5 py-0.5 rounded border tone-cyan badge-cyan font-semibold">[PROP: GATE]</span>
@@ -133,7 +136,8 @@
           </div>
         </div>
 
-        <!-- Compact Viewport Context Strip -->
+        <!-- Expanded Track Ribbon and Viewport Context -->
+        <div id="sim-ribbon" class="hidden px-3 py-1 items-center gap-1 flex-wrap border-b border-[var(--card-border)] text-xs font-mono"></div>
         <div id="sim-viewport" class="px-4 py-3 text-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-[var(--card-border)]"></div>
 
         <!-- Bottom 5-Softkey + Corner Stepper Preview (aligns directly over keys 3..9) -->
@@ -417,7 +421,8 @@
           { label: 'AMY DX-7', dashed: true, note: 'Algorithm → OP1–OP6 → Pitch EG → LFO → Output' },
           { label: 'DRUM KIT (Bus → Voices)', dashed: true, note: '6W6 / 8W8 / 9W9 / 808' },
           { label: 'LV2 (Bank → Assets)', dashed: true, note: 'Plugin controls + embedded samples' },
-          { label: 'EXT MIDI (Port/Ch/CC)', dashed: true, note: 'Out port, sync, PC, 4 CCs' }
+          { label: 'EXT MIDI (Port/Ch/CC)', dashed: true, note: 'Out port, sync, PC, 4 CCs' },
+          { label: 'AUDIO (WP 5.18 planned)', dashed: true, note: 'TRACKS +ADD → Audio · ENG chooses a WAV and edits playback and loop ranges for the ED pattern · standard FX and MIXER' }
         ],
         details: '1-key jump [E]. 4 ENG / 4 KIT / 4 PLG opens the hierarchical Miller-column ENG Browser (Source [AMY / Drums / LV2 / Ext MIDI] → Category/Bank → Instrument/Patch, plus LV2 ROM pset:Preset sub-level and all 258 AMY presets 0–257): F/X moves within active column, 3/9 pages, Z/C steps parent ↔ child, Tab toggles full-width Details Panel (cost, URI/ports, probe health, sample capability, replacement impact), Enter confirms via ESC CANCEL / ↵ OK DO IT, Esc steps back or closes cleanly, and Space keeps transport active. In ENG cards: Tab reaches the top Scope Strip (where 6 MAP opens the MIDI Learn Assignment Manager; on External MIDI ENG, Tab opens it directly), 6 LRN on a card arms MIDI CC Learn with Replace/Add collision prompt, <3/9> pages across all categories, A opens AUTO for the focused eligible card, K/B N M adjusts, and Shift auditions live.'
       },
@@ -485,13 +490,13 @@
       },
       {
         id: 'files', axis: 'B', keyBadge: 'O/U', name: 'FILES & SETUP', subtitle: 'Projects & Device I/O', bootHome: false,
-        pager: 'Direct O / U navigation', tabTarget: 'List ↔ Actions',
-        softkeys: ['4 LOD', '5 SAV', '6 TMP', '7 WAV', '8 DEV'],
+        pager: 'Direct O / U navigation', tabTarget: 'Tabs ↔ List',
+        softkeys: ['LOAD', 'SAVE', 'RENAME', 'DUPE', 'ALL'],
         chain: [
-          { label: 'FILES [O]', dashed: false, note: '.0tr / .ztrack · Templates · WAV audition · Tab focus · F/X select · D rename · Backspace delete' },
+          { label: 'FILES [O]', dashed: false, note: 'WP 5.16 layout (planned) · PROJECTS / TEMPLATES / WAV / MIDI · Tab focus · Z/C tabs · F/X list · Backspace delete' },
           { label: 'SETUP [U]', dashed: false, note: 'Theme (Default / User) · Audio Sink · MIDI I/O · 8Encoder · LRN CH (Track/All) · CC MAP Manager · MIDI Monitor · Diagnostics' }
         ],
-        details: '1-key jump [O] (Files) or [U] (Setup). SETUP [U] starts below Row 1. Diagnostics shows the live CPU% box at its foot and an orange asterisk when settings are unsaved. Setting messages appear briefly as toasts. F/X selects a row, and Z/C, B/M/K/N or Enter changes its value. The THEME row selects Default or User, Tab or Enter on CC MAP opens Learn Manager, and Enter on MIDI MON opens MIDI LOG. The SETUP ribbon uses 4 LOG, 5 AUDIO to test/apply audio with rollback, 6 SCN MIDI to rescan/apply configured ports with rollback, 7 SAVE or Ctrl+S to persist ~/.0lab.conf, and 8 RESET to restore saved settings. Row 1 displays the global stereo master meter and right-aligned battery chrome with non-modal <=15% warning (OD-5.7). Ctrl+L opens or closes the cyan MIDI LOG popover globally. Tab switches between the rows and filter strip. F/X and 3/9 scroll or page the list. On the strip, Z/C selects a field, F/X changes a value, and Enter opens the options. 4 pauses/resumes, 5 clears the log and filters, 6 resets filters, 7 cycles Type, and 8 cycles Direction. Ctrl+Z/Y undoes or redoes filter resets. Space and 0 retain transport and recording controls. Esc closes the popover and long Esc requests app quit. Esc from SETUP returns to your workspace.'
+        details: 'WP 5.16 FILES plan. O opens FILES. Enter or LOAD opens a project, loads a template, auditions WAV, or offers One Track, Multiple Tracks and Full Import for MIDI. ALL opens the reusable filesystem picker. Arrows move, Enter opens, and Esc returns to the previous FILES focus. U opens SETUP directly. SETUP starts below Row 1. Diagnostics shows the live CPU% box at its foot and an orange asterisk when settings are unsaved. Setting messages appear briefly as toasts. F/X selects a row, and Z/C, B/M/K/N or Enter changes its value. The THEME row selects Default or User, Tab or Enter on CC MAP opens Learn Manager, and Enter on MIDI MON opens MIDI LOG. The SETUP ribbon uses 4 LOG, 5 AUDIO to test/apply audio with rollback, 6 SCN MIDI to rescan/apply configured ports with rollback, 7 SAVE or Ctrl+S to persist ~/.0lab.conf, and 8 RESET to restore saved settings. Row 1 displays the global stereo master meter and right-aligned battery chrome with non-modal <=15% warning (OD-5.7). Ctrl+L opens or closes the cyan MIDI LOG popover globally. Tab switches between the rows and filter strip. F/X and 3/9 scroll or page the list. On the strip, Z/C selects a field, F/X changes a value, and Enter opens the options. 4 pauses/resumes, 5 clears the log and filters, 6 resets filters, 7 cycles Type, and 8 cycles Direction. Ctrl+Z/Y undoes or redoes filter resets. Space and 0 retain transport and recording controls. Esc closes the popover and long Esc requests app quit. Esc from SETUP returns to your workspace.'
       }
     ];
 
@@ -592,6 +597,8 @@
 
       const ribbonScreens = SCREENS.filter(s => s.axis === 'A');
       ribbonWrap.innerHTML = '';
+      ribbonWrap.classList.toggle('hidden', activeLayer !== 'go');
+      ribbonWrap.classList.toggle('flex', activeLayer === 'go');
       if (activeLayer === 'go') {
         ribbonScreens.forEach(s => {
           const span = document.createElement('span');
@@ -602,23 +609,6 @@
           span.textContent = `${s.name}[${s.keyBadge}]`;
           ribbonWrap.appendChild(span);
         });
-      } else {
-        ribbonScreens.forEach(s => {
-          const span = document.createElement('span');
-          const active = s.id === scr.id;
-          span.className = active
-            ? 'px-1.5 py-0.5 rounded border tone-home font-semibold text-[var(--foreground)]'
-            : 'px-1 py-0.5 text-[var(--muted-foreground)]';
-          span.textContent = active ? `[${s.keyBadge}:${s.name}]` : '·';
-          span.title = `${s.name} [${s.keyBadge}]`;
-          ribbonWrap.appendChild(span);
-        });
-      }
-      if (scr.axis === 'B') {
-        const gSpan = document.createElement('span');
-        gSpan.className = 'px-1.5 py-0.5 rounded border tone-cyan font-semibold text-[var(--foreground)] ml-1';
-        gSpan.textContent = `[${scr.name}]`;
-        ribbonWrap.appendChild(gSpan);
       }
 
       pager.textContent = scr.pager;
