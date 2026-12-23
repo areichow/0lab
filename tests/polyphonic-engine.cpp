@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "polyphonic/session.h"
+#include "../instrument/amy_driver.h"
 #include "midi_input_ring.h"
 #include "polyphonic/master_limiter.h"
 #include "polyphonic/project_file.h"
@@ -1400,9 +1401,9 @@ static void verify_large_project(const char* directory) {
     auto& seq = session->seq;
     auto& p = seq.project;
     assert(session->delete_track(LAB_DRUM));
-    // Reserve two voices for the last six-voice addition, then fill the pool.
-    assert(lab_change_voices(&seq, 0, 2));
-    assert(lab_change_voices(&seq, 1, 4));
+    // Fill all 16 internal AMY tracks and 16 external MIDI tracks to 32 tracks total.
+    assert(lab_change_voices(&seq, 0, 8));
+    assert(lab_change_voices(&seq, 1, 8));
     std::vector<int> internal{0, 1}, external;
     for (int i = 0; i < 16; ++i) {
         auto name = "MIDI " + std::to_string(i+1);
@@ -1412,19 +1413,20 @@ static void verify_large_project(const char* directory) {
         if (i < 14) {
             name = "Synth " + std::to_string(i+3);
             t = session->add_track(ENGINE_AMY, name.c_str(), -1);
-            assert(t >= 0 && p.tracks[t].voices == 6);
-            assert(lab_change_voices(&seq, t, 4));
+            assert(t >= 0 && p.tracks[t].voices == LAB_DEFAULT_AMY_VOICES);
+            assert(lab_change_voices(&seq, t, LAB_MAX_TRACK_VOICES));
             internal.push_back(t);
         }
     }
-    assert(lab_change_voices(&seq, 0, 4));
-    assert(p.track_count == 32 && lab_voices(&p) == 64 && lab_oscillators(&p) == 384);
-    assert(!lab_change_voices(&seq, internal.back(), 6));
+    assert(p.track_count == 32 && lab_voices(&p) == 128 && lab_oscillators(&p) == 768);
     assert(session->add_track(ENGINE_MIDI, "Overflow", -1) < 0);
-    for (int i = 0; i < 4; ++i) assert(lab_change_patch(&seq, internal[i], 135));
-    assert(lab_oscillators(&p) == 416);
+    // Upgrade all 16 AMY tracks to 8-oscillator DX-7 patches: 128 voices, 1024 oscillators.
+    for (int i = 0; i < 16; ++i) assert(lab_change_patch(&seq, internal[i], 135));
+    assert(lab_voices(&p) == LAB_MAX_VOICES && lab_oscillators(&p) == LAB_OSCS);
+    // Reject switching a full-budget track to 25-oscillator DPWE Piano without mutating state.
     const int old = p.tracks[internal[4]].patch;
-    assert(!lab_change_patch(&seq, internal[4], 135) && p.tracks[internal[4]].patch == old);
+    assert(!lab_change_patch(&seq, internal[4], 256) && p.tracks[internal[4]].patch == old &&
+           p.tracks[internal[4]].voices == LAB_MAX_TRACK_VOICES);
     for (int i = 0; i < 32; ++i) {
         int t = p.order[i];
         assert(lab_insert(&seq, t, LabNote{0, 0, LAB_STEP, uint8_t(40+i), 70}) >= 0);
@@ -2046,6 +2048,161 @@ static void verify_dx7_patches(const std::filesystem::path& scratch) {
     std::puts("WP 5.11: 11 DX7 banks, 352 single voices, recall, undo, v17 reopen and AMY audio passed");
 }
 
+static void verify_wp517_amy_expansion_and_multicore(const char* directory) {
+    using namespace model;
+
+    // 1. Single-core vs multicore deterministic parity across Juno, DX-7 and AMYBoard
+    //    with parameter edits, stereo pan, and per-track bus FX.
+    auto render_reference = [](int max_cores) {
+        amy_driver_set_max_cores(max_cores);
+        auto session = std::make_unique<PolyphonicSession>(instrument::make_amy());
+        assert(session->prepare());
+        auto& seq = session->seq;
+        auto& p = seq.project;
+        assert(session->delete_track(LAB_DRUM));
+        // Build 12 AMY tracks (72 voices, 480 oscillators — exceeding legacy 64V/416O).
+        // Use deterministic patches without random noise oscillators for exact bit-level comparison.
+        const int patches[12] = {131, 138, 128, 144, 145, 135, 257, 257, 4, 23, 14, 8};
+        assert(lab_change_patch(&seq, 0, patches[0]) && p.tracks[0].voices == 6);
+        assert(lab_change_patch(&seq, 1, patches[1]) && p.tracks[1].voices == 6);
+        for (int i = 2; i < 12; ++i) {
+            const auto name = "AMY" + std::to_string(i + 1);
+            const int t = session->add_track(ENGINE_AMY, name.c_str(), -1);
+            assert(t >= 0);
+            assert(lab_change_patch(&seq, t, patches[i]));
+            assert(p.tracks[t].voices == 6);
+            p.tracks[t].pan = (i % 2 == 0) ? -25 : 25;
+        }
+        assert(lab_voices(&p) == 72 && lab_oscillators(&p) == 480);
+        // Zero Juno noise oscillators on Juno tracks so PRNG never differs across core assignments.
+        for (int i = 8; i < 12; ++i) {
+            const int t = p.order[i];
+            (void)session->set_parameter(t, AMY_JUNO_NOISE, 0);
+        }
+        // Add a Chorus insert on track 0 to verify AMY bus FX isolation under multicore mix.
+        auto tp = track_project_blank(p);
+        instrument::FxSlotConfig chorus;
+        chorus.kind = instrument::FxKind::Internal;
+        chorus.internal_id = instrument::InternalFxId::JunoChorus;
+        chorus.params = {0.5f, 0.35f, 0.4f, 0.35f};
+        tp.parts[p.order[0]].fx_slots[0] = chorus;
+        assert(session->install_tracks(p, std::move(tp)));
+
+        // Trigger dense chords across all 12 tracks (72 simultaneous active voices).
+        for (int i = 0; i < 12; ++i) {
+            const int t = p.order[i];
+            const int base = 44 + (i % 4) * 5;
+            for (int v = 0; v < 6; ++v)
+                lab_live(&seq, t, LAB_KEYBOARD, base + v * 3, 96);
+        }
+        std::vector<int16_t> out;
+        out.reserve(32 * PHRASE_BLOCK * 2);
+        int16_t block[PHRASE_BLOCK * 2];
+        for (int b = 0; b < 32; ++b) {
+            session->render(block, PHRASE_BLOCK, 2);
+            out.insert(out.end(), block, block + PHRASE_BLOCK * 2);
+        }
+        // Release all notes and render decay tail.
+        session->panic();
+        for (int b = 0; b < 4; ++b) {
+            session->render(block, PHRASE_BLOCK, 2);
+            out.insert(out.end(), block, block + PHRASE_BLOCK * 2);
+        }
+        return out;
+    };
+
+    const auto mono_core = render_reference(1);
+    const auto multi_core = render_reference(3);
+    amy_driver_set_max_cores(0);
+    assert(mono_core.size() == multi_core.size() && !mono_core.empty());
+    int max_diff = 0;
+    double energy = 0.0;
+    for (size_t i = 0; i < mono_core.size(); ++i) {
+        const int d = std::abs(int(mono_core[i]) - int(multi_core[i]));
+        if (d > max_diff) max_diff = d;
+        energy += std::abs(int(multi_core[i]));
+    }
+    assert(energy > 1e6);
+    assert(max_diff == 0);
+
+    // 2. Allocation pressure, fragmentation, atomic rejection & cleanup, and .0tr recall
+    //    across 4-, 6-, 8- and 25-oscillator AMY families up to 128V / 1024O.
+    {
+        auto session = std::make_unique<PolyphonicSession>(instrument::make_amy());
+        assert(session->prepare());
+        auto& seq = session->seq;
+        auto& p = seq.project;
+        assert(session->delete_track(LAB_DRUM));
+        std::vector<int> slots{0, 1};
+        for (int i = 2; i < 16; ++i) {
+            const auto name = "Poly" + std::to_string(i + 1);
+            const int t = session->add_track(ENGINE_AMY, name.c_str(), -1);
+            assert(t >= 0);
+            slots.push_back(t);
+        }
+        // Mix 25-osc DPWE Piano (4v = 100O), 8-osc DX-7, 6-osc Juno, and 4-osc AMYBoard.
+        assert(lab_change_patch(&seq, slots[0], 256) && lab_change_voices(&seq, slots[0], 4)); // 4V / 100O
+        for (int i = 1; i < 10; ++i)
+            assert(lab_change_patch(&seq, slots[i], 138) && lab_change_voices(&seq, slots[i], 8)); // 72V / 576O
+        for (int i = 10; i < 14; ++i)
+            assert(lab_change_patch(&seq, slots[i], 47) && lab_change_voices(&seq, slots[i], 8)); // 32V / 192O
+        for (int i = 14; i < 16; ++i)
+            assert(lab_change_patch(&seq, slots[i], 257) && lab_change_voices(&seq, slots[i], 8)); // 16V / 64O
+        // Total: 124V / 932O. Repeatedly fragment by swapping odd tracks between 4-, 6-, 8- and 25-osc patches.
+        assert(lab_voices(&p) == 124 && lab_oscillators(&p) == 932);
+        for (int round = 0; round < 3; ++round) {
+            assert(lab_change_patch(&seq, slots[14], 131)); // +32O -> 964O
+            assert(lab_change_patch(&seq, slots[15], 14));  // +16O -> 980O
+            assert(lab_change_patch(&seq, slots[14], 257)); // -32O -> 948O
+            assert(lab_change_patch(&seq, slots[15], 257)); // -16O -> 932O
+        }
+        // Unsatisfied request: expanding Piano slot[0] from 4v (100O) to 8v (200O) needs 1032O > 1024O.
+        // Must fail atomically without stranding voices or mutating slot[0].
+        assert(!lab_change_voices(&seq, slots[0], 8));
+        assert(p.tracks[slots[0]].patch == 256 && p.tracks[slots[0]].voices == 4);
+        assert(lab_voices(&p) == 124 && lab_oscillators(&p) == 932);
+        // Save and reopen the 124V / 932O project cleanly.
+        const auto high_path = std::filesystem::path(directory) / "WP517_124V.0tr";
+        auto high_tp = track_project_blank(p);
+        assert(!track_file_save(high_path, p, high_tp, true));
+        LabProject reopened{};
+        TrackProject loaded;
+        assert(!track_file_load(high_path, reopened, loaded));
+        assert(lab_voices(&reopened) == 124 && lab_oscillators(&reopened) == 932);
+        assert(session->install_tracks(reopened, std::move(loaded)));
+
+        // Rapid lifecycle & contention checks: render under full 124-voice note flood,
+        // live patch swaps, reload, panic, and shutdown/restart cycles.
+        int16_t stereo[PHRASE_BLOCK * 2];
+        for (int cycle = 0; cycle < 3; ++cycle) {
+            for (int t : slots) {
+                for (int v = 0; v < p.tracks[t].voices; ++v)
+                    lab_live(&seq, t, LAB_KEYBOARD, 48 + ((t + v) % 24), 90);
+            }
+            for (int b = 0; b < 8; ++b) session->render(stereo, PHRASE_BLOCK, 2);
+            assert(lab_change_patch(&seq, slots[15], cycle % 2 ? 257 : 14));
+            for (int b = 0; b < 4; ++b) session->render(stereo, PHRASE_BLOCK, 2);
+            session->panic();
+            for (int b = 0; b < 4; ++b) session->render(stereo, PHRASE_BLOCK, 2);
+        }
+    }
+
+    // Verify clean restart after worker teardown.
+    {
+        auto session = std::make_unique<PolyphonicSession>(instrument::make_amy());
+        assert(session->prepare());
+        int16_t stereo[PHRASE_BLOCK * 2];
+        lab_live(&session->seq, 0, LAB_KEYBOARD, 60, 100);
+        double energy = 0.0;
+        for (int b = 0; b < 8; ++b) {
+            session->render(stereo, PHRASE_BLOCK, 2);
+            for (int16_t s : stereo) energy += std::abs(int(s));
+        }
+        assert(energy > 1e4);
+    }
+    std::puts("WP 5.17 AMY 128V/1024O expansion, fragmentation/atomic rejection, multicore bit-parity and lifecycle tests passed");
+}
+
 int main(int argc, char** argv) {
     assert(argc == 2);
     verify_dx7_patches(argv[1]);
@@ -2215,5 +2372,6 @@ int main(int argc, char** argv) {
         assert(meter_session->meters().clip_count == 0u && meter_session->clipped_frames() == 0u);
         std::puts("WP 5.4 lock-free per-track & master L/R metering, pan balance and mute tests passed");
     }
+    verify_wp517_amy_expansion_and_multicore(argv[1]);
     std::puts("Polyphonic producer adapter, note deletion, patch and routing tests passed");
 }

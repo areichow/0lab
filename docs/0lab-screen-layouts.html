@@ -206,7 +206,7 @@
       <h2 class="font-semibold">WP 4.10 · AMY Juno and DX-7 ENG panels</h2>
       <p>Row 2 contains the ROM family/patch, the current category and section, the neighboring categories and the engine-wide page number. The voice/oscillator budget appears in the top status row when that space is available. Each page uses the common 2-column × 4-row card layout, in row order. Cards show stored Base and the effective marker where applicable. Empty cells do not take focus. Tab moves the focus outline between the pane and its control. The outline uses a darker shade of the page accent, with the ENG chooser green as the fallback.</p>
       <ul class="list-disc pl-5 space-y-2">
-        <li><strong>Voice allocation.</strong> AMY shares 64 voices and 416 oscillators. New AMY tracks get six voices. ENG 5 VCE offers 1, 2, 4, 6 and 8 voices per track, subject to the shared limits.</li>
+        <li><strong>Voice allocation.</strong> AMY shares 128 voices and 1024 oscillators. New AMY tracks get six voices. ENG 5 VCE offers 1, 2, 4, 6 and 8 voices per track, subject to the shared limits.</li>
         <li><strong>Juno.</strong> DCO, VCF, ENV, LFO and VCA/Output each occupy one page. The DCO shows the wave choice, range, pulse/saw/sub/noise levels and pulse-width controls. Chorus is in the Route/FX rack.</li>
         <li><strong>DX-7.</strong> Algorithm shows routing number, feedback, the global operator time trim and a read-only carrier/feedback summary. Each OP1–OP6 category has Tone, EG and Scaling pages. Pitch EG has two pages. LFO and Output have one page each. Tone leaves the inactive Ratio or Fixed Hz card visible and subdued.</li>
         <li><strong>Chooser.</strong> ENG Category and AUTO Parameter use a single scrolling column at x=25..294, y=35..152, with up to seven rows, the staged selected row and position, and F/X, Enter and Esc in the footer. The list overlays the current view without shifting its selection or pager. It owns navigation while open. In AUTO, Tab switches the focus accent from the selector to the graph, including an empty focused step.</li>
@@ -429,7 +429,7 @@
       {
         id: 'eng_synth', short: 'ENG · AMY Juno', key: 'E', axis: 'Ribbon · Engine (Synth)', ribbonIdx: 3,
         trackName: 'T-03 JUNO-Z', trackColor: 'cyan',
-        nativeFamily: 'JUNO', patch: 'P014', budget: '14/64V 42/416O',
+        nativeFamily: 'JUNO', patch: 'P014', budget: '14/128V 42O',
         pagerBase: 'PG', pagerCur: 1, pagerMax: 5,
         props: ['DCO'],
         softkeys: ['4 ENG', '5 VCE', '6 LRN', '7 INT', '8 RTE'],
@@ -452,7 +452,7 @@
       {
         id: 'eng_dx7', short: 'ENG · AMY DX-7', key: 'E', axis: 'Ribbon · Engine (Synth)', ribbonIdx: 3,
         trackName: 'T-06 DX-7', trackColor: 'cyan',
-        nativeFamily: 'DX-7', patch: 'P129', budget: '14/64V 50/416O',
+        nativeFamily: 'DX-7', patch: 'P129', budget: '14/128V 50O',
         pagerBase: 'PG', pagerCur: 1, pagerMax: 23,
         props: ['ALGORITHM'],
         softkeys: ['4 ENG', '5 VCE', '6 LRN', '7 INT', '8 RTE'],
@@ -607,7 +607,7 @@
         id: 'tracks', short: 'TRACKS · 32 Overview', key: 'T', axis: 'Global · Esc from SEQ', ribbonIdx: -1,
         trackName: 'ALL 32 TRACKS', trackColor: 'mint',
         pagerBase: 'PG', pagerCur: 1, pagerMax: 6,
-        props: ['TRN:+3', '14/64V'],
+        props: ['TRN:+3', '14/128V'],
         softkeys: ['4 +ADD', '5 DUP', '6 MUT', '7 SLO', '8 ORD'],
         desc: '32-track workspace showing engine type, start-pattern indicator, nondestructive track transpose (OD-5.6), resource/LV2 asset usage, and live polyrhythmic loop progress bars per track (e.g. 11/15 vs 48/64).',
         regions: 'Row 2 shows [ALL N] DRM SYN PLG MID + VCE/LV2 summary + [PROP: TRN] + <3 PG 1/6 9>. Rows show Track #, Mute/Solo dot, Name, Type badge, Engine, start-pattern cue (▶A1/CH:A1/S:A1), Transpose badge (+3/-12/!), live progress bar, compact horizontal audio peak meter, and step count.',
@@ -1050,7 +1050,7 @@
           txt(ctx, f, fx + w/2, 22, i === 0 ? p.peach : p.muted, 7, i === 0, 'center');
           fx += w + 1;
         });
-        txt(ctx, '14/64V 2M', 136, 22, p.mint, 7, true);
+        txt(ctx, '14/128V 2M', 136, 22, p.mint, 7, true);
         rRect(ctx, 214, 20, 44, 12, p.cyanDim, true, p.cyan);
         txt(ctx, 'TRN+3', 236, 22, p.cyan, 7, true, 'center');
       } else if (scr.id === 'mixer') {

@@ -1,10 +1,21 @@
 // SPDX-License-Identifier: MIT
+#ifdef __linux__
+#define _GNU_SOURCE
+#include <limits.h>
+#include <linux/futex.h>
+#include <pthread.h>
+#include <sched.h>
+#include <stdatomic.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 #include "amy_driver.h"
 #include "../model/polyphonic/project.h"
 #include "../model/polyphonic/musical_time.h"
 #include <math.h>
 #include "amy.h"
 #include "amy_catalog.h"
+#include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 
@@ -12,9 +23,9 @@
    oscillators 2 and 3 for the Juno pulse and saw, and 2–7 for DX7 operators. */
 extern uint16_t *voice_to_base_osc, *osc_to_voice;
 
-/* Physical allocation includes room for gaps between the six- and eight-oscillator
-   ROM patches. The project admits at most LAB_OSCS occupied oscillators. */
-enum { AMY_OSC_STORAGE = 640 };
+/* Physical allocation includes room for gaps between four-, six-, eight- and
+   25-oscillator ROM patches. The project admits at most LAB_OSCS occupied oscillators. */
+enum { AMY_OSC_STORAGE = 1280 };
 typedef struct {
     uint32_t time[5];
     float value[5];
@@ -120,6 +131,146 @@ static void balance_bus(uint16_t bus, SAMPLE *channel, uint16_t frames)
 }
 static float smooth[LAB_TRACKS][AMY_PARAMS], target[LAB_TRACKS][AMY_PARAMS];
 
+#if defined(__linux__) && AMY_CORES > 1
+typedef struct {
+    pthread_t threads[AMY_MAX_CORES];
+    int total_cores;
+    bool started;
+    _Atomic uint32_t epoch;
+    _Atomic uint32_t stop;
+    _Atomic uint32_t remaining;
+    _Atomic uint32_t producer_waiting;
+    uint8_t active_cores;
+    uint16_t range_count[AMY_MAX_CORES];
+    amy_osc_range_t ranges[AMY_MAX_CORES][LAB_MAX_VOICES];
+} AmyWorkerPool;
+
+static AmyWorkerPool workers;
+static int configured_max_cores = 0;
+
+void amy_driver_set_max_cores(int cores)
+{
+    configured_max_cores = cores;
+}
+
+int amy_driver_active_cores(void)
+{
+    return workers.started ? workers.total_cores : 1;
+}
+
+static inline void cpu_relax(void)
+{
+#if defined(__aarch64__) || defined(__arm__)
+    __asm__ volatile("yield" ::: "memory");
+#elif defined(__x86_64__) || defined(__i386__)
+    __asm__ volatile("pause" ::: "memory");
+#else
+    sched_yield();
+#endif
+}
+
+static inline void futex_wait(_Atomic uint32_t *addr, uint32_t expected)
+{
+    syscall(SYS_futex, (uint32_t *)addr, FUTEX_WAIT_PRIVATE, expected, NULL, NULL, 0);
+}
+
+static inline void futex_wake_one(_Atomic uint32_t *addr)
+{
+    syscall(SYS_futex, (uint32_t *)addr, FUTEX_WAKE_PRIVATE, 1, NULL, NULL, 0);
+}
+
+static inline void futex_wake_all(_Atomic uint32_t *addr)
+{
+    syscall(SYS_futex, (uint32_t *)addr, FUTEX_WAKE_PRIVATE, INT_MAX, NULL, NULL, 0);
+}
+
+static void *amy_worker_main(void *arg)
+{
+    const uint8_t core = (uint8_t)(uintptr_t)arg;
+    char name[16];
+    snprintf(name, sizeof name, "0lab-amy-w%u", (unsigned)core);
+    pthread_setname_np(pthread_self(), name);
+    my_srand48(517730u + core);
+
+    /* Match the audio producer's SCHED_RR priority when permitted by RLIMIT_RTPRIO. */
+    struct sched_param sp = {.sched_priority = 6};
+    (void)pthread_setschedparam(pthread_self(), SCHED_RR, &sp);
+
+    uint32_t seen_epoch = 0;
+    for (;;) {
+        uint32_t cur = atomic_load_explicit(&workers.epoch, memory_order_acquire);
+        if (cur == seen_epoch) {
+            if (atomic_load_explicit(&workers.stop, memory_order_acquire)) break;
+            unsigned spins = 0;
+            while (cur == seen_epoch &&
+                   !atomic_load_explicit(&workers.stop, memory_order_acquire) &&
+                   spins < 32) {
+                ++spins;
+                cpu_relax();
+                cur = atomic_load_explicit(&workers.epoch, memory_order_acquire);
+            }
+            if (cur == seen_epoch) {
+                if (atomic_load_explicit(&workers.stop, memory_order_acquire)) break;
+                futex_wait(&workers.epoch, seen_epoch);
+                continue;
+            }
+        }
+        seen_epoch = cur;
+        if (atomic_load_explicit(&workers.stop, memory_order_acquire)) break;
+        if (core < workers.active_cores) {
+            amy_render_ranges(workers.ranges[core], workers.range_count[core], core);
+            if (atomic_fetch_sub_explicit(&workers.remaining, 1, memory_order_acq_rel) == 1) {
+                atomic_thread_fence(memory_order_seq_cst);
+                if (atomic_load_explicit(&workers.producer_waiting, memory_order_seq_cst) != 0)
+                    futex_wake_one(&workers.remaining);
+            }
+        }
+    }
+    return NULL;
+}
+
+static void amy_workers_stop(void)
+{
+    if (!workers.started) return;
+    atomic_store_explicit(&workers.stop, 1, memory_order_release);
+    workers.active_cores = 0;
+    atomic_fetch_add_explicit(&workers.epoch, 1, memory_order_release);
+    futex_wake_all(&workers.epoch);
+    for (int c = 1; c < workers.total_cores; ++c)
+        pthread_join(workers.threads[c], NULL);
+    workers.total_cores = 1;
+    workers.started = false;
+}
+
+static void amy_workers_start(void)
+{
+    if (workers.started) amy_workers_stop();
+    long nproc = sysconf(_SC_NPROCESSORS_ONLN);
+    /* Reserve one core on 4+-core devices for audio I/O, UI and OS services. */
+    int desired = nproc >= 4 ? (int)nproc - 1 : (nproc > 1 ? (int)nproc : 1);
+    if (desired > AMY_CORES) desired = AMY_CORES;
+    if (configured_max_cores >= 1 && configured_max_cores <= AMY_CORES)
+        desired = configured_max_cores;
+    atomic_init(&workers.epoch, 0);
+    atomic_init(&workers.stop, 0);
+    atomic_init(&workers.remaining, 0);
+    atomic_init(&workers.producer_waiting, 0);
+    workers.active_cores = 0;
+    workers.total_cores = 1;
+    workers.started = true;
+    for (int c = 1; c < desired; ++c) {
+        if (pthread_create(&workers.threads[c], NULL, amy_worker_main, (void *)(uintptr_t)c) != 0)
+            break;
+        workers.total_cores = c + 1;
+    }
+}
+#else
+void amy_driver_set_max_cores(int cores) { (void)cores; }
+int amy_driver_active_cores(void) { return 1; }
+static void amy_workers_start(void) {}
+static void amy_workers_stop(void) {}
+#endif
+
 void amy_driver_start(void)
 {
     amy_config_t config = amy_default_config();
@@ -137,10 +288,12 @@ void amy_driver_start(void)
     amy_start(config);
     for (int i = 0; i < 4; ++i)
         for (int b = 0; b < 3; ++b) hpf_gain[i][b] = F2S(powf(10, hpf_db[i][b] / 20));
+    amy_workers_start();
 }
 
 void amy_driver_stop(void)
 {
+    amy_workers_stop();
     amy_driver_set_bus_fx_hook(NULL, NULL);
     amy_stop();
 }
@@ -307,7 +460,18 @@ bool amy_driver_patch(int track, int id, int count)
     amy_add_message(message);
     amy_settle_deltas();
     uint16_t voices[LAB_MAX_TRACK_VOICES];
-    if (instrument_get_num_voices(track, voices) != count) return false;
+    bool ok = instrument_get_num_voices(track, voices) == count;
+    for (int i = 0; ok && i < count; ++i)
+        if (AMY_IS_UNSET(voice_to_base_osc[voices[i]])) ok = false;
+    if (!ok) {
+        snprintf(message, sizeof message, "i%dv0Z", track);
+        amy_add_message(message);
+        amy_settle_deltas();
+        patch[track] = voice_count[track] = 0;
+        allocated[track] = false;
+        bus_peak[track] = 0.0f;
+        return false;
+    }
     patch[track] = id;
     allocated[track] = true;
     voice_count[track] = count;
@@ -623,6 +787,33 @@ static void apply_parameter(int track, int parameter, float value)
     }
 }
 
+static uint16_t collect_active_voices(amy_osc_range_t *out, uint16_t *weights)
+{
+    uint16_t count = 0;
+    for (int t = 0; t < LAB_TRACKS; ++t) {
+        if (!allocated[t]) continue;
+        const uint16_t cost = (uint16_t)amy_patch_oscs(patch[t]);
+        for (int v = 0; v < voice_count[t]; ++v) {
+            const uint16_t base = rom[t][v].base;
+            const uint16_t end = base + cost;
+            bool active = false;
+            for (uint16_t osc = base; osc < end; ++osc) {
+                if (synth[osc] != NULL && synth[osc]->status == SYNTH_AUDIBLE) {
+                    active = true;
+                    break;
+                }
+            }
+            if (active && count < LAB_MAX_VOICES) {
+                out[count].start = base;
+                out[count].end = end;
+                weights[count] = cost;
+                ++count;
+            }
+        }
+    }
+    return count;
+}
+
 const int16_t *amy_driver_render(void)
 {
     for (int t = 0; t < LAB_TRACKS; ++t) {
@@ -644,5 +835,66 @@ const int16_t *amy_driver_render(void)
         }
         apply_edits(t);
     }
-    return amy_simple_fill_buffer();
+
+    amy_grab_render_lock();
+    amy_execute_deltas();
+
+    amy_osc_range_t active[LAB_MAX_VOICES];
+    uint16_t weights[LAB_MAX_VOICES];
+    const uint16_t active_count = collect_active_voices(active, weights);
+
+#if defined(__linux__) && AMY_CORES > 1
+    if (workers.started && workers.total_cores > 1 && active_count >= 2) {
+        uint32_t total_weight = 0;
+        for (uint16_t i = 0; i < active_count; ++i) total_weight += weights[i];
+        int target_cores = total_weight < 24 ? 1 : (total_weight < 48 ? 2 : workers.total_cores);
+        if (target_cores > workers.total_cores) target_cores = workers.total_cores;
+        if (target_cores > active_count) target_cores = active_count;
+        if (target_cores >= 2) {
+            const uint8_t use_cores = (uint8_t)target_cores;
+            uint32_t core_load[AMY_MAX_CORES] = {0};
+            for (uint8_t c = 0; c < use_cores; ++c) workers.range_count[c] = 0;
+            for (uint16_t i = 0; i < active_count; ++i) {
+                uint8_t best = 0;
+                for (uint8_t c = 1; c < use_cores; ++c)
+                    if (core_load[c] < core_load[best]) best = c;
+                workers.ranges[best][workers.range_count[best]++] = active[i];
+                core_load[best] += weights[i];
+            }
+            workers.active_cores = use_cores;
+            atomic_store_explicit(&workers.remaining, (uint32_t)(use_cores - 1), memory_order_relaxed);
+            atomic_store_explicit(&workers.producer_waiting, 0, memory_order_relaxed);
+            atomic_fetch_add_explicit(&workers.epoch, 1, memory_order_release);
+            futex_wake_all(&workers.epoch);
+
+            amy_render_ranges(workers.ranges[0], workers.range_count[0], 0);
+
+            unsigned spins = 0;
+            while (atomic_load_explicit(&workers.remaining, memory_order_acquire) != 0) {
+                if (spins < 64) {
+                    ++spins;
+                    cpu_relax();
+                    continue;
+                }
+                atomic_store_explicit(&workers.producer_waiting, 1, memory_order_seq_cst);
+                uint32_t rem = atomic_load_explicit(&workers.remaining, memory_order_seq_cst);
+                if (rem == 0) {
+                    atomic_store_explicit(&workers.producer_waiting, 0, memory_order_relaxed);
+                    break;
+                }
+                futex_wait(&workers.remaining, rem);
+                atomic_store_explicit(&workers.producer_waiting, 0, memory_order_relaxed);
+            }
+
+            int16_t *block = amy_fill_buffer_cores(use_cores);
+            amy_release_render_lock();
+            return block;
+        }
+    }
+#endif
+
+    amy_render_ranges(active, active_count, 0);
+    int16_t *block = amy_fill_buffer_cores(1);
+    amy_release_render_lock();
+    return block;
 }

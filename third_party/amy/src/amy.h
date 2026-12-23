@@ -178,7 +178,9 @@ extern void amy_set_gamma9001_pcm(const int16_t * data);
 
 
 // upper bounds for static arrays.
-#define AMY_MAX_CORES 2          
+#ifndef AMY_MAX_CORES
+#define AMY_MAX_CORES 4
+#endif
 #define AMY_MAX_CHANNELS 2
 // Most copies one osc can render as a unison cluster (unison_count).
 #define AMY_UNISON_MAX 8
@@ -191,12 +193,17 @@ extern void amy_set_gamma9001_pcm(const int16_t * data);
 // Always use 2 channels. Clients that want mono can deinterleave
 #define AMY_NCHANS 2
 
-// Use dual cores on supported platforms
+// Use dual cores on supported platforms unless overridden by the host build.
+#ifndef AMY_CORES
 #if (defined (ESP_PLATFORM) || defined (ARDUINO_ARCH_RP2040) ||defined(ARDUINO_ARCH_RP2350))
 #define AMY_DUALCORE
 #define AMY_CORES 2
 #else
 #define AMY_CORES 1
+#endif
+#endif
+#if AMY_CORES > AMY_MAX_CORES
+#error "AMY_CORES must not exceed AMY_MAX_CORES"
 #endif
 
 #define AMY_HAS_STARTUP_BLEEP (amy_global.config.features.startup_bleep)
@@ -1301,7 +1308,12 @@ bool osc_ref_within_voice(int rel_osc, uint16_t oscs_per_voice, const char *what
 // configured (0 = no voice context, no bound). See osc_ref_within_voice().
 void amy_event_to_deltas_queue(amy_event *e, uint16_t base_osc, uint16_t oscs_per_voice, struct delta **queue);
 int web_audio_buffer(float *samples, int length);
+typedef struct {
+    uint16_t start;
+    uint16_t end;
+} amy_osc_range_t;
 void amy_render(uint16_t start, uint16_t end, uint8_t core);
+void amy_render_ranges(const amy_osc_range_t *ranges, uint16_t count, uint8_t core);
 void print_osc_debug(uint16_t i /* osc */, bool show_eg);
 void show_debug(uint8_t type) ;
 void oscs_deinit() ;
@@ -1362,6 +1374,7 @@ void hold_and_modify(uint16_t osc) ;
 void amy_execute_deltas();
 void amy_settle_deltas();  // due deltas only, any thread: no sequencer tick
 int16_t * amy_fill_buffer();
+int16_t * amy_fill_buffer_cores(uint8_t active_cores);
 int16_t * amy_simple_fill_buffer();  // excute_deltas + render + fill_buffer
 uint32_t ms_to_samples(uint32_t ms) ;
 

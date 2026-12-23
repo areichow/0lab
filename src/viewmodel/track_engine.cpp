@@ -1292,7 +1292,7 @@ void TrackViewModel::engine_view(TrackView& v, const PolyphonicSession& s, int s
         if (category > 0) view.previous_scope = "< " + amy_neighbor(panels[category - 1]);
         if (category + 1 < categories) view.next_scope = amy_neighbor(panels[category + 1]) + " >";
         view.info = std::to_string(lab_voices(&s.seq.project)) + "/" + std::to_string(LAB_MAX_VOICES) +
-            "V" + std::to_string(lab_oscillators(&s.seq.project)) + "/" + std::to_string(LAB_OSCS) + "O";
+            "V " + std::to_string(lab_oscillators(&s.seq.project)) + "O";
         if (fam == AMY_FAMILY_DX7 && category == 0) {
             unsigned carriers, feedback;
             amy_algorithm_operators(int(s.control_value(slot, AMY_DX_ALGORITHM)), &carriers, &feedback);

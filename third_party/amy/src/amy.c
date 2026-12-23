@@ -215,6 +215,8 @@ struct mod_synthinfo ** msynth;
 SAMPLE **fbl[AMY_MAX_CORES];
 SAMPLE **per_osc_fb[AMY_MAX_CORES];
 SAMPLE core_max[AMY_MAX_CORES];
+static uint64_t core_bus_mask[AMY_MAX_CORES];
+static uint8_t core_bus_overflow[AMY_MAX_CORES];
 
 // Public pointer to recently-emitted waveform block.
 output_sample_type * amy_out_block = NULL;
@@ -2623,63 +2625,53 @@ SAMPLE render_osc_wave(uint16_t osc, uint8_t core, SAMPLE* buf) {
     return max_val;
 }
 
-AMY_IRAM_ATTR void amy_render(uint16_t start, uint16_t end, uint8_t core) {
-    AMY_PROFILE_START(AMY_RENDER)
-
-    for(int bus = 0; bus <= amy_global.highest_bus; ++bus)
-        bzero(fbl[core][bus], sizeof(SAMPLE) * AMY_BLOCK_SIZE * AMY_NCHANS); 
-    SAMPLE max_max = 0;
-    for(uint16_t osc=start; osc<end; osc++) {
-        if(synth[osc] != NULL && synth[osc]->status == SYNTH_AUDIBLE) { // skip oscs that are silent or mod sources from playback
-            uint16_t bus = synth[osc]->bus;
-            bzero(per_osc_fb[core][bus], AMY_BLOCK_SIZE * sizeof(SAMPLE));
-            SAMPLE max_val = render_osc_wave(osc, core, per_osc_fb[core][bus]);
-            if (synth[osc]->status != SYNTH_AUDIBLE) {
-                reset_modosc(msynth[osc]);  // (g)  This makes a difference, but not clicks
-                reset_osc_state(synth[osc]);
+static inline SAMPLE render_osc_slot(uint16_t osc, uint8_t core, uint64_t *touched, uint8_t *overflow) {
+    if (synth[osc] == NULL || synth[osc]->status != SYNTH_AUDIBLE) return 0;
+    uint16_t bus = synth[osc]->bus;
+    if (core > 0) {
+        if (bus < 64) {
+            const uint64_t bit = UINT64_C(1) << bus;
+            if (!(*touched & bit)) {
+                bzero(fbl[core][bus], sizeof(SAMPLE) * AMY_BLOCK_SIZE * AMY_NCHANS);
+                *touched |= bit;
             }
-            uint8_t handled = 0;
-            if(amy_global.config.amy_external_render_hook != NULL) {
-                handled = amy_global.config.amy_external_render_hook(osc, per_osc_fb[core][bus], AMY_BLOCK_SIZE);
-            } else {
-                #ifdef __EMSCRIPTEN__
-                // Web version of the render hook: a JS function (in the same
-                // audio worklet as this module) may replace this osc's buffer,
-                // e.g. with a runtime-compiled user oscillator. Returns 1 if
-                // handled (osc skips the normal mix), like the native hook.
-                // JS can't reach msynth, so pass the osc's current pitch (as a
-                // phase increment in cycles/sample, tracking bend/portamento)
-                // and envelope level (0..1); Module is this AudioWorklet
-                // scope's instance. The pitch math only runs if the hook is
-                // installed (the typeof probe is cheap, every osc pays it).
-                if (EM_ASM_INT({ return typeof amy_render_js_hook === 'function' ? 1 : 0; })) {
-                    handled = EM_ASM_INT({
-                        // (see the bus postprocess hook about wasmMemory)
-                        if (!Module.wasmMemory) Module.wasmMemory = wasmMemory;
-                        return amy_render_js_hook($0, $1, $2, $3, $4, Module);
-                    }, osc, per_osc_fb[core][bus], AMY_BLOCK_SIZE,
-                       (double)(freq_of_logfreq(msynth[osc]->logfreq) / (float)AMY_SAMPLE_RATE),
-                       (double)msynth[osc]->amp);
-                }
-                #endif
-            }
-            // only mix the audio in if the external hook did not handle it
-            if(!handled) {
-                // Per-instrument level (iV): scale this osc's rendered audio
-                // by its synth's level (1.0 for oscs outside any instrument's
-                // voices). Applied to the audio output only — mod/control
-                // oscs already multiply into their carriers, so scaling every
-                // osc's amp would square the level for layered patches. The
-                // level folds into mix_with_pan's per-block gain endpoints,
-                // so it adds no per-sample work in stereo.
-                float instrument_level = 1.0f;
-                if (osc_to_voice != NULL && AMY_IS_SET(osc_to_voice[osc]))
-                    instrument_level = instrument_level_for_voice(osc_to_voice[osc]);
-                mix_with_pan(fbl[core][bus], per_osc_fb[core][bus], msynth[osc]->last_pan, msynth[osc]->pan, instrument_level);
-            }
-            if (max_val > max_max) max_max = max_val;
-        } // end if audible
+        } else if (!*overflow) {
+            for (int b = 64; b <= amy_global.highest_bus; ++b)
+                bzero(fbl[core][b], sizeof(SAMPLE) * AMY_BLOCK_SIZE * AMY_NCHANS);
+            *overflow = 1;
+        }
     }
+    bzero(per_osc_fb[core][bus], AMY_BLOCK_SIZE * sizeof(SAMPLE));
+    SAMPLE max_val = render_osc_wave(osc, core, per_osc_fb[core][bus]);
+    if (synth[osc]->status != SYNTH_AUDIBLE) {
+        reset_modosc(msynth[osc]);  // (g)  This makes a difference, but not clicks
+        reset_osc_state(synth[osc]);
+    }
+    uint8_t handled = 0;
+    if(amy_global.config.amy_external_render_hook != NULL) {
+        handled = amy_global.config.amy_external_render_hook(osc, per_osc_fb[core][bus], AMY_BLOCK_SIZE);
+    } else {
+        #ifdef __EMSCRIPTEN__
+        if (EM_ASM_INT({ return typeof amy_render_js_hook === 'function' ? 1 : 0; })) {
+            handled = EM_ASM_INT({
+                if (!Module.wasmMemory) Module.wasmMemory = wasmMemory;
+                return amy_render_js_hook($0, $1, $2, $3, $4, Module);
+            }, osc, per_osc_fb[core][bus], AMY_BLOCK_SIZE,
+               (double)(freq_of_logfreq(msynth[osc]->logfreq) / (float)AMY_SAMPLE_RATE),
+               (double)msynth[osc]->amp);
+        }
+        #endif
+    }
+    if(!handled) {
+        float instrument_level = 1.0f;
+        if (osc_to_voice != NULL && AMY_IS_SET(osc_to_voice[osc]))
+            instrument_level = instrument_level_for_voice(osc_to_voice[osc]);
+        mix_with_pan(fbl[core][bus], per_osc_fb[core][bus], msynth[osc]->last_pan, msynth[osc]->pan, instrument_level);
+    }
+    return max_val;
+}
+
+static inline void amy_render_post_core(uint8_t core, SAMPLE max_max) {
     core_max[core] = max_max;
 
     if(AMY_HAS_CHORUS && core == 0) {
@@ -2700,9 +2692,46 @@ AMY_IRAM_ATTR void amy_render(uint16_t start, uint16_t end, uint8_t core) {
         fprintf(stderr, "time %" PRIu32 " core %d bus 0 max_max=%.3f post-eq max=%.3f\n", amy_global.total_samples, core, (double)S2F(max_max), (double)S2F(smax));
     }
 #endif
+}
 
+AMY_IRAM_ATTR void amy_render_ranges(const amy_osc_range_t *ranges, uint16_t count, uint8_t core) {
+    AMY_PROFILE_START(AMY_RENDER)
+    uint64_t touched = 0;
+    uint8_t overflow = 0;
+    if (core == 0) {
+        for(int bus = 0; bus <= amy_global.highest_bus; ++bus)
+            bzero(fbl[0][bus], sizeof(SAMPLE) * AMY_BLOCK_SIZE * AMY_NCHANS);
+    }
+    SAMPLE max_max = 0;
+    for (uint16_t r = 0; r < count; ++r) {
+        const uint16_t start = ranges[r].start;
+        const uint16_t end = ranges[r].end;
+        for (uint16_t osc = start; osc < end; ++osc) {
+            SAMPLE max_val = render_osc_slot(osc, core, &touched, &overflow);
+            if (max_val > max_max) max_max = max_val;
+        }
+    }
+    core_bus_mask[core] = touched;
+    core_bus_overflow[core] = overflow;
+    amy_render_post_core(core, max_max);
     AMY_PROFILE_STOP(AMY_RENDER)
+}
 
+AMY_IRAM_ATTR void amy_render(uint16_t start, uint16_t end, uint8_t core) {
+    AMY_PROFILE_START(AMY_RENDER)
+    for(int bus = 0; bus <= amy_global.highest_bus; ++bus)
+        bzero(fbl[core][bus], sizeof(SAMPLE) * AMY_BLOCK_SIZE * AMY_NCHANS);
+    uint64_t touched = ~UINT64_C(0);
+    uint8_t overflow = 1;
+    SAMPLE max_max = 0;
+    for(uint16_t osc=start; osc<end; osc++) {
+        SAMPLE max_val = render_osc_slot(osc, core, &touched, &overflow);
+        if (max_val > max_max) max_max = max_val;
+    }
+    core_bus_mask[core] = touched;
+    core_bus_overflow[core] = overflow;
+    amy_render_post_core(core, max_max);
+    AMY_PROFILE_STOP(AMY_RENDER)
 }
 
 
@@ -2775,6 +2804,14 @@ void amy_block_processed(void) {
 }
 
 int16_t * amy_fill_buffer() {
+#ifdef AMY_DUALCORE
+    return amy_fill_buffer_cores(2);
+#else
+    return amy_fill_buffer_cores(1);
+#endif
+}
+
+int16_t * amy_fill_buffer_cores(uint8_t active_cores) {
     AMY_PROFILE_START(AMY_FILL_BUFFER)
     // A requested timebase reset lands here, between blocks on the render
     // thread, so it cannot race this thread's own sequencer pacing
@@ -2815,13 +2852,19 @@ int16_t * amy_fill_buffer() {
     if (output_block == output_block_0)  output_block = output_block_1;
     else output_block = output_block_0;
 
-    // mix results from both cores.
-    //SAMPLE max_val = core_max[0];
-    #ifdef AMY_DUALCORE
-    for (int bus = 0; bus <= amy_global.highest_bus; ++bus)
-        for (int16_t i=0; i < AMY_BLOCK_SIZE * AMY_NCHANS; ++i)  fbl[0][bus][i] += fbl[1][bus][i];
-    //    if (core_max[1] > max_val)  max_val = core_max[1];
-    #endif
+    // Mix results from worker cores in deterministic ascending core order.
+    if (active_cores > AMY_CORES) active_cores = AMY_CORES;
+    for (uint8_t core = 1; core < active_cores; ++core) {
+        const uint64_t mask = core_bus_mask[core];
+        const uint8_t overflow = core_bus_overflow[core];
+        if (!mask && !overflow) continue;
+        for (int bus = 0; bus <= amy_global.highest_bus; ++bus) {
+            if (bus < 64 ? !(mask & (UINT64_C(1) << bus)) : !overflow) continue;
+            SAMPLE *dst = fbl[0][bus];
+            const SAMPLE *src = fbl[core][bus];
+            for (int16_t i = 0; i < AMY_BLOCK_SIZE * AMY_NCHANS; ++i) dst[i] += src[i];
+        }
+    }
     // Apply global processing only if there is some signal.
     //if (max_val > 0) {      // NO - see #629
         // apply the eq filters if there is some signal and EQ is non-default.

@@ -11,6 +11,8 @@ void amy_driver_set_bus_fx_mask(uint32_t mask);
 float amy_driver_take_bus_peak(int track);
 void amy_driver_start(void);
 void amy_driver_stop(void);
+void amy_driver_set_max_cores(int cores);
+int amy_driver_active_cores(void);
 bool amy_driver_can_allocate(int track, int id, int voices);
 bool amy_driver_patch(int track, int id, int voices);
 void amy_driver_unallocate(int track);

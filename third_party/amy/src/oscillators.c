@@ -904,7 +904,13 @@ void sine_mod_trigger(uint16_t osc) {
 // However, we just want random values, and any bit pattern is acceptable.
 // So we make our own implementation of mrand48, and don't worry about it being called from both cores.
 
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__STDC_NO_THREADS__) && !defined(AMY_MCU)
+static _Thread_local uint64_t rand_state = 0;
+#elif (defined(__GNUC__) || defined(__clang__)) && !defined(AMY_MCU)
+static __thread uint64_t rand_state = 0;
+#else
 static uint64_t rand_state = 0;
+#endif
 static const uint64_t a = 0x5deece66dL;
 static const uint32_t c = 0xb;
 
