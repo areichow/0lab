@@ -36,10 +36,6 @@ install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/config/0lab.conf"
     DESTINATION "/etc"
 )
 
-install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/assets/audio/"
-    DESTINATION "${CMAKE_INSTALL_DATADIR}/${APP_NAME}/audio"
-    PATTERN ".DS_Store" EXCLUDE
-)
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/${APP_NAME}/fonts"
     PATTERN ".DS_Store" EXCLUDE
@@ -71,11 +67,6 @@ endif()
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/README.md"
     DESTINATION "${CMAKE_INSTALL_DOCDIR}"
 )
-install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/LICENSE.txt"
-    DESTINATION "${CMAKE_INSTALL_DOCDIR}"
-    RENAME "third-party-assets-license.txt"
-)
-
 install(FILES packaging/copyright DESTINATION "${CMAKE_INSTALL_DOCDIR}")
 install(FILES HOTKEYS.md docs/THEMING.md docs/0lab-navigation-map.html docs/0lab-screen-layouts.html docs/track-workspace.md docs/zero-lv2-inventory.md docs/drum-models.md docs/external-io.md docs/rev12-build.md tests/probe-zero-io.sh DESTINATION "${CMAKE_INSTALL_DOCDIR}")
 install(FILES LICENSE DESTINATION "${CMAKE_INSTALL_DOCDIR}" RENAME "0lab-license.txt")
@@ -84,8 +75,6 @@ if(fmt_SOURCE_DIR)
     install(FILES "${fmt_SOURCE_DIR}/LICENSE.rst" DESTINATION "${CMAKE_INSTALL_DOCDIR}" RENAME "fmt-license.txt")
 endif()
 install(FILES assets/fonts/dina/LICENSE DESTINATION "${CMAKE_INSTALL_DOCDIR}" RENAME "dina-license.txt")
-install(FILES assets/projects/timing-demo.zpoly assets/projects/groove-demo.zpoly assets/projects/arrangement-demo.zpoly assets/projects/filter-sweep.zpoly assets/projects/multitrack-demo.zpoly assets/projects/large-groove.zpoly assets/projects/external-16.zpoly assets/projects/mixed-32.zpoly
-    DESTINATION "${CMAKE_INSTALL_DATADIR}/${APP_NAME}/projects")
 install(DIRECTORY assets/patches/dx7/ DESTINATION "${CMAKE_INSTALL_DATADIR}/${APP_NAME}/patches/dx7"
     FILES_MATCHING PATTERN "*.syx")
 install(FILES assets/patches/dx7/LICENSE.txt DESTINATION "${CMAKE_INSTALL_DOCDIR}" RENAME "dx7-banks-license.txt")
