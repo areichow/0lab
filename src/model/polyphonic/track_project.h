@@ -19,7 +19,7 @@
 namespace model {
 using TrackId = uint32_t;
 using PatternId = uint32_t;
-constexpr int track_steps_max = 1024;
+constexpr int track_steps_max = 4096;
 constexpr int track_patterns_max = 32;
 constexpr int track_chain_max = 64;
 constexpr int track_notes_max = 8192;

@@ -37,7 +37,7 @@ def midi(*tracks):
     return b"MThd" + struct.pack(">IHHH", 6, int(len(tracks) > 1), len(tracks), DIVISION) + b"".join(tracks)
 
 
-def midi_files(pattern_steps=1024):
+def midi_files(pattern_steps=4096):
     split = pattern_steps * (DIVISION // 4)
     return {
         "01-SHORT.mid": midi(track("Lead", [(121, 361, 60)], 1440),
@@ -64,7 +64,7 @@ def midi_files(pattern_steps=1024):
     }
 
 
-def stage(root, pattern_steps=1024):
+def stage(root, pattern_steps=4096):
     WP56["stage"](root)
     folder = root / "data/0lab/midi"
     folder.mkdir()
@@ -82,7 +82,7 @@ export HOME="$fixture/home" XDG_DATA_HOME="$fixture/data" XDG_CONFIG_HOME="$fixt
 export ZEROACID_DATA_DIR="$fixture/data"
 exec "${OLAB_BIN:-/usr/bin/0lab}" "$@"
 """)
-    (root / "README.txt").write_text(f"""WP 5.16 owner acceptance for 0lab 0.3.0-rev76
+    (root / "README.txt").write_text(f"""WP 5.16 owner acceptance for 0lab 0.3.0-rev77
 
 Run ./launch.sh. It uses disposable projects, recordings, MIDI files and the
 built-in Default theme. Press Ctrl+O and Enter to load 01GROOVE. Confirm the
@@ -130,6 +130,6 @@ and MIDI's scrollbar moves as you scroll past five files. Press U for SETUP.
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--pattern-steps", type=int, default=1024)
+    parser.add_argument("--pattern-steps", type=int, default=4096)
     args = parser.parse_args()
     stage(args.output, args.pattern_steps)

@@ -1,6 +1,6 @@
 # 0lab
 
-0lab is a pocket music laboratory and keyboard-operated groovebox for CardputerZero, with a Linux desktop simulator. It combines a multitrack sequencer, instruments, effects, MIDI routing, and stereo WAV recording in a 320×170 interface. The current test build is **0.3.0-rev76**. [Implementation and verification status](docs/v2-implementation-plan.md)
+0lab is a pocket music laboratory and keyboard-operated groovebox for CardputerZero, with a Linux desktop simulator. It combines a multitrack sequencer, instruments, effects, MIDI routing, and stereo WAV recording in a 320×170 interface. The current test build is **0.3.0-rev77**. [Implementation and verification status](docs/v2-implementation-plan.md)
 
 ## What you can do
 
