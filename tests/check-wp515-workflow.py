@@ -64,10 +64,10 @@ def exercise(binary, root, theme="default"):
             return img.crop((2, 20, 318, 153)).tobytes()
 
         def title_crop(img):
-            return img.crop((8, 35, 228, 49)).tobytes()
+            return img.crop((37, 22, 189, 35)).tobytes()
 
         def content_crop(img):
-            return img.crop((6, 51, 314, 149)).tobytes()
+            return img.crop((6, 38, 314, 149)).tobytes()
 
         def screen_crop(img, mask_cpu=None):
             c = img.crop((0, 18, 320, 170)).copy()

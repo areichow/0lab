@@ -89,7 +89,6 @@
 ### Choosers & Popovers
 <!-- id: mod_overlays -->
 
-#### CHOOSERS & POPOVERS
 - `F / X` - Move selection up / down in list
 - `Z / C` - Switch column (Scale picker root/type)
 - `3 / 9` - Page list backward / forward
@@ -110,7 +109,6 @@
 ### SEQ [Q] Poly Piano Roll
 <!-- id: seq_poly -->
 
-#### SEQ [Q] POLY PIANO ROLL
 - `F / X` - Move pitch cursor up / down
 - `Z / C` - Move step cursor left / right
 - `Enter` - Toggle note at cursor pitch & step
@@ -127,7 +125,6 @@
 ### SEQ [Q] Mono Acid
 <!-- id: seq_mono -->
 
-#### SEQ [Q] MONO ACID SEQUENCER
 - `Z / C` - Select step left / right
 - `F / X` - Adjust step pitch or property
 - `Enter` - Toggle step gate on / off
@@ -142,7 +139,6 @@
 ### SEQ [Q] Drum Grid
 <!-- id: seq_drum -->
 
-#### SEQ [Q] 8-LANE DRUM GRID
 - `F / X` - Select drum pad lane 1..8
 - `Z / C` - Move step cursor left / right
 - `Enter` - Toggle drum hit at lane & step
@@ -157,7 +153,6 @@
 ### PAT [P] Pattern Bank
 <!-- id: pat_bank -->
 
-#### PAT [P] PATTERN BANK
 - `F Z X C` - Select pattern slot in bank grid
 - `Enter` - Queue selected pattern for playback
 - `3 / 9` - Page pattern banks
@@ -170,7 +165,6 @@
 ### PAT [P] Pattern Chain
 <!-- id: pat_chain -->
 
-#### PAT [P] PATTERN CHAIN PANE
 - `F / X` - Select chain slot up / down
 - `K B N M` - Change slot pattern or repeat count
 - `3 / 9` - Scroll chain list
@@ -183,7 +177,6 @@
 ### AUTO [A] Automation
 <!-- id: auto_screen -->
 
-#### AUTO [A] AUTOMATION
 - `Tab` - Toggle parameter lane vs step graph
 - `Enter` - Open parameter destination chooser
 - `Z / C` - Move step cursor left / right
@@ -197,7 +190,6 @@
 ### ENG [E] AMY Juno Synth
 <!-- id: eng_juno -->
 
-#### ENG [E] AMY JUNO-106 SYNTH
 - `F Z X C` - Select parameter card on page
 - `K B N M` - Adjust focused synth parameter
 - `3 / 9` - Page through Juno parameter banks
@@ -212,7 +204,6 @@
 ### ENG [E] AMY DX-7 FM
 <!-- id: eng_dx7 -->
 
-#### ENG [E] AMY DX-7 FM SYNTH
 - `F Z X C` - Select DX-7 parameter card
 - `K B N M` - Adjust focused FM parameter
 - `3 / 9` - Page through DX-7 control banks
@@ -227,7 +218,6 @@
 ### ENG [E] Drum Engine
 <!-- id: eng_drum -->
 
-#### ENG [E] DRUM KIT ENGINE
 - `F Z X C` - Select pad or voice parameter card
 - `K B N M` - Adjust pitch, decay, tone or level
 - `3 / 9` - Page drum voice controls
@@ -242,7 +232,6 @@
 ### ENG [E] LV2 Plugin
 <!-- id: eng_lv2 -->
 
-#### ENG [E] LV2 PLUGIN INSTRUMENT
 - `F Z X C` - Select LV2 parameter card
 - `K B N M` - Adjust LV2 port value (coarse/fine)
 - `3 / 9` - Page through plugin parameter banks
@@ -257,7 +246,6 @@
 ### ENG [E] External MIDI
 <!-- id: eng_midi -->
 
-#### ENG [E] EXTERNAL MIDI TRACK
 - `F Z X C` - Select MIDI CC / channel card
 - `K B N M` - Adjust port, channel or CC value
 - `3 / 9` - Page external MIDI CC banks
@@ -270,7 +258,6 @@
 ### FX [R] Insert Slots
 <!-- id: fx_slots -->
 
-#### FX [R] INSERT SLOTS (PG 1/3)
 - `F / X` - Select FX slot or parameter
 - `Tab` - Toggle slot list vs parameter editor
 - `K B N M` - Adjust focused FX parameter
@@ -284,7 +271,6 @@
 ### FX [R] Macro Controls
 <!-- id: fx_macros -->
 
-#### FX [R] MACRO CONTROLS (PG 2/3)
 - `F Z X C` - Select macro card M1..M8
 - `K B N M` - Adjust macro value (multi-dest fanout)
 - `3 / 9` - Switch FX page: Slots / Macros / MIDI
@@ -297,7 +283,6 @@
 ### FX [R] MIDI Routing
 <!-- id: fx_routing -->
 
-#### FX [R] MIDI ROUTING (PG 3/3)
 - `F Z X C` - Select routing card or drum pad map
 - `K B N M` - Change port, channel or note mapping
 - `3 / 9` - Switch FX page: Slots / Macros / MIDI
@@ -310,7 +295,6 @@
 ### PLAY [L] Live Keyboard
 <!-- id: play_screen -->
 
-#### PLAY [L] LIVE KEYBOARD
 - `Keys` - Play scale notes or 8 drum pads
 - `3 / 9` - Shift keyboard octave down / up
 - `1 / 2` - Switch active track while playing
@@ -329,7 +313,6 @@
 ### TRACKS [T] Overview
 <!-- id: tracks_screen -->
 
-#### TRACKS [T] PROJECT OVERVIEW
 - `F / X` - Select track row (live level meters)
 - `Z / C` - Adjust filter or track transpose
 - `K B N M` - Nondestructive track transpose (+/-)
@@ -342,7 +325,6 @@
 ### MIXER [I] Console
 <!-- id: mixer_screen -->
 
-#### MIXER [I] 8-CHANNEL CONSOLE
 - `Z / C` - Select channel strip 1..8
 - `F / X` - Switch Level vs Pan parameter
 - `K B N M` - Adjust strip Level, Pan or Master
@@ -354,7 +336,6 @@
 ### SONG [S] Arrangement
 <!-- id: song_screen -->
 
-#### SONG [S] ARRANGEMENT MATRIX
 - `F / X` - Select song section row
 - `Z / C` - Select track column across bank
 - `K B N M` - Assign pattern, >> or >>0 stop
@@ -369,7 +350,6 @@
 ### TIME [W] Clock & Quant
 <!-- id: time_drawer -->
 
-#### TIME [W] CLOCK & QUANTIZE
 - `F Z X C` - Select field across timing groups
 - `K B N M` - Adjust BPM, Swing, Metronome, Quant
 - `Tab` - Jump between the 3 field groups
@@ -383,7 +363,6 @@
 ### FILES [O] Projects & WAV
 <!-- id: files_screen -->
 
-#### FILES [O] PROJECTS & WAV
 - `Tab` - Toggle top tabs vs file list
 - `Z / C` - Switch tab: .0TR / TMPL / WAV / SETUP
 - `F / X` - Select file or template in list
@@ -396,7 +375,6 @@
 ### SETUP [U] System & Theme
 <!-- id: setup_screen -->
 
-#### SETUP [U] SYSTEM & THEME
 - `F / X` - Select setting row (Audio/MIDI/Theme)
 - `K B N M` - Change focused setting value
 - `Diag` - Live Battery, Audio, MIDI, 8Enc, CPU%
@@ -414,7 +392,6 @@
 ### ENG Browser
 <!-- id: eng_browser -->
 
-#### ENG HIERARCHICAL BROWSER
 - `Z / C` - Move to parent / child column
 - `F / X` - Select source, category, patch, preset
 - `Tab` - Expand / collapse detail inspector
@@ -426,7 +403,6 @@
 ### Patch Manager (Ctrl+P)
 <!-- id: patch_manager -->
 
-#### PATCH MANAGER (Ctrl+P)
 - `F / X` - Select local patch or DX-7 .syx bank
 - `Z / C` - Navigate source / category columns
 - `Shift+Key` - Audition patch live while browsing
@@ -438,7 +414,6 @@
 ### MIDI Learn Manager
 <!-- id: learn_manager -->
 
-#### MIDI LEARN MANAGER
 - `F / X` - Select CC assignment row
 - `K B N M` - Edit Depth, Offset, CC#, Ch, Src, Scp
 - `Tab` - Toggle channel filter vs table
@@ -453,7 +428,6 @@
 ### MIDI LOG (Ctrl+L)
 <!-- id: midi_monitor -->
 
-#### REAL-TIME MIDI LOG (Ctrl+L)
 - `Tab` - Toggle event rows vs filter strip
 - `F / X` - Scroll rows or open filter menu
 - `Z / C` - Move across ENDPOINT / SRC / CH

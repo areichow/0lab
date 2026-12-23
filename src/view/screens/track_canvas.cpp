@@ -1743,20 +1743,18 @@ void learn_manager_screen(const Canvas& c, const TrackView& v) {
 void help_screen(const Canvas& c, const HelpView& v) {
     const auto& p = c.p;
     c.box(2, 20, 316, 133, p.panel, p.cyan);
-    c.label(8, 22, 34, "HELP", p.cyan, GfxFont::kDinaBold);
-    c.label(44, 23, 178, v.section_title, p.peach, GfxFont::kDinaCompact);
-    c.label(226, 23, 86, v.position_label, p.muted, GfxFont::kDinaCompact, Align::Right);
-
-    c.label(8, 36, 220, v.topic_title, p.text, GfxFont::kDinaBold);
-    c.box(232, 35, 36, 12, v.toc_focus ? p.cyanDim : p.card, v.toc_focus ? focus_outline(p.cyan) : p.border);
-    c.label(232, 36, 36, "TOC", v.toc_focus ? p.cyan : p.muted, GfxFont::kDinaCompact, Align::Center);
-    c.box(272, 35, 40, 12, !v.toc_focus ? p.cyanDim : p.card, !v.toc_focus ? focus_outline(p.cyan) : p.border);
-    c.label(272, 36, 40, "BODY", !v.toc_focus ? p.cyan : p.muted, GfxFont::kDinaCompact, Align::Center);
-    c.gfx.fillRect(5, 49, 310, 1, p.border);
+    c.label(7, 22, 28, "HELP", p.cyan, GfxFont::kDinaBold);
+    c.label(37, 23, 152, v.topic_title, p.peach, GfxFont::kDinaCompact);
+    c.box(192, 22, 34, 12, v.toc_focus ? p.cyanDim : p.card, v.toc_focus ? focus_outline(p.cyan) : p.border);
+    c.label(192, 23, 34, "TOC", v.toc_focus ? p.cyan : p.muted, GfxFont::kDinaCompact, Align::Center);
+    c.box(229, 22, 38, 12, !v.toc_focus ? p.cyanDim : p.card, !v.toc_focus ? focus_outline(p.cyan) : p.border);
+    c.label(229, 23, 38, "BODY", !v.toc_focus ? p.cyan : p.muted, GfxFont::kDinaCompact, Align::Center);
+    c.label(270, 23, 44, v.position_label, p.muted, GfxFont::kDinaCompact, Align::Right);
+    c.gfx.fillRect(5, 36, 310, 1, p.border);
 
     for (int i = 0; i < v.row_count; ++i) {
         const auto& row = v.rows[i];
-        const int y = 52 + i * 12;
+        const int y = 39 + i * 12;
         if (v.toc_focus) {
             if (row.section) {
                 c.label(8, y + 1, 298, row.text, p.peach, GfxFont::kDinaBold);
@@ -1782,11 +1780,11 @@ void help_screen(const Canvas& c, const HelpView& v) {
     }
 
     if (v.total_rows > HelpView::kVisibleRows) {
-        const int track_h = 96;
-        c.gfx.fillRect(311, 52, 3, track_h, p.card);
+        const int track_h = 108;
+        c.gfx.fillRect(311, 39, 3, track_h, p.card);
         const int thumb_h = std::max(10, track_h * HelpView::kVisibleRows / v.total_rows);
         const int max_first = v.total_rows - HelpView::kVisibleRows;
-        const int thumb_y = 52 + (max_first > 0 ? (track_h - thumb_h) * v.first_row / max_first : 0);
+        const int thumb_y = 39 + (max_first > 0 ? (track_h - thumb_h) * v.first_row / max_first : 0);
         c.gfx.fillRect(311, thumb_y, 3, thumb_h, p.cyan);
     }
 }

@@ -432,7 +432,7 @@ struct FilesView {
 };
 
 struct HelpView {
-    static constexpr int kVisibleRows = 8;
+    static constexpr int kVisibleRows = 9;
     struct Row {
         std::string key;
         std::string text;

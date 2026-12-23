@@ -1052,14 +1052,14 @@ static void wp515_help_overlay() {
         const auto theme = dark ? model::default_theme_colors() : model::legacy_light_theme_colors();
         Framebuffer fb;
         screen::draw_tracks(fb, view, theme);
-        assert(fb.says("HELP") && fb.says("RIBBON SCREENS") && fb.says("PG 1/2"));
-        assert(fb.says("SEQ [Q] POLY PIANO ROLL") && fb.says("TOC") && fb.says("BODY"));
+        assert(fb.says("HELP") && fb.says("SEQ [Q] POLY PIANO ROLL") && fb.says("PG 1/2"));
+        assert(fb.says("TOC") && fb.says("BODY"));
         assert(fb.says("Ctrl+B/M") && fb.says("Zoom piano roll out / in"));
         assert(fb.says("TAB TOC") && fb.says("F/X SCR") && fb.says("Z/C SEC") && fb.says("3/9 PG") && fb.says("ESC CLS"));
         // Verify panel fill and scrollbar thumb are drawn with theme colors.
         assert(fb.at(2, 20) == theme.cyan);
-        assert(fb.at(311, 52) == theme.cyan);
-        assert(fb.at(272, 35) != fb.at(232, 35)); // BODY pill focused vs TOC pill unfocused
+        assert(fb.at(311, 39) == theme.cyan);
+        assert(fb.at(229, 22) != fb.at(192, 22)); // BODY pill focused vs TOC pill unfocused
     }
 
     // Switch to TOC mode
@@ -1081,7 +1081,7 @@ static void wp515_help_overlay() {
         assert(fb.says("SECTION INDEX (TOC)") && fb.says("6/30"));
         assert(fb.says("3. RIBBON SCREENS") && fb.says("SEQ [Q] Poly Piano Roll") && fb.says("*"));
         assert(fb.says("TAB BDY") && fb.says("F/X SEL") && fb.says("OK OPEN") && fb.says("ESC CLS"));
-        assert(fb.at(232, 35) != fb.at(272, 35)); // TOC pill focused vs BODY pill unfocused
+        assert(fb.at(192, 22) != fb.at(229, 22)); // TOC pill focused vs BODY pill unfocused
     }
 }
 
