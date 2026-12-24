@@ -1808,6 +1808,51 @@ static void wp518_audio_streaming(const std::filesystem::path& dir) {
     session.render(out.data(), PHRASE_BLOCK, 2);
     assert(std::all_of(out.begin(), out.end(), [](int16_t s) { return s == 0; }));
     session.toggle_transport();
+
+    // 8. BPM detection, bar-count lock, real-time BPM sync, and TRACKS transpose varispeed (+12 st = 2x speed)!
+    const auto pulse_wav = dir / "pulse_120bpm.wav";
+    // 4-second 120 BPM drum pulse (44100 Hz, 1 beat every 22050 frames = 0.5 s):
+    write_test_wav(pulse_wav, 44100, 1, 16, false, 44100 * 4, [](uint32_t i) {
+        const uint32_t beat_pos = i % 22050;
+        const float env = beat_pos < 2205 ? std::exp(-float(beat_pos) / 400.0f) : 0.0f;
+        const float s = 0.8f * env * std::sin(2.0f * 3.14159265f * 100.0f * float(beat_pos) / 44100.0f);
+        return std::pair<float, float>{s, s};
+    });
+    const float det_bpm = detect_wav_bpm(pulse_wav);
+    assert(std::abs(det_bpm - 120.0f) <= 2.0f);
+    assert(std::abs(bpm_for_bars(44100 * 4, 44100, 2) - 120.0f) < 0.05f);
+
+    // Transpose +12 st doubles playback speed (reaches EOF in ~half the blocks of 0 st)!
+    const auto short_wav = dir / "short_varispeed.wav";
+    write_test_wav(short_wav, 44100, 1, 16, false, 4096, [](uint32_t) {
+        return std::pair<float, float>{0.5f, 0.5f};
+    });
+    session.tracks->song = false;
+    session.tracks->parts[aud].launch = pat_a;
+    PatternAudio vs_cfg{short_wav.string(), 0, 4096, 0, 4096, false, 120.0f, false};
+    assert(session.set_pattern_audio(owner, pat_a, vs_cfg, &err));
+    // At transpose = +12 (+1 oct = 2x speed): 4096 source frames -> 2048 output frames = 8 blocks!
+    assert(session.set_track_transpose(owner, 12));
+    assert(session.start_entry(0));
+    session.wait_audio_primed(aud, 1024);
+    for (int b = 0; b < 10; ++b) {
+        session.wait_audio_primed(aud, PHRASE_BLOCK);
+        session.render(out.data(), PHRASE_BLOCK, 2);
+    }
+    assert(session.audio_stream_eof(aud));
+    session.toggle_transport();
+    // At transpose = 0, sync_bpm = true, source_bpm = 120, project bpm = 240 -> 2x speed too!
+    assert(session.set_track_transpose(owner, 0));
+    vs_cfg.sync_bpm = true;
+    assert(session.set_pattern_audio(owner, pat_a, vs_cfg, &err));
+    assert(session.start_entry(0));
+    session.wait_audio_primed(aud, 1024);
+    for (int b = 0; b < 10; ++b) {
+        session.wait_audio_primed(aud, PHRASE_BLOCK);
+        session.render(out.data(), PHRASE_BLOCK, 2);
+    }
+    assert(session.audio_stream_eof(aud));
+    session.toggle_transport();
 }
 
 int main(int argc, char** argv) {

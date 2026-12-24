@@ -484,7 +484,7 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
         else
             keys = {"Z PAR", "C CHD", "TAB DTL", "OK SEL", "ESC BCK"};
     } else if (v.audio_eng.visible)
-        keys = {"4 ENG", "5 WAV", "6 LOP", "7 RST", "8 FX"};
+        keys = {"4 ENG", "5 WAV", "6 LOP", v.audio_eng.focus == 6 ? "7 BAR" : "7 RST", "8 FX"};
     else if (v.engine.valid && v.type == model::TrackType::Plugin)
         keys = {"4 PLG", "5 VCE", v.engine.scope_focus ? "6 MAP" : "6 LRN", "7 SMP", "8 INT"};
     else if (v.engine.valid) keys = {v.mode == model::SeqViewMode::Drum ? "4 KIT" : "4 ENG",
@@ -1444,7 +1444,7 @@ void tracks_screen(const Canvas& c, const TrackView& v) {
             c.label(149, y + 4, 34, row.start_pattern, start_ink);
         }
 
-        if (row.type == model::TrackType::Drums || row.type == model::TrackType::Audio) {
+        if (row.type == model::TrackType::Drums) {
             c.label(185, y + 4, 28, "-", p.muted, GfxFont::kDinaCompact, Align::Center);
         } else if (row.transpose != 0) {
             const bool warn = row.skipped_notes > 0;
@@ -1952,36 +1952,41 @@ void audio_eng_screen(const Canvas& c, const AudioEngineView& av) {
     const auto& p = c.p;
     const auto outline = focus_outline(p.yellow);
     c.gfx.drawRect(2, 35, 316, 117, p.border);
-    const std::array<std::pair<const char*, std::string>, 6> rows{{
+    const std::array<std::pair<const char*, std::string>, 7> rows{{
         {"WAV FILE", av.file_name},
         {"START", av.start_text},
         {"STOP", av.end_text},
         {"LOOP", av.loop_text},
         {"LOOP START", av.loop_start_text},
         {"LOOP END", av.loop_end_text},
+        {"BPM / SYNC", av.bpm_text},
     }};
-    for (int i = 0; i < 6; ++i) {
-        const int y = 37 + i * 17;
+    for (int i = 0; i < 7; ++i) {
+        const int y = 36 + i * 15;
         const bool sel = av.focus == i;
-        c.box(4, y, 312, 16, sel ? p.card : p.bg, sel ? outline : p.border);
-        c.label(8, y + 4, 84, rows[i].first, sel ? p.yellow : p.muted);
+        c.box(4, y, 312, 14, sel ? p.card : p.bg, sel ? outline : p.border);
+        c.label(8, y + 3, 84, rows[i].first, sel ? p.yellow : p.muted);
         if (i == 3) {
             const auto bg = av.loop_on ? p.mintDim : p.panel;
             const auto fg = av.loop_on ? p.mint : p.muted;
-            c.badge(96, y + 2, 34, rows[i].second, bg, fg);
+            c.badge(96, y + 1, 34, rows[i].second, bg, fg);
+        } else if (i == 6) {
+            const auto bg = av.sync_on ? p.cyanDim : p.panel;
+            const auto fg = av.sync_on ? p.cyan : p.muted;
+            c.badge(96, y + 1, 38, av.sync_text, bg, fg);
+            c.label(140, y + 3, 170, av.bpm_text, av.has_file ? p.text : p.muted);
         } else {
             const auto val_col = (i == 0 && av.has_file && !av.file_ok) ? p.red :
-                (i == 0 && !av.has_file) ? p.muted :
-                (sel ? p.text : p.text);
-            c.label(96, y + 4, 214, rows[i].second, val_col);
+                (i == 0 && !av.has_file) ? p.muted : p.text;
+            c.label(96, y + 3, 214, rows[i].second, val_col);
         }
     }
     const std::string footer = !av.notice.empty() ? av.notice :
         (!av.step_label.empty() ? av.step_label : "3/9 Step   B/M Fine   K/N Coarse");
-    c.label(6, 140, av.underruns ? 250 : 308, footer,
+    c.label(6, 142, av.underruns ? 250 : 308, footer,
             !av.notice.empty() ? p.peach : p.muted);
     if (av.underruns) {
-        c.label(260, 140, 54, "XR:" + std::to_string(av.underruns), p.red, GfxFont::kDinaCompact, Align::Right);
+        c.label(260, 142, 54, "XR:" + std::to_string(av.underruns), p.red, GfxFont::kDinaCompact, Align::Right);
     }
 }
 

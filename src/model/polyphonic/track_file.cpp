@@ -236,10 +236,18 @@ bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool le
             if (ties_field && (!r.row("ties") || !r.fields(pattern.continued_from, pattern.continues_to))) return false;
             if (audio_field && part.engine.type == TrackType::Audio) {
                 int loop_flag = 0;
-                if (!r.row("audio") || !r.fields(std::quoted(pattern.audio.path), pattern.audio.start_frame,
+                if (!r.row("audio") || !r.read(std::quoted(pattern.audio.path), pattern.audio.start_frame,
                         pattern.audio.end_frame, pattern.audio.loop_start, pattern.audio.loop_end, loop_flag) ||
                     (loop_flag != 0 && loop_flag != 1)) return false;
                 pattern.audio.loop = loop_flag != 0;
+                float sbpm = 0.0f;
+                int sync_flag = 0;
+                if (r.read(sbpm, sync_flag)) {
+                    if ((sync_flag != 0 && sync_flag != 1) || !std::isfinite(sbpm)) return false;
+                    pattern.audio.source_bpm = sbpm;
+                    pattern.audio.sync_bpm = sync_flag != 0;
+                }
+                if (!r.fields()) return false;
             }
             content += notes + points;
             if (content > track_content_max) return false;
@@ -370,7 +378,8 @@ bool write_parts(FILE* file, const LabProject& settings, const TrackProject& p, 
             if (audio_field && part.engine.type == TrackType::Audio) {
                 out << "audio " << std::quoted(pattern.audio.path) << ' ' << pattern.audio.start_frame << ' '
                     << pattern.audio.end_frame << ' ' << pattern.audio.loop_start << ' '
-                    << pattern.audio.loop_end << ' ' << int(pattern.audio.loop) << '\n';
+                    << pattern.audio.loop_end << ' ' << int(pattern.audio.loop) << ' '
+                    << pattern.audio.source_bpm << ' ' << int(pattern.audio.sync_bpm) << '\n';
             }
             for (auto n : pattern.notes) {
                 out << "note " << n.start << ' ' << n.duration << ' ' << int(n.pitch) << ' ' << int(n.velocity);

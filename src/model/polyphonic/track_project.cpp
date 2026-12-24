@@ -469,7 +469,7 @@ bool TrackProject::valid(const LabProject& settings) const {
             (part.engine.type != TrackType::Plugin && !part.engine.plugin_uri.empty()) ||
             ((part.engine.type == TrackType::Drums || part.engine.type == TrackType::Audio) && part.voice != VoiceMode::Poly) ||
             part.transpose < track_transpose_min || part.transpose > track_transpose_max ||
-            ((part.engine.type == TrackType::Drums || part.engine.type == TrackType::Audio) && part.transpose != 0) ||
+            (part.engine.type == TrackType::Drums && part.transpose != 0) ||
             unsigned(part.input_quantize) > unsigned(TrackInputQuantize::ThirtySecond) ||
             !part.find(part.selected) || !part.find(part.launch) || part.patterns.size() > track_patterns_max ||
             part.chain.size() > track_chain_max || (part.use_chain && part.chain.empty())) return false;

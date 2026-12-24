@@ -271,16 +271,17 @@
 ### ENG [E] Audio Track
 <!-- id: eng_audio -->
 
-- `F / X` - Select WAV File, Start, Stop, Loop, Loop Start or Loop End
-- `Enter` / `5 WAV` - Open file picker to assign a mono/stereo PCM or float WAV to ED pattern
-- `B / M` - Fine adjust selected time position (±1ms / ±10ms / ±0.1s / ±1s) or toggle Loop
-- `K / N` - Coarse adjust selected time position (±10ms / ±100ms / ±1s / ±10s) or toggle Loop
-- `3 / 9` - Change time adjustment step scale (1ms / 10ms / 100ms / 1s)
+- `F / X` - Select WAV File, Start, Stop, Loop, Loop Start, Loop End or BPM / Sync
+- `Enter` / `5 WAV` - Open `.wav`-filtered file picker to assign WAV (auto-detects BPM)
+- `B / M` - Fine adjust time (±1ms / ±10ms / ±0.1s / ±1s) or BPM (±0.1 BPM)
+- `K / N` - Coarse adjust time (±10ms / ±100ms / ±1s / ±10s) or BPM (±1.0 BPM)
+- `3 / 9` - Time step scale (1ms / 10ms / 100ms / 1s), or `÷2 / ×2` BPM on BPM / Sync row
+- `Enter` (on BPM / Sync) - Toggle real-time varispeed tempo sync (`FREE` / `SYNC`)
 - `Backspace` - Clear WAV assignment on WAV File row (undoable via Ctrl+Z)
 - `4 ENG` - Open ENG browser to switch track type
 - `6 LOP` - Toggle loop playback ON / OFF (stays within Start..Stop range)
-- `7 RST` - Reset Start/Stop and Loop bounds to full WAV duration
-- `8 FX` - Jump to Track FX insert rack (audio routes through FX, Mixer & Master WAV)
+- `7 RST` / `7 BAR` - Reset full WAV bounds, or on BPM row fit active range to 1/2/4/8 bars
+- `8 FX` - Jump to Track FX insert rack (use TRACKS `K/B N M` transpose for varispeed pitch)
 
 ### FX [R] Insert Slots
 <!-- id: fx_slots -->

@@ -32,8 +32,15 @@ struct WavInfo {
 // WAVE_FORMAT_EXTENSIBLE). Populates `error` with an actionable message on failure.
 std::optional<WavInfo> inspect_wav(const std::filesystem::path& path, std::string* error = nullptr);
 
-// Formats a source sample frame position as "M:SS.cc" (e.g. "0:00.00", "12:34.56").
+// Formats a source sample frame position as "M:SS.mmm" (e.g. "0:00.000", "12:34.567").
 std::string format_wav_time(uint64_t frames, uint32_t sample_rate);
+
+// Estimates BPM off-callback from up to 24 s of the given source frame range [start_frame, end_frame).
+// Returns 0.0f if the file cannot be read or is silent.
+float detect_wav_bpm(const std::filesystem::path& path, uint64_t start_frame = 0, uint64_t end_frame = 0);
+
+// Computes exact BPM for a phrase of `bars` (4/4) spanning `frames` at `sample_rate`.
+float bpm_for_bars(uint64_t frames, uint32_t sample_rate, int bars);
 
 struct AudioStreamSpec {
     uint32_t pattern_id = 0;
@@ -82,6 +89,10 @@ public:
     // Launches playback on `slot` (non-blocking, safe from audio render thread).
     // Uses standby buffer immediately if it matches `spec`.
     void launch(int slot, const AudioStreamSpec& spec);
+
+    // Updates real-time playback speed multiplier (varispeed = tempo sync * transpose)
+    // atomically without restarting the stream. Clamped to [0.0625, 16.0].
+    void set_speed(int slot, float speed_ratio);
 
     // Immediately silences `slot` and releases its active stream (non-blocking).
     void stop(int slot);

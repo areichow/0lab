@@ -136,8 +136,15 @@ def main():
                 # Switch step scale down to 1ms (3, 3) and nudge Loop End by +1ms (+44 frames -> 172034)
                 trial.keys("3", "3", "m")
                 time.sleep(0.15)
-                # Switch back to 100ms (9, 9) and attempt invalid edit: Start +1.0s (2.0s > Loop Start 1.1s -> rejected!)
+                # Attempt invalid edit: Start +1.0s (2.0s > Loop Start 1.1s -> rejected!)
                 trial.keys("9", "9", "f", "f", "f", "f", "k")
+                time.sleep(0.15)
+                # Move down to row 6 (BPM / SYNC): toggle SYNC ON, press 7 BAR (1 bar), halve BPM via 3, then jump to TRACKS and transpose +3 st!
+                trial.keys("x", "x", "x", "x", "x", "return", "7")
+                time.sleep(0.15)
+                trial.keys("t", "m", "m", "m")
+                time.sleep(0.15)
+                trial.keys("e")
                 time.sleep(0.15)
 
                 # 5. Open Fn+H Help on Audio ENG and close cleanly
@@ -159,9 +166,11 @@ def main():
         assert text.startswith("ZEROACID TRACKS 19\n"), f"Expected v19 header, got: {text.splitlines()[0]}"
         audio_lines = [ln for ln in text.splitlines() if ln.startswith("audio ")]
         assert len(audio_lines) == 1, f"Expected 1 audio line, got: {audio_lines}"
-        # Verify Start=44100 (invalid +1.0s edit was rejected!), End=176400, LoopStart=48510, LoopEnd=172034 (+1ms), Loop=1
+        # Verify Start=44100 (invalid +1.0s edit was rejected!), End=176400, LoopStart=48510, LoopEnd=172034 (+1ms), Loop=1, Sync=1, and Track Transpose=+3!
         assert "02_stereo.wav" in audio_lines[0], audio_lines[0]
-        assert audio_lines[0].endswith(" 44100 176400 48510 172034 1"), f"Unexpected audio bounds: {audio_lines[0]}"
+        assert " 44100 176400 48510 172034 1 " in audio_lines[0], f"Unexpected audio bounds: {audio_lines[0]}"
+        assert audio_lines[0].endswith(" 1"), f"Expected sync_bpm=1, got: {audio_lines[0]}"
+        assert "\ntranspose 3\n" in text, "Expected Audio track transpose +3 in saved project"
 
     print("WP 5.18 Default-theme Audio track UI & ENG workflow passed")
 

@@ -207,6 +207,13 @@ void PolyphonicSession::track_audio_launch(void* context, int slot, PatternId id
         self.audio_streams_.stop(slot);
         return;
     }
+    const auto compute_speed = [&](int s, const PatternAudio& a) -> float {
+        const double bpm_ratio = (a.sync_bpm && a.source_bpm > 0.0f && self.seq.project.bpm > 0)
+            ? (double(self.seq.project.bpm) / double(a.source_bpm)) : 1.0;
+        const double pitch_ratio = std::pow(2.0, double(self.tracks->parts[s].transpose) / 12.0);
+        return float(bpm_ratio * pitch_ratio);
+    };
+    self.audio_streams_.set_speed(slot, compute_speed(slot, pat->audio));
     AudioStreamSpec spec{pat->id, pat->audio.path, pat->audio.start_frame, pat->audio.end_frame,
                          pat->audio.loop_start, pat->audio.loop_end, pat->audio.loop};
     self.audio_streams_.launch(slot, spec);
@@ -221,6 +228,10 @@ void PolyphonicSession::prepare_audio_standby() {
         const auto info = resolve_start_pattern(*tracks, t, 0);
         const auto* pat = info.start_pattern ? part.find(info.start_pattern) : nullptr;
         if (pat && !pat->audio.path.empty()) {
+            const double bpm_ratio = (pat->audio.sync_bpm && pat->audio.source_bpm > 0.0f && seq.project.bpm > 0)
+                ? (double(seq.project.bpm) / double(pat->audio.source_bpm)) : 1.0;
+            const double pitch_ratio = std::pow(2.0, double(part.transpose) / 12.0);
+            audio_streams_.set_speed(t, float(bpm_ratio * pitch_ratio));
             AudioStreamSpec spec{pat->id, pat->audio.path, pat->audio.start_frame, pat->audio.end_frame,
                                  pat->audio.loop_start, pat->audio.loop_end, pat->audio.loop};
             audio_streams_.prepare_standby(t, spec);
@@ -2188,7 +2199,7 @@ bool PolyphonicSession::set_voice_mode(TrackId id, VoiceMode mode) {
 bool PolyphonicSession::set_track_transpose(TrackId id, int transpose) {
     if (!tracks) return false;
     auto* part = tracks->find(id);
-    if (!part || part->engine.type == TrackType::Drums || part->engine.type == TrackType::Audio) return false;
+    if (!part || part->engine.type == TrackType::Drums) return false;
     const int8_t clamped = static_cast<int8_t>(std::clamp(transpose, track_transpose_min, track_transpose_max));
     if (part->transpose == clamped) return true;
     part->transpose = clamped;
@@ -3456,6 +3467,13 @@ bool PolyphonicSession::render(int16_t* output, size_t frames, unsigned channels
                     plugin->run(drum_, plugin_right_,
                         {frame_, transport_beat, float(seq.project.bpm), transport_running});
                 } else if (audio_trk) {
+                    const auto& cur_a = track_transport.cursor(t);
+                    double bpm_ratio = 1.0;
+                    if (cur_a.pattern && cur_a.pattern->audio.sync_bpm && cur_a.pattern->audio.source_bpm > 0.0f && seq.project.bpm > 0) {
+                        bpm_ratio = double(seq.project.bpm) / double(cur_a.pattern->audio.source_bpm);
+                    }
+                    const double pitch_ratio = std::pow(2.0, double(tracks->parts[t].transpose) / 12.0);
+                    audio_streams_.set_speed(t, float(bpm_ratio * pitch_ratio));
                     audio_streams_.render_block(t, drum_, plugin_right_, PHRASE_BLOCK);
                 } else active_drum(t).render(drum_, PHRASE_BLOCK);
                 const bool wet = fx_racks_[t].enabled();

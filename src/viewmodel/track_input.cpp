@@ -709,8 +709,8 @@ bool TrackViewModel::adjust_track_transpose(PolyphonicSession& s, int slot, int 
     if (!s.tracks || slot < 0 || slot >= LAB_TRACKS) return false;
     const auto& part = s.tracks->parts[slot];
     if (!part.owner) return false;
-    if (part.engine.type == TrackType::Drums || part.engine.type == TrackType::Audio) {
-        tracks_notice_ = part.engine.type == TrackType::Audio ? "Audio cannot transpose" : "Drums cannot transpose";
+    if (part.engine.type == TrackType::Drums) {
+        tracks_notice_ = "Drums cannot transpose";
         status_ = tracks_notice_;
         return false;
     }

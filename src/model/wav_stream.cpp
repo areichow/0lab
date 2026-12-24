@@ -195,6 +195,108 @@ std::string format_wav_time(uint64_t frames, uint32_t sample_rate) {
     return std::string(buf);
 }
 
+float bpm_for_bars(uint64_t frames, uint32_t sample_rate, int bars) {
+    if (!frames || !sample_rate || bars <= 0) return 0.0f;
+    const double sec = double(frames) / double(sample_rate);
+    const double bpm = (double(bars) * 240.0) / sec;
+    if (!std::isfinite(bpm) || bpm < 20.0 || bpm > 300.0) return 0.0f;
+    return float(std::round(bpm * 10.0) / 10.0);
+}
+
+float detect_wav_bpm(const std::filesystem::path& path, uint64_t start_frame, uint64_t end_frame) {
+    const auto info = inspect_wav(path);
+    if (!info || !info->sample_rate || !info->total_frames) return 0.0f;
+    const uint64_t start = std::min(start_frame, info->total_frames);
+    const uint64_t raw_end = end_frame > start ? std::min(end_frame, info->total_frames) : info->total_frames;
+    const uint64_t max_scan = uint64_t(info->sample_rate) * 24ull;
+    const uint64_t span = std::min(raw_end - start, max_scan);
+    if (span < info->sample_rate) return 0.0f; // need at least ~1 s
+
+    std::ifstream file(path, std::ios::binary);
+    if (!file) return 0.0f;
+    file.seekg(std::streamoff(info->data_offset + start * info->block_align), std::ios::beg);
+
+    constexpr double kEnvRate = 100.0; // 10 ms hops
+    const uint32_t hop = std::max<uint32_t>(1, uint32_t(std::lround(double(info->sample_rate) / kEnvRate)));
+    const size_t num_hops = size_t(span / hop);
+    if (num_hops < 80) return 0.0f;
+
+    std::vector<uint8_t> buf(size_t(hop) * info->block_align);
+    std::vector<float> onset(num_hops, 0.0f);
+    float prev_log_e = 0.0f;
+    float max_onset = 0.0f;
+    for (size_t h = 0; h < num_hops; ++h) {
+        if (!file.read(reinterpret_cast<char*>(buf.data()), std::streamsize(buf.size()))) {
+            onset.resize(h);
+            break;
+        }
+        double sum_sq = 0.0;
+        for (uint32_t i = 0; i < hop; ++i) {
+            float l = 0.0f, r = 0.0f;
+            decode_frame(buf.data() + size_t(i) * info->block_align, *info, l, r);
+            const float m = 0.5f * (l + r);
+            sum_sq += double(m) * double(m);
+        }
+        const float rms = float(std::sqrt(sum_sq / double(hop)));
+        const float log_e = std::log1p(80.0f * rms);
+        const float diff = h > 0 ? std::max(0.0f, log_e - prev_log_e) : 0.0f;
+        prev_log_e = log_e;
+        onset[h] = diff;
+        if (diff > max_onset) max_onset = diff;
+    }
+    if (onset.size() < 80 || max_onset < 1e-4f) return 0.0f;
+
+    // Normalize & subtract mean for crisp autocorrelation peaks
+    double mean = 0.0;
+    for (float v : onset) mean += v;
+    mean /= double(onset.size());
+    for (float& v : onset) v = std::max(0.0f, v - float(mean * 0.5));
+
+    // Lags for 60..180 BPM at 100 Hz: lag = 6000 / bpm -> [33..100]
+    constexpr int kMinLag = 33;
+    constexpr int kMaxLag = 100;
+    const int max_usable_lag = std::min(kMaxLag * 2, int(onset.size()) - 1);
+    std::vector<double> acf(size_t(max_usable_lag + 1), 0.0);
+    for (int lag = kMinLag; lag <= max_usable_lag; ++lag) {
+        double acc = 0.0;
+        const size_t n = onset.size() - size_t(lag);
+        for (size_t i = 0; i < n; ++i) acc += double(onset[i]) * double(onset[i + size_t(lag)]);
+        acf[size_t(lag)] = acc / double(n);
+    }
+
+    int best_lag = 50;
+    double best_score = -1.0;
+    for (int lag = kMinLag; lag <= kMaxLag && lag <= max_usable_lag; ++lag) {
+        const double bpm = (60.0 * kEnvRate) / double(lag);
+        // Gentle musical tempo prior centered around 116 BPM to disambiguate half/double-time
+        const double oct_dist = std::log2(bpm / 116.0);
+        const double prior = std::exp(-0.5 * (oct_dist / 0.65) * (oct_dist / 0.65));
+        double score = acf[size_t(lag)];
+        if (lag * 2 <= max_usable_lag) score += 0.35 * acf[size_t(lag * 2)];
+        score *= prior;
+        if (score > best_score) {
+            best_score = score;
+            best_lag = lag;
+        }
+    }
+    if (best_score <= 0.0) return 0.0f;
+
+    // Parabolic refinement around best_lag using raw acf
+    double refined_lag = double(best_lag);
+    if (best_lag > kMinLag && best_lag < kMaxLag && best_lag + 1 <= max_usable_lag) {
+        const double y0 = acf[size_t(best_lag - 1)];
+        const double y1 = acf[size_t(best_lag)];
+        const double y2 = acf[size_t(best_lag + 1)];
+        const double denom = y0 - 2.0 * y1 + y2;
+        if (std::abs(denom) > 1e-9) {
+            const double delta = std::clamp(0.5 * (y0 - y2) / denom, -0.5, 0.5);
+            refined_lag += delta;
+        }
+    }
+    const double bpm = (60.0 * kEnvRate) / refined_lag;
+    return float(std::clamp(std::round(bpm * 10.0) / 10.0, 40.0, 240.0));
+}
+
 struct AudioStreamPool::Channel {
     static constexpr uint32_t kMask = kRingFrames - 1;
     std::array<float, kRingFrames * 2> ring{};
@@ -323,7 +425,7 @@ struct AudioStreamPool::Channel {
     }
 
     // Fills up to `max_frames` into the ring buffer. Returns true if more work remains.
-    bool fill_worker(uint32_t max_frames = 1024) {
+    bool fill_worker(float speed_ratio, uint32_t max_frames = 1024) {
         if (!open || eof.load(std::memory_order_relaxed)) return false;
         const uint32_t r = read_pos.load(std::memory_order_acquire);
         uint32_t w = write_pos.load(std::memory_order_relaxed);
@@ -332,8 +434,10 @@ struct AudioStreamPool::Channel {
         const uint32_t count = std::min(free_space, max_frames);
         uint32_t produced = 0;
 
-        if (info.sample_rate == kAudioSampleRate) {
-            // Fast path: 1:1 native 44.1 kHz
+        const bool unity_speed = std::abs(speed_ratio - 1.0f) < 1e-5f;
+        if (info.sample_rate == kAudioSampleRate && unity_speed &&
+            std::abs(src_pos - double(int_pos)) < 1e-4) {
+            // Fast path: 1:1 native 44.1 kHz at unity speed
             while (produced < count) {
                 if (effective_loop && int_pos >= effective_loop_end) {
                     int_pos = effective_loop_start;
@@ -354,9 +458,10 @@ struct AudioStreamPool::Channel {
                 ++int_pos;
                 ++produced;
             }
+            src_pos = double(int_pos);
         } else {
-            // Linear resampling from info.sample_rate -> kAudioSampleRate
-            const double step = double(info.sample_rate) / double(kAudioSampleRate);
+            // Linear resampling from (info.sample_rate * speed_ratio) -> kAudioSampleRate
+            const double step = (double(info.sample_rate) * double(speed_ratio)) / double(kAudioSampleRate);
             const double loop_len = double(effective_loop_end - effective_loop_start);
             while (produced < count) {
                 if (effective_loop && src_pos >= double(effective_loop_end)) {
@@ -391,6 +496,7 @@ struct AudioStreamPool::Channel {
                 src_pos += step;
                 ++produced;
             }
+            int_pos = uint64_t(src_pos);
         }
         if (produced) {
             write_pos.store(w + produced, std::memory_order_release);
@@ -405,6 +511,7 @@ struct AudioStreamPool::TrackSlot {
     std::atomic<uint32_t> active_idx{0};
     std::atomic<uint64_t> active_gen{0};
     std::atomic<uint64_t> standby_gen{0};
+    std::atomic<float> speed_ratio{1.0f};
 
     // Short-held mutex for copying small AudioStreamSpec structs only (NEVER held across I/O).
     std::mutex req_mutex;
@@ -525,6 +632,14 @@ void AudioStreamPool::launch(int slot, const AudioStreamSpec& spec) {
         }
     }
     notify_worker();
+}
+
+void AudioStreamPool::set_speed(int slot, float speed_ratio) {
+    if (slot < 0 || slot >= kMaxTracks) return;
+    auto* ts_ptr = slots_[slot].load(std::memory_order_acquire);
+    if (!ts_ptr) return;
+    const float clamped = std::isfinite(speed_ratio) ? std::clamp(speed_ratio, 0.0625f, 16.0f) : 1.0f;
+    ts_ptr->speed_ratio.store(clamped, std::memory_order_relaxed);
 }
 
 void AudioStreamPool::stop(int slot) {
@@ -675,6 +790,7 @@ void AudioStreamPool::worker_loop() {
                 }
             }
 
+            const float speed = ts->speed_ratio.load(std::memory_order_relaxed);
             if (do_active) {
                 std::string err;
                 ts->channels[a_idx].open_worker(a_spec, a_gen, err);
@@ -682,7 +798,7 @@ void AudioStreamPool::worker_loop() {
                     std::lock_guard lock(ts->req_mutex);
                     ts->last_error = std::move(err);
                 }
-                if (ts->channels[a_idx].fill_worker(2048)) more_work = true;
+                if (ts->channels[a_idx].fill_worker(speed, 2048)) more_work = true;
             }
             if (do_standby) {
                 // Only open standby if it is still not the active channel
@@ -690,7 +806,7 @@ void AudioStreamPool::worker_loop() {
                     ts->active_gen.load(std::memory_order_acquire) == 0) {
                     std::string err;
                     ts->channels[s_idx].open_worker(s_spec, s_gen, err);
-                    if (ts->channels[s_idx].fill_worker(2048)) more_work = true;
+                    if (ts->channels[s_idx].fill_worker(speed, 2048)) more_work = true;
                 }
             }
 
@@ -704,7 +820,7 @@ void AudioStreamPool::worker_loop() {
                 const bool is_live_active = (cur_active_gen != 0 && c == cur_active_idx && ch.worker_gen == cur_active_gen);
                 const bool is_live_sb = (cur_sb_gen != 0 && c != cur_active_idx && ch.worker_gen == cur_sb_gen);
                 if (is_live_active || is_live_sb) {
-                    if (ch.fill_worker(1024)) more_work = true;
+                    if (ch.fill_worker(speed, 1024)) more_work = true;
                 } else if (ch.open) {
                     ch.close_worker();
                 }

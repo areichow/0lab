@@ -340,7 +340,7 @@ void TrackViewModel::tracks_view(TrackView& view, const PolyphonicSession& s, in
         row.soloed = track.solo != 0;
         row.active = lab_sequence_audible(&settings, row_slot);
         row.selected = row_slot == slot;
-        row.transpose = (part.engine.type == TrackType::Drums || part.engine.type == TrackType::Audio) ? 0 : part.transpose;
+        row.transpose = part.engine.type == TrackType::Drums ? 0 : part.transpose;
         row.skipped_notes = int(track_skipped_transpose_count(part));
         if (part.engine.type == TrackType::Drums) {
             row.type_badge = "DRM";
@@ -417,7 +417,7 @@ void TrackViewModel::tracks_view(TrackView& view, const PolyphonicSession& s, in
 
     if (selected_idx >= 0) {
         const auto& part = project.parts[slot];
-        if (part.engine.type == TrackType::Drums || part.engine.type == TrackType::Audio) {
+        if (part.engine.type == TrackType::Drums) {
             view.property = "TRN:--";
         } else {
             const int tr = part.transpose;

@@ -288,6 +288,7 @@ private:
     void pick_audio_wav(model::TrackId owner, model::PatternId pattern_id);
     int audio_eng_focus_ = 0;
     int audio_eng_step_ = 1; // 0=1ms, 1=10ms, 2=100ms, 3=1s
+    int audio_eng_bar_idx_ = 0; // cycles 1, 2, 4, 8 bars
     std::string audio_eng_notice_;
     struct FxTarget {
         model::TrackId owner = 0;

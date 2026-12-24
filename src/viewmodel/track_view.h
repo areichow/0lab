@@ -172,8 +172,11 @@ struct AudioEngineView {
     std::string loop_text;
     std::string loop_start_text;
     std::string loop_end_text;
+    std::string sync_text;
+    std::string bpm_text;
     std::string step_label;
     bool loop_on = false;
+    bool sync_on = false;
     int focus = 0;
     uint64_t underruns = 0;
     std::string notice;
