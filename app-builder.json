@@ -12,20 +12,21 @@
     "screenshots": [
       "screenshot/seq-poly.png",
       "screenshot/eng-synth.png",
+      "screenshot/track-type.png",
       "screenshot/mixer.png"
     ],
     "icon": "assets/images/0lab.png",
     "license": "GPL-3.0-only",
-    "source_repo": "",
+    "source_repo": "https://github.com/areichow/0lab",
     "author": {
       "display_name": "Aaron Reichow"
     },
-    "share_code": "",
+    "share_code": "0lab",
     "permissions": {
       "camera": false,
       "microphone": false,
       "imu": false,
-      "network": false,
+      "network": true,
       "additional_hardware": true,
       "background_service": false,
       "external_display": false
