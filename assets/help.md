@@ -16,6 +16,10 @@
 - `K B N M` - Adjust focused value (coarse / fine)
 - `Tab` - Switch pane or focus group
 - `<3 / 9>` - Page bars, banks, octaves or screens
+- `PgUp / PgDn` - Move one page in the focused list
+- `Home / End` - First / last item in the focused list
+- `Fn+L/M` - PgUp / PgDn on Zero
+- `Fn+K/N` - Home / End on Zero
 - `4..8` - Context action softkeys on bottom bar
 - `Backspace` - Delete or clear the focused item
 - `1 / 2` - Previous / next track anywhere

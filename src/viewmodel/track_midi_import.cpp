@@ -169,9 +169,9 @@ void TrackViewModel::midi_import_input(app::InputCommand command) {
 
     const int count = dialog.stage == Stage::Mode ? 3 : dialog.stage == Stage::Review ? dialog.review_rows() :
         int(dialog.midi.sources.size()) + int(one);
-    const int delta = command.action == InputAction::PageStep ? key * FileOverlayView::kVisibleRows :
-        key == 'f' ? -1 : key == 'x' ? 1 : 0;
-    dialog.row = std::clamp(dialog.row + delta, 0, count - 1);
+    const int delta = key == 'f' ? -1 : key == 'x' ? 1 : 0;
+    dialog.row = command.action == InputAction::PageStep ? command.page_target(dialog.row, count - 1, FileOverlayView::kVisibleRows) :
+        std::clamp(dialog.row + delta, 0, std::max(0, count - 1));
     dialog.first = std::clamp(dialog.first, std::max(0, dialog.row - FileOverlayView::kVisibleRows + 1), dialog.row);
 }
 

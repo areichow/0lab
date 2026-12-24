@@ -353,7 +353,9 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
         }
 
         if (native_category_) {
-            if (key == '\n') {
+            if (action == InputAction::PageStep) {
+                *native_category_ = command.page_target(*native_category_, categories - 1, ControlChooserView::rows);
+            } else if (key == '\n') {
                 set_scope(std::clamp(*native_category_, 0, categories - 1));
                 native_category_.reset();
             } else if (key == 'f' || key == 'x') {
@@ -370,7 +372,8 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
                 return;
             }
         }
-        if (action == InputAction::PageStep) {
+        // Hardware navigation stays within the current page. 3/9 change pages.
+        if (action == InputAction::PageStep && !command.list_key()) {
             const auto pages = native_page_counts(s, slot, panels, categories);
             const int next = std::clamp(focus.page, 0, pages[category] - 1) + key;
             if (next < 0 && category > 0) {
@@ -394,6 +397,15 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
         }
         const int count = std::min(cards_per_page, int(indices.size()) - first);
         if (count <= 0) return;
+        if (command.list_key()) {
+            const int column = focus.card % 2;
+            const int bottom = count - 1;
+            if (command.edge()) focus.card = key < 0 ? 0 : bottom;
+            else if (key < 0) focus.card = std::min(column, bottom);
+            else focus.card = bottom - int(bottom > 0 && bottom % 2 != column);
+            second_pane_ = false;
+            return;
+        }
         if (focus.card >= count) {
             const auto distance = [&](int cell) {
                 return std::abs(cell / 2 - focus.card / 2) + std::abs(cell % 2 - focus.card % 2);
@@ -692,6 +704,10 @@ bool TrackViewModel::audio_eng_input(app::InputCommand command, PolyphonicSessio
     }
 
     if (action == InputAction::PageStep) {
+        if (command.edge()) {
+            audio_eng_focus_ = key < 0 ? 0 : 6;
+            return true;
+        }
         if (audio_eng_focus_ == 6) {
             if (pattern->audio.path.empty() || pattern->audio.source_bpm <= 0.0f) {
                 audio_eng_notice_ = "No source BPM to scale";
@@ -1313,29 +1329,29 @@ bool TrackViewModel::eng_browser_input(app::InputCommand command) {
         return true;
     }
     if (action == InputAction::PageStep) {
-        const int step = command.value * EngBrowserView::kVisibleRows;
+        constexpr int rows = EngBrowserView::kVisibleRows;
         if (b.details_expanded) {
             TrackView probe;
             eng_browser_view(probe);
             const int max_scroll = std::max(0, int(probe.eng_browser.detail_lines.size()) - 7);
-            b.detail_scroll = std::clamp(b.detail_scroll + step, 0, max_scroll);
+            b.detail_scroll = command.page_target(b.detail_scroll, max_scroll, 7);
             return true;
         }
         b.notice.clear();
         if (b.depth == 0) {
             const int prev = b.source;
-            b.source = std::clamp(b.source + command.value, 0, 4);
+            b.source = command.page_target(b.source, 4, command.list_key() ? rows : 1);
             if (b.source != prev) { b.category = b.item = b.preset = 0; if (b.source == 2 || b.source == 4) load_library(); }
         } else if (b.depth == 1 && category_count() > 0) {
             const int prev = b.category;
-            b.category = std::clamp(b.category + step, 0, category_count() - 1);
+            b.category = command.page_target(b.category, category_count() - 1, rows);
             if (b.category != prev) b.item = b.preset = 0;
         } else if (b.depth == 2 && item_count() > 0) {
             const int prev = b.item;
-            b.item = std::clamp(b.item + step, 0, item_count() - 1);
+            b.item = command.page_target(b.item, item_count() - 1, rows);
             if (b.item != prev) b.preset = 0;
         } else if (b.depth == 3 && preset_count() > 0) {
-            b.preset = std::clamp(b.preset + step, 0, preset_count() - 1);
+            b.preset = command.page_target(b.preset, preset_count() - 1, rows);
         }
         return true;
     }
@@ -1802,13 +1818,14 @@ void TrackViewModel::eng_browser_view(TrackView& v) const {
             v.page_forward = out.detail_scroll < max_scroll;
         } else {
             const auto& active_col = out.columns[depth - window_start];
-            v.page_back = active_col.more_above;
-            v.page_forward = active_col.more_below;
+            v.page_back = active_col.first > 0;
+            v.page_forward = active_col.first + active_col.count < active_col.total;
         }
     });
 }
 
-void TrackViewModel::native_picker_action(int key) {
+void TrackViewModel::native_picker_action(app::InputCommand command) {
+    const int key = command.value;
     app_.with_polyphonic([&](auto& s) {
         const int slot = lab_track_find(&s.seq.project, native_picker_track_);
         if (slot < 0 || (!native_engine(s, slot) && !s.is_plugin(slot)) || selected_ != native_picker_track_) { browser_ = Browser::None; return; }
@@ -1816,6 +1833,10 @@ void TrackViewModel::native_picker_action(int key) {
         auto& part = s.tracks->parts[slot];
         const bool plugin = s.is_plugin(slot);
         const int count = plugin ? 3 : voice_choices;
+        if (command.action == InputAction::PageStep) {
+            native_choice_ = command.page_target(native_choice_, count - 1, 4);
+            return;
+        }
         if (key == 'f' || key == 'x') {
             native_choice_ = std::clamp(native_choice_ + (key == 'x' ? 1 : -1), 0, count - 1);
             return;
@@ -1861,7 +1882,9 @@ void TrackViewModel::native_picker_view(TrackView& v) {
         v.track_label = track.name;
         v.type = part.engine.type;
         v.rows[0] = "VOICE & CAPTURE";
+        v.list_total = count;
         const int first = std::clamp(native_choice_ - 1, 0, std::max(0, count - 4));
+        v.list_first = first;
         for (int row = 0; row < 4 && first + row < count; ++row) {
             const int i = first + row;
             std::string label;
@@ -2066,6 +2089,10 @@ bool TrackViewModel::plugin_eng_input(app::InputCommand command, PolyphonicSessi
     const bool pending = s.sample_pending();
     engine_notice_.clear();
     if (plugin_category_) {
+        if (command.action == InputAction::PageStep) {
+            *plugin_category_ = command.page_target(*plugin_category_, int(cards.groups.size()) - 1, ControlChooserView::rows);
+            return true;
+        }
         if (key == '\n') {
             const int choice = std::clamp(*plugin_category_, 0, int(cards.groups.size()) - 1);
             plugin_category_.reset();
@@ -2121,6 +2148,18 @@ bool TrackViewModel::plugin_eng_input(app::InputCommand command, PolyphonicSessi
                 });
             });
         dialog_.scope_label = "Instrument instance";
+    } else if (command.list_key()) {
+        const int stride = command.edge() ? 1 : 2;
+        const int column = page.cell % 2;
+        const int start = key < 0 ? (command.edge() ? 0 : column) : (command.edge() ? 7 : 6 + column);
+        for (int i = start; i >= 0 && i < 8; i -= key * stride) {
+            if (page.indices[i] < 0) continue;
+            page.cell = i;
+            plugin_cell_ = i;
+            plugin_symbol_ = part.plugin_controls[page.indices[i]].symbol;
+            second_pane_ = false;
+            break;
+        }
     } else if (command.action == InputAction::PageStep) {
         int group = page.group, next = page.page + key;
         if (next < 0 && group > 0) next = cards.pages(--group) - 1;

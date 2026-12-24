@@ -251,7 +251,7 @@ private:
     void replace_lv2(model::TrackId owner, EngineId previous_engine, int previous_patch,
                      const std::string& previous_uri, const std::string& uri, const std::string& preset_uri);
     void dispatch_input(app::InputCommand command);
-    void native_picker_action(int key);
+    void native_picker_action(app::InputCommand);
     void native_picker_view(TrackView&);
     void engine_view(TrackView&, const model::PolyphonicSession&, int slot) const;
     void auto_from_engine();

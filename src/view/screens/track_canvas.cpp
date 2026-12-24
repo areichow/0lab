@@ -647,6 +647,13 @@ void play_panel(const Canvas& c, const PlayView& play) {
     }
 }
 
+void scrollbar(const Canvas& c, int x, int y, int h, int visible, int first, int total, IGfxColor accent) {
+    if (total <= visible) return;
+    const int thumb = std::max(1, h * visible / total);
+    const int offset = (h - thumb) * std::clamp(first, 0, total - visible) / (total - visible);
+    c.gfx.fillRect(x, y + offset, 1, thumb, accent);
+}
+
 void scale_picker(const Canvas& c, const ScalePickerView& picker) {
     const auto& p = c.p;
     const auto outline = focus_outline(p.cyan);
@@ -671,9 +678,8 @@ void scale_picker(const Canvas& c, const ScalePickerView& picker) {
         c.label(29, ry, 74, std::string(selected ? "> " : "  ") + model::pitch_names[idx],
                 selected ? (root_col ? p.cyan : p.text) : p.muted);
     }
-    c.gfx.fillRect(108, 64, 2, 72, p.border);
-    c.gfx.fillRect(108, 64 + 72 * root_first / int(model::pitch_names.size()), 2,
-                   72 * 7 / int(model::pitch_names.size()), root_col ? p.cyan : p.borderStrong);
+    scrollbar(c, 108, 64, 72, 7, root_first, int(model::pitch_names.size()), p.cyan);
+
 
     c.box(118, 62, 178, 76, p.bg, !root_col ? outline : p.border);
     for (int i = 0; i < 7; ++i) {
@@ -684,9 +690,8 @@ void scale_picker(const Canvas& c, const ScalePickerView& picker) {
         c.label(123, ry, 164, std::string(selected ? "> " : "  ") + model::play_scales[idx].name,
                 selected ? (!root_col ? p.cyan : p.text) : p.muted);
     }
-    c.gfx.fillRect(292, 64, 2, 72, p.border);
-    c.gfx.fillRect(292, 64 + 72 * scale_first / int(std::size(model::play_scales)), 2,
-                   72 * 7 / int(std::size(model::play_scales)), !root_col ? p.cyan : p.borderStrong);
+    scrollbar(c, 292, 64, 72, 7, scale_first, int(std::size(model::play_scales)), p.cyan);
+
 
     c.label(22, 140, 276, "Z/C Col  F/X Select  ENTER Apply  ESC Cancel", p.muted,
             GfxFont::kDinaCompact, Align::Center);
@@ -870,6 +875,7 @@ void drums(const Canvas& c, const SequencerView& seq) {
             if (s == play_column(seq)) c.gfx.fillRect(x, y + 9, cw - 2, 2, p.mint);
         }
     }
+    scrollbar(c, 314, 49, 100, int(seq.drums.size()), seq.lane_first, seq.lane_count, p.peach);
     loop_wall(c, gx + steps * cw, gx + 16 * cw, 37, 113, steps, true);
     scope_box(c, seq, gx, 16 * cw, 49, 100);
     c.gfx.fillRect(314, 49, 3, 100, p.border);
@@ -963,8 +969,7 @@ void patterns(const Canvas& c, const TrackView& view) {
         c.label(x, 129, 48, bank.chain[i], p.text, GfxFont::kDinaCompact, Align::Center);
         if (i < 4 && !bank.chain[i + 1].empty()) c.queue(x + 51, 132, p.muted);
     }
-    if (bank.chain_more_left) c.label(7, 136, 6, "<", p.muted);
-    if (bank.chain_more_right) c.label(307, 129, 6, ">", p.muted);
+    scrollbar(c, 311, 126, 18, int(bank.chain.size()), bank.chain_first, bank.chain_total, p.mint);
 }
 
 void automation(const Canvas& c, const TrackView& v) {
@@ -1064,8 +1069,7 @@ void eng_browser_screen(const Canvas& c, const EngBrowserView& eb, bool patch_li
             else if (line.rfind("URI:", 0) == 0 || line.rfind("Desc:", 0) == 0) ink = p.muted;
             c.label(9, 54 + i * 12, 297, line, ink, GfxFont::kDinaCompact);
         }
-        if (eb.detail_scroll > 0) c.label(308, 54, 6, "^", p.peach);
-        if (eb.detail_scroll + visible < total) c.label(308, 126, 6, "v", p.peach);
+        scrollbar(c, 313, 54, 84, visible, eb.detail_scroll, total, p.cyan);
         c.gfx.fillRect(5, 138, 310, 1, p.border);
         c.label(9, 140, 302, "F/X Scroll   TAB Columns   ENTER Select   ESC Back", p.muted, GfxFont::kDinaCompact);
         return;
@@ -1104,8 +1108,7 @@ void eng_browser_screen(const Canvas& c, const EngBrowserView& eb, bool patch_li
                         GfxFont::kDinaCompact, Align::Right);
             }
         }
-        if (col.more_above) c.gfx.fillRect(x + w - 3, 49, 2, 4, p.peach);
-        if (col.more_below) c.gfx.fillRect(x + w - 3, 119, 2, 4, p.peach);
+        scrollbar(c, x + w - 2, 49, 72, EngBrowserView::kVisibleRows, col.first, col.total, p.cyan);
     }
 
     c.box(4, 126, 312, 26, p.card, p.borderStrong);
@@ -1148,6 +1151,7 @@ void control_chooser(const Canvas& c, const ControlChooserView& categories) {
         if (selected) c.box(31, y, 258, 11, p.mintDim, focus_outline(p.mint));
         c.label(35, y, 250, categories.names[i], selected ? p.text : p.muted);
     }
+    scrollbar(c, 291, 50, 77, int(categories.names.size()), categories.first, categories.total, p.mint);
     c.label(33, 138, 254, "F/X Move   ENTER Select   ESC Cancel", p.muted);
 }
 
@@ -1243,8 +1247,7 @@ void fx_rack(const Canvas& c, const FxRackView& fx) {
         if (control.index < 0) break;
         slider(c, control, 139, 57 + i * 29, 170, 25, i == fx.focus && fx.parameter_focus, p.bg, p.panel, p.cyan);
     }
-    if (fx.more_above) c.label(309, 54, 6, "^", p.peach);
-    if (fx.more_below) c.label(309, 129, 6, "v", p.peach);
+    scrollbar(c, 311, 57, 83, int(fx.sliders.size()), fx.parameter_first, fx.parameter_total, p.cyan);
     if (!fx.notice.empty()) c.label(140, 140, 170, fx.notice, p.peach);
     else if (fx.sliders.front().index < 0)
         c.label(140, 70, 169, fx.state == "EMPTY" ? "5 LOD to load an effect" : "No available parameters", p.muted);
@@ -1266,6 +1269,7 @@ void fx_browser(const Canvas& c, const FxRackView& fx) {
         c.label(24, y + 1, 227, choice.name, choice.available ? p.text : p.muted);
         c.label(255, y + 1, 41, choice.label, p.peach, GfxFont::kDinaCompact, Align::Right);
     }
+    scrollbar(c, 302, 55, 60, int(fx.choices.size()), fx.choice_first, fx.choice_total, p.cyan);
     const auto& selected = fx.choices[fx.choice];
     const std::string_view detail = fx.notice.empty() ? fx.detail : fx.notice;
     constexpr size_t line = FxRackView::detail_columns;
@@ -1362,6 +1366,7 @@ void modal(const Canvas& c, const TrackModalView& view) {
         c.label(33, 111, 254, view.hint, p.muted);
     } else if (view.kind == ModalKind::EngineReset) {
         c.label(32, 55, 256, view.target + " / " + view.scope, p.text);
+        scrollbar(c, 291, 69, 36, 3, view.first, view.total, ink);
         for (int i = 0; i < 3 && !view.fields[i].empty(); ++i)
             c.label(34, 69 + 12 * i, 250, view.fields[i], p.text);
         c.label(34, 109, 200, "Stored Base and overrides replaced", p.peach);
@@ -1411,6 +1416,7 @@ void tracks_screen(const Canvas& c, const TrackView& v) {
     if (tv.row_count == 0) {
         c.label(10, 52, 300, "No matching tracks", p.muted);
     }
+    scrollbar(c, 318, 37, 114, TracksView::kRowsPerPage, tv.page * TracksView::kRowsPerPage, tv.filtered_tracks, p.mint);
     for (int i = 0; i < tv.row_count; ++i) {
         const auto& row = tv.rows[i];
         const int y = 37 + i * 19;
@@ -1564,13 +1570,8 @@ void song_screen(const Canvas& c, const TrackView& v) {
                 GfxFont::kDinaCompact, Align::Center);
     } else {
         // Optional vertical scrollbar when > 5 sections exist
-        if (sv.total_sections > SongView::kVisibleRows) {
-            c.gfx.fillRect(2, 52, 2, 93, p.border);
-            const int thumb_h = std::max(10, 93 * sv.row_count / sv.total_sections);
-            const int max_top = std::max(1, sv.total_sections - sv.row_count);
-            const int thumb_y = 52 + (93 - thumb_h) * sv.first_row / max_top;
-            c.gfx.fillRect(2, thumb_y, 2, thumb_h, sv.header_focus ? p.peach : p.mint);
-        }
+        scrollbar(c, 2, 52, 93, SongView::kVisibleRows, sv.first_row, sv.total_sections,
+                  sv.header_focus ? p.peach : p.mint);
 
         for (int r = 0; r < sv.row_count; ++r) {
             const auto& row = sv.rows[r];
@@ -1661,6 +1662,7 @@ void patch_manager_screen(const Canvas& c, const PatchManagerView& view) {
         if (active) c.box(4, y - 1, 312, 11, p.cyanDim, focus_outline(p.cyan));
         c.label(8, y, 304, view.rows[i], active ? p.cyan : p.text);
     }
+    scrollbar(c, 317, 60, 66, int(view.rows.size()), view.first, view.total, p.cyan);
     c.label(7, 129, 306, view.hint, p.muted);
     c.label(7, 142, 306, view.status, p.peach);
 }
@@ -1742,6 +1744,7 @@ void learn_manager_screen(const Canvas& c, const TrackView& v) {
     }
 
     // Bottom inline source/formula/notice strip (y=144..153, compact 6x10 font = 6px/char).
+    scrollbar(c, 317, 60, 82, LearnManagerView::kVisibleRows, lm.first, lm.total_rows, p.cyan);
     if (!lm.notice.empty()) {
         c.label(6, 144, 308, lm.notice, p.peach);
     } else if (lm.row_count > 0) {
@@ -1793,14 +1796,7 @@ void help_screen(const Canvas& c, const HelpView& v) {
         }
     }
 
-    if (v.total_rows > HelpView::kVisibleRows) {
-        const int track_h = 108;
-        c.gfx.fillRect(311, 39, 3, track_h, p.card);
-        const int thumb_h = std::max(10, track_h * HelpView::kVisibleRows / v.total_rows);
-        const int max_first = v.total_rows - HelpView::kVisibleRows;
-        const int thumb_y = 39 + (max_first > 0 ? (track_h - thumb_h) * v.first_row / max_first : 0);
-        c.gfx.fillRect(311, thumb_y, 3, thumb_h, p.cyan);
-    }
+    scrollbar(c, 311, 39, 108, HelpView::kVisibleRows, v.first_row, v.total_rows, p.cyan);
 }
 
 void midi_monitor_screen(const Canvas& c, const MidiMonitorView& v) {
@@ -1833,8 +1829,10 @@ void midi_monitor_screen(const Canvas& c, const MidiMonitorView& v) {
         for (size_t col = 0; col < v.rows[row].size(); ++col)
             c.label(column_x[col], y + 1, column_x[col + 1] - column_x[col] - 1, v.rows[row][col], p.text);
     }
+    if (v.options.empty()) scrollbar(c, 316, 77, 72, MidiMonitorView::page_size, v.first, v.total, p.cyan);
     if (!v.options.empty()) {
         c.box(6, 63, 308, 88, p.panel, p.cyan);
+        scrollbar(c, 312, 77, 72, 6, v.first_option, int(v.options.size()), p.cyan);
         c.label(10, 65, 270, v.menu_title, p.cyan, GfxFont::kDinaBold);
         for (int i = 0; i < 6 && i + v.first_option < int(v.options.size()); ++i) {
             const int option = i + v.first_option, y = 77 + i * 12;
@@ -1859,8 +1857,7 @@ void setup_screen(const Canvas& c, const TrackView& v) {
         const auto val_ink = focused ? p.text : (row.modified ? p.yellow : (row.active ? p.mint : p.text));
         c.label(75, y + 1, 112, row.value, val_ink, GfxFont::kDinaCompact, Align::Right);
     }
-    if (s.first > 0) c.label(189, 21, 8, "^", p.muted);
-    if (s.first + SetupView::kVisibleRows < SetupView::kRowCount) c.label(189, 141, 8, "v", p.muted);
+    scrollbar(c, 198, 20, 132, SetupView::kVisibleRows, s.first, SetupView::kRowCount, p.cyan);
     c.box(200, 20, 118, 131, p.panel, p.border);
     constexpr std::string_view title = "DIAGNOSTICS";
     c.label(206, 23, 106, title, p.mint, GfxFont::kDinaBold);
@@ -1877,13 +1874,6 @@ void setup_screen(const Canvas& c, const TrackView& v) {
     draw_diag(97, "MID", s.diag_midi, p.purple);
     draw_diag(115, "ENC", s.diag_encoder, p.peach);
     cpu_readout(c, 202, 136, s.cpu_cores);
-}
-
-void files_scrollbar(const Canvas& c, int x, int y, int h, int visible, int first, int total) {
-    if (total <= visible) return;
-    const int thumb = std::max(1, h * visible / total);
-    const int offset = (h - thumb) * first / (total - visible);
-    c.gfx.fillRect(x, y + offset, 1, thumb, c.p.filesScrollbar);
 }
 
 void files_screen(const Canvas& c, const FilesView& v) {
@@ -1907,7 +1897,7 @@ void files_screen(const Canvas& c, const FilesView& v) {
         if (current) c.box(9, y, 164, 15, p.cyanDim, v.tabs_focused ? focus_outline(p.cyan) : p.cyan);
         c.label(13, y + 2, 160, v.entries[i], current ? p.cyan : p.text);
     }
-    files_scrollbar(c, 176, 40, 83, FilesView::kVisibleRows, v.first, v.total);
+    scrollbar(c, 176, 40, 83, FilesView::kVisibleRows, v.first, v.total, c.p.filesScrollbar);
     c.label(11, 127, 164, v.notice, v.audition ? p.mint : p.peach, GfxFont::kDinaCompact);
 
     for (int i = 0; i < int(v.details.size()); ++i)
@@ -1930,7 +1920,7 @@ void file_overlay(const Canvas& c, const FileOverlayView& v) {
         c.box(10, y, 297, 14, active ? p.cyanDim : p.card, active ? p.cyan : p.border);
         c.label(14, y + 1, 289, v.rows[i], active ? p.cyan : p.text);
     }
-    files_scrollbar(c, 309, 53, 78, FileOverlayView::kVisibleRows, v.first, v.total);
+    scrollbar(c, 309, 53, 78, FileOverlayView::kVisibleRows, v.first, v.total, c.p.filesScrollbar);
     c.gfx.setFont(GfxFont::kDinaCompact);
     const auto notice_width = size_t(294 / std::max(1, c.gfx.textWidth("M")));
     if (v.notice.size() > notice_width) {
@@ -1944,6 +1934,7 @@ void file_overlay(const Canvas& c, const FileOverlayView& v) {
 }
 
 void fallback(const Canvas& c, const TrackView& v) {
+    scrollbar(c, 315, 51, 60, 4, v.list_first, v.list_total, c.p.cyan);
     for (size_t row = 0; row < v.rows.size(); ++row)
         c.label(7, 36 + int(row) * 15, 306, v.rows[row], row == 0 || row == 2 ? c.p.text : c.p.muted);
     c.label(7, 143, 306, v.status, c.p.text);

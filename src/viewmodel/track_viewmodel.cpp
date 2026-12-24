@@ -206,6 +206,8 @@ void TrackViewModel::dialog_view(TrackView& v) const {
     modal.loss = d.detail;
     if (!d.base_values.empty()) {
         modal.kind = ModalKind::EngineReset;
+        modal.first = d.base_offset;
+        modal.total = int(d.base_values.size());
         modal.hint = "F/X  " + std::to_string(d.base_offset + 1) + "/" + std::to_string(d.base_values.size());
         for (int i = 0; i < 3 && i + d.base_offset < int(d.base_values.size()); ++i)
             modal.fields[i] = d.base_values[d.base_offset + i];
@@ -1654,6 +1656,8 @@ TrackView TrackViewModel::snapshot() {
             v.rows[6] = "Esc returns";
             return v;
         }
+        v.list_first = plugin_index_;
+        v.list_total = int(list.size());
         const auto& item = list[plugin_index_];
         v.rows[0] = std::to_string(plugin_index_ + 1) + "/" + std::to_string(list.size()) + " " + item.classification;
         v.rows[1] = item.name;

@@ -350,14 +350,13 @@ bool TrackViewModel::help_input(app::InputCommand command) {
             return true;
         }
         case InputAction::PageStep: {
-            const int dir = command.value < 0 ? -1 : 1;
             if (help_.toc_focus) {
-                help_.toc_cursor = std::clamp(help_.toc_cursor + dir * (HelpView::kVisibleRows - 1), 0, topic_count - 1);
+                help_.toc_cursor = command.page_target(help_.toc_cursor, topic_count - 1, HelpView::kVisibleRows - 1);
                 ensure_toc_visible(help_.toc, help_.toc_scroll, help_.toc_cursor);
             } else {
                 const int line_count = int(help_.topics[help_.topic].lines.size());
                 const int max_scroll = std::max(0, line_count - HelpView::kVisibleRows);
-                help_.body_scroll = std::clamp(help_.body_scroll + dir * HelpView::kVisibleRows, 0, max_scroll);
+                help_.body_scroll = command.page_target(help_.body_scroll, max_scroll, HelpView::kVisibleRows);
             }
             return true;
         }

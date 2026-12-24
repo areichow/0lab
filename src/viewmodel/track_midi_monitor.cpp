@@ -184,7 +184,15 @@ bool TrackViewModel::midi_monitor_input(app::InputCommand command) {
             if (monitor.menu < 0) monitor.filter_focus = !monitor.filter_focus;
             return true;
         case InputAction::PageStep:
-            if (monitor.menu < 0 && !monitor.filter_focus) scroll(-command.value * MidiMonitorView::page_size);
+            if (monitor.menu >= 0) {
+                const int count = monitor.menu == 0 ? int(monitor.endpoints.size()) + 1 :
+                                  monitor.menu == 1 ? int(std::size(sources)) : 17;
+                monitor.row = command.page_target(monitor.row, count - 1, 6);
+            } else if (!monitor.filter_focus || command.list_key()) {
+                monitor.filter_focus = false;
+                const int rows = command.edge() ? int(MidiMonitorLog::history_capacity) : MidiMonitorView::page_size;
+                scroll(-command.value * rows);
+            }
             return true;
         case InputAction::Steer: {
             const int key = command.value;
@@ -306,6 +314,8 @@ void TrackViewModel::midi_monitor_view(TrackView& v) const {
     for (const auto& event : events) if (filters.matches(event)) matches[count++] = &event;
     const int older = std::min(monitor.older, std::max(0, count - MidiMonitorView::page_size));
     const int end = count - older, start = std::max(0, end - MidiMonitorView::page_size);
+    view.first = start;
+    view.total = count;
     view.back = start > 0;
     view.forward = older > 0;
     for (int i = start; i < end; ++i) {

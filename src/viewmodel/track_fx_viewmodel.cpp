@@ -93,6 +93,18 @@ bool TrackViewModel::fx_input(app::InputCommand command) {
     const auto action = command.action;
     const int key = command.value;
     if (browser_ == Browser::Fx || browser_ == Browser::Macro || fx_destination_ >= 0) {
+        if (action == InputAction::PageStep) {
+            if (fx_destination_ >= 0)
+                fx_destination_ = command.page_target(fx_destination_, kTrackFxSlots - 1, kTrackFxSlots);
+            else {
+                const int count = browser_ == Browser::Macro ? int(macro_choices_.size()) :
+                    internal_count + int(lv2_effects().size());
+                fx_choice_ = command.page_target(fx_choice_, count - 1, FxRackView::choice_rows);
+                fx_detail_offset_ = 0;
+                fx_notice_.clear();
+            }
+            return true;
+        }
         if (action == InputAction::Steer) {
             if (browser_ == Browser::Macro) macro_overlay_key(key);
             else fx_overlay_key(key);
@@ -111,6 +123,21 @@ bool TrackViewModel::fx_input(app::InputCommand command) {
     }
     if (page_ != Screen::RouteFx || confirming() || naming() || help_.visible || browsing()) return false;
     if (action == InputAction::PageStep) {
+        if (command.list_key() && fx_page_ == 0 && fx_parameter_focus_) {
+            app_.inspect_polyphonic([&](const auto& s) {
+                const int track = lab_track_find(&s.seq.project, selected_);
+                if (track >= 0 && s.tracks)
+                    fx_parameter_ = command.page_target(fx_parameter_, parameter_count(s, track, fx_slot_) - 1, FxRackView::parameter_rows);
+            });
+            return true;
+        }
+        if (command.edge() || (command.list_key() && fx_page_ == 0)) {
+            if (fx_page_ == 0) {
+                fx_slot_ = command.page_target(fx_slot_, kTrackFxSlots - 1, kTrackFxSlots);
+                fx_parameter_ = 0;
+            }
+            return true;
+        }
         const int next = std::clamp(fx_page_ + key, 0, 2);
         if (fx_page_ != next) {
             routing_cc_ = false;
@@ -363,8 +390,8 @@ void TrackViewModel::fx_view(TrackView& view, const PolyphonicSession& s, int tr
     const int selected = std::clamp(fx_parameter_, 0, std::max(0, count - 1));
     const int visible = int(fx.sliders.size());
     const int first = std::clamp(selected - visible + 1, 0, std::max(0, count - visible));
-    fx.more_above = first > 0;
-    fx.more_below = first + visible < count;
+    fx.parameter_first = first;
+    fx.parameter_total = count;
     for (int i = 0; i < visible && first + i < count; ++i) {
         auto& slider = fx.sliders[i];
         slider.index = s.control_index(track, track_fx_parameter(fx_slot_, first + i));
@@ -383,6 +410,8 @@ void TrackViewModel::fx_view(TrackView& view, const PolyphonicSession& s, int tr
     const int choices = internal_count + int(effects.size());
     const int rows = int(fx.choices.size());
     const int first_choice = std::clamp(fx_choice_ - rows / 2, 0, std::max(0, choices - rows));
+    fx.choice_first = first_choice;
+    fx.choice_total = choices;
     fx.choice = fx_choice_ - first_choice;
     fx.browser_position = std::to_string(fx_choice_ + 1) + "/" + std::to_string(choices);
     for (int i = 0; i < rows && first_choice + i < choices; ++i) {
@@ -573,6 +602,8 @@ void TrackViewModel::macro_view(TrackView& view, const PolyphonicSession& s, int
     const int count = macro_choices_.size();
     const int rows = picker.choices.size();
     const int first = std::clamp(fx_choice_ - rows / 2, 0, std::max(0, count - rows));
+    picker.choice_first = first;
+    picker.choice_total = count;
     picker.choice = fx_choice_ - first;
     picker.browser_position = std::to_string(fx_choice_ + 1) + "/" + std::to_string(count);
     for (int i = 0; i < rows && first + i < count; ++i) {

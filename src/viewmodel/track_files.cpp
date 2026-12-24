@@ -366,12 +366,15 @@ bool TrackViewModel::files_input(app::InputCommand command) {
         case app::InputAction::Pane:
             file_tabs_focus_ = !file_tabs_focus_;
             return true;
+        case app::InputAction::PageStep:
         case app::InputAction::Steer:
             if ((command.value == 'z' || command.value == 'c') && file_tabs_focus_) {
                 select_file_tab(FileTab((int(file_tab_) + (command.value == 'z' ? 3 : 1)) % 4));
-            } else if (command.value == 'f' || command.value == 'x') {
+            } else if (command.action == app::InputAction::PageStep || command.value == 'f' || command.value == 'x') {
                 file_tabs_focus_ = false;
-                const auto next = std::clamp(file_row_ + (command.value == 'f' ? -1 : 1), 0, std::max(0, int(files_.size()) - 1));
+                const auto next = command.action == app::InputAction::PageStep ?
+                    command.page_target(file_row_, int(files_.size()) - 1, FilesView::kVisibleRows) :
+                    std::clamp(file_row_ + (command.value == 'f' ? -1 : 1), 0, std::max(0, int(files_.size()) - 1));
                 if (next != file_row_) {
                     app_.wav_audition().stop();
                     file_row_ = next;
@@ -499,8 +502,9 @@ bool TrackViewModel::file_overlay_input(app::InputCommand command) {
     } else if (command.action == InputAction::Steer || command.action == InputAction::PageStep) {
         int delta = command.value == 'f' || command.value == 'z' ? -1 :
                     command.value == 'x' || command.value == 'c' ? 1 : 0;
-        if (command.action == InputAction::PageStep) delta = command.value * FileOverlayView::kVisibleRows;
-        const auto next = std::clamp(picker.row + delta, 0, int(picker.entries.size()) - 1);
+        const int last = std::max(0, int(picker.entries.size()) - 1);
+        const auto next = command.action == InputAction::PageStep ?
+            command.page_target(picker.row, last, FileOverlayView::kVisibleRows) : std::clamp(picker.row + delta, 0, last);
         if (next != picker.row) {
             app_.wav_audition().stop();
             picker.row = next;

@@ -353,9 +353,12 @@ bool TrackViewModel::patch_manager_input(app::InputCommand command) {
         return true;
     }
     if (command.action == InputAction::PageStep || (steer && (key == 'f' || key == 'x'))) {
-        const int delta = command.action == InputAction::PageStep ? command.value : key == 'f' ? -1 : 1;
+        const auto next_row = [&](int row, int size, int rows) {
+            return steer ? std::clamp(row + (key == 'f' ? -1 : 1), 0, std::max(0, size - 1)) :
+                command.page_target(row, size - 1, rows);
+        };
         if (!voices && m.depth == 0) {
-            const int next = std::clamp(m.engine_row + delta, 0, int(m.engines.size()) - 1);
+            const int next = next_row(m.engine_row, m.engines.size(), command.list_key() ? EngBrowserView::kVisibleRows : 1);
             if (next != m.engine_row) {
                 m.engine_row = next;
                 m.imported.clear();
@@ -363,11 +366,13 @@ bool TrackViewModel::patch_manager_input(app::InputCommand command) {
                 select_patch_engine();
             }
         } else if (!voices && m.depth == 1) {
-            m.tab = Tab(std::clamp(int(m.tab) + delta, 0, groups - 1));
-            m.row = 0;
+            const auto next = Tab(next_row(int(m.tab), groups, command.list_key() ? EngBrowserView::kVisibleRows : 1));
+            if (next != m.tab) {
+                m.tab = next;
+                m.row = 0;
+            }
         } else {
-            const int change = command.action == InputAction::PageStep ? delta * EngBrowserView::kVisibleRows : delta;
-            m.row = std::clamp(m.row + change, 0, std::max(0, count - 1));
+            m.row = next_row(m.row, count, EngBrowserView::kVisibleRows);
         }
         m.notice.clear();
         return true;
@@ -505,6 +510,8 @@ void TrackViewModel::patch_manager_view(TrackView& v) const {
         view.keys = {"4 SAVE", "", "", "", "8 EXPORT"};
         view.hint = "AMY omits Yamaha sync & transpose";
         const int first = std::clamp(m.row - 2, 0, std::max(0, int(m.imported.size()) - int(view.rows.size())));
+        view.first = first;
+        view.total = int(m.imported.size());
         view.focus = m.row - first;
         for (size_t i = 0; i < view.rows.size() && first + i < m.imported.size(); ++i)
             view.rows[i] = std::to_string(first + i + 1) + "  " + dx7_name(m.imported[first + i]);
@@ -537,8 +544,8 @@ void TrackViewModel::patch_manager_view(TrackView& v) const {
         library.columns[1].set_rows(groups, int(m.tab), "GROUP", m.depth == 1);
         library.columns[2].set_rows(rows, m.row, "PATCH", m.depth == 2);
         const auto& active = library.columns[m.depth];
-        v.page_back = active.more_above;
-        v.page_forward = active.more_below;
+        v.page_back = active.first > 0;
+        v.page_forward = active.first + active.count < active.total;
     }
     if (prompt_ == Prompt::Patch || prompt_ == Prompt::Save) {
         v.modal.kind = ModalKind::Text;

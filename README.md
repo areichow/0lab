@@ -10,6 +10,8 @@
 - **Play and record.** Press `L` for the cyan PLAY keyboard or drum pads, and `Tab` then `Enter` on the scale/root strip for the two-column Scale Picker. Melodic PLAY captures held-note lengths in DUB and TAKE. The project remembers the keyboard key, scale, and octave. Shift opens the step-entry keyboard, Alt opens performance controls, and `W` opens the tempo, metronome, and count-in panel.
 - **Manage projects and audio.** FILES opens and saves `.0tr` projects, reads legacy `.ztrack` files, loads templates, and auditions WAV recordings. Import MIDI as new patterns from the MIDI tab or ALL. One Track starts with a new MIDI track, and you can choose an existing track as the destination for the new pattern. Record the stereo master with `Ctrl+R`. SETUP manages audio, MIDI, and the configurable display theme (`Default` built-in dark or `User` `[theme]` block in `~/.0lab.conf`, including a ready-to-uncomment Legacy Light example — see [Theming](docs/THEMING.md)). Open MIDI LOG with `Ctrl+L` or through SETUP to watch and filter MIDI input, output, and sequencer automation during playback.
 
+In a scrolling list, **Page Up / Page Down** move by one screen and **Home / End** jump to the first or last item. On Zero use **Fn+L / Fn+M** and **Fn+K / Fn+N**. A one-pixel bar shows the visible portion of each list.
+
 ## Getting started
 
 On **CardputerZero**, install the ARM64 Debian package and launch **0lab** from APPLaunch. The project build and packaging commands are documented in [BUILDING.md](BUILDING.md).

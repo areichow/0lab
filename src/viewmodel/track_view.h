@@ -77,7 +77,7 @@ struct PatternBankView {
     std::array<std::string, 5> chain;
     int chain_focus = -1, chain_steps = 0;
     bool chain_on = false;
-    bool chain_more_left = false, chain_more_right = false;
+    int chain_first = 0, chain_total = 0;
 };
 
 struct AutomationView {
@@ -92,7 +92,8 @@ struct AutomationView {
 };
 
 struct ControlChooserView {
-    std::array<std::string, 7> names;
+    static constexpr int rows = 7;
+    std::array<std::string, rows> names;
     std::string title;
     int first = 0, focus = 0, total = 0;
 };
@@ -113,19 +114,16 @@ struct EngBrowserView {
         std::array<Row, kVisibleRows> rows;
         int count = 0;
         bool active = false;
-        bool more_above = false;
-        bool more_below = false;
+        int first = 0, total = 0;
 
         void set_rows(const std::vector<Row>& all, int selected, std::string heading, bool focused) {
             title = std::move(heading);
             active = focused;
-            const int total = int(all.size());
+            total = int(all.size());
             selected = std::clamp(selected, 0, std::max(0, total - 1));
             position = std::to_string(total ? selected + 1 : 0) + "/" + std::to_string(total);
-            const int first = std::clamp(selected - kVisibleRows / 2, 0, std::max(0, total - kVisibleRows));
+            first = std::clamp(selected - kVisibleRows / 2, 0, std::max(0, total - kVisibleRows));
             count = std::min(kVisibleRows, total - first);
-            more_above = first > 0;
-            more_below = first + count < total;
             for (int i = 0; i < count; ++i) {
                 rows[i] = all[first + i];
                 rows[i].selected = first + i == selected;
@@ -193,12 +191,14 @@ struct FxRackView {
         bool available = false;
     };
     std::array<Slot, instrument::kTrackFxSlots> slots;
-    std::array<EngineView::Control, 3> sliders;
-    std::array<Choice, 5> choices;
+    static constexpr int choice_rows = 5, parameter_rows = 3;
+    std::array<EngineView::Control, parameter_rows> sliders;
+    std::array<Choice, choice_rows> choices;
     std::string state, notice, browser_position, detail, browser_title;
     int selected = 0, focus = -1, destination = -1, choice = -1;
     bool visible = false, routing_only = false, parameter_focus = false;
-    bool more_above = false, more_below = false;
+    int parameter_first = 0, parameter_total = 0;
+    int choice_first = 0, choice_total = 0;
 };
 
 struct RoutingView {
@@ -237,6 +237,7 @@ struct PlayView {
 
 enum class ModalKind { None, EngineReset, Confirm, Clear, Quantize, Transpose, LearnConflict, Text, Loading };
 struct TrackModalView {
+    int first = 0, total = 0;
     ModalKind kind = ModalKind::None;
     std::string title, target, scope, loss, hint;
     std::array<std::string, 5> fields;
@@ -331,7 +332,7 @@ struct MidiMonitorView {
     std::string direction, type, menu_title;
     std::array<std::string, 3> filters;
     std::vector<std::string> options;
-    int option = 0, first_option = 0;
+    int option = 0, first_option = 0, first = 0, total = 0;
     std::array<std::array<std::string, 7>, page_size> rows;
 };
 
@@ -341,7 +342,7 @@ struct PatchManagerView {
     EngBrowserView library;
     std::array<std::string, 6> rows;
     std::array<std::string_view, 5> keys;
-    int focus = -1;
+    int focus = -1, first = 0, total = 0;
 };
 
 struct LearnManagerView {
@@ -485,6 +486,7 @@ struct HelpView {
 };
 
 struct TrackView {
+    int list_first = 0, list_total = 0;
     SequencerView seq;
     PatternBankView bank;
     AutomationView automation;

@@ -172,8 +172,8 @@ void TrackViewModel::pattern_bank_view(TrackView& view, const PolyphonicSession&
     view.page_back = second_pane_ ? focus > 0 : page > 0;
     view.page_forward = second_pane_ ? focus + 1 < int(part.chain.size()) : page < last;
     const int first = std::clamp(focus - 2, 0, std::max(0, int(part.chain.size()) - 5));
-    bank.chain_more_left = first > 0;
-    bank.chain_more_right = first + 5 < int(part.chain.size());
+    bank.chain_first = first;
+    bank.chain_total = int(part.chain.size());
     if (!part.chain.empty()) bank.chain_focus = focus - first;
     for (size_t i = 0; i < part.chain.size(); ++i) {
         const auto& entry = part.chain[i];

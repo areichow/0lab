@@ -789,8 +789,8 @@ static void song_matrix() {
             if (frame.at(x, y) == yellow) saw_yellow_glyph = true;
     assert(saw_yellow_glyph);
 
-    // Vertical scrollbar at x=2 lit in mint because total_sections (6) > 5.
-    assert(frame.at(2, 54) == mint);
+    // The one-pixel mint thumb moves with the five-section viewport.
+    assert(frame.at(2, 54) == mint && frame.at(3, 54) != mint);
 
     // Tab to Section Header focus: peach header outline, LEN property, 5 REN / 8 DEL softkeys, bank 2 TRK 17-24.
     sv.header_focus = true;
@@ -1060,7 +1060,7 @@ static void wp515_help_overlay() {
         assert(fb.says("TAB TOC") && fb.says("F/X SCR") && fb.says("Z/C SEC") && fb.says("3/9 PG") && fb.says("ESC CLS"));
         // Verify panel fill and scrollbar thumb are drawn with theme colors.
         assert(fb.at(2, 20) == theme.cyan);
-        assert(fb.at(311, 39) == theme.cyan);
+        assert(fb.at(311, 39) == theme.cyan && fb.at(312, 39) != theme.cyan);
         assert(fb.at(229, 22) != fb.at(192, 22)); // BODY pill focused vs TOC pill unfocused
     }
 
@@ -1110,6 +1110,19 @@ static void wp516_files() {
     assert(fb.says("STOP") && fb.at(6, 19) != palette.cyan && fb.at(9, 40) == palette.cyan);
     assert(fb.at(176, 81) != palette.files_scrollbar && fb.at(176, 82) == palette.files_scrollbar);
     assert(fb.at(176, 122) == palette.files_scrollbar);
+
+    viewmodel::TrackView setup;
+    setup.screen = model::Screen::Setup;
+    setup.setup.visible = true;
+    const auto base = model::default_theme_colors();
+    Framebuffer top, bottom;
+    screen::draw_tracks(top, setup, base);
+    setup.setup.first = viewmodel::SetupView::kRowCount - viewmodel::SetupView::kVisibleRows;
+    setup.setup.focus = viewmodel::SetupView::kRowCount - 1;
+    screen::draw_tracks(bottom, setup, base);
+    assert(top.at(198, 20) == base.cyan && top.at(198, 151) != base.cyan);
+    assert(bottom.at(198, 20) != base.cyan && bottom.at(198, 151) == base.cyan);
+    assert(bottom.at(199, 151) != base.cyan);
 
     view.file_overlay.title = "MIDI IMPORT";
     view.file_overlay.notice = "Track 1 Bass: Overlapping same-pitch notes at step 1007";

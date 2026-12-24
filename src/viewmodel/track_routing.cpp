@@ -55,7 +55,24 @@ bool TrackViewModel::routing_input(app::InputCommand command) {
             routing_notice_.clear();
             return;
         }
-        if (action == InputAction::PageStep) return;
+        if (action == InputAction::PageStep) {
+            if (command.list_key()) {
+                if (hub && drums && routing_pads_)
+                    routing_pad_ = command.page_target(routing_pad_, s.descriptor(slot).voice_count - 1, 8);
+                else {
+                    const int column = routing_card_ % 2;
+                    const int start = key < 0 ? (command.edge() ? 0 : column) : (command.edge() ? 7 : 6 + column);
+                    const int stride = command.edge() ? 1 : 2;
+                    for (int i = start; i >= 0 && i < 8; i -= key * stride) {
+                        if (!available_card(i, external, drums)) continue;
+                        routing_card_ = i;
+                        routing_cc_ = false;
+                        break;
+                    }
+                }
+            }
+            return;
+        }
         routing_notice_.clear();
         if (action == InputAction::Pane) {
             if (hub && drums) routing_pads_ = !routing_pads_;
@@ -542,13 +559,14 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
         }
 
         if (action == InputAction::PageStep) {
-            if (lm.filter_focus) {
+            if (lm.filter_focus && !command.list_key()) {
                 lm.channel_filter = wrap(lm.channel_filter + key, 17);
                 lm.focus_track = 0;
                 lm.focus_address = -1;
                 lm.row = 0;
             } else {
-                select_row(lm.row + key * LearnManagerView::kVisibleRows);
+                lm.filter_focus = false;
+                select_row(command.page_target(lm.row, int(entries.size()) - 1, LearnManagerView::kVisibleRows));
             }
             lm.notice.clear();
             return;

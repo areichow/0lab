@@ -25,7 +25,7 @@ app::InputContext TrackViewModel::input_context() {
                  browser_ == Browser::LearnManager || browser_ == Browser::PatchManager || file_picker_ || midi_import_),
             !help && page_ == Screen::Files, !help && !midi_monitor_.visible && app_.wav_audition().active(),
             !help && browser_ == Browser::LearnManager, !help && !midi_monitor_.visible && browser_ == Browser::PatchManager,
-            !help && midi_monitor_.visible};
+            !help && midi_monitor_.visible, !dialog_.base_values.empty()};
 }
 
 void TrackViewModel::show(Screen screen) {
@@ -160,7 +160,7 @@ void TrackViewModel::page_pattern_bank(int direction) {
 void TrackViewModel::steer(int key) {
     if (help_.visible) return;
     if (browser_ == Browser::NativeVoice) {
-        native_picker_action(key);
+        native_picker_action({InputAction::Steer, key});
         return;
     }
     if (browsing()) {
@@ -672,6 +672,9 @@ bool TrackViewModel::setup_input(app::InputCommand command) {
     };
 
     switch (command.action) {
+        case InputAction::PageStep:
+            setup_row_ = command.page_target(setup_row_, SetupView::kRowCount - 1, SetupView::kVisibleRows);
+            return true;
         case InputAction::Steer:
             if (command.value == 'f') { setup_row_ = std::max(0, setup_row_ - 1); return true; }
             if (command.value == 'x') { setup_row_ = std::min(SetupView::kRowCount - 1, setup_row_ + 1); return true; }
@@ -889,6 +892,14 @@ bool TrackViewModel::tracks_input(app::InputCommand command) {
                 const int cur_slot = lab_track_find(&s.seq.project, selected_);
                 auto it = std::find(filtered.begin(), filtered.end(), cur_slot);
                 const int idx = it == filtered.end() ? 0 : int(it - filtered.begin());
+                if (command.list_key()) {
+                    const int target = command.page_target(idx, int(filtered.size()) - 1, TracksView::kRowsPerPage);
+                    if (target != idx) {
+                        select(s.seq.project, filtered[target]);
+                        s.select_encoder_track(filtered[target]);
+                    }
+                    return;
+                }
                 const int cur_page = idx / TracksView::kRowsPerPage;
                 const int last_page = (int(filtered.size()) - 1) / TracksView::kRowsPerPage;
                 const int next_page = std::clamp(cur_page + key, 0, last_page);
@@ -1072,6 +1083,7 @@ bool TrackViewModel::mixer_input(app::InputCommand command) {
             return true;
         }
         case InputAction::PageStep:
+            if (command.edge()) return true;
             action(key < 0 ? "prev_bank" : "next_bank");
             return true;
         case InputAction::Pane:
@@ -1188,6 +1200,16 @@ bool TrackViewModel::song_input(app::InputCommand command) {
             }
             return false;
         case InputAction::PageStep:
+            if (command.list_key()) {
+                app_.inspect_polyphonic([&](const auto& s) {
+                    if (!s.tracks) return;
+                    const int count = int(s.tracks->sections.size());
+                    section_ = command.page_target(section_, count - 1, SongView::kVisibleRows);
+                    sync_scroll(count);
+                });
+                song_header_focus_ = false;
+                return true;
+            }
             song_notice_.clear();
             action(key < 0 ? "prev_bank" : "next_bank");
             return true;
@@ -1728,6 +1750,11 @@ void TrackViewModel::input(app::InputCommand command) {
 }
 
 void TrackViewModel::dispatch_input(app::InputCommand command) {
+    if (command.action == InputAction::PageStep && confirming() && !help_.visible) {
+        if (!dialog_.base_values.empty())
+            dialog_.base_offset = command.page_target(dialog_.base_offset, int(dialog_.base_values.size()) - 3, 3);
+        return;
+    }
     if (help_input(command)) return;
     if (midi_monitor_input(command)) return;
     if (file_overlay_input(command)) return;
@@ -1749,6 +1776,20 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
             scale_picker_.reset();
         };
         switch (command.action) {
+            case InputAction::PageStep:
+                if (scale_picker_) {
+                    auto& picker = *scale_picker_;
+                    int& row = picker.column ? picker.scale : picker.root;
+                    row = command.page_target(row, int(picker.column ? std::size(play_scales) : pitch_names.size()) - 1, 7);
+                } else if (tools_chooser_) {
+                    auto& list = *tools_chooser_;
+                    list.row = command.page_target(list.row, int(list.items.size()) - 1, ControlChooserView::rows);
+                } else if (auto_chooser_) {
+                    auto& list = *auto_chooser_;
+                    list.row = command.page_target(list.row, int(list.rows.size()) - 1, ControlChooserView::rows);
+                } else if (tracks_add_choice_) *tracks_add_choice_ = command.page_target(*tracks_add_choice_, 4, 5);
+                else native_eng_input(command);
+                return;
             case InputAction::Steer:
                 if (scale_picker_) scale_picker_input(command.value);
                 else if (tools_chooser_) tools_chooser_input(command.value);
@@ -1791,6 +1832,18 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
     const bool browser_project_shortcut = command.action == InputAction::Project &&
         ((browser_ == Browser::LearnManager && command.value == 's') ||
          (browser_ == Browser::PatchManager && command.value == 'o'));
+    if (command.action == InputAction::PageStep && !confirming() && !naming()) {
+        if (browser_ == Browser::NativeVoice) {
+            native_picker_action(command);
+            return;
+        }
+        if (browser_ == Browser::Add) {
+            const auto& plugins = instrument::lv2_instruments();
+            plugin_index_ = command.page_target(plugin_index_, int(plugins.size()) - 1, 1);
+            detail_offset_ = 0;
+            return;
+        }
+    }
     if (browsing() && !browser_project_shortcut &&
         (command.action == InputAction::Project || command.action == InputAction::Pane ||
          command.action == InputAction::PageStep)) return;
@@ -1865,6 +1918,26 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
             break;
         case InputAction::TrackStep: action(key < 0 ? "prev_track" : "next_track"); break;
         case InputAction::PageStep:
+            if (page_ == Screen::Seq && ribbon_selection_ < 0 && command.list_key() &&
+                seq_view_mode() == SeqViewMode::Drum) {
+                app_.inspect_polyphonic([&](const auto& s) {
+                    const int slot = lab_track_find(&s.seq.project, selected_);
+                    if (slot < 0) return;
+                    const auto& kit = s.descriptor(slot);
+                    if (!kit.voice_count) return;
+                    lane_ = command.page_target(lane_, kit.voice_count - 1, int(SequencerView{}.drums.size()));
+                    cursor_pitch_ = kit.voices[lane_].note;
+                });
+                break;
+            }
+            if (page_ == Screen::Pat && second_pane_ && command.list_key()) {
+                app_.inspect_polyphonic([&](const auto& s) {
+                    const auto* part = s.tracks ? s.tracks->find(selected_) : nullptr;
+                    if (part) chain_ = command.page_target(chain_, int(part->chain.size()) - 1, 5);
+                });
+                break;
+            }
+            if (command.edge()) break;
             if (page_ == Screen::Play) {
                 if (seq_view_mode() != SeqViewMode::Drum) change_octave(key);
             }

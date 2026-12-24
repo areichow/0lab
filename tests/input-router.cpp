@@ -65,6 +65,14 @@ int main() {
     }
     {
         Fixture f;
+        for (bool overlay : {false, true}) {
+            f.context.overlay = overlay;
+            f.key(kKeyHome); assert(f.expect(A::PageStep, -1).page_target(9, 32, 6) == 0);
+            f.key(kKeyEnd); assert(f.expect(A::PageStep, 1).page_target(9, 32, 6) == 32);
+            f.key(kKeyPageDown); assert(f.expect(A::PageStep, 1).page_target(9, 32, 6) == 15);
+            f.key(kKeyPageUp); assert(f.expect(A::PageStep, -1).page_target(9, 32, 6) == 3);
+        }
+        f.context.overlay = false;
         f.context.seq_grid = true;
         f.key(kKeyHome); f.expect(A::BarEdge, -1);
         f.key(kKeyEnd); f.expect(A::BarEdge, 1);
@@ -114,6 +122,10 @@ int main() {
         f.key('3', 0, false, false, false, true); f.idle();
         f.key(kKeyBackspace, 0, false, false, false, true); f.expect(A::ClearOptions);
         f.context.confirming = f.context.clear_dialog = true;
+        f.key(kKeyPageUp); f.key(kKeyHome); f.idle();
+        f.context.scroll_dialog = true;
+        f.key(kKeyEnd); assert(f.expect(A::PageStep, 1).page_target(1, 17, 3) == 17);
+        f.context.scroll_dialog = false;
         f.key('x', 0, false, true); f.key(' '); f.idle();
         f.key('x'); f.expect(A::Confirm, 'x');
     }

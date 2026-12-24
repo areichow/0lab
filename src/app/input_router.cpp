@@ -342,8 +342,17 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
         }
         return;
     }
+    const auto list_navigation = [&] {
+        if (key == kKeyHome || key == kKeyEnd)
+            emit(InputAction::PageStep, key == kKeyHome ? -1 : 1, InputCommand::Edge);
+        else if (key == int(kKeyPageUp) || key == int(kKeyPageDown))
+            emit(InputAction::PageStep, key == int(kKeyPageUp) ? -1 : 1, InputCommand::Page);
+        else return false;
+        return true;
+    };
     if (context.confirming) {
         rec_down_ms_.reset();
+        if (context.scroll_dialog && !event.ctrl && !event.meta && !event.alt && list_navigation()) return;
         if (!event.repeat && (key == esc || key == enter)) emit(InputAction::Confirm, key);
         else if (!event.ctrl && !event.meta && !event.alt &&
                  (!context.clear_dialog || !event.repeat) && index("fzxckbnmg78", key) >= 0)
@@ -423,6 +432,7 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
         return;
     }
     if (context.overlay) {
+        if (list_navigation()) return;
         if (context.patch_manager && !shifted_music && !event.alt && !event.repeat && place >= 0) {
             sink_({InputAction::Screen, 0, 0, places[place]});
             return;
@@ -432,8 +442,8 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
         if (key == kKeyLeft) { emit(InputAction::Steer, 'z'); return; }
         if (key == kKeyRight) { emit(InputAction::Steer, 'c'); return; }
         if (!event.repeat && (key == kKeyTab || key == kKeyBackTab)) { emit(InputAction::Pane); return; }
-        if (key == '3' || key == '9' || key == int(kKeyPageUp) || key == int(kKeyPageDown)) {
-            emit(InputAction::PageStep, key == '3' || key == int(kKeyPageUp) ? -1 : 1);
+        if (key == '3' || key == '9') {
+            emit(InputAction::PageStep, key == '3' ? -1 : 1);
             return;
         }
         if (context.patch_manager && shifted_music &&
@@ -457,6 +467,7 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
             return;
         }
     }
+    if (!go_active_ && !shifted_music && alt_mode_ == AltMode::Off && list_navigation()) return;
     if (key == '0' && (!go_active_ || shifted_music || context.playing_keys || alt_mode_ != AltMode::Off)) {
         if (alt_mode_ != AltMode::Off && !event.repeat) {
             alt_used_ = true;
@@ -528,8 +539,8 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
     if (key == 'g') {
         if (!event.repeat) { go_active_ = true; go_places_ = false; go_buffer_.clear(); }
     } else if (key == '1' || key == '2') emit(InputAction::TrackStep, key == '1' ? -1 : 1);
-    else if (key == '3' || key == '9' || key == int(kKeyPageUp) || key == int(kKeyPageDown))
-        emit(InputAction::PageStep, key == '3' || key == int(kKeyPageUp) ? -1 : 1);
+    else if (key == '3' || key == '9')
+        emit(InputAction::PageStep, key == '3' ? -1 : 1);
     else if (key >= '4' && key <= '8') { if (!event.repeat) emit(InputAction::Softkey, key - '0'); }
     else if (index("fzxc", key) >= 0) emit(InputAction::Steer, key);
     else if (index("kbnm", key) >= 0) emit(InputAction::Property, key);

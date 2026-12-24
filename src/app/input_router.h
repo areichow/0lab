@@ -4,6 +4,7 @@
 #include "../platform/keyboard_event.h"
 #include "../model/polyphonic/musical_keys.h"
 #include "../model/polyphonic/track_screen.h"
+#include <algorithm>
 #include <array>
 #include <functional>
 #include <optional>
@@ -35,6 +36,16 @@ struct InputCommand {
     int pattern = 0;
     int token = 0;
     MutePhase mute_phase = MutePhase::Toggle;
+
+    // PageStep keeps the 3/9 shortcuts distinct from physical list navigation.
+    enum Navigation { Shortcut, Page, Edge };
+    bool list_key() const { return action == InputAction::PageStep && argument != Shortcut; }
+    bool edge() const { return action == InputAction::PageStep && argument == Edge; }
+    int page_target(int current, int last, int rows) const {
+        last = std::max(0, last);
+        if (edge()) return value < 0 ? 0 : last;
+        return std::clamp(current + value * rows, 0, last);
+    }
 };
 
 struct InputContext {
@@ -46,6 +57,7 @@ struct InputContext {
     bool time_drawer = false;
     bool seq_grid = false, pattern_tools = false, clear_dialog = false, control_chooser = false;
     bool files = false, wav_audition = false, learn_manager = false, patch_manager = false, midi_monitor = false;
+    bool scroll_dialog = false;
 };
 
 class InputRouter {
