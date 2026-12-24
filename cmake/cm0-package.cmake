@@ -7,7 +7,7 @@
 include(GNUInstallDirs)
 
 set(APP_DISPLAY_NAME "0lab" CACHE STRING "Human-readable application name used by launchers")
-set(APP_DEBIAN_REVISION "rev84" CACHE STRING "Debian package revision/vendor suffix")
+set(APP_DEBIAN_REVISION "rev85" CACHE STRING "Debian package revision/vendor suffix")
 set(APP_DEBIAN_ARCHITECTURE "arm64" CACHE STRING "Debian package architecture")
 set(APP_MAINTAINER "Aaron Reichow <areichow@gmail.com>" CACHE STRING "Debian package maintainer")
 set(APP_PACKAGE_DESCRIPTION "Pocket music laboratory and polyphonic sequencer for CardputerZero" CACHE STRING "Debian package summary")
@@ -134,17 +134,8 @@ configure_file(
     "${APP_GENERATED_DIR}/conffiles"
     @ONLY
 )
-configure_file(
-    "${CMAKE_CURRENT_LIST_DIR}/templates/postinst.in"
-    "${APP_GENERATED_DIR}/postinst"
-    @ONLY
-)
-file(CHMOD "${APP_GENERATED_DIR}/postinst"
-    PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE
-)
 set(CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA
     "${APP_GENERATED_DIR}/conffiles"
-    "${APP_GENERATED_DIR}/postinst"
 )
 
 include(CPack)
