@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include "audio_constants.h"
+
+#include <array>
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+
+namespace model {
+
+struct WavInfo {
+    uint32_t sample_rate = 0;
+    uint16_t channels = 0;
+    uint16_t bits_per_sample = 0;
+    uint16_t block_align = 0;
+    bool is_float = false;
+    uint64_t data_offset = 0;
+    uint64_t total_frames = 0;
+    uintmax_t file_bytes = 0;
+};
+
+// Inspects a WAV file header and validates that it is a supported mono/stereo
+// uncompressed PCM (8/16/24/32-bit) or 32-bit IEEE float WAV (including
+// WAVE_FORMAT_EXTENSIBLE). Populates `error` with an actionable message on failure.
+std::optional<WavInfo> inspect_wav(const std::filesystem::path& path, std::string* error = nullptr);
+
+// Formats a source sample frame position as "M:SS.cc" (e.g. "0:00.00", "12:34.56").
+std::string format_wav_time(uint64_t frames, uint32_t sample_rate);
+
+struct AudioStreamSpec {
+    uint32_t pattern_id = 0;
+    std::string path;
+    uint64_t start_frame = 0;
+    uint64_t end_frame = 0;
+    uint64_t loop_start = 0;
+    uint64_t loop_end = 0;
+    bool loop = false;
+
+    bool operator==(const AudioStreamSpec& rhs) const {
+        return pattern_id == rhs.pattern_id && path == rhs.path &&
+               start_frame == rhs.start_frame && end_frame == rhs.end_frame &&
+               loop_start == rhs.loop_start && loop_end == rhs.loop_end &&
+               loop == rhs.loop;
+    }
+    bool operator!=(const AudioStreamSpec& rhs) const { return !(*this == rhs); }
+};
+
+// Off-callback WAV streaming pool for Audio tracks.
+// - Lazily allocates fixed-size SPSC ring buffers only for slots that use Audio.
+// - All file I/O, decoding, loop seeking, and sample-rate conversion run on a
+//   dedicated background worker thread.
+// - render_block() is strictly lock-free, allocation-free, and non-blocking.
+class AudioStreamPool {
+public:
+    static constexpr int kMaxTracks = 32;
+    static constexpr uint32_t kRingFrames = 8192; // power of 2 (~186 ms @ 44.1 kHz)
+    static_assert((kRingFrames & (kRingFrames - 1)) == 0);
+
+    AudioStreamPool();
+    ~AudioStreamPool();
+
+    AudioStreamPool(const AudioStreamPool&) = delete;
+    AudioStreamPool& operator=(const AudioStreamPool&) = delete;
+
+    // Allocates per-track ring storage off-callback (safe to call repeatedly).
+    void ensure_slot(int slot);
+
+    // Releases per-track ring storage when a track is no longer Audio (call off-callback).
+    void release_slot(int slot);
+
+    // Prepares a standby buffer ahead of launch / section transition (non-blocking).
+    void prepare_standby(int slot, const AudioStreamSpec& spec);
+
+    // Launches playback on `slot` (non-blocking, safe from audio render thread).
+    // Uses standby buffer immediately if it matches `spec`.
+    void launch(int slot, const AudioStreamSpec& spec);
+
+    // Immediately silences `slot` and releases its active stream (non-blocking).
+    void stop(int slot);
+
+    // Immediately silences all slots (non-blocking).
+    void stop_all();
+
+    // Lock-free, allocation-free render into stereo float buffers.
+    // Preserves L/R for stereo and writes identical L/R for mono.
+    void render_block(int slot, float* left, float* right, uint32_t frames);
+
+    // Diagnostics & status (thread-safe).
+    uint64_t underruns() const { return underruns_.load(std::memory_order_relaxed); }
+    void reset_underruns() { underruns_.store(0, std::memory_order_relaxed); }
+    bool active(int slot) const;
+    bool eof(int slot) const;
+    std::string last_error(int slot) const;
+
+    // Test/offline helper: waits until the worker thread has primed the active
+    // stream (or reached EOF/error) for `slot`. Never call from real-time audio.
+    void wait_primed(int slot, uint32_t min_frames = 256, int timeout_ms = 500);
+
+private:
+    struct Channel;
+    struct TrackSlot;
+
+    void worker_loop();
+    void notify_worker();
+
+    std::array<std::atomic<TrackSlot*>, kMaxTracks> slots_{};
+    std::mutex alloc_mutex_;
+    std::atomic<uint64_t> next_gen_{1};
+    std::atomic<uint64_t> underruns_{0};
+    std::atomic<bool> work_pending_{false};
+    std::atomic<bool> quitting_{false};
+    std::mutex wake_mutex_;
+    std::condition_variable wake_cv_;
+    std::thread worker_;
+};
+
+} // namespace model

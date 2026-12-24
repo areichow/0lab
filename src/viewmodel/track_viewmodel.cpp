@@ -707,6 +707,21 @@ void TrackViewModel::name_key(int key) {
             p.sections[section_].name = typed_;
             s.history.describe("Rename song section");
             song_notice_.clear();
+        } else if (prompt_ == Prompt::Audio) {
+            const int added = s.add_audio_track(typed_.c_str());
+            if (added < 0) { status_ = "Track limit reached"; return; }
+            s.history.describe("Create audio track");
+            select(s.seq.project, added);
+            s.select_encoder_track(added);
+            audio_eng_focus_ = 0;
+            audio_eng_notice_.clear();
+            if (page_ == Screen::Tracks) {
+                if (tracks_filter_ != TrackFilter::All && tracks_filter_ != TrackFilter::Audio)
+                    tracks_filter_ = TrackFilter::All;
+                tracks_notice_ = "Added audio track";
+            } else {
+                show(Screen::Eng);
+            }
         } else {
             const EngineId engine = prompt_ == Prompt::Drum ? ENGINE_6W6 : prompt_ == Prompt::Midi ? ENGINE_MIDI : ENGINE_AMY;
             const int added = s.add_track(engine, typed_.c_str());
@@ -720,7 +735,8 @@ void TrackViewModel::name_key(int key) {
                 const bool matches = tracks_filter_ == TrackFilter::All ||
                     (tracks_filter_ == TrackFilter::Drums && added_type == TrackType::Drums) ||
                     (tracks_filter_ == TrackFilter::Synth && added_type == TrackType::Synth) ||
-                    (tracks_filter_ == TrackFilter::Midi && added_type == TrackType::Midi);
+                    (tracks_filter_ == TrackFilter::Midi && added_type == TrackType::Midi) ||
+                    (tracks_filter_ == TrackFilter::Audio && added_type == TrackType::Audio);
                 if (!matches) tracks_filter_ = TrackFilter::All;
                 tracks_notice_ = "Added track";
             } else {
@@ -1290,6 +1306,7 @@ void TrackViewModel::note(int token, int key_index) {
         const bool active = cursor.active == pattern.id;
         const bool live_dub = transport && overdub_ && active;
         const auto body = body_screen();
+        if (part.engine.type == TrackType::Audio) return;
         const bool engine_audition = body == Screen::Eng && part.engine.type != TrackType::Midi;
         const bool play = page_ == Screen::Play;
         if (play || engine_audition || !transport || active) {
@@ -1776,6 +1793,7 @@ TrackView TrackViewModel::snapshot() {
         }
         if (v.screen == Screen::Eng) {
             if (v.type == TrackType::Midi) routing_view(v, s, slot);
+            else if (v.type == TrackType::Audio) audio_eng_view(v, s, slot);
             else engine_view(v, s, slot);
             return;
         }

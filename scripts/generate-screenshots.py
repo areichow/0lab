@@ -103,7 +103,10 @@ def capture_gallery(trial, screenshot):
         shot("project-name")
         keys("escape", "t", "4")
         shot("track-type")
-        keys("escape", "ctrl+o", "tab")
+        keys("x", "x", "x", "x", "return", *"backing", "return")
+        keys("e")
+        shot("eng-audio")
+        keys("ctrl+z", "ctrl+o", "tab")
         shot("confirm-delete", "backspace")
         keys("escape")
         event(0x4000003A, 0, 0)  # SDL F1

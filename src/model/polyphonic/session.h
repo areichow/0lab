@@ -5,6 +5,7 @@
 #include "track_transport.h"
 #include "track_commands.h"
 #include "patch_store.h"
+#include "../wav_stream.h"
 #include "../../instrument/instrument.h"
 #include <array>
 #include <atomic>
@@ -143,7 +144,20 @@ public:
     const instrument::Lv2Parameter* plugin_parameter(int, int) const;
     std::string plugin_error(int track) const;
     unsigned plugin_overflows() const;
-    bool is_plugin(int track) const { return tracks && tracks->parts[track].engine.type == TrackType::Plugin; }
+    bool is_plugin(int track) const { return tracks && track >= 0 && track < LAB_TRACKS && tracks->parts[track].engine.type == TrackType::Plugin; }
+    bool is_audio(int track) const { return tracks && track >= 0 && track < LAB_TRACKS && tracks->parts[track].engine.type == TrackType::Audio; }
+    int add_audio_track(const char* name);
+    bool change_track_type_audio(int slot, bool discard);
+    bool set_pattern_audio(TrackId owner, PatternId id, const PatternAudio& audio, std::string* error = nullptr);
+    void prepare_audio_standby();
+    uint64_t audio_underruns() const { return audio_streams_.underruns(); }
+    void reset_audio_underruns() { audio_streams_.reset_underruns(); }
+    std::string audio_stream_error(int slot) const { return audio_streams_.last_error(slot); }
+    bool audio_stream_active(int slot) const { return audio_streams_.active(slot); }
+    bool audio_stream_eof(int slot) const { return audio_streams_.eof(slot); }
+    void wait_audio_primed(int slot, uint32_t min_frames = 256, int timeout_ms = 500) {
+        audio_streams_.wait_primed(slot, min_frames, timeout_ms);
+    }
     using FxChain = std::array<instrument::FxSlotConfig, instrument::kTrackFxSlots>;
     struct FxCapture {
         bool save(std::string& error, FxChain* copy = nullptr);
@@ -222,7 +236,7 @@ public:
     bool set_voice_mode(TrackId, VoiceMode);
     bool set_track_transpose(TrackId, int transpose);
     std::unique_ptr<TrackProject> tracks;
-    TrackTransport track_transport{this, track_output, track_automation};
+    TrackTransport track_transport{this, track_output, track_automation, track_audio_launch};
     TrackHistory history;
     unsigned take_serial = 0;
     bool edit_track_pattern(TrackId, PatternId, PatternAction, std::string&,
@@ -401,6 +415,9 @@ private:
     void publish_overdub();
     static void transport_output(void*, bool, int);
     static void track_automation(void*, int slot, int address, float value);
+    static void track_audio_launch(void*, int slot, PatternId id, bool relaunch);
+    void prepare_audio_transitions();
+    AudioStreamPool audio_streams_;
     void midi_clock();
     bool midi_output(const char* port, uint32_t track, uint64_t frame,
                      uint8_t status, uint8_t a = 0, uint8_t b = 0);

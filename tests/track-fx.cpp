@@ -1565,6 +1565,251 @@ static void wp512_midi_ownership() {
     assert(session.seq.playback[0].held[LAB_MIDI][0x3c] == 0);
 }
 
+static void write_test_wav(const std::filesystem::path& path, uint32_t rate, uint16_t channels,
+                           uint16_t bits, bool is_float, uint32_t frames,
+                           const std::function<std::pair<float, float>(uint32_t)>& gen) {
+    const uint16_t align = uint16_t(channels * (bits / 8));
+    const uint32_t data_bytes = frames * align;
+    std::ofstream out(path, std::ios::binary);
+    auto u16 = [&](uint16_t v) { char b[2]{char(v & 0xff), char(v >> 8)}; out.write(b, 2); };
+    auto u32 = [&](uint32_t v) { char b[4]{char(v & 0xff), char((v >> 8) & 0xff), char((v >> 16) & 0xff), char(v >> 24)}; out.write(b, 4); };
+    out.write("RIFF", 4); u32(36 + data_bytes); out.write("WAVE", 4);
+    out.write("fmt ", 4); u32(16); u16(is_float ? 3 : 1); u16(channels);
+    u32(rate); u32(rate * align); u16(align); u16(bits);
+    out.write("data", 4); u32(data_bytes);
+    for (uint32_t i = 0; i < frames; ++i) {
+        auto [l, r] = gen(i);
+        const float chs[2]{l, r};
+        for (uint16_t c = 0; c < channels; ++c) {
+            const float s = std::clamp(chs[c], -1.0f, 1.0f);
+            if (is_float) {
+                out.write(reinterpret_cast<const char*>(&s), 4);
+            } else if (bits == 16) {
+                const int16_t v = int16_t(std::lround(s * 32767.0f));
+                u16(uint16_t(v));
+            } else if (bits == 24) {
+                const int32_t v = int32_t(std::lround(s * 8388607.0f));
+                char b[3]{char(v & 0xff), char((v >> 8) & 0xff), char((v >> 16) & 0xff)};
+                out.write(b, 3);
+            }
+        }
+    }
+}
+
+static void wp518_audio_streaming(const std::filesystem::path& dir) {
+    using namespace model;
+    using namespace instrument;
+    // 1. WAV inspector: mono 16-bit 44.1k, stereo 16-bit 44.1k, stereo 24-bit 48k, stereo 32-bit float 44.1k, and unsupported formats.
+    const auto mono_wav = dir / "mono16.wav";
+    const auto stereo_wav = dir / "stereo16.wav";
+    const auto daw24_48k = dir / "daw24_48k.wav";
+    const auto float32_wav = dir / "float32.wav";
+    const auto bad_adpcm = dir / "bad_adpcm.wav";
+
+    // Mono: constant +0.4 for first half, -0.4 for second half (0.5 s total = 22050 frames).
+    write_test_wav(mono_wav, 44100, 1, 16, false, 22050, [](uint32_t i) {
+        return std::pair<float, float>{i < 11025 ? 0.4f : -0.4f, 0.0f};
+    });
+    // Stereo: L = +0.5, R = -0.35 (1.0 s total = 44100 frames) for first 22050 frames, then L = -0.5, R = +0.35.
+    write_test_wav(stereo_wav, 44100, 2, 16, false, 44100, [](uint32_t i) {
+        return i < 22050 ? std::pair<float, float>{0.5f, -0.35f} : std::pair<float, float>{-0.5f, 0.35f};
+    });
+    // DAW 24-bit 48 kHz stereo: 0.5 s = 24000 frames, L = +0.3, R = +0.15.
+    write_test_wav(daw24_48k, 48000, 2, 24, false, 24000, [](uint32_t) {
+        return std::pair<float, float>{0.3f, 0.15f};
+    });
+    // DAW 32-bit float 44.1 kHz stereo: 0.25 s = 11025 frames, L = +0.25, R = -0.25.
+    write_test_wav(float32_wav, 44100, 2, 32, true, 11025, [](uint32_t) {
+        return std::pair<float, float>{0.25f, -0.25f};
+    });
+    // Unsupported ADPCM WAV (format tag 2):
+    {
+        std::ofstream out(bad_adpcm, std::ios::binary);
+        const uint8_t hdr[44] = {
+            'R','I','F','F', 36,0,0,0, 'W','A','V','E',
+            'f','m','t',' ', 16,0,0,0, 2,0, 1,0, 0x44,0xAC,0,0, 0x88,0x58,1,0, 2,0, 16,0,
+            'd','a','t','a', 0,0,0,0
+        };
+        out.write(reinterpret_cast<const char*>(hdr), sizeof hdr);
+    }
+
+    std::string err;
+    auto info = inspect_wav(mono_wav, &err);
+    assert(info && info->channels == 1 && info->sample_rate == 44100 && info->total_frames == 22050);
+    info = inspect_wav(daw24_48k, &err);
+    assert(info && info->channels == 2 && info->sample_rate == 48000 && info->bits_per_sample == 24 && !info->is_float);
+    info = inspect_wav(float32_wav, &err);
+    assert(info && info->channels == 2 && info->bits_per_sample == 32 && info->is_float);
+    assert(!inspect_wav(bad_adpcm, &err) && !err.empty());
+    assert(!inspect_wav(dir / "does-not-exist.wav", &err) && !err.empty());
+
+    // 2. Stereo L/R preservation, mono centering + pan, selectable start/stop, EOF, loop, FX, mute/solo, recording, stop/panic!
+    LabProject settings{};
+    lab_project_init(&settings);
+    settings.bpm = 240; // Fast 1-bar = 1.0 s (44100 frames) for quick grid-wrap and SONG tests.
+    auto project = track_project_blank(settings);
+    PolyphonicSession session(make_amy());
+    assert(session.prepare() && session.install_tracks(settings, std::move(project)));
+    const int aud = session.add_audio_track("Audio1");
+    assert(aud >= 0 && session.is_audio(aud));
+    const TrackId owner = session.tracks->parts[aud].owner;
+    const PatternId pat_a = session.tracks->parts[aud].patterns[0].id;
+    const PatternId pat_b = session.tracks->create(owner, "PartB", 16);
+    assert(pat_b != 0);
+
+    // Assign stereo WAV with start=22050 (second half: L < 0, R > 0), end=24000 (~1950 frames), loop=false.
+    PatternAudio a_cfg{stereo_wav.string(), 22050, 24000, 22050, 24000, false};
+    assert(session.set_pattern_audio(owner, pat_a, a_cfg, &err));
+    session.history.reset(session, true);
+    session.tracks->parts[aud].launch = pat_a;
+    session.reset_audio_underruns();
+    assert(session.start_entry(0));
+    session.wait_audio_primed(aud, 1024);
+
+    std::array<int16_t, PHRASE_BLOCK * 2> out{}, rec{};
+    session.render(out.data(), PHRASE_BLOCK, 2, rec.data());
+    // Master recording MUST capture the Audio track signal!
+    assert(out == rec);
+    // Stereo L/R preserved: second half has L < 0 and R > 0!
+    assert(out[PHRASE_BLOCK] < -3000 && out[PHRASE_BLOCK + 1] > 2000);
+    // Drain past end_frame (1950 frames = ~8 blocks) -> must reach EOF cleanly and output silence!
+    for (int b = 0; b < 12; ++b) {
+        session.wait_audio_primed(aud, PHRASE_BLOCK);
+        session.render(out.data(), PHRASE_BLOCK, 2, rec.data());
+    }
+    assert(session.audio_stream_eof(aud));
+    assert(std::all_of(out.begin(), out.end(), [](int16_t s) { return s == 0; }));
+    assert(session.audio_underruns() == 0);
+    session.toggle_transport();
+    assert(!session.audio_stream_active(aud));
+
+    // 3. Looping + grid-wrap continuity: short 512-frame loop region repeats seamlessly across 30+ blocks (>7680 frames)!
+    PatternAudio loop_cfg{stereo_wav.string(), 0, 22050, 20000, 20512, true};
+    assert(session.set_pattern_audio(owner, pat_a, loop_cfg, &err));
+    assert(session.start_entry(0));
+    session.wait_audio_primed(aud, 2048);
+    int non_zero_blocks = 0;
+    for (int b = 0; b < 100; ++b) {
+        session.wait_audio_primed(aud, PHRASE_BLOCK);
+        session.render(out.data(), PHRASE_BLOCK, 2);
+        if (std::abs(out[0]) > 1000) ++non_zero_blocks;
+    }
+    assert(non_zero_blocks == 100 && !session.audio_stream_eof(aud));
+    // Panic immediately clears stream and silences output:
+    session.panic();
+    assert(!session.audio_stream_active(aud));
+    session.render(out.data(), PHRASE_BLOCK, 2);
+    assert(std::all_of(out.begin(), out.end(), [](int16_t s) { return s == 0; }));
+
+    // 4. Mono WAV centered through normal pan path + Mute/Solo + Track FX!
+    PatternAudio mono_cfg{mono_wav.string(), 0, 11025, 0, 11025, true};
+    assert(session.set_pattern_audio(owner, pat_a, mono_cfg, &err));
+    session.seq.project.tracks[aud].pan = 0;
+    assert(session.start_entry(0));
+    session.wait_audio_primed(aud, 1024);
+    session.render(out.data(), PHRASE_BLOCK, 2);
+    assert(out[PHRASE_BLOCK] > 2000 && std::abs(int(out[PHRASE_BLOCK]) - int(out[PHRASE_BLOCK + 1])) <= 2);
+    // Hard-pan right:
+    session.seq.project.tracks[aud].pan = 50;
+    session.render(out.data(), PHRASE_BLOCK, 2);
+    session.render(out.data(), PHRASE_BLOCK, 2);
+    assert(std::abs(out[PHRASE_BLOCK]) < 50 && out[PHRASE_BLOCK + 1] > 2000);
+    session.seq.project.tracks[aud].pan = 0;
+    // Mute silences track:
+    session.seq.project.tracks[aud].mute = 1;
+    session.render(out.data(), PHRASE_BLOCK, 2);
+    session.render(out.data(), PHRASE_BLOCK, 2);
+    assert(std::all_of(out.begin(), out.end(), [](int16_t s) { return s == 0; }));
+    session.seq.project.tracks[aud].mute = 0;
+    // Solo isolates track:
+    session.seq.project.tracks[aud].solo = 1;
+    session.render(out.data(), PHRASE_BLOCK, 2);
+    session.render(out.data(), PHRASE_BLOCK, 2);
+    assert(out[PHRASE_BLOCK] > 2000);
+    session.seq.project.tracks[aud].solo = 0;
+    // LV2 stereo effect on Audio track inverts right channel (R == -L):
+    FxSlotConfig fx;
+    fx.kind = FxKind::Lv2Effect;
+    fx.lv2_uri = "urn:zeroacid:test:stereo-effect";
+    assert(session.set_fx_slot(aud, 0, fx, err));
+    session.render(out.data(), PHRASE_BLOCK, 2);
+    session.render(out.data(), PHRASE_BLOCK, 2);
+    assert(out[PHRASE_BLOCK] > 1000 && out[PHRASE_BLOCK + 1] < -1000);
+    assert(session.set_fx_slot(aud, 0, {}, err));
+    session.toggle_transport();
+
+    // 5. 48 kHz 24-bit DAW WAV & 32-bit float WAV stream cleanly!
+    assert(session.set_pattern_audio(owner, pat_a, {daw24_48k.string(), 0, 24000, 0, 24000, false}, &err));
+    assert(session.start_entry(0));
+    session.wait_audio_primed(aud, 1024);
+    session.render(out.data(), PHRASE_BLOCK, 2);
+    assert(out[PHRASE_BLOCK] > 2000 && out[PHRASE_BLOCK + 1] > 1000 && out[PHRASE_BLOCK] > out[PHRASE_BLOCK + 1]);
+    session.toggle_transport();
+
+    assert(session.set_pattern_audio(owner, pat_a, {float32_wav.string(), 0, 11025, 0, 11025, false}, &err));
+    assert(session.start_entry(0));
+    session.wait_audio_primed(aud, 1024);
+    session.render(out.data(), PHRASE_BLOCK, 2);
+    assert(out[PHRASE_BLOCK] > 1500 && out[PHRASE_BLOCK + 1] < -1500);
+    session.toggle_transport();
+
+    // 6. Missing WAV yields silence + actionable error; relinking same PatternId recovers & undo/redo works!
+    const auto missing = dir / "missing-backing.wav";
+    assert(session.set_pattern_audio(owner, pat_a, {missing.string(), 0, 22050, 0, 22050, false}, &err));
+    session.history.describe("Assign missing WAV");
+    assert(session.start_entry(0));
+    session.wait_audio_primed(aud, 256);
+    session.render(out.data(), PHRASE_BLOCK, 2);
+    assert(std::all_of(out.begin(), out.end(), [](int16_t s) { return s == 0; }));
+    assert(!session.audio_stream_error(aud).empty());
+    session.toggle_transport();
+    // Relink same pattern identity to valid mono WAV:
+    assert(session.set_pattern_audio(owner, pat_a, mono_cfg, &err));
+    session.history.describe("Relink WAV");
+    assert(session.start_entry(0));
+    session.wait_audio_primed(aud, 1024);
+    session.render(out.data(), PHRASE_BLOCK, 2);
+    assert(out[PHRASE_BLOCK] > 2000);
+    session.toggle_transport();
+    // Undo reverts to missing WAV path; Redo restores mono_cfg on same PatternId:
+    assert(session.history.restore(session, false, err));
+    assert(session.tracks->parts[aud].find(pat_a)->audio.path == missing.string());
+    assert(session.history.restore(session, true, err));
+    assert(session.tracks->parts[aud].find(pat_a)->audio == mono_cfg);
+
+    // 7. Scheduled SONG section change: Sec 0 = pat_a (+0.4 mono), Sec 1 = pat_b (stereo L=-0.5, R=+0.35), Sec 2 = Stop!
+    assert(session.set_pattern_audio(owner, pat_b, {stereo_wav.string(), 22050, 44100, 22050, 44100, false}, &err));
+    session.tracks->song = true;
+    session.tracks->loop = false;
+    session.tracks->sections = {
+        {"S0", 4, 1, {{owner, SectionMode::Pattern, pat_a}}},
+        {"S1", 4, 1, {{owner, SectionMode::Pattern, pat_b}}},
+        {"S2", 4, 1, {{owner, SectionMode::Stop, 0}}},
+    };
+    assert(session.start_entry(0));
+    session.wait_audio_primed(aud, 1024);
+    session.render(out.data(), PHRASE_BLOCK, 2);
+    assert(out[PHRASE_BLOCK] > 2000 && out[PHRASE_BLOCK + 1] > 2000); // Sec 0 = mono +0.4
+    // Advance into Sec 1 (4 steps at 240 BPM = 0.25 s = 11025 frames ≈ 44 blocks):
+    for (int b = 0; b < 50 && session.track_transport.section() < 1; ++b) {
+        session.wait_audio_primed(aud, PHRASE_BLOCK);
+        session.render(out.data(), PHRASE_BLOCK, 2);
+    }
+    assert(session.track_transport.section() == 1);
+    session.wait_audio_primed(aud, 1024);
+    session.render(out.data(), PHRASE_BLOCK, 2);
+    assert(out[PHRASE_BLOCK] < -3000 && out[PHRASE_BLOCK + 1] > 2000); // Sec 1 = pat_b stereo!
+    // Advance into Sec 2 (Stop):
+    for (int b = 0; b < 50 && session.track_transport.section() < 2; ++b) {
+        session.wait_audio_primed(aud, PHRASE_BLOCK);
+        session.render(out.data(), PHRASE_BLOCK, 2);
+    }
+    assert(session.track_transport.section() == 2 && !session.audio_stream_active(aud));
+    session.render(out.data(), PHRASE_BLOCK, 2);
+    assert(std::all_of(out.begin(), out.end(), [](int16_t s) { return s == 0; }));
+    session.toggle_transport();
+}
+
 int main(int argc, char** argv) {
     assert(argc == 2);
     built_ins();
@@ -1589,4 +1834,6 @@ int main(int argc, char** argv) {
     std::cout << "Beat-aligned stereo metronome and live performance recall/undo/redo passed\n";
     routing();
     std::cout << "FX move and undo/redo with bound automation, clipboard, recall, AMY, drum and LV2 inserts passed\n";
+    wp518_audio_streaming(argv[1]);
+    std::cout << "WP 5.18 Audio WAV formats, mono/stereo pan, ranges, loop, EOF, missing-file recovery, SONG transitions, FX, mute/solo and master recording passed\n";
 }

@@ -160,6 +160,25 @@ struct EngineView {
     bool valid = false, scope_focus = false;
 };
 
+struct AudioEngineView {
+    bool visible = false;
+    std::string pattern_label;
+    std::string file_name;
+    std::string format_info;
+    bool file_ok = false;
+    bool has_file = false;
+    std::string start_text;
+    std::string end_text;
+    std::string loop_text;
+    std::string loop_start_text;
+    std::string loop_end_text;
+    std::string step_label;
+    bool loop_on = false;
+    int focus = 0;
+    uint64_t underruns = 0;
+    std::string notice;
+};
+
 struct FxRackView {
     static constexpr size_t detail_columns = 46;
     struct Slot {
@@ -235,7 +254,7 @@ struct MasterMeterView {
     bool clip_latched = false;
 };
 
-enum class TrackFilter : uint8_t { All, Drums, Synth, Plugin, Midi };
+enum class TrackFilter : uint8_t { All, Drums, Synth, Plugin, Midi, Audio };
 
 struct TracksView {
     struct Row {
@@ -469,6 +488,7 @@ struct TrackView {
     ControlChooserView auto_chooser;
     ControlChooserView tools_chooser;
     EngineView engine;
+    AudioEngineView audio_eng;
     EngBrowserView eng_browser;
     PlayView keyboard;
     FxRackView fx;

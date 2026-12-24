@@ -263,7 +263,8 @@ std::vector<int> TrackViewModel::filtered_track_slots(const PolyphonicSession& s
             (tracks_filter_ == TrackFilter::Drums && type == TrackType::Drums) ||
             (tracks_filter_ == TrackFilter::Synth && type == TrackType::Synth) ||
             (tracks_filter_ == TrackFilter::Plugin && type == TrackType::Plugin) ||
-            (tracks_filter_ == TrackFilter::Midi && type == TrackType::Midi)) {
+            (tracks_filter_ == TrackFilter::Midi && type == TrackType::Midi) ||
+            (tracks_filter_ == TrackFilter::Audio && type == TrackType::Audio)) {
             slots.push_back(slot);
         }
     }
@@ -334,12 +335,12 @@ void TrackViewModel::tracks_view(TrackView& view, const PolyphonicSession& s, in
         row.track_number = lab_track_position(&settings, row_slot) + 1;
         row.name = track.name;
         row.type = part.engine.type;
-        row.mono = part.engine.type != TrackType::Drums && part.voice == VoiceMode::Mono;
+        row.mono = part.engine.type != TrackType::Drums && part.engine.type != TrackType::Audio && part.voice == VoiceMode::Mono;
         row.muted = track.mute != 0;
         row.soloed = track.solo != 0;
         row.active = lab_sequence_audible(&settings, row_slot);
         row.selected = row_slot == slot;
-        row.transpose = part.engine.type == TrackType::Drums ? 0 : part.transpose;
+        row.transpose = (part.engine.type == TrackType::Drums || part.engine.type == TrackType::Audio) ? 0 : part.transpose;
         row.skipped_notes = int(track_skipped_transpose_count(part));
         if (part.engine.type == TrackType::Drums) {
             row.type_badge = "DRM";
@@ -352,6 +353,15 @@ void TrackViewModel::tracks_view(TrackView& view, const PolyphonicSession& s, in
             row.type_badge = "MID";
             const int ch = track.send_channel ? track.send_channel : track.channel;
             row.engine_label = std::string(ch < 10 ? "CH 0" : "CH ") + std::to_string(ch);
+        } else if (part.engine.type == TrackType::Audio) {
+            row.type_badge = "AUD";
+            const auto* pat = part.find(part.selected);
+            if (pat && !pat->audio.path.empty()) {
+                const auto stem = std::filesystem::path(pat->audio.path).stem().string();
+                row.engine_label = stem.substr(0, 6);
+            } else {
+                row.engine_label = "WAV";
+            }
         } else {
             row.type_badge = row.mono ? "MNO" : "SYN";
             const auto family = amy_patch_family(track.patch);
@@ -407,7 +417,7 @@ void TrackViewModel::tracks_view(TrackView& view, const PolyphonicSession& s, in
 
     if (selected_idx >= 0) {
         const auto& part = project.parts[slot];
-        if (part.engine.type == TrackType::Drums) {
+        if (part.engine.type == TrackType::Drums || part.engine.type == TrackType::Audio) {
             view.property = "TRN:--";
         } else {
             const int tr = part.transpose;
@@ -421,13 +431,14 @@ void TrackViewModel::tracks_view(TrackView& view, const PolyphonicSession& s, in
 
     if (tracks_add_choice_) {
         tv.add_chooser.title = "ADD TRACK";
-        tv.add_chooser.total = 4;
+        tv.add_chooser.total = 5;
         tv.add_chooser.first = 0;
-        tv.add_chooser.focus = std::clamp(*tracks_add_choice_, 0, 3);
+        tv.add_chooser.focus = std::clamp(*tracks_add_choice_, 0, 4);
         tv.add_chooser.names[0] = "Synth (AMY Juno / DX-7)";
         tv.add_chooser.names[1] = "Drums (6W6 / 8W8 / 9W9)";
         tv.add_chooser.names[2] = "LV2 Plugin Instrument";
         tv.add_chooser.names[3] = "External MIDI";
+        tv.add_chooser.names[4] = "Audio (Streamed WAV)";
     }
 }
 

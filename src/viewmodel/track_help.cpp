@@ -220,6 +220,8 @@ std::pair<std::string, std::string> TrackViewModel::detect_help_context() const 
                     topic = "eng_drum"; label = "ENG DRUM";
                 } else if (part->engine.type == TrackType::Plugin) {
                     topic = "eng_lv2"; label = "ENG LV2";
+                } else if (part->engine.type == TrackType::Audio) {
+                    topic = "eng_audio"; label = "ENG AUDIO";
                 } else {
                     const auto& track = s.seq.project.tracks[slot];
                     if (amy_patch_family(track.patch) == AMY_FAMILY_DX7) {

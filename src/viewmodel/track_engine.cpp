@@ -154,7 +154,7 @@ std::vector<Lv2CategoryGroup> lv2_categories() {
 }
 
 struct EngTarget {
-    enum class Kind { None, Amy, Drum, Lv2, Midi } kind = Kind::None;
+    enum class Kind { None, Amy, Drum, Lv2, Midi, Audio } kind = Kind::None;
     EngineId engine = ENGINE_AMY;
     int patch = 0;
     const instrument::Lv2Plugin* plugin = nullptr;
@@ -249,7 +249,7 @@ ImpactInfo evaluate_impact(const PolyphonicSession& s, int slot, const EngTarget
         return info;
     }
     if (target.kind == EngTarget::Kind::Midi) {
-        if (!cur_plugin && track.engine == ENGINE_MIDI) {
+        if (!cur_plugin && !s.is_audio(slot) && track.engine == ENGINE_MIDI) {
             info.is_current = true;
             info.loss = "Current engine (no change)";
             return info;
@@ -257,8 +257,21 @@ ImpactInfo evaluate_impact(const PolyphonicSession& s, int slot, const EngTarget
         info.title = "Replace engine";
         info.scope = "Track and its patterns";
         info.loss = cur_plugin ? "Automation, LV2 state, assets, controls and mappings lost" :
+            s.is_audio(slot) ? "Pattern WAV links and bounds lost" :
             cur_drum ? "Notes, engine Base, automation and mappings lost" :
             "Engine Base, automation and CC/macro mappings lost";
+        return info;
+    }
+    if (target.kind == EngTarget::Kind::Audio) {
+        if (s.is_audio(slot)) {
+            info.is_current = true;
+            info.loss = "Current engine (no change)";
+            return info;
+        }
+        info.title = "Replace with Audio";
+        info.scope = "Track and its patterns";
+        info.loss = cur_plugin ? "Notes, automation, LV2 state, assets, controls and mappings lost" :
+            "Notes, engine Base, automation and mappings lost";
         return info;
     }
     return info;
@@ -273,14 +286,26 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
     const auto action = command.action;
     if (action != InputAction::Steer && action != InputAction::Property &&
         action != InputAction::PageStep && action != InputAction::Softkey &&
-        !(action == InputAction::Edit && command.value == '\n')) return false;
+        !(action == InputAction::Edit && (command.value == '\n' || command.value == '\b' || command.value == 127))) return false;
 
     bool handled = false;
     bool open_browser = false;
     bool open_learn = false;
+    std::optional<std::pair<TrackId, PatternId>> pick_wav;
     app_.with_polyphonic([&](auto& s) {
         const int slot = lab_track_find(&s.seq.project, selected_);
         if (slot >= 0 && s.is_plugin(slot)) { handled = plugin_eng_input(command, s, slot, open_browser, open_learn); return; }
+        if (slot >= 0 && s.is_audio(slot)) {
+            const bool want_pick = (action == InputAction::Softkey && command.value == 5) ||
+                (action == InputAction::Edit && command.value == '\n' && audio_eng_focus_ == 0);
+            if (want_pick && s.tracks) {
+                pick_wav = {selected_, s.tracks->parts[slot].selected};
+                handled = true;
+                return;
+            }
+            handled = audio_eng_input(command, s, slot, open_browser);
+            return;
+        }
         if (!native_engine(s, slot)) return;
 
         handled = true;
@@ -418,9 +443,366 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
             }
         }
     });
+    if (pick_wav) pick_audio_wav(pick_wav->first, pick_wav->second);
     if (open_browser) open_eng_browser();
     if (open_learn) open_learn_manager();
     return handled;
+}
+
+void TrackViewModel::pick_audio_wav(TrackId owner, PatternId pattern_id) {
+    open_file_picker(
+        [](const std::filesystem::path& path) { return file_kind(path) == FileKind::Wav; },
+        [this, owner, pattern_id](const FileEntry& file) {
+            std::string err;
+            const auto info = inspect_wav(file.path, &err);
+            if (!info) {
+                file_notice_ = err;
+                audio_eng_notice_ = err;
+                status_ = err;
+                setup_notice_ = SetupNotice{err, SetupNotice::Error};
+                return;
+            }
+            bool ok = false;
+            app_.with_polyphonic([&](auto& s) {
+                PatternAudio audio;
+                audio.path = file.path.string();
+                audio.start_frame = 0;
+                audio.end_frame = info->total_frames;
+                audio.loop_start = 0;
+                audio.loop_end = info->total_frames;
+                audio.loop = false;
+                if (s.set_pattern_audio(owner, pattern_id, audio, &err)) {
+                    s.history.describe("Assign pattern WAV");
+                    ok = true;
+                }
+            });
+            if (ok) {
+                file_picker_.reset();
+                file_notice_.clear();
+                audio_eng_notice_.clear();
+                status_ = "WAV assigned: " + file.path.filename().string();
+            } else {
+                file_notice_ = err;
+                audio_eng_notice_ = err;
+                status_ = err;
+            }
+        }, true);
+}
+
+bool TrackViewModel::audio_eng_input(app::InputCommand command, PolyphonicSession& s, int slot, bool& open_browser) {
+    const auto action = command.action;
+    const int key = command.value;
+    auto& part = s.tracks->parts[slot];
+    auto* pattern = part.find(part.selected);
+    if (!pattern) return true;
+
+    if (action == InputAction::Softkey) {
+        audio_eng_notice_.clear();
+        if (key == 4) { open_browser = true; return true; }
+        if (key == 8) { show(Screen::RouteFx); return true; }
+        if (key == 6) {
+            if (pattern->audio.path.empty()) {
+                audio_eng_notice_ = "Select a WAV first";
+                return true;
+            }
+            auto next = pattern->audio;
+            next.loop = !next.loop;
+            std::string err;
+            if (!s.set_pattern_audio(selected_, pattern->id, next, &err)) {
+                audio_eng_notice_ = err.empty() ? "Invalid loop range" : err;
+                return true;
+            }
+            s.history.describe(next.loop ? "Enable WAV loop" : "Disable WAV loop");
+            return true;
+        }
+        if (key == 7) {
+            if (pattern->audio.path.empty()) {
+                audio_eng_notice_ = "No WAV assigned";
+                return true;
+            }
+            std::string err;
+            const auto info = inspect_wav(pattern->audio.path, &err);
+            if (!info) {
+                audio_eng_notice_ = err;
+                return true;
+            }
+            PatternAudio reset = pattern->audio;
+            reset.start_frame = 0;
+            reset.end_frame = info->total_frames;
+            reset.loop_start = 0;
+            reset.loop_end = info->total_frames;
+            reset.loop = false;
+            if (s.set_pattern_audio(selected_, pattern->id, reset, &err)) {
+                s.history.describe("Reset WAV range");
+                audio_eng_notice_ = "Range reset";
+            } else {
+                audio_eng_notice_ = err;
+            }
+            return true;
+        }
+        return true;
+    }
+
+    if (action == InputAction::PageStep) {
+        audio_eng_step_ = std::clamp(audio_eng_step_ + key, 0, 3);
+        audio_eng_notice_.clear();
+        return true;
+    }
+
+    if (action == InputAction::Steer) {
+        audio_eng_notice_.clear();
+        if (key == 'f' || key == 'z') audio_eng_focus_ = std::max(0, audio_eng_focus_ - 1);
+        else if (key == 'x' || key == 'c') audio_eng_focus_ = std::min(5, audio_eng_focus_ + 1);
+        return true;
+    }
+
+    if (action == InputAction::Edit && (key == '\b' || key == 127)) {
+        if (audio_eng_focus_ == 0 && !pattern->audio.path.empty()) {
+            std::string err;
+            if (s.set_pattern_audio(selected_, pattern->id, PatternAudio{}, &err)) {
+                s.history.describe("Clear pattern WAV");
+                audio_eng_notice_ = "WAV cleared";
+            }
+        }
+        return true;
+    }
+
+    if (action == InputAction::Edit && key == '\n' && audio_eng_focus_ == 3) {
+        if (pattern->audio.path.empty()) {
+            audio_eng_notice_ = "Select a WAV first";
+            return true;
+        }
+        auto next = pattern->audio;
+        next.loop = !next.loop;
+        std::string err;
+        if (!s.set_pattern_audio(selected_, pattern->id, next, &err)) {
+            audio_eng_notice_ = err.empty() ? "Invalid loop range" : err;
+        } else {
+            s.history.describe(next.loop ? "Enable WAV loop" : "Disable WAV loop");
+            audio_eng_notice_.clear();
+        }
+        return true;
+    }
+
+    if (action == InputAction::Property) {
+        if (pattern->audio.path.empty()) {
+            audio_eng_notice_ = "Select a WAV first";
+            return true;
+        }
+        const bool coarse = key == 'k' || key == 'n';
+        const int dir = (key == 'k' || key == 'm') ? 1 : -1;
+
+        if (audio_eng_focus_ == 3) {
+            auto next = pattern->audio;
+            const bool want_loop = dir > 0;
+            if (next.loop == want_loop) return true;
+            next.loop = want_loop;
+            std::string err;
+            if (!s.set_pattern_audio(selected_, pattern->id, next, &err)) {
+                audio_eng_notice_ = err.empty() ? "Invalid loop range" : err;
+            } else {
+                s.history.describe(next.loop ? "Enable WAV loop" : "Disable WAV loop");
+                audio_eng_notice_.clear();
+            }
+            return true;
+        }
+
+        if (audio_eng_focus_ == 0) return true;
+
+        std::string err;
+        const auto info = inspect_wav(pattern->audio.path, &err);
+        if (!info) {
+            audio_eng_notice_ = err;
+            return true;
+        }
+        constexpr double fine_secs[4]{0.001, 0.01, 0.1, 1.0};
+        constexpr double coarse_secs[4]{0.01, 0.1, 1.0, 10.0};
+        const int sc = std::clamp(audio_eng_step_, 0, 3);
+        const double step_sec = coarse ? coarse_secs[sc] : fine_secs[sc];
+        const uint64_t step = std::max<uint64_t>(1, uint64_t(std::llround(step_sec * info->sample_rate)));
+        PatternAudio next = pattern->audio;
+
+        if (audio_eng_focus_ == 1) { // Start
+            if (dir < 0 && next.start_frame == 0) {
+                audio_eng_notice_ = "Start at 0:00.000";
+                return true;
+            }
+            const uint64_t cand = dir < 0
+                ? (next.start_frame > step ? next.start_frame - step : 0)
+                : next.start_frame + step;
+            if (cand >= next.end_frame) {
+                audio_eng_notice_ = "Invalid: Start >= Stop";
+                return true;
+            }
+            if (next.loop && cand > next.loop_start) {
+                audio_eng_notice_ = "Invalid: Start > Loop Start";
+                return true;
+            }
+            if (!next.loop && cand > next.loop_start) {
+                if (cand >= next.loop_end) {
+                    audio_eng_notice_ = "Invalid: Start >= Loop End";
+                    return true;
+                }
+                next.loop_start = cand;
+            }
+            next.start_frame = cand;
+        } else if (audio_eng_focus_ == 2) { // Stop
+            if (dir > 0 && next.end_frame >= info->total_frames) {
+                audio_eng_notice_ = "Stop at EOF";
+                return true;
+            }
+            const uint64_t cand = dir < 0
+                ? (next.end_frame > step ? next.end_frame - step : 0)
+                : std::min<uint64_t>(info->total_frames, next.end_frame + step);
+            if (cand <= next.start_frame) {
+                audio_eng_notice_ = "Invalid: Stop <= Start";
+                return true;
+            }
+            if (next.loop && cand < next.loop_end) {
+                audio_eng_notice_ = "Invalid: Stop < Loop End";
+                return true;
+            }
+            if (!next.loop && cand < next.loop_end) {
+                if (cand <= next.loop_start) {
+                    audio_eng_notice_ = "Invalid: Stop <= Loop Start";
+                    return true;
+                }
+                next.loop_end = cand;
+            }
+            next.end_frame = cand;
+        } else if (audio_eng_focus_ == 4) { // Loop Start
+            if (dir < 0 && next.loop_start <= next.start_frame) {
+                audio_eng_notice_ = "Invalid: Loop Start < Start";
+                return true;
+            }
+            const uint64_t cand = dir < 0
+                ? (next.loop_start > step ? std::max(next.start_frame, next.loop_start - step) : next.start_frame)
+                : next.loop_start + step;
+            if (cand < next.start_frame || cand >= next.loop_end) {
+                audio_eng_notice_ = "Invalid: Loop Start >= Loop End";
+                return true;
+            }
+            next.loop_start = cand;
+        } else if (audio_eng_focus_ == 5) { // Loop End
+            if (dir > 0 && next.loop_end >= next.end_frame) {
+                audio_eng_notice_ = "Invalid: Loop End > Stop";
+                return true;
+            }
+            const uint64_t cand = dir < 0
+                ? (next.loop_end > step ? next.loop_end - step : 0)
+                : std::min(next.end_frame, next.loop_end + step);
+            if (cand <= next.loop_start || cand > next.end_frame) {
+                audio_eng_notice_ = "Invalid: Loop End <= Loop Start";
+                return true;
+            }
+            next.loop_end = cand;
+        }
+
+        if (s.set_pattern_audio(selected_, pattern->id, next, &err)) {
+            s.history.describe("Edit WAV bounds",
+                "audio/" + std::to_string(selected_) + "/" + std::to_string(pattern->id) + "/" + std::to_string(audio_eng_focus_));
+            audio_eng_notice_.clear();
+        } else {
+            audio_eng_notice_ = err;
+        }
+        return true;
+    }
+    return true;
+}
+
+void TrackViewModel::audio_eng_view(TrackView& v, const PolyphonicSession& s, int slot) const {
+    auto& av = v.audio_eng;
+    av = {};
+    av.visible = true;
+    av.focus = std::clamp(audio_eng_focus_, 0, 5);
+    av.underruns = s.audio_underruns();
+    const auto& part = s.tracks->parts[slot];
+    const auto* pat = part.find(part.selected);
+    if (!pat) return;
+
+    int pat_idx = 1;
+    for (size_t i = 0; i < part.patterns.size(); ++i)
+        if (part.patterns[i].id == pat->id) { pat_idx = int(i) + 1; break; }
+    av.pattern_label = std::string("ED: P") + (pat_idx < 10 ? "0" : "") + std::to_string(pat_idx) + " " + pat->name;
+
+    const auto& a = pat->audio;
+    av.has_file = !a.path.empty();
+    av.loop_on = a.loop;
+    av.loop_text = a.loop ? "ON" : "OFF";
+
+    uint32_t rate = kAudioSampleRate;
+    if (!av.has_file) {
+        av.file_name = "(No WAV assigned)";
+        av.format_info = "Enter or 5 WAV to pick";
+        av.file_ok = false;
+        av.start_text = av.end_text = av.loop_start_text = av.loop_end_text = "--:--.---";
+    } else {
+        av.file_name = std::filesystem::path(a.path).filename().string();
+        std::string err;
+        const auto info = inspect_wav(a.path, &err);
+        if (info) {
+            av.file_ok = true;
+            rate = info->sample_rate;
+            char rate_buf[32];
+            if (rate % 1000 == 0) std::snprintf(rate_buf, sizeof rate_buf, "%ukHz", rate / 1000);
+            else std::snprintf(rate_buf, sizeof rate_buf, "%.1fkHz", rate / 1000.0);
+            av.format_info = std::string(rate_buf) + " " + (info->channels == 1 ? "MONO" : "ST") + " " +
+                std::to_string(info->bits_per_sample) + (info->is_float ? "F" : "b") + "  " +
+                format_wav_time(info->total_frames, rate);
+        } else {
+            av.file_ok = false;
+            av.format_info = "MISSING/ERR: " + err;
+        }
+        av.start_text = format_wav_time(a.start_frame, rate);
+        av.end_text = format_wav_time(a.end_frame, rate);
+        av.loop_start_text = format_wav_time(a.loop_start, rate);
+        av.loop_end_text = format_wav_time(a.loop_end, rate);
+    }
+
+    constexpr const char* step_hints[4]{
+        "3/9 STEP:1ms  B/M +-1ms  K/N +-10ms",
+        "3/9 STEP:10ms  B/M +-10ms  K/N +-100ms",
+        "3/9 STEP:100ms  B/M +-0.1s  K/N +-1.0s",
+        "3/9 STEP:1s  B/M +-1.0s  K/N +-10s",
+    };
+    av.step_label = step_hints[std::clamp(audio_eng_step_, 0, 3)];
+    const auto stream_err = s.audio_stream_error(slot);
+    if (!audio_eng_notice_.empty()) av.notice = audio_eng_notice_;
+    else if (!stream_err.empty()) av.notice = stream_err;
+    else if (av.has_file && !av.file_ok) av.notice = "Press 5 WAV to relink missing file";
+
+    v.engine.info = av.has_file ? (av.file_ok ? "AUDIO OK" : "AUDIO ERR") : "AUDIO";
+    v.property = av.focus == 1 ? "START" : av.focus == 2 ? "STOP" :
+                 av.focus == 3 ? "LOOP" : av.focus == 4 ? "LP ST" :
+                 av.focus == 5 ? "LP EN" : "WAV";
+}
+
+void TrackViewModel::replace_audio(TrackId owner) {
+    app_.prepare_audio_transition();
+    app_.with_polyphonic([&](auto& s) {
+        const int slot = lab_track_find(&s.seq.project, owner);
+        if (owner != selected_ || slot < 0 || !s.tracks) return;
+        if (s.playing() || s.track_transport.taking() || s.track_transport.pending_take() || s.sample_pending()) {
+            status_ = eng_browser_.notice = "Stop playback and finish pending work";
+            return;
+        }
+        if (!s.change_track_type_audio(slot, true)) {
+            status_ = eng_browser_.notice = "Cannot switch track to Audio";
+            return;
+        }
+        s.history.describe("Replace track with Audio");
+        for (auto& held : held_)
+            if (held.track == owner) held = {};
+        select(s.seq.project, slot);
+        s.select_encoder_track(slot);
+        page_ = Screen::Eng;
+        second_pane_ = false;
+        audio_eng_focus_ = 0;
+        audio_eng_notice_.clear();
+        browser_ = Browser::None;
+        eng_browser_.notice.clear();
+        status_.clear();
+    });
 }
 
 void TrackViewModel::adjust_engine_control(PolyphonicSession& s, int slot, int index, int key) {
@@ -576,6 +958,11 @@ void TrackViewModel::open_eng_browser() {
             state.depth = 2;
             need_lv2 = true;
             active_uri = part.engine.plugin_uri;
+        } else if (s.is_audio(slot)) {
+            state.source = 5;
+            state.category = 0;
+            state.item = 0;
+            state.depth = 2;
         } else if (track.engine == ENGINE_AMY) {
             state.source = 0;
             state.category = amy_bank_for_patch(track.patch);
@@ -663,7 +1050,7 @@ bool TrackViewModel::eng_browser_input(app::InputCommand command) {
         return !p->presets.empty() || saved ? 1 + int(p->presets.size()) + (saved ? int(saved->user.size()) : 0) : 0;
     };
     const auto clamp_state = [&]() {
-        b.source = std::clamp(b.source, 0, 4);
+        b.source = std::clamp(b.source, 0, 5);
         const int cc = category_count();
         b.category = cc > 0 ? std::clamp(b.category, 0, cc - 1) : 0;
         const int ic = item_count();
@@ -733,7 +1120,7 @@ bool TrackViewModel::eng_browser_input(app::InputCommand command) {
         b.notice.clear();
         if (b.depth == 0) {
             const int prev = b.source;
-            b.source = std::clamp(b.source + delta, 0, 4);
+            b.source = std::clamp(b.source + delta, 0, 5);
             if (b.source != prev) {
                 b.category = b.item = b.preset = 0;
                 if (b.source == 2 || b.source == 4) load_library();
@@ -833,6 +1220,11 @@ bool TrackViewModel::eng_browser_input(app::InputCommand command) {
             target.preset_bank = ps.bank;
             target.display_name += " / " + ps.label;
         }
+    } else if (b.source == 5) {
+        target.kind = EngTarget::Kind::Audio;
+        target.engine = ENGINE_MIDI;
+        target.patch = 0;
+        target.display_name = "Audio (Streamed WAV)";
     } else {
         target.kind = EngTarget::Kind::Midi;
         target.engine = ENGINE_MIDI;
@@ -867,6 +1259,9 @@ bool TrackViewModel::eng_browser_input(app::InputCommand command) {
                 [this, owner, prev_engine, prev_patch, prev_uri, uri, p_uri] {
                     replace_lv2(owner, prev_engine, prev_patch, prev_uri, uri, p_uri);
                 });
+        } else if (target.kind == EngTarget::Kind::Audio) {
+            ask(impact.title, std::string(track.name) + " > " + target.display_name, impact.loss,
+                [this, owner] { replace_audio(owner); });
         } else {
             const EngineId next_engine = target.engine;
             const int next_patch = target.patch;
@@ -908,7 +1303,7 @@ void TrackViewModel::eng_browser_view(TrackView& v) const {
             part.voice == VoiceMode::Mono ? SeqViewMode::Mono : SeqViewMode::Poly;
         v.title = "ENGINE BROWSER";
 
-        const int src = std::clamp(b.source, 0, 4);
+        const int src = std::clamp(b.source, 0, 5);
         const int cat_count = src == 0 ? int(amy_banks.size()) :
             src == 1 ? int(drum_machines.size()) :
             src == 2 ? int(groups.size()) : src == 4 ? int(b.library.size()) : 1;
@@ -927,15 +1322,16 @@ void TrackViewModel::eng_browser_view(TrackView& v) const {
         const int max_depth = pset_count > 0 ? 3 : (itm_count > 0 ? 2 : (cat_count > 0 ? 1 : 0));
         const int depth = std::clamp(b.depth, 0, max_depth);
 
-        constexpr const char* source_names[5] = {"AMY", "Drums", "LV2", "Ext MIDI", "User"};
+        constexpr const char* source_names[6] = {"AMY", "Drums", "LV2", "Ext MIDI", "User", "Audio"};
         const int window_start = depth == 3 ? 1 : 0;
 
         std::vector<EngBrowserView::Row> level0, level1, level2, level3;
-        for (int i = 0; i < 5; ++i) {
-            const bool cur = (i == 0 && !cur_plugin && track.engine == ENGINE_AMY) ||
+        for (int i = 0; i < 6; ++i) {
+            const bool cur = (i == 0 && !cur_plugin && !s.is_audio(slot) && track.engine == ENGINE_AMY) ||
                 (i == 1 && !cur_plugin && track.kind == TRACK_DRUM) ||
                 (i == 2 && cur_plugin) ||
-                (i == 3 && !cur_plugin && track.engine == ENGINE_MIDI);
+                (i == 3 && !cur_plugin && !s.is_audio(slot) && track.engine == ENGINE_MIDI) ||
+                (i == 5 && s.is_audio(slot));
             level0.push_back({source_names[i], cur ? "*" : ">", false, cur, true, true});
         }
         if (src == 0) {
@@ -983,8 +1379,12 @@ void TrackViewModel::eng_browser_view(TrackView& v) const {
                 level1.push_back({engine.name, ">", false, false, true, true});
             if (!b.library.empty()) for (const auto& entry : b.library[cat].user)
                 level2.push_back({entry.name, "[USR]", false, false, true, false});
+        } else if (src == 5) {
+            const bool cur = s.is_audio(slot);
+            level1.push_back({"Streamed WAV", cur ? "*" : ">", false, cur, true, true});
+            level2.push_back({"Audio Track", cur ? "*" : "", false, cur, true, false});
         } else {
-            const bool cur = !cur_plugin && track.engine == ENGINE_MIDI;
+            const bool cur = !cur_plugin && !s.is_audio(slot) && track.engine == ENGINE_MIDI;
             level1.push_back({"MIDI Output", cur ? "*" : ">", false, cur, true, true});
             level2.push_back({"External MIDI", cur ? "*" : "", false, cur, true, false});
         }
@@ -1129,6 +1529,17 @@ void TrackViewModel::eng_browser_view(TrackView& v) const {
                 out.summary_line1 = "No saved patches";
                 out.detail_lines.push_back("Save a sound with Ctrl+P and 4 SAVE.");
             }
+        } else if (src == 5) {
+            target.kind = EngTarget::Kind::Audio;
+            target.engine = ENGINE_MIDI;
+            target.display_name = "Audio (Streamed WAV)";
+            out.detail_title = "Audio (Streamed WAV)";
+            out.detail_family = "AUD";
+            out.detail_status = "WAV";
+            out.summary_line1 = "Per-pattern mono/stereo WAV streaming + Track FX";
+            out.detail_lines.push_back("Format: PCM 8/16/24/32-bit & 32-bit float WAV");
+            out.detail_lines.push_back("Bounds: Per-pattern Start/Stop, Loop range & toggle");
+            out.detail_lines.push_back("Signal: Routed through Track FX, Mixer & Master WAV");
         } else {
             target.kind = EngTarget::Kind::Midi;
             target.engine = ENGINE_MIDI;

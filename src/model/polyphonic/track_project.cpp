@@ -360,13 +360,16 @@ bool TrackProject::assign(TrackId owner, EngineAssignment engine, bool discard) 
     if (!part || (engine.type == TrackType::Plugin && engine.plugin_uri.empty())) return false;
     if (engine.type == part->engine.type && engine.plugin_uri == part->engine.plugin_uri) return true;
     const bool drum_conversion = (part->engine.type == TrackType::Drums) != (engine.type == TrackType::Drums);
+    const bool audio_conversion = (part->engine.type == TrackType::Audio) != (engine.type == TrackType::Audio);
     const auto engine_point = [](const TrackPoint& point) { return point.parameter < track_fx_base; };
     for (const auto& p : part->patterns)
         if (!discard && (std::any_of(p.points.begin(), p.points.end(), engine_point) ||
-                         (drum_conversion && !p.notes.empty()))) return false;
+                         ((drum_conversion || audio_conversion) && !p.notes.empty()) ||
+                         (audio_conversion && !p.audio.empty()))) return false;
     for (auto& p : part->patterns) {
         p.points.erase(std::remove_if(p.points.begin(), p.points.end(), engine_point), p.points.end());
-        if (drum_conversion) p.notes.clear();
+        if (drum_conversion || audio_conversion) p.notes.clear();
+        if (engine.type != TrackType::Audio) p.audio = {};
         p.prepare();
     }
     part->engine = std::move(engine);
@@ -378,7 +381,7 @@ bool TrackProject::assign(TrackId owner, EngineAssignment engine, bool discard) 
     part->cc_routes.remove_if([](const CcRoute& r) { return r.address < track_engine_parameters_max; });
     part->drum_input.fill(0);
     part->drum_route = {};
-    if (part->engine.type == TrackType::Drums) {
+    if (part->engine.type == TrackType::Drums || part->engine.type == TrackType::Audio) {
         part->voice = VoiceMode::Poly;
         part->transpose = 0;
     }
@@ -459,13 +462,14 @@ bool TrackProject::valid(const LabProject& settings) const {
         const auto& track = settings.tracks[t];
         if (part.owner != track.id) return false;
         if (!part.owner) continue;
-        if ((part.engine.type != TrackType::Plugin && part.engine.type != track_type(track)) ||
+        if ((part.engine.type != TrackType::Plugin && part.engine.type != TrackType::Audio && part.engine.type != track_type(track)) ||
             (part.engine.type == TrackType::Plugin && (track.engine != ENGINE_MIDI || track.output[0] ||
              part.engine.plugin_uri.empty() || part.engine.plugin_uri.size() > 200)) ||
+            (part.engine.type == TrackType::Audio && (track.engine != ENGINE_MIDI || track.output[0])) ||
             (part.engine.type != TrackType::Plugin && !part.engine.plugin_uri.empty()) ||
-            (part.engine.type == TrackType::Drums && part.voice != VoiceMode::Poly) ||
+            ((part.engine.type == TrackType::Drums || part.engine.type == TrackType::Audio) && part.voice != VoiceMode::Poly) ||
             part.transpose < track_transpose_min || part.transpose > track_transpose_max ||
-            (part.engine.type == TrackType::Drums && part.transpose != 0) ||
+            ((part.engine.type == TrackType::Drums || part.engine.type == TrackType::Audio) && part.transpose != 0) ||
             unsigned(part.input_quantize) > unsigned(TrackInputQuantize::ThirtySecond) ||
             !part.find(part.selected) || !part.find(part.launch) || part.patterns.size() > track_patterns_max ||
             part.chain.size() > track_chain_max || (part.use_chain && part.chain.empty())) return false;
@@ -490,6 +494,7 @@ bool TrackProject::valid(const LabProject& settings) const {
         {
             const auto* d = lab_descriptor(&settings, t);
             const size_t engine_controls = part.engine.type == TrackType::Plugin ? part.plugin_controls.size() :
+                part.engine.type == TrackType::Audio ? 0 :
                 d ? d->parameter_count : 0;
             std::set<int> addresses;
             if (part.cc_routes.count > cc_routes_max) return false;
@@ -523,6 +528,11 @@ bool TrackProject::valid(const LabProject& settings) const {
         for (const auto& p : part.patterns) {
             if (!p.id || p.id >= next_pattern || !track_name_valid(p.name) || p.steps < 1 || p.steps > track_steps_max ||
                 p.notes.size() > track_notes_max || p.points.size() > track_points_max) return false;
+            if (part.engine.type == TrackType::Audio) {
+                if (!p.notes.empty() || !valid_pattern_audio(p.audio)) return false;
+            } else if (!p.audio.empty()) {
+                return false;
+            }
             ids.push_back(p.id);
             content += p.notes.size() + p.points.size();
             for (auto n : p.notes)
@@ -538,6 +548,8 @@ bool TrackProject::valid(const LabProject& settings) const {
                 if (point.parameter >= track_fx_base) continue;
                 if (part.engine.type == TrackType::Plugin) {
                     if (point.parameter >= part.plugin_controls.size()) return false;
+                } else if (part.engine.type == TrackType::Audio) {
+                    return false;
                 } else {
                     if (!lab_parameter_available(&settings, t, point.parameter)) return false;
                     const auto& control = lab_descriptor(&settings, t)->parameters[point.parameter];

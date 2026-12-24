@@ -328,6 +328,10 @@ bool TrackClipboard::paste(PolyphonicSession& session, int slot, TrackId& select
         auto& target = project.parts[slot];
         auto pattern = part_.patterns.front();
         const bool drums = part_.engine.type == TrackType::Drums;
+        const bool audio = part_.engine.type == TrackType::Audio;
+        if (audio != (target.engine.type == TrackType::Audio)) {
+            message = "Audio patterns can only paste onto Audio tracks"; return false;
+        }
         if (!pattern.notes.empty() && (drums != (target.engine.type == TrackType::Drums) ||
                                        (drums && track_.engine != settings.tracks[slot].engine))) {
             message = "Pattern notes use a different instrument or kit"; return false;

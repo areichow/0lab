@@ -1320,5 +1320,115 @@ int main(int argc, char** argv) {
         assert(track_file_load(bad_iq, ls, lp) != nullptr);
     }
 
-    std::cout << "Track file, length limits, step 900 automation, shared swing, chain queue, sections, mono, recording, WP 5.3 transpose, WP 5.5 song and WP 5.8 input quantize passed\n";
+    // WP 5.18: Audio track persistence (.0tr v19), validation, duplication, and transport launch/grid-wrap/section semantics.
+    {
+        LabProject as{};
+        lab_project_init(&as);
+        as.swing = 50;
+        TrackProject ap = track_project_blank(as);
+        const int aud_slot = lab_track_add(&as, ENGINE_MIDI, "Backing", -1);
+        assert(aud_slot >= 0);
+        ap.add(aud_slot, as.tracks[aud_slot]);
+        const TrackId aud_id = ap.parts[aud_slot].owner;
+        assert(ap.assign(aud_id, {TrackType::Audio, {}}, true));
+
+        const PatternId p1 = ap.parts[aud_slot].patterns[0].id;
+        ap.parts[aud_slot].patterns[0].audio = {"/tmp/backing-a.wav", 4410, 88200, 8820, 44100, true};
+        const PatternId p2 = ap.create(aud_id, "Chorus", 16, p1);
+        assert(p2 != 0);
+        // Duplication copies PatternAudio cleanly!
+        assert(ap.parts[aud_slot].find(p2)->audio == ap.parts[aud_slot].find(p1)->audio);
+        ap.parts[aud_slot].find(p2)->audio = {"/tmp/backing-b.wav", 0, 132300, 0, 132300, false};
+        assert(ap.valid(as));
+
+        // Invalid PatternAudio bounds rejected by TrackProject::valid():
+        auto bad = ap;
+        bad.parts[aud_slot].find(p1)->audio.start_frame = 90000; // start > end
+        assert(!bad.valid(as));
+        bad = ap;
+        bad.parts[aud_slot].find(p1)->audio.loop_start = 1000; // loop_start < start
+        assert(!bad.valid(as));
+        bad = ap;
+        bad.parts[aud_slot].find(p1)->audio.loop_end = 99000; // loop_end > end
+        assert(!bad.valid(as));
+        bad = ap;
+        bad.parts[aud_slot].find(p1)->audio.loop_start = 44100; // loop=true with loop_start == loop_end
+        assert(!bad.valid(as));
+        bad = ap;
+        bad.parts[aud_slot].find(p1)->notes.push_back({0, LAB_STEP, 60, 100}); // notes forbidden on Audio
+        assert(!bad.valid(as));
+
+        // v19 save & reload round-trip:
+        ap.song = true;
+        ap.sections = {
+            {"Verse", 16, 1, {{aud_id, SectionMode::Pattern, p1}}},
+            {"Hold",  16, 1, {{aud_id, SectionMode::Continue, 0}}},
+            {"Chor",  16, 1, {{aud_id, SectionMode::Pattern, p2}}},
+            {"End",   16, 1, {{aud_id, SectionMode::Stop, 0}}},
+        };
+        const auto v19_path = std::filesystem::path(argv[1]) / "wp518-audio.0tr";
+        assert(!track_file_save(v19_path, as, ap, false));
+        {
+            std::ifstream in(v19_path);
+            std::string first_line;
+            assert(std::getline(in, first_line) && first_line == "ZEROACID TRACKS 19");
+        }
+        LabProject reloaded_as{};
+        TrackProject reloaded_ap;
+        assert(!track_file_load(v19_path, reloaded_as, reloaded_ap));
+        assert(reloaded_ap.parts[aud_slot].engine.type == TrackType::Audio);
+        assert(reloaded_ap.parts[aud_slot].find(p1)->audio == ap.parts[aud_slot].find(p1)->audio);
+        assert(reloaded_ap.parts[aud_slot].find(p2)->audio == ap.parts[aud_slot].find(p2)->audio);
+
+        // Transport launch semantics: grid wrap does NOT relaunch, section entry / queue / stop / panic DO!
+        struct LaunchRec { int slot; PatternId id; bool relaunch; };
+        std::vector<LaunchRec> launches;
+        TrackTransport tr(&launches,
+            [](void*, LabSound, int, int, int) {},
+            nullptr,
+            [](void* ctx, int slot, PatternId id, bool relaunch) {
+                static_cast<std::vector<LaunchRec>*>(ctx)->push_back({slot, id, relaunch});
+            });
+
+        // Pattern mode: same-pattern grid wrap passes relaunch=false!
+        ap.song = false;
+        ap.parts[aud_slot].launch = p1;
+        assert(tr.start(ap, as, 0));
+        assert(launches.size() == 1 && launches[0].id == p1 && launches[0].relaunch);
+        launches.clear();
+        // Wrap across 2 bars of a 16-step pattern:
+        tr.advance(ap, as, double(LAB_BAR * 2 + LAB_STEP));
+        assert(!launches.empty());
+        for (const auto& l : launches) assert(l.id == p1 && !l.relaunch);
+        // Queued pattern launch passes relaunch=true:
+        launches.clear();
+        assert(tr.queue(ap, aud_slot, p2, LaunchQuantize::Imm));
+        assert(launches.size() == 1 && launches[0].id == p2 && launches[0].relaunch);
+        // Stop clears stream (id == 0):
+        launches.clear();
+        tr.stop(ap);
+        assert(launches.size() == 1 && launches[0].id == 0 && launches[0].relaunch);
+
+        // Song mode: Pattern -> Continue (no launch!) -> Pattern p2 (relaunch=true) -> Stop (id=0):
+        ap.song = true;
+        launches.clear();
+        assert(tr.start(ap, as, 0));
+        assert(launches.size() == 1 && launches[0].id == p1 && launches[0].relaunch);
+        launches.clear();
+        tr.advance(ap, as, double(LAB_BAR + LAB_STEP)); // Entered Sec 1 (Continue)
+        assert(tr.section() == 1);
+        for (const auto& l : launches) assert(!l.relaunch); // Grid wrap only, no section relaunch
+        launches.clear();
+        tr.advance(ap, as, double(LAB_BAR * 2 + LAB_STEP)); // Entered Sec 2 (Pattern p2)
+        assert(tr.section() == 2);
+        assert(std::any_of(launches.begin(), launches.end(), [&](const LaunchRec& l) { return l.id == p2 && l.relaunch; }));
+        launches.clear();
+        tr.advance(ap, as, double(LAB_BAR * 3 + LAB_STEP)); // Entered Sec 3 (Stop)
+        assert(tr.section() == 3);
+        assert(std::any_of(launches.begin(), launches.end(), [](const LaunchRec& l) { return l.id == 0 && l.relaunch; }));
+        tr.panic(ap);
+        assert(launches.back().id == 0);
+    }
+
+    std::cout << "Track file, length limits, step 900 automation, shared swing, chain queue, sections, mono, recording, WP 5.3 transpose, WP 5.5 song, WP 5.8 input quantize and WP 5.18 audio passed\n";
 }

@@ -42,7 +42,7 @@ constexpr int transposed_pitch(int pitch, int transpose) {
     return shifted >= 0 && shifted <= 127 ? shifted : -1;
 }
 
-enum class TrackType { Synth, Drums, Midi, Plugin };
+enum class TrackType { Synth, Drums, Midi, Plugin, Audio };
 enum class VoiceMode { Poly, Mono };
 enum class SeqViewMode { Poly, Mono, Drum };
 enum class PropTarget { Gate, Velocity, Pitch, Micro, Length, Repeats, Value, Pan, Level, Octave, Slide, Accent, Transpose };
@@ -132,6 +132,36 @@ struct TrackEvent {
     TrackEvent(uint32_t event_tick, Kind event_kind, uint16_t event_item, float event_value, uint8_t note_ties = 0)
         : tick(event_tick), kind(event_kind), ties(note_ties), item(event_item), value(event_value) {}
 };
+struct PatternAudio {
+    std::string path;
+    uint64_t start_frame = 0;
+    uint64_t end_frame = 0;
+    uint64_t loop_start = 0;
+    uint64_t loop_end = 0;
+    bool loop = false;
+    bool empty() const {
+        return path.empty() && !start_frame && !end_frame && !loop_start && !loop_end && !loop;
+    }
+    bool operator==(const PatternAudio& rhs) const {
+        return path == rhs.path && start_frame == rhs.start_frame && end_frame == rhs.end_frame &&
+               loop_start == rhs.loop_start && loop_end == rhs.loop_end && loop == rhs.loop;
+    }
+    bool operator!=(const PatternAudio& rhs) const { return !(*this == rhs); }
+};
+inline bool valid_pattern_audio(const PatternAudio& a) {
+    if (a.path.size() > 4096 || a.path.find_first_of("\r\n") != std::string::npos) return false;
+    if (a.path.empty()) return a.empty();
+    if (a.end_frame < a.start_frame) return false;
+    if (a.end_frame > 0) {
+        if (a.start_frame >= a.end_frame) return false;
+        if (a.loop_start < a.start_frame || a.loop_end > a.end_frame || a.loop_start > a.loop_end)
+            return false;
+        if (a.loop && a.loop_start >= a.loop_end) return false;
+    } else if (a.start_frame || a.loop_start || a.loop_end || a.loop) {
+        return false;
+    }
+    return true;
+}
 struct TrackPattern {
     PatternId id = 0;
     std::string name;
@@ -139,6 +169,7 @@ struct TrackPattern {
     bool quantized = false;
     bool straight_time = false;
     PatternId continued_from = 0, continues_to = 0;
+    PatternAudio audio;
     std::bitset<128> tie_starts; // Derived from notes on their exact boundaries.
     std::vector<TrackNote> notes;
     std::vector<TrackPoint> points;

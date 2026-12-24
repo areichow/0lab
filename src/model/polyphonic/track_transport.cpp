@@ -90,7 +90,10 @@ void TrackTransport::clear(const TrackProject& p, int t, Source source) {
     }
 }
 
-void TrackTransport::silence(const TrackProject& p, int t) { clear(p, t, Sequence); }
+void TrackTransport::silence(const TrackProject& p, int t) {
+    clear(p, t, Sequence);
+    if (audio_launch_ && p.parts[t].engine.type == TrackType::Audio) audio_launch_(context_, t, 0, true);
+}
 void TrackTransport::release(const TrackProject& p, Source source) {
     for (int t = 0; t < LAB_TRACKS; ++t) if (p.parts[t].owner) clear(p, t, source);
 }
@@ -98,7 +101,10 @@ void TrackTransport::panic(const TrackProject& p) {
     release(p, Sequence);
     release(p, Keyboard);
     release(p, Midi);
-    for (int t = 0; t < LAB_TRACKS; ++t) gates_[t] = {};
+    for (int t = 0; t < LAB_TRACKS; ++t) {
+        gates_[t] = {};
+        if (audio_launch_ && p.parts[t].engine.type == TrackType::Audio) audio_launch_(context_, t, 0, true);
+    }
 }
 
 void TrackTransport::drum_hit(const TrackProject& p, int t, Source source, int pitch, int velocity, bool mirror) {
@@ -216,7 +222,7 @@ void TrackTransport::release_keyboard_capture(const TrackProject& p, int slot, i
     if (gate.track == slot && gate.pitch == pitch) capture(p, slot, Keyboard, pitch, 0, key_slot);
 }
 
-void TrackTransport::enter(const TrackProject& p, int t, PatternId id, uint64_t origin) {
+void TrackTransport::enter(const TrackProject& p, int t, PatternId id, uint64_t origin, bool relaunch) {
     auto& cursor = cursors_[t];
     const auto* previous = cursor.pattern;
     const auto* next = p.parts[t].find(id);
@@ -251,6 +257,8 @@ void TrackTransport::enter(const TrackProject& p, int t, PatternId id, uint64_t 
     cursor.step = id ? 0 : -1;
     cursor.has_automation.reset();
     cursor.automation_dirty = true;
+    if (audio_launch_ && p.parts[t].engine.type == TrackType::Audio)
+        audio_launch_(context_, t, id, relaunch || !previous || previous->id != id);
     if (take_armed_ && take_slot_ == t && take_pattern_ == id && origin >= take_not_before_) {
         take_armed_ = false;
         take_origin_ = origin;
@@ -512,22 +520,26 @@ void TrackTransport::track_until(TrackProject& p, const LabProject& settings, in
         }
         if (take_slot_ == t && !take_armed_) finish_take();
         auto id = pattern.id;
+        bool relaunch = false;
         if (take_boundary || queued_boundary || (c.queued && !c.launch_at)) {
             id = take_boundary ? take_pattern_ : c.queued;
             c.queued = 0;
             c.launch_at.reset();
             c.chain = -1;
+            relaunch = true;
         } else if (c.chain >= 0) {
             const auto& chain = p.parts[t].chain;
             if (++c.repeat >= chain[c.chain].repeats) {
+                const int prev_chain = c.chain;
                 c.chain = (c.chain + 1) % chain.size();
                 c.repeat = 0;
+                if (c.chain != prev_chain) relaunch = true;
             }
             id = chain[c.chain].pattern;
         }
-        if (take_armed_ && take_slot_ == t && next >= take_not_before_) { id = take_pattern_; c.chain = -1; }
+        if (take_armed_ && take_slot_ == t && next >= take_not_before_) { id = take_pattern_; c.chain = -1; relaunch = true; }
         if (take_ready_ && staged_take_ && id == take_pattern_) publish_take(*p.parts[t].find(id));
-        enter(p, t, id, next);
+        enter(p, t, id, next, relaunch || id != pattern.id);
         send_(context_, LAB_PARAMETERS, t, 0, 0);
     }
 }
@@ -607,6 +619,9 @@ void TrackTransport::rebind(const TrackProject& previous, const TrackProject& pr
             old->continued_from != cursor.pattern->continued_from || old->continues_to != cursor.pattern->continues_to;
         const bool notes_changed = refresh_gates[slot] || timing_changed || old->notes != cursor.pattern->notes;
         if (notes_changed || old->points != cursor.pattern->points) refresh(project, settings, slot, notes_changed);
+        if (audio_launch_ && part.engine.type == TrackType::Audio && (!old || old->audio != cursor.pattern->audio)) {
+            audio_launch_(context_, slot, cursor.active, true);
+        }
     }
 }
 

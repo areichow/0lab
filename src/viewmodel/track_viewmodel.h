@@ -59,7 +59,7 @@ public:
     void refresh();
 private:
     enum class Browser { None, Add, EngBrowser, NativeVoice, Fx, Macro, LearnManager, PatchManager };
-    enum class Prompt { None, Open, Save, RenameFile, DuplicateFile, Pattern, Duplicate, RenamePattern, RenameTrack, RenameSection, Synth, Drum, Midi, Sample, Patch };
+    enum class Prompt { None, Open, Save, RenameFile, DuplicateFile, Pattern, Duplicate, RenamePattern, RenameTrack, RenameSection, Synth, Drum, Midi, Audio, Sample, Patch };
     bool install(LabProject&, model::TrackProject, std::string name, bool clean,
                  ProgressPresenter startup_progress = {});
     void example(bool dense, bool blank = false, bool mc101 = false, bool sparse_long = false,
@@ -112,9 +112,11 @@ private:
         std::function<bool(const std::filesystem::path&)> eligible;
         std::function<void(const FileEntry&)> accept;
         int row = 0, first = 0;
+        bool hide_ineligible = false;
     };
     void open_file_picker(std::function<bool(const std::filesystem::path&)>,
-                          std::function<void(const FileEntry&)>);
+                          std::function<void(const FileEntry&)>,
+                          bool hide_ineligible = false);
     bool browse_directory(const std::filesystem::path&, const std::filesystem::path& select = {});
     bool file_overlay_input(app::InputCommand);
     void file_overlay_view(FileOverlayView&) const;
@@ -280,6 +282,13 @@ private:
     std::optional<int> native_category_;
 
     void replace_native(model::TrackId, EngineId previous, int old_patch, const std::string& previous_uri, EngineId, int patch);
+    void replace_audio(model::TrackId);
+    bool audio_eng_input(app::InputCommand, model::PolyphonicSession&, int slot, bool& open_browser);
+    void audio_eng_view(TrackView&, const model::PolyphonicSession&, int slot) const;
+    void pick_audio_wav(model::TrackId owner, model::PatternId pattern_id);
+    int audio_eng_focus_ = 0;
+    int audio_eng_step_ = 1; // 0=1ms, 1=10ms, 2=100ms, 3=1s
+    std::string audio_eng_notice_;
     struct FxTarget {
         model::TrackId owner = 0;
         int slot = 0;

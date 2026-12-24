@@ -421,10 +421,12 @@ void TrackViewModel::files_view(TrackView& v) {
 }
 
 void TrackViewModel::open_file_picker(std::function<bool(const fs::path&)> eligible,
-                                      std::function<void(const FileEntry&)> accept) {
+                                      std::function<void(const FileEntry&)> accept,
+                                      bool hide_ineligible) {
     app_.wav_audition().stop();
     file_notice_.clear();
     file_picker_.emplace();
+    file_picker_->hide_ineligible = hide_ineligible;
     file_picker_->eligible = std::move(eligible);
     file_picker_->accept = std::move(accept);
     const char* home = std::getenv("HOME");
@@ -446,7 +448,9 @@ bool TrackViewModel::browse_directory(const fs::path& path, const fs::path& sele
         const auto& child = it->path();
         std::error_code entry_error;
         const bool directory = it->is_directory(entry_error);
-        const auto stamp = !directory && file_picker_->eligible(child) ? file_stamp(child) : std::nullopt;
+        const bool ok = directory || file_picker_->eligible(child);
+        if (file_picker_->hide_ineligible && !ok) continue;
+        const auto stamp = !directory && ok ? file_stamp(child) : std::nullopt;
         entries.push_back({child, child.filename().string(), directory, stamp});
     }
     if (error) { file_notice_ = "Cannot read folder"; return false; }

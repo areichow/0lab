@@ -709,8 +709,8 @@ bool TrackViewModel::adjust_track_transpose(PolyphonicSession& s, int slot, int 
     if (!s.tracks || slot < 0 || slot >= LAB_TRACKS) return false;
     const auto& part = s.tracks->parts[slot];
     if (!part.owner) return false;
-    if (part.engine.type == TrackType::Drums) {
-        tracks_notice_ = "Drums cannot transpose";
+    if (part.engine.type == TrackType::Drums || part.engine.type == TrackType::Audio) {
+        tracks_notice_ = part.engine.type == TrackType::Audio ? "Audio cannot transpose" : "Drums cannot transpose";
         status_ = tracks_notice_;
         return false;
     }
@@ -726,7 +726,7 @@ bool TrackViewModel::adjust_track_transpose(PolyphonicSession& s, int slot, int 
 void TrackViewModel::tracks_add_chooser_input(int key) {
     if (!tracks_add_choice_) return;
     if (key == 'f') { *tracks_add_choice_ = std::max(0, *tracks_add_choice_ - 1); return; }
-    if (key == 'x') { *tracks_add_choice_ = std::min(3, *tracks_add_choice_ + 1); return; }
+    if (key == 'x') { *tracks_add_choice_ = std::min(4, *tracks_add_choice_ + 1); return; }
     if (key != '\n') return;
     const int choice = *tracks_add_choice_;
     tracks_add_choice_.reset();
@@ -740,6 +740,7 @@ void TrackViewModel::tracks_add_chooser_input(int key) {
         plugin_index_ = 0;
         detail_offset_ = 0;
     } else if (choice == 3) { prompt_ = Prompt::Midi; typed_.clear(); }
+    else if (choice == 4) { prompt_ = Prompt::Audio; typed_.clear(); }
 }
 
 bool TrackViewModel::tracks_input(app::InputCommand command) {
@@ -846,7 +847,7 @@ bool TrackViewModel::tracks_input(app::InputCommand command) {
             }
             if (key == 'z' || key == 'c') {
                 const int cur = int(tracks_filter_);
-                const int next = std::clamp(cur + (key == 'c' ? 1 : -1), 0, 4);
+                const int next = std::clamp(cur + (key == 'c' ? 1 : -1), 0, 5);
                 if (next != cur) {
                     tracks_filter_ = static_cast<TrackFilter>(next);
                     app_.with_polyphonic([&](auto& s) {

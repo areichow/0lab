@@ -131,6 +131,7 @@ void header(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
     c.gfx.fillRect(0, 0, 320, 18, p.panel);
     c.gfx.fillRect(0, 17, 320, 1, p.border);
     const auto stripe = ribbon < 0 || v.type == model::TrackType::Plugin ? p.mint :
+        v.type == model::TrackType::Audio ? p.yellow :
         v.type == model::TrackType::Midi ? p.purple : v.mode != model::SeqViewMode::Poly ? p.peach : p.cyan;
     c.gfx.fillRect(0, 2, 3, 14, stripe);
     const std::string_view title = ribbon < 0 ? screen_names[int(v.screen)] : std::string_view(v.track_label);
@@ -226,20 +227,20 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
     if (v.tracks.visible) {
         const auto& tv = v.tracks;
         const auto outline = focus_outline(p.mint);
-        const std::array<std::string, 5> labels{
-            "ALL" + std::to_string(tv.total_tracks), "DRM", "SYN", "PLG", "MID"
+        const std::array<std::string, 6> labels{
+            "ALL" + std::to_string(tv.total_tracks), "DRM", "SYN", "PLG", "MID", "AUD"
         };
-        c.box(3, 19, 131, 14, p.bg, tv.filter_focus ? outline : p.border);
+        c.box(3, 19, 139, 14, p.bg, tv.filter_focus ? outline : p.border);
         int fx = 5;
-        for (int i = 0; i < 5; ++i) {
-            const int w = i == 0 ? 34 : 22;
+        for (int i = 0; i < 6; ++i) {
+            const int w = i == 0 ? 30 : 20;
             const bool active = int(tv.filter) == i;
             const auto bdr = active ? (tv.filter_focus ? outline : p.peach) : p.border;
             c.box(fx, 20, w, 12, active ? p.peachDim : p.card, bdr);
             c.label(fx, 21, w, labels[i], active ? p.peach : p.muted, GfxFont::kDinaCompact, Align::Center);
             fx += w + 1;
         }
-        c.label(136, 21, 76, tv.asset_summary, p.mint);
+        c.label(144, 21, 68, tv.asset_summary, p.mint);
         if (!v.property.empty()) {
             const bool warn = v.property.back() == '!';
             const bool disabled = v.property.size() >= 2 && v.property.substr(v.property.size() - 2) == "--";
@@ -372,6 +373,13 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
                 eb.details_expanded ? p.cyanDim : p.card, p.cyan, focus_outline(p.cyan));
         return;
     }
+    if (v.audio_eng.visible) {
+        const auto& av = v.audio_eng;
+        c.label(5, 21, 118, av.pattern_label, p.yellow);
+        c.label(125, 21, 190, av.format_info, av.file_ok ? p.muted : (av.has_file ? p.red : p.muted),
+                GfxFont::kDinaCompact, Align::Right);
+        return;
+    }
     if (v.engine.valid) {
         const auto& engine = v.engine;
         const bool drum = v.mode == model::SeqViewMode::Drum;
@@ -475,7 +483,9 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
             keys = {"F/X SCR", "TAB COL", "SPC PLY", "OK SEL", "ESC BCK"};
         else
             keys = {"Z PAR", "C CHD", "TAB DTL", "OK SEL", "ESC BCK"};
-    } else if (v.engine.valid && v.type == model::TrackType::Plugin)
+    } else if (v.audio_eng.visible)
+        keys = {"4 ENG", "5 WAV", "6 LOP", "7 RST", "8 FX"};
+    else if (v.engine.valid && v.type == model::TrackType::Plugin)
         keys = {"4 PLG", "5 VCE", v.engine.scope_focus ? "6 MAP" : "6 LRN", "7 SMP", "8 INT"};
     else if (v.engine.valid) keys = {v.mode == model::SeqViewMode::Drum ? "4 KIT" : "4 ENG",
         "5 VCE", v.engine.scope_focus ? "6 MAP" : "6 LRN", "7 INT", "8 RTE"};
@@ -1404,6 +1414,7 @@ void tracks_screen(const Canvas& c, const TrackView& v) {
         const int y = 37 + i * 19;
         const bool sel = row.selected;
         const auto accent = row.type == model::TrackType::Plugin ? p.mint :
+            row.type == model::TrackType::Audio ? p.yellow :
             row.type == model::TrackType::Midi ? p.purple :
             (row.type == model::TrackType::Drums || row.mono) ? p.peach : p.cyan;
         const auto fill = sel ? (tv.reorder_mode ? p.yellowDim : p.card) : p.bg;
@@ -1433,7 +1444,7 @@ void tracks_screen(const Canvas& c, const TrackView& v) {
             c.label(149, y + 4, 34, row.start_pattern, start_ink);
         }
 
-        if (row.type == model::TrackType::Drums) {
+        if (row.type == model::TrackType::Drums || row.type == model::TrackType::Audio) {
             c.label(185, y + 4, 28, "-", p.muted, GfxFont::kDinaCompact, Align::Center);
         } else if (row.transpose != 0) {
             const bool warn = row.skipped_notes > 0;
@@ -1486,6 +1497,7 @@ void mixer_screen(const Canvas& c, const TrackView& v) {
         const bool active = sel && !mv.master_focus;
         const auto strip_col = strip.muted ? p.muted : strip.soloed ? p.cyan :
             strip.type == model::TrackType::Plugin ? p.mint :
+            strip.type == model::TrackType::Audio ? p.yellow :
             strip.type == model::TrackType::Midi ? p.purple :
             (strip.type == model::TrackType::Drums || strip.mode == model::SeqViewMode::Mono) ? p.peach : p.cyan;
         c.box(x, 37, 37, 113, p.card, active ? focus_outline(p.text) : sel ? p.borderStrong : p.border);
@@ -1936,6 +1948,43 @@ void fallback(const Canvas& c, const TrackView& v) {
 }
 }
 
+void audio_eng_screen(const Canvas& c, const AudioEngineView& av) {
+    const auto& p = c.p;
+    const auto outline = focus_outline(p.yellow);
+    c.gfx.drawRect(2, 35, 316, 117, p.border);
+    const std::array<std::pair<const char*, std::string>, 6> rows{{
+        {"WAV FILE", av.file_name},
+        {"START", av.start_text},
+        {"STOP", av.end_text},
+        {"LOOP", av.loop_text},
+        {"LOOP START", av.loop_start_text},
+        {"LOOP END", av.loop_end_text},
+    }};
+    for (int i = 0; i < 6; ++i) {
+        const int y = 37 + i * 17;
+        const bool sel = av.focus == i;
+        c.box(4, y, 312, 16, sel ? p.card : p.bg, sel ? outline : p.border);
+        c.label(8, y + 4, 84, rows[i].first, sel ? p.yellow : p.muted);
+        if (i == 3) {
+            const auto bg = av.loop_on ? p.mintDim : p.panel;
+            const auto fg = av.loop_on ? p.mint : p.muted;
+            c.badge(96, y + 2, 34, rows[i].second, bg, fg);
+        } else {
+            const auto val_col = (i == 0 && av.has_file && !av.file_ok) ? p.red :
+                (i == 0 && !av.has_file) ? p.muted :
+                (sel ? p.text : p.text);
+            c.label(96, y + 4, 214, rows[i].second, val_col);
+        }
+    }
+    const std::string footer = !av.notice.empty() ? av.notice :
+        (!av.step_label.empty() ? av.step_label : "3/9 Step   B/M Fine   K/N Coarse");
+    c.label(6, 140, av.underruns ? 250 : 308, footer,
+            !av.notice.empty() ? p.peach : p.muted);
+    if (av.underruns) {
+        c.label(260, 140, 54, "XR:" + std::to_string(av.underruns), p.red, GfxFont::kDinaCompact, Align::Right);
+    }
+}
+
 void draw_tracks(IGfx& gfx, const TrackView& v, const model::ThemeColors& colors) {
     const Palette palette = make_palette(colors);
     const Canvas c{gfx, palette};
@@ -1948,7 +1997,12 @@ void draw_tracks(IGfx& gfx, const TrackView& v, const model::ThemeColors& colors
     if (v.patch_manager.visible) patch_manager_screen(c, v.patch_manager);
     else if (v.learn_manager.visible) learn_manager_screen(c, v);
     else if (v.body_ready && v.screen == Screen::Seq) {
-        if (v.mode == model::SeqViewMode::Drum) drums(c, v.seq);
+        if (v.type == model::TrackType::Audio) {
+            c.box(12, 54, 296, 62, c.p.card, c.p.yellow);
+            c.label(20, 66, 280, "AUDIO TRACK (STREAMED WAV)", c.p.yellow, GfxFont::kDinaBold, Align::Center);
+            c.label(20, 84, 280, "Press E (ENG) to pick WAV, range & loop", c.p.text, GfxFont::kDinaCompact, Align::Center);
+            c.label(20, 98, 280, "Use P (PAT), R (FX), I (MIXER), S (SONG)", c.p.muted, GfxFont::kDinaCompact, Align::Center);
+        } else if (v.mode == model::SeqViewMode::Drum) drums(c, v.seq);
         else if (v.mode == model::SeqViewMode::Mono) mono(c, v.seq);
         else piano(c, v.seq);
     } else if (v.body_ready && v.screen == Screen::Pat) patterns(c, v);
@@ -1965,6 +2019,7 @@ void draw_tracks(IGfx& gfx, const TrackView& v, const model::ThemeColors& colors
     } else if (v.files.visible) files_screen(c, v.files);
     else if (v.routing.visible) routing_cards(c, v.routing);
     else if (v.eng_browser.visible) eng_browser_screen(c, v.eng_browser);
+    else if (v.audio_eng.visible) audio_eng_screen(c, v.audio_eng);
     else if (v.engine.valid) engine_cards(c, v.engine, v.mode == model::SeqViewMode::Drum);
     else if (v.macros.focus >= 0) macro_cards(c, v);
     else if (v.fx.visible) fx_rack(c, v.fx);

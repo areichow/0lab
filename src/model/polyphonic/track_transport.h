@@ -26,8 +26,9 @@ public:
     };
     using Send = void (*)(void*, LabSound, int, int, int);
     using Automation = void (*)(void*, int, int, float);
-    TrackTransport(void* context, Send send, Automation automation = nullptr)
-        : context_(context), send_(send), automation_(automation) {}
+    using AudioLaunch = void (*)(void*, int, PatternId, bool);
+    TrackTransport(void* context, Send send, Automation automation = nullptr, AudioLaunch audio_launch = nullptr)
+        : context_(context), send_(send), automation_(automation), audio_launch_(audio_launch) {}
     bool start(const TrackProject&, const LabProject&, int section,
                unsigned dub_count = 0, std::optional<unsigned> take_count = {});
     bool start_at(const TrackProject&, const LabProject&, int slot, PatternId, int step);
@@ -112,7 +113,7 @@ private:
     void set(const TrackProject&, int, Source, int, int, bool);
     void reconcile(const TrackProject&, int, int);
     void clear(const TrackProject&, int, Source);
-    void enter(const TrackProject&, int, PatternId, uint64_t origin);
+    void enter(const TrackProject&, int, PatternId, uint64_t origin, bool relaunch = true);
     void assign(const TrackProject&, bool first);
     void until(TrackProject&, const LabProject&, double ticks, bool inclusive);
     void track_until(TrackProject&, const LabProject&, int, double, bool);
@@ -133,6 +134,7 @@ private:
     void* context_;
     Send send_;
     Automation automation_;
+    AudioLaunch audio_launch_ = nullptr;
     uint64_t order_ = 0, section_origin_ = 0;
     double now_ = 0;
     int section_ = -1, section_repeat_ = 0;

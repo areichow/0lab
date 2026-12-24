@@ -268,6 +268,20 @@
 - `7 SNC` - Toggle MIDI Clock sync output
 - `8 RTE` - Open full FX/Routing MIDI I/O page
 
+### ENG [E] Audio Track
+<!-- id: eng_audio -->
+
+- `F / X` - Select WAV File, Start, Stop, Loop, Loop Start or Loop End
+- `Enter` / `5 WAV` - Open file picker to assign a mono/stereo PCM or float WAV to ED pattern
+- `B / M` - Fine adjust selected time position (±1ms / ±10ms / ±0.1s / ±1s) or toggle Loop
+- `K / N` - Coarse adjust selected time position (±10ms / ±100ms / ±1s / ±10s) or toggle Loop
+- `3 / 9` - Change time adjustment step scale (1ms / 10ms / 100ms / 1s)
+- `Backspace` - Clear WAV assignment on WAV File row (undoable via Ctrl+Z)
+- `4 ENG` - Open ENG browser to switch track type
+- `6 LOP` - Toggle loop playback ON / OFF (stays within Start..Stop range)
+- `7 RST` - Reset Start/Stop and Loop bounds to full WAV duration
+- `8 FX` - Jump to Track FX insert rack (audio routes through FX, Mixer & Master WAV)
+
 ### FX [R] Insert Slots
 <!-- id: fx_slots -->
 
