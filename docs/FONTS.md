@@ -110,7 +110,7 @@ Rebuild so the generated src/view/font_active.h is compiled in, then capture all
  cmake --build build/linux-x86-64 --target 0lab
 
  rm -rf /tmp/opencode/font-screenshots
- python3 scripts/generate-screenshots.py \
+ python3 tools/generate-screenshots.py \
    build/linux-x86-64/Debug/0lab \
    --output /tmp/opencode/font-screenshots
 
