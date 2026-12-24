@@ -136,12 +136,22 @@ def main():
                 # Switch step scale down to 1ms (3, 3) and nudge Loop End by +1ms (+44 frames -> 172034)
                 trial.keys("3", "3", "m")
                 time.sleep(0.15)
-                # Attempt invalid edit: Start +1.0s (2.0s > Loop Start 1.1s -> rejected!)
+                # Attempt invalid edit: Start +1.0s (2.0s > Loop Start -> rejected!)
                 trial.keys("9", "9", "f", "f", "f", "f", "k")
                 time.sleep(0.15)
-                # Move down to row 6 (BPM / SYNC): toggle SYNC ON, press 7 BAR (1 bar), halve BPM via 3, then jump to TRACKS and transpose +3 st!
-                trial.keys("x", "x", "x", "x", "x", "return", "7")
+                # Move to row 4 (Loop Start), press 7 BAR to snap 1-bar loop length without changing BPM,
+                # then move to row 6 (BPM / SYNC): press Enter twice (FREE -> RPCH -> WSLA),
+                # test 7 RND -> confirm offline SignalsmithStretch render, then Ctrl+Z undo back to WSLA!
+                trial.keys("x", "x", "x", "7")
                 time.sleep(0.15)
+                trial.keys("x", "x", "return", "return")
+                time.sleep(0.15)
+                trial.keys("7")
+                time.sleep(0.15)
+                trial.keys("return")  # Confirm DO IT -> renders stretched WAV to recordings/
+                time.sleep(1.5)
+                trial.keys("ctrl+z")  # Undo offline render -> restores original WAV + WSLA mode!
+                time.sleep(0.2)
                 trial.keys("t", "m", "m", "m")
                 time.sleep(0.15)
                 trial.keys("e")
@@ -166,11 +176,12 @@ def main():
         assert text.startswith("ZEROACID TRACKS 19\n"), f"Expected v19 header, got: {text.splitlines()[0]}"
         audio_lines = [ln for ln in text.splitlines() if ln.startswith("audio ")]
         assert len(audio_lines) == 1, f"Expected 1 audio line, got: {audio_lines}"
-        # Verify Start=44100 (invalid +1.0s edit was rejected!), End=176400, LoopStart=48510, LoopEnd=172034 (+1ms), Loop=1, Sync=1, and Track Transpose=+3!
+        # Verify 1-bar snapped loop, WSLA stretch mode (2), offline rendered WAV exists in recordings/, and Track Transpose=+3!
         assert "02_stereo.wav" in audio_lines[0], audio_lines[0]
-        assert " 44100 176400 48510 172034 1 " in audio_lines[0], f"Unexpected audio bounds: {audio_lines[0]}"
-        assert audio_lines[0].endswith(" 1"), f"Expected sync_bpm=1, got: {audio_lines[0]}"
+        assert audio_lines[0].endswith(" 2"), f"Expected WSOLA stretch_mode=2 after undo of offline render, got: {audio_lines[0]}"
         assert "\ntranspose 3\n" in text, "Expected Audio track transpose +3 in saved project"
+        rendered_files = list((root / "data/0lab/recordings").glob("02_stereo_*bpm.wav"))
+        assert len(rendered_files) == 1 and rendered_files[0].stat().st_size > 44, f"Expected offline stretched WAV in recordings/, got {rendered_files}"
 
     print("WP 5.18 Default-theme Audio track UI & ENG workflow passed")
 

@@ -5,6 +5,7 @@
 #include "master_limiter.h"
 #include "musical_keys.h"
 #include "track_screen.h"
+#include "../wav_stream.h"
 #include "../../instrument/track_fx.h"
 #include <algorithm>
 #include <array>
@@ -140,15 +141,15 @@ struct PatternAudio {
     uint64_t loop_end = 0;
     bool loop = false;
     float source_bpm = 0.0f; // 0 = unset; otherwise 20..300 BPM
-    bool sync_bpm = false;   // true = varispeed tempo sync to project BPM
+    AudioStretchMode stretch_mode = AudioStretchMode::Free;
     bool empty() const {
         return path.empty() && !start_frame && !end_frame && !loop_start && !loop_end && !loop &&
-               source_bpm == 0.0f && !sync_bpm;
+               source_bpm == 0.0f && stretch_mode == AudioStretchMode::Free;
     }
     bool operator==(const PatternAudio& rhs) const {
         return path == rhs.path && start_frame == rhs.start_frame && end_frame == rhs.end_frame &&
                loop_start == rhs.loop_start && loop_end == rhs.loop_end && loop == rhs.loop &&
-               source_bpm == rhs.source_bpm && sync_bpm == rhs.sync_bpm;
+               source_bpm == rhs.source_bpm && stretch_mode == rhs.stretch_mode;
     }
     bool operator!=(const PatternAudio& rhs) const { return !(*this == rhs); }
 };
@@ -156,6 +157,7 @@ inline bool valid_pattern_audio(const PatternAudio& a) {
     if (a.path.size() > 4096 || a.path.find_first_of("\r\n") != std::string::npos) return false;
     if (!std::isfinite(a.source_bpm) || (a.source_bpm != 0.0f && (a.source_bpm < 20.0f || a.source_bpm > 300.0f)))
         return false;
+    if (uint8_t(a.stretch_mode) > uint8_t(AudioStretchMode::Wsola)) return false;
     if (a.path.empty()) return a.empty();
     if (a.end_frame < a.start_frame) return false;
     if (a.end_frame > 0) {

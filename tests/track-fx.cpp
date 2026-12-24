@@ -1829,7 +1829,7 @@ static void wp518_audio_streaming(const std::filesystem::path& dir) {
     });
     session.tracks->song = false;
     session.tracks->parts[aud].launch = pat_a;
-    PatternAudio vs_cfg{short_wav.string(), 0, 4096, 0, 4096, false, 120.0f, false};
+    PatternAudio vs_cfg{short_wav.string(), 0, 4096, 0, 4096, false, 120.0f, AudioStretchMode::Free};
     assert(session.set_pattern_audio(owner, pat_a, vs_cfg, &err));
     // At transpose = +12 (+1 oct = 2x speed): 4096 source frames -> 2048 output frames = 8 blocks!
     assert(session.set_track_transpose(owner, 12));
@@ -1841,9 +1841,9 @@ static void wp518_audio_streaming(const std::filesystem::path& dir) {
     }
     assert(session.audio_stream_eof(aud));
     session.toggle_transport();
-    // At transpose = 0, sync_bpm = true, source_bpm = 120, project bpm = 240 -> 2x speed too!
+    // At transpose = 0, stretch_mode = Repitch, source_bpm = 120, project bpm = 240 -> 2x speed too!
     assert(session.set_track_transpose(owner, 0));
-    vs_cfg.sync_bpm = true;
+    vs_cfg.stretch_mode = AudioStretchMode::Repitch;
     assert(session.set_pattern_audio(owner, pat_a, vs_cfg, &err));
     assert(session.start_entry(0));
     session.wait_audio_primed(aud, 1024);
@@ -1853,6 +1853,65 @@ static void wp518_audio_streaming(const std::filesystem::path& dir) {
     }
     assert(session.audio_stream_eof(aud));
     session.toggle_transport();
+
+    // 9. Real-time Pitch-Preserving WSOLA & Offline SignalsmithStretch render:
+    const auto sine_wav = dir / "sine440_1s.wav";
+    write_test_wav(sine_wav, 44100, 2, 16, false, 44100, [](uint32_t i) {
+        const float s = 0.6f * std::sin(2.0f * 3.14159265f * 440.0f * float(i) / 44100.0f);
+        return std::pair<float, float>{s, s};
+    });
+    assert(frames_for_bars(120.0f, 44100, 2) == 44100u * 4u);
+
+    auto measure_freq = [](const std::vector<int16_t>& stereo) -> double {
+        int crossings = 0;
+        for (size_t i = 2; i < stereo.size(); i += 2) {
+            if (stereo[i - 2] <= 0 && stereo[i] > 0) ++crossings;
+        }
+        const double sec = double(stereo.size() / 2) / 44100.0;
+        return double(crossings) / sec;
+    };
+
+    // WSOLA at 1.5x tempo (source 160 BPM -> project 240 BPM): pitch stays ~440 Hz (not 660 Hz!), duration ~29400 frames!
+    PatternAudio wsola_cfg{sine_wav.string(), 0, 44100, 0, 44100, false, 160.0f, AudioStretchMode::Wsola};
+    assert(session.set_pattern_audio(owner, pat_a, wsola_cfg, &err));
+    assert(session.start_entry(0));
+    session.wait_audio_primed(aud, 2048);
+    std::vector<int16_t> wsola_cap;
+    int blocks_until_eof = 0;
+    for (int b = 0; b < 140; ++b) {
+        session.wait_audio_primed(aud, PHRASE_BLOCK);
+        session.render(out.data(), PHRASE_BLOCK, 2);
+        if (b >= 10 && b < 90) wsola_cap.insert(wsola_cap.end(), out.begin(), out.end());
+        ++blocks_until_eof;
+        if (session.audio_stream_eof(aud)) break;
+    }
+    session.toggle_transport();
+    assert(session.audio_stream_eof(aud) || blocks_until_eof < 130); // ~115 blocks for 29400 frames vs 173 for 1.0x!
+    const double wsola_hz = measure_freq(wsola_cap);
+    assert(wsola_hz > 400.0 && wsola_hz < 480.0); // Pitch preserved near 440 Hz!
+
+    // Offline SignalsmithStretch render at 1.5x tempo -> exact 29400 stereo frames at ~440 Hz!
+    const auto rendered_wav = dir / "rendered_1p5x.wav";
+    OfflineStretchRequest req{sine_wav, rendered_wav, 0, 44100, 1.5, 0, true};
+    uint64_t rendered_frames = 0;
+    assert(render_stretched_wav(req, rendered_frames, err));
+    assert(rendered_frames == 29400u);
+    auto rinfo = inspect_wav(rendered_wav, &err);
+    assert(rinfo && rinfo->sample_rate == 44100 && rinfo->channels == 2 && rinfo->total_frames == 29400u);
+    // Stream rendered WAV back to verify ~440 Hz preserved pitch & non-silent output:
+    PatternAudio rend_cfg{rendered_wav.string(), 0, rendered_frames, 0, rendered_frames, false, 240.0f, AudioStretchMode::Free};
+    assert(session.set_pattern_audio(owner, pat_a, rend_cfg, &err));
+    assert(session.start_entry(0));
+    session.wait_audio_primed(aud, 2048);
+    std::vector<int16_t> rend_cap;
+    for (int b = 0; b < 80; ++b) {
+        session.wait_audio_primed(aud, PHRASE_BLOCK);
+        session.render(out.data(), PHRASE_BLOCK, 2);
+        if (b >= 5 && b < 70) rend_cap.insert(rend_cap.end(), out.begin(), out.end());
+    }
+    session.toggle_transport();
+    const double rend_hz = measure_freq(rend_cap);
+    assert(rend_hz > 410.0 && rend_hz < 470.0);
 }
 
 int main(int argc, char** argv) {

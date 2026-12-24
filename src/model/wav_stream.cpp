@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "wav_stream.h"
+#include "wav_pcm.h"
+#include "signalsmith-stretch.h"
 
 #include <algorithm>
 #include <chrono>
@@ -203,6 +205,196 @@ float bpm_for_bars(uint64_t frames, uint32_t sample_rate, int bars) {
     return float(std::round(bpm * 10.0) / 10.0);
 }
 
+uint64_t frames_for_bars(float bpm, uint32_t sample_rate, int bars) {
+    if (!std::isfinite(bpm) || bpm <= 0.0f || !sample_rate || bars <= 0) return 0;
+    const double sec = (double(bars) * 240.0) / double(bpm);
+    return uint64_t(std::llround(sec * double(sample_rate)));
+}
+
+bool render_stretched_wav(const OfflineStretchRequest& req,
+                          uint64_t& out_frames,
+                          std::string& error,
+                          const std::function<void(float)>& progress,
+                          const std::atomic<bool>* cancel) {
+    out_frames = 0;
+    const auto info = inspect_wav(req.source_path, &error);
+    if (!info) return false;
+    const uint64_t start = std::min(req.start_frame, info->total_frames);
+    const uint64_t end = req.end_frame > start ? std::min(req.end_frame, info->total_frames) : info->total_frames;
+    if (end <= start) {
+        error = "Selected WAV range is empty";
+        return false;
+    }
+    const double tempo_ratio = std::clamp(std::isfinite(req.tempo_ratio) ? req.tempo_ratio : 1.0, 0.25, 4.0);
+    const uint64_t src_frames = end - start;
+    const double src_44k_exact = double(src_frames) * double(kAudioSampleRate) / double(info->sample_rate);
+    const uint64_t src_44k = std::max<uint64_t>(1, uint64_t(std::llround(src_44k_exact)));
+    const uint64_t target_out = std::max<uint64_t>(1, uint64_t(std::llround(src_44k_exact / tempo_ratio)));
+    if (target_out > max_wav_frames(2)) {
+        error = "Rendered WAV exceeds 4 GiB RIFF limit";
+        return false;
+    }
+
+    std::ifstream in(req.source_path, std::ios::binary);
+    if (!in) { error = "Cannot open source WAV"; return false; }
+
+    // Buffered sequential source reader with optional resampling to 44.1 kHz
+    constexpr uint32_t kCache = 1024;
+    uint64_t cache_start = UINT64_MAX;
+    uint32_t cache_count = 0;
+    std::vector<uint8_t> raw_buf(size_t(kCache) * info->block_align);
+    std::array<float, kCache * 2> dec_cache{};
+
+    const auto read_src_frame = [&](uint64_t rel_idx, float& l, float& r) {
+        if (rel_idx >= src_frames) { l = r = 0.0f; return; }
+        const uint64_t abs_idx = start + rel_idx;
+        if (abs_idx < cache_start || abs_idx >= cache_start + cache_count) {
+            const uint32_t n = uint32_t(std::min<uint64_t>(kCache, info->total_frames - abs_idx));
+            in.clear();
+            in.seekg(std::streamoff(info->data_offset + abs_idx * info->block_align), std::ios::beg);
+            if (!in.read(reinterpret_cast<char*>(raw_buf.data()), std::streamsize(size_t(n) * info->block_align))) {
+                const auto got = in.gcount();
+                cache_count = got > 0 ? uint32_t(got / info->block_align) : 0;
+            } else {
+                cache_count = n;
+            }
+            cache_start = abs_idx;
+            for (uint32_t i = 0; i < cache_count; ++i)
+                decode_frame(raw_buf.data() + size_t(i) * info->block_align, *info, dec_cache[i * 2], dec_cache[i * 2 + 1]);
+        }
+        if (abs_idx < cache_start || abs_idx >= cache_start + cache_count) { l = r = 0.0f; return; }
+        const uint32_t k = uint32_t(abs_idx - cache_start);
+        l = dec_cache[k * 2];
+        r = dec_cache[k * 2 + 1];
+    };
+
+    const double src_per_44k = double(info->sample_rate) / double(kAudioSampleRate);
+    const auto sample_44k = [&](int64_t idx_44k, float& l, float& r) {
+        if (req.loop_wrap) {
+            int64_t m = idx_44k % int64_t(src_44k);
+            if (m < 0) m += int64_t(src_44k);
+            idx_44k = m;
+        } else if (idx_44k < 0 || uint64_t(idx_44k) >= src_44k) {
+            l = r = 0.0f;
+            return;
+        }
+        if (info->sample_rate == kAudioSampleRate) {
+            read_src_frame(uint64_t(idx_44k), l, r);
+            return;
+        }
+        const double pos = double(idx_44k) * src_per_44k;
+        const uint64_t f0 = std::min<uint64_t>(uint64_t(pos), src_frames - 1);
+        const uint64_t f1 = (f0 + 1 < src_frames) ? (f0 + 1) : (req.loop_wrap ? 0 : f0);
+        const float frac = float(pos - double(f0));
+        float l0, r0, l1, r1;
+        read_src_frame(f0, l0, r0);
+        read_src_frame(f1, l1, r1);
+        l = l0 + frac * (l1 - l0);
+        r = r0 + frac * (r1 - r0);
+    };
+
+    signalsmith::stretch::SignalsmithStretch<float> stretch;
+    stretch.presetDefault(2, float(kAudioSampleRate));
+    if (req.semitones != 0) stretch.setTransposeSemitones(float(req.semitones));
+    const int in_lat = stretch.inputLatency();
+    const int out_lat = stretch.outputLatency();
+
+    // Prime STFT with pre-roll (loop tail if looping, silence if one-shot)
+    std::vector<float> pre_l(size_t(in_lat), 0.0f), pre_r(size_t(in_lat), 0.0f);
+    for (int i = 0; i < in_lat; ++i) {
+        sample_44k(int64_t(i) - int64_t(in_lat), pre_l[size_t(i)], pre_r[size_t(i)]);
+    }
+    float* pre_ptrs[2]{pre_l.data(), pre_r.data()};
+    stretch.seek(pre_ptrs, in_lat, tempo_ratio);
+
+    std::error_code ec;
+    std::filesystem::create_directories(req.output_path.parent_path(), ec);
+    const auto temp_path = req.output_path.parent_path() / (".stretch-" + req.output_path.filename().string() + ".tmp");
+    std::ofstream out(temp_path, std::ios::binary | std::ios::trunc);
+    if (!out) { error = "Cannot create output WAV"; return false; }
+
+    const auto placeholder = pcm_header(0, 2);
+    out.write(placeholder.data(), placeholder.size());
+
+    constexpr uint32_t kOutBlock = 2048;
+    std::vector<float> in_l, in_r;
+    std::vector<float> out_l(kOutBlock), out_r(kOutBlock);
+    std::vector<int16_t> pcm_buf(kOutBlock * 2);
+
+    const uint64_t total_gen = target_out + uint64_t(out_lat);
+    uint64_t produced = 0;
+    uint64_t written = 0;
+    int64_t in_cursor = 0;
+
+    while (produced < total_gen) {
+        if (cancel && cancel->load(std::memory_order_acquire)) {
+            out.close();
+            std::filesystem::remove(temp_path, ec);
+            error = "Cancelled";
+            return false;
+        }
+        const uint32_t out_n = uint32_t(std::min<uint64_t>(kOutBlock, total_gen - produced));
+        const int64_t next_in = int64_t(std::llround(double(produced + out_n) * tempo_ratio));
+        const uint32_t in_n = uint32_t(std::max<int64_t>(0, next_in - in_cursor));
+        in_l.resize(in_n);
+        in_r.resize(in_n);
+        for (uint32_t i = 0; i < in_n; ++i) {
+            sample_44k(in_cursor + int64_t(i), in_l[i], in_r[i]);
+        }
+        in_cursor += int64_t(in_n);
+
+        float* in_ptrs[2]{in_l.data(), in_r.data()};
+        float* out_ptrs[2]{out_l.data(), out_r.data()};
+        stretch.process(in_ptrs, int(in_n), out_ptrs, int(out_n));
+
+        for (uint32_t i = 0; i < out_n; ++i) {
+            if (produced + i < uint64_t(out_lat)) continue;
+            if (written >= target_out) break;
+            const auto to_i16 = [](float s) {
+                return int16_t(std::lround(std::clamp(s, -1.0f, 32767.0f / 32768.0f) * 32768.0f));
+            };
+            const uint32_t dst = uint32_t(written % kOutBlock);
+            pcm_buf[dst * 2] = to_i16(out_l[i]);
+            pcm_buf[dst * 2 + 1] = to_i16(out_r[i]);
+            ++written;
+            if (written % kOutBlock == 0) {
+                out.write(reinterpret_cast<const char*>(pcm_buf.data()), std::streamsize(kOutBlock * 4));
+            }
+        }
+        produced += out_n;
+        if (progress) progress(float(double(produced) / double(total_gen)));
+    }
+    const uint32_t rem = uint32_t(written % kOutBlock);
+    if (rem) {
+        out.write(reinterpret_cast<const char*>(pcm_buf.data()), std::streamsize(rem * 4));
+    }
+    if (!out) {
+        out.close();
+        std::filesystem::remove(temp_path, ec);
+        error = "Failed writing stretched WAV";
+        return false;
+    }
+    const auto final_hdr = pcm_header(uint32_t(written), 2);
+    out.seekp(0, std::ios::beg);
+    out.write(final_hdr.data(), final_hdr.size());
+    out.flush();
+    out.close();
+    if (!out) {
+        std::filesystem::remove(temp_path, ec);
+        error = "Failed finalizing stretched WAV";
+        return false;
+    }
+    std::filesystem::rename(temp_path, req.output_path, ec);
+    if (ec) {
+        std::filesystem::remove(temp_path, ec);
+        error = "Cannot install stretched WAV";
+        return false;
+    }
+    out_frames = written;
+    error.clear();
+    return true;
+}
+
 float detect_wav_bpm(const std::filesystem::path& path, uint64_t start_frame, uint64_t end_frame) {
     const auto info = inspect_wav(path);
     if (!info || !info->sample_rate || !info->total_frames) return 0.0f;
@@ -327,11 +519,41 @@ struct AudioStreamPool::Channel {
     std::array<float, kChunkFrames * 2> cache{};
     std::vector<uint8_t> io_buf;
 
+    // Real-time pitch-preserving WSOLA state (50% COLA Hann, W=1024, Hs=512, search +-256):
+    static constexpr uint32_t kWsolaWin = 1024;
+    static constexpr uint32_t kWsolaHop = 512;
+    static constexpr int kWsolaSearch = 256;
+    std::array<float, kWsolaHop * 2> wsola_tail{};
+    std::array<float, kWsolaHop> wsola_ref{};
+    std::array<float, kWsolaHop * 2> wsola_out{};
+    uint32_t wsola_out_pos = kWsolaHop;
+    bool wsola_primed = false;
+
+    static const std::array<float, kWsolaWin>& hann_window() {
+        static const std::array<float, kWsolaWin> win = [] {
+            std::array<float, kWsolaWin> w{};
+            constexpr double kTwoPi = 6.28318530717958647692;
+            for (uint32_t i = 0; i < kWsolaWin; ++i)
+                w[i] = float(0.5 * (1.0 - std::cos(kTwoPi * double(i) / double(kWsolaWin))));
+            return w;
+        }();
+        return win;
+    }
+
+    void reset_wsola() {
+        wsola_tail.fill(0.0f);
+        wsola_ref.fill(0.0f);
+        wsola_out.fill(0.0f);
+        wsola_out_pos = kWsolaHop;
+        wsola_primed = false;
+    }
+
     void close_worker() {
         if (file.is_open()) file.close();
         open = false;
         cache_start = UINT64_MAX;
         cache_count = 0;
+        reset_wsola();
     }
 
     bool open_worker(const AudioStreamSpec& s, uint64_t gen, std::string& error) {
@@ -424,8 +646,141 @@ struct AudioStreamPool::Channel {
         return true;
     }
 
+    bool sample_at_pos(double pos, float& l, float& r) {
+        if (effective_loop) {
+            const double loop_len = double(effective_loop_end - effective_loop_start);
+            if (loop_len <= 0.0) { l = r = 0.0f; return false; }
+            if (pos >= double(effective_loop_end)) {
+                pos = double(effective_loop_start) + std::fmod(pos - double(effective_loop_start), loop_len);
+            } else if (pos < double(effective_loop_start)) {
+                if (pos < double(effective_start)) pos = double(effective_start);
+            }
+        } else {
+            if (pos < double(effective_start) || pos >= double(effective_end)) {
+                l = r = 0.0f;
+                return false;
+            }
+        }
+        const uint64_t f0 = uint64_t(pos);
+        const float frac = float(pos - double(f0));
+        uint64_t f1 = f0 + 1;
+        if (effective_loop && f1 >= effective_loop_end) f1 = effective_loop_start;
+        else if (!effective_loop && f1 >= effective_end) f1 = effective_end - 1;
+        float l0 = 0.0f, r0 = 0.0f, l1 = 0.0f, r1 = 0.0f;
+        if (!load_source_frame(f0, l0, r0)) { l = r = 0.0f; return false; }
+        if (f1 != f0) {
+            if (!load_source_frame(f1, l1, r1)) { l1 = l0; r1 = r0; }
+        } else {
+            l1 = l0;
+            r1 = r0;
+        }
+        l = l0 + frac * (l1 - l0);
+        r = r0 + frac * (r1 - r0);
+        return true;
+    }
+
+    bool generate_wsola_hop(double tempo_ratio, double pitch_ratio) {
+        const auto& win = hann_window();
+        const double base_step = double(info.sample_rate) / double(kAudioSampleRate);
+        const double pitch_step = base_step * pitch_ratio;
+        const double tempo_step = base_step * tempo_ratio;
+
+        if (!effective_loop && src_pos >= double(effective_end)) {
+            if (wsola_primed) {
+                wsola_out = wsola_tail;
+                wsola_out_pos = 0;
+                wsola_primed = false;
+                return true;
+            }
+            eof.store(1, std::memory_order_release);
+            close_worker();
+            return false;
+        }
+        if (effective_loop && src_pos >= double(effective_loop_end)) {
+            const double loop_len = double(effective_loop_end - effective_loop_start);
+            src_pos = double(effective_loop_start) + std::fmod(src_pos - double(effective_loop_start), loop_len);
+        }
+
+        double chosen_pos = src_pos;
+        if (!wsola_primed) {
+            // Grain 0: emit first half unwindowed to keep beat-1 transient crisp!
+            for (uint32_t i = 0; i < kWsolaHop; ++i) {
+                float l = 0.0f, r_s = 0.0f;
+                sample_at_pos(chosen_pos + double(i) * pitch_step, l, r_s);
+                wsola_out[i * 2] = l;
+                wsola_out[i * 2 + 1] = r_s;
+            }
+            for (uint32_t i = 0; i < kWsolaHop; ++i) {
+                float l = 0.0f, r_s = 0.0f;
+                sample_at_pos(chosen_pos + double(kWsolaHop + i) * pitch_step, l, r_s);
+                const float w = win[kWsolaHop + i];
+                wsola_tail[i * 2] = l * w;
+                wsola_tail[i * 2 + 1] = r_s * w;
+                wsola_ref[i] = 0.5f * (l + r_s);
+            }
+            wsola_primed = true;
+        } else {
+            // Build mono candidate strip [src_pos - Search .. src_pos + Search + Hop]
+            constexpr int kStrip = kWsolaHop + 2 * kWsolaSearch;
+            std::array<float, kStrip> cand{};
+            const double strip_start = src_pos - double(kWsolaSearch) * pitch_step;
+            for (int i = 0; i < kStrip; ++i) {
+                float l = 0.0f, r_s = 0.0f;
+                sample_at_pos(strip_start + double(i) * pitch_step, l, r_s);
+                cand[size_t(i)] = 0.5f * (l + r_s);
+            }
+            float ref_e = 1e-6f;
+            for (uint32_t i = 0; i < kWsolaHop; i += 4) ref_e += wsola_ref[i] * wsola_ref[i];
+
+            const auto eval_k = [&](int k) -> float {
+                const int off = k + kWsolaSearch;
+                float dot = 0.0f, ce = 1e-6f;
+                for (uint32_t i = 0; i < kWsolaHop; i += 4) {
+                    const float c = cand[size_t(off + int(i))];
+                    dot += wsola_ref[i] * c;
+                    ce += c * c;
+                }
+                return dot / std::sqrt(ref_e * ce);
+            };
+            int best_k = 0;
+            float best_cc = -2.0f;
+            for (int k = -kWsolaSearch; k <= kWsolaSearch; k += 4) {
+                const float cc = eval_k(k);
+                if (cc > best_cc) { best_cc = cc; best_k = k; }
+            }
+            const int r0 = std::max(-kWsolaSearch, best_k - 3);
+            const int r1 = std::min(kWsolaSearch, best_k + 3);
+            for (int k = r0; k <= r1; ++k) {
+                const float cc = eval_k(k);
+                if (cc > best_cc) { best_cc = cc; best_k = k; }
+            }
+            chosen_pos = src_pos + double(best_k) * pitch_step;
+            if (!effective_loop && chosen_pos < double(effective_start)) chosen_pos = double(effective_start);
+
+            for (uint32_t i = 0; i < kWsolaHop; ++i) {
+                float l = 0.0f, r_s = 0.0f;
+                sample_at_pos(chosen_pos + double(i) * pitch_step, l, r_s);
+                const float w = win[i];
+                wsola_out[i * 2] = wsola_tail[i * 2] + l * w;
+                wsola_out[i * 2 + 1] = wsola_tail[i * 2 + 1] + r_s * w;
+            }
+            for (uint32_t i = 0; i < kWsolaHop; ++i) {
+                float l = 0.0f, r_s = 0.0f;
+                sample_at_pos(chosen_pos + double(kWsolaHop + i) * pitch_step, l, r_s);
+                const float w = win[kWsolaHop + i];
+                wsola_tail[i * 2] = l * w;
+                wsola_tail[i * 2 + 1] = r_s * w;
+                wsola_ref[i] = 0.5f * (l + r_s);
+            }
+        }
+        wsola_out_pos = 0;
+        src_pos += double(kWsolaHop) * tempo_step;
+        int_pos = uint64_t(std::max(0.0, src_pos));
+        return true;
+    }
+
     // Fills up to `max_frames` into the ring buffer. Returns true if more work remains.
-    bool fill_worker(float speed_ratio, uint32_t max_frames = 1024) {
+    bool fill_worker(float tempo_ratio, float pitch_ratio, AudioStretchMode mode, uint32_t max_frames = 1024) {
         if (!open || eof.load(std::memory_order_relaxed)) return false;
         const uint32_t r = read_pos.load(std::memory_order_acquire);
         uint32_t w = write_pos.load(std::memory_order_relaxed);
@@ -434,6 +789,30 @@ struct AudioStreamPool::Channel {
         const uint32_t count = std::min(free_space, max_frames);
         uint32_t produced = 0;
 
+        const bool use_wsola = (mode == AudioStretchMode::Wsola) &&
+                               (std::abs(tempo_ratio - pitch_ratio) > 1e-4f);
+        if (use_wsola) {
+            while (produced < count) {
+                if (wsola_out_pos >= kWsolaHop) {
+                    if (!generate_wsola_hop(double(tempo_ratio), double(pitch_ratio))) break;
+                }
+                const uint32_t n = std::min(count - produced, kWsolaHop - wsola_out_pos);
+                for (uint32_t i = 0; i < n; ++i) {
+                    const uint32_t pos = (w + produced + i) & kMask;
+                    ring[pos * 2] = wsola_out[(wsola_out_pos + i) * 2];
+                    ring[pos * 2 + 1] = wsola_out[(wsola_out_pos + i) * 2 + 1];
+                }
+                wsola_out_pos += n;
+                produced += n;
+            }
+            if (produced) write_pos.store(w + produced, std::memory_order_release);
+            return open && !eof.load(std::memory_order_relaxed) &&
+                   (kRingFrames - ((w + produced) - read_pos.load(std::memory_order_acquire))) >= 256;
+        }
+        wsola_primed = false;
+        wsola_out_pos = kWsolaHop;
+
+        const float speed_ratio = (mode == AudioStretchMode::Repitch) ? (tempo_ratio * pitch_ratio) : pitch_ratio;
         const bool unity_speed = std::abs(speed_ratio - 1.0f) < 1e-5f;
         if (info.sample_rate == kAudioSampleRate && unity_speed &&
             std::abs(src_pos - double(int_pos)) < 1e-4) {
@@ -511,7 +890,10 @@ struct AudioStreamPool::TrackSlot {
     std::atomic<uint32_t> active_idx{0};
     std::atomic<uint64_t> active_gen{0};
     std::atomic<uint64_t> standby_gen{0};
-    std::atomic<float> speed_ratio{1.0f};
+    std::atomic<float> tempo_ratio{1.0f};
+    std::atomic<float> pitch_ratio{1.0f};
+    std::atomic<uint8_t> stretch_mode{0};
+    std::atomic<uint64_t> param_epoch{0};
 
     // Short-held mutex for copying small AudioStreamSpec structs only (NEVER held across I/O).
     std::mutex req_mutex;
@@ -522,6 +904,7 @@ struct AudioStreamPool::TrackSlot {
 
     uint64_t pending_standby_gen = 0;
     uint32_t pending_standby_idx = 1;
+    uint64_t standby_param_epoch = 0;
     AudioStreamSpec pending_standby_spec;
     AudioStreamSpec standby_spec;
     bool has_pending_standby = false;
@@ -574,7 +957,8 @@ void AudioStreamPool::prepare_standby(int slot, const AudioStreamSpec& spec) {
     {
         std::lock_guard lock(ts.req_mutex);
         const uint32_t sb_idx = 1u - ts.active_idx.load(std::memory_order_relaxed);
-        if (ts.standby_valid && ts.standby_spec == spec &&
+        const uint64_t cur_epoch = ts.param_epoch.load(std::memory_order_acquire);
+        if (ts.standby_valid && ts.standby_spec == spec && ts.standby_param_epoch == cur_epoch &&
             ts.pending_standby_idx == sb_idx && !ts.has_pending_standby) {
             return;
         }
@@ -583,6 +967,7 @@ void AudioStreamPool::prepare_standby(int slot, const AudioStreamSpec& spec) {
         ts.pending_standby_idx = sb_idx;
         ts.pending_standby_spec = spec;
         ts.standby_spec = spec;
+        ts.standby_param_epoch = cur_epoch;
         ts.has_pending_standby = true;
         ts.standby_valid = true;
         ts.standby_gen.store(gen, std::memory_order_release);
@@ -600,8 +985,9 @@ void AudioStreamPool::launch(int slot, const AudioStreamSpec& spec) {
         const uint32_t cur_idx = ts.active_idx.load(std::memory_order_relaxed);
         const uint32_t sb_idx = 1u - cur_idx;
         const uint64_t sb_gen = ts.standby_gen.load(std::memory_order_acquire);
+        const uint64_t cur_epoch = ts.param_epoch.load(std::memory_order_acquire);
         if (ts.standby_valid && sb_gen != 0 && ts.standby_spec == spec &&
-            ts.pending_standby_idx == sb_idx) {
+            ts.standby_param_epoch == cur_epoch && ts.pending_standby_idx == sb_idx) {
             // Promote pre-buffered standby channel immediately!
             ts.active_idx.store(sb_idx, std::memory_order_release);
             ts.active_gen.store(sb_gen, std::memory_order_release);
@@ -634,12 +1020,21 @@ void AudioStreamPool::launch(int slot, const AudioStreamSpec& spec) {
     notify_worker();
 }
 
-void AudioStreamPool::set_speed(int slot, float speed_ratio) {
+void AudioStreamPool::set_stretch_params(int slot, float tempo_ratio, float pitch_ratio, AudioStretchMode mode) {
     if (slot < 0 || slot >= kMaxTracks) return;
     auto* ts_ptr = slots_[slot].load(std::memory_order_acquire);
     if (!ts_ptr) return;
-    const float clamped = std::isfinite(speed_ratio) ? std::clamp(speed_ratio, 0.0625f, 16.0f) : 1.0f;
-    ts_ptr->speed_ratio.store(clamped, std::memory_order_relaxed);
+    const float tr = std::isfinite(tempo_ratio) ? std::clamp(tempo_ratio, 0.25f, 4.0f) : 1.0f;
+    const float pr = std::isfinite(pitch_ratio) ? std::clamp(pitch_ratio, 0.0625f, 16.0f) : 1.0f;
+    const uint8_t sm = uint8_t(mode);
+    const float old_tr = ts_ptr->tempo_ratio.load(std::memory_order_relaxed);
+    const float old_pr = ts_ptr->pitch_ratio.load(std::memory_order_relaxed);
+    const uint8_t old_sm = ts_ptr->stretch_mode.load(std::memory_order_relaxed);
+    if (std::abs(tr - old_tr) < 1e-5f && std::abs(pr - old_pr) < 1e-5f && sm == old_sm) return;
+    ts_ptr->tempo_ratio.store(tr, std::memory_order_relaxed);
+    ts_ptr->pitch_ratio.store(pr, std::memory_order_relaxed);
+    ts_ptr->stretch_mode.store(sm, std::memory_order_relaxed);
+    ts_ptr->param_epoch.fetch_add(1, std::memory_order_release);
 }
 
 void AudioStreamPool::stop(int slot) {
@@ -790,7 +1185,9 @@ void AudioStreamPool::worker_loop() {
                 }
             }
 
-            const float speed = ts->speed_ratio.load(std::memory_order_relaxed);
+            const float tr = ts->tempo_ratio.load(std::memory_order_relaxed);
+            const float pr = ts->pitch_ratio.load(std::memory_order_relaxed);
+            const auto sm = static_cast<AudioStretchMode>(ts->stretch_mode.load(std::memory_order_relaxed));
             if (do_active) {
                 std::string err;
                 ts->channels[a_idx].open_worker(a_spec, a_gen, err);
@@ -798,7 +1195,7 @@ void AudioStreamPool::worker_loop() {
                     std::lock_guard lock(ts->req_mutex);
                     ts->last_error = std::move(err);
                 }
-                if (ts->channels[a_idx].fill_worker(speed, 2048)) more_work = true;
+                if (ts->channels[a_idx].fill_worker(tr, pr, sm, 2048)) more_work = true;
             }
             if (do_standby) {
                 // Only open standby if it is still not the active channel
@@ -806,7 +1203,7 @@ void AudioStreamPool::worker_loop() {
                     ts->active_gen.load(std::memory_order_acquire) == 0) {
                     std::string err;
                     ts->channels[s_idx].open_worker(s_spec, s_gen, err);
-                    if (ts->channels[s_idx].fill_worker(speed, 2048)) more_work = true;
+                    if (ts->channels[s_idx].fill_worker(tr, pr, sm, 2048)) more_work = true;
                 }
             }
 
@@ -820,7 +1217,7 @@ void AudioStreamPool::worker_loop() {
                 const bool is_live_active = (cur_active_gen != 0 && c == cur_active_idx && ch.worker_gen == cur_active_gen);
                 const bool is_live_sb = (cur_sb_gen != 0 && c != cur_active_idx && ch.worker_gen == cur_sb_gen);
                 if (is_live_active || is_live_sb) {
-                    if (ch.fill_worker(speed, 1024)) more_work = true;
+                    if (ch.fill_worker(tr, pr, sm, 1024)) more_work = true;
                 } else if (ch.open) {
                     ch.close_worker();
                 }

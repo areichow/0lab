@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -41,6 +42,33 @@ float detect_wav_bpm(const std::filesystem::path& path, uint64_t start_frame = 0
 
 // Computes exact BPM for a phrase of `bars` (4/4) spanning `frames` at `sample_rate`.
 float bpm_for_bars(uint64_t frames, uint32_t sample_rate, int bars);
+
+// Computes frame length for `bars` (4/4) at `bpm` and `sample_rate`.
+uint64_t frames_for_bars(float bpm, uint32_t sample_rate, int bars);
+
+enum class AudioStretchMode : uint8_t {
+    Free = 0,    // Original tempo (TRACKS transpose applies varispeed pitch/speed)
+    Repitch = 1, // Real-time varispeed tempo sync (pitch follows BPM + transpose)
+    Wsola = 2,   // Real-time pitch-preserving WSOLA tempo sync (+ optional transpose pitch shift)
+};
+
+struct OfflineStretchRequest {
+    std::filesystem::path source_path;
+    std::filesystem::path output_path;
+    uint64_t start_frame = 0;
+    uint64_t end_frame = 0;
+    double tempo_ratio = 1.0; // target_bpm / source_bpm
+    int semitones = 0;
+    bool loop_wrap = false;
+};
+
+// Renders a studio-quality offline time-stretched / pitch-shifted stereo 16-bit 44.1 kHz WAV
+// using SignalsmithStretch. Safe to run on a background worker thread.
+bool render_stretched_wav(const OfflineStretchRequest& req,
+                          uint64_t& out_frames,
+                          std::string& error,
+                          const std::function<void(float)>& progress = {},
+                          const std::atomic<bool>* cancel = nullptr);
 
 struct AudioStreamSpec {
     uint32_t pattern_id = 0;
@@ -90,9 +118,9 @@ public:
     // Uses standby buffer immediately if it matches `spec`.
     void launch(int slot, const AudioStreamSpec& spec);
 
-    // Updates real-time playback speed multiplier (varispeed = tempo sync * transpose)
-    // atomically without restarting the stream. Clamped to [0.0625, 16.0].
-    void set_speed(int slot, float speed_ratio);
+    // Updates real-time playback tempo & pitch multipliers and stretch mode atomically
+    // without restarting the stream.
+    void set_stretch_params(int slot, float tempo_ratio, float pitch_ratio, AudioStretchMode mode);
 
     // Immediately silences `slot` and releases its active stream (non-blocking).
     void stop(int slot);

@@ -207,13 +207,13 @@ void PolyphonicSession::track_audio_launch(void* context, int slot, PatternId id
         self.audio_streams_.stop(slot);
         return;
     }
-    const auto compute_speed = [&](int s, const PatternAudio& a) -> float {
-        const double bpm_ratio = (a.sync_bpm && a.source_bpm > 0.0f && self.seq.project.bpm > 0)
-            ? (double(self.seq.project.bpm) / double(a.source_bpm)) : 1.0;
-        const double pitch_ratio = std::pow(2.0, double(self.tracks->parts[s].transpose) / 12.0);
-        return float(bpm_ratio * pitch_ratio);
+    const auto update_stretch = [&](int s, const PatternAudio& a) {
+        const float tempo_ratio = (a.stretch_mode != AudioStretchMode::Free && a.source_bpm > 0.0f && self.seq.project.bpm > 0)
+            ? float(double(self.seq.project.bpm) / double(a.source_bpm)) : 1.0f;
+        const float pitch_ratio = float(std::pow(2.0, double(self.tracks->parts[s].transpose) / 12.0));
+        self.audio_streams_.set_stretch_params(s, tempo_ratio, pitch_ratio, a.stretch_mode);
     };
-    self.audio_streams_.set_speed(slot, compute_speed(slot, pat->audio));
+    update_stretch(slot, pat->audio);
     AudioStreamSpec spec{pat->id, pat->audio.path, pat->audio.start_frame, pat->audio.end_frame,
                          pat->audio.loop_start, pat->audio.loop_end, pat->audio.loop};
     self.audio_streams_.launch(slot, spec);
@@ -228,10 +228,10 @@ void PolyphonicSession::prepare_audio_standby() {
         const auto info = resolve_start_pattern(*tracks, t, 0);
         const auto* pat = info.start_pattern ? part.find(info.start_pattern) : nullptr;
         if (pat && !pat->audio.path.empty()) {
-            const double bpm_ratio = (pat->audio.sync_bpm && pat->audio.source_bpm > 0.0f && seq.project.bpm > 0)
-                ? (double(seq.project.bpm) / double(pat->audio.source_bpm)) : 1.0;
-            const double pitch_ratio = std::pow(2.0, double(part.transpose) / 12.0);
-            audio_streams_.set_speed(t, float(bpm_ratio * pitch_ratio));
+            const float tempo_ratio = (pat->audio.stretch_mode != AudioStretchMode::Free && pat->audio.source_bpm > 0.0f && seq.project.bpm > 0)
+                ? float(double(seq.project.bpm) / double(pat->audio.source_bpm)) : 1.0f;
+            const float pitch_ratio = float(std::pow(2.0, double(part.transpose) / 12.0));
+            audio_streams_.set_stretch_params(t, tempo_ratio, pitch_ratio, pat->audio.stretch_mode);
             AudioStreamSpec spec{pat->id, pat->audio.path, pat->audio.start_frame, pat->audio.end_frame,
                                  pat->audio.loop_start, pat->audio.loop_end, pat->audio.loop};
             audio_streams_.prepare_standby(t, spec);
@@ -3468,12 +3468,15 @@ bool PolyphonicSession::render(int16_t* output, size_t frames, unsigned channels
                         {frame_, transport_beat, float(seq.project.bpm), transport_running});
                 } else if (audio_trk) {
                     const auto& cur_a = track_transport.cursor(t);
-                    double bpm_ratio = 1.0;
-                    if (cur_a.pattern && cur_a.pattern->audio.sync_bpm && cur_a.pattern->audio.source_bpm > 0.0f && seq.project.bpm > 0) {
-                        bpm_ratio = double(seq.project.bpm) / double(cur_a.pattern->audio.source_bpm);
+                    AudioStretchMode sm = AudioStretchMode::Free;
+                    float tempo_ratio = 1.0f;
+                    if (cur_a.pattern) {
+                        sm = cur_a.pattern->audio.stretch_mode;
+                        if (sm != AudioStretchMode::Free && cur_a.pattern->audio.source_bpm > 0.0f && seq.project.bpm > 0)
+                            tempo_ratio = float(double(seq.project.bpm) / double(cur_a.pattern->audio.source_bpm));
                     }
-                    const double pitch_ratio = std::pow(2.0, double(tracks->parts[t].transpose) / 12.0);
-                    audio_streams_.set_speed(t, float(bpm_ratio * pitch_ratio));
+                    const float pitch_ratio = float(std::pow(2.0, double(tracks->parts[t].transpose) / 12.0));
+                    audio_streams_.set_stretch_params(t, tempo_ratio, pitch_ratio, sm);
                     audio_streams_.render_block(t, drum_, plugin_right_, PHRASE_BLOCK);
                 } else active_drum(t).render(drum_, PHRASE_BLOCK);
                 const bool wet = fx_racks_[t].enabled();

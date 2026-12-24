@@ -7,7 +7,7 @@
 include(GNUInstallDirs)
 
 set(APP_DISPLAY_NAME "0lab" CACHE STRING "Human-readable application name used by launchers")
-set(APP_DEBIAN_REVISION "rev82" CACHE STRING "Debian package revision/vendor suffix")
+set(APP_DEBIAN_REVISION "rev83" CACHE STRING "Debian package revision/vendor suffix")
 set(APP_DEBIAN_ARCHITECTURE "arm64" CACHE STRING "Debian package architecture")
 set(APP_MAINTAINER "Aaron Reichow <areichow@gmail.com>" CACHE STRING "Debian package maintainer")
 set(APP_PACKAGE_DESCRIPTION "Pocket music laboratory and polyphonic sequencer for CardputerZero" CACHE STRING "Debian package summary")
@@ -92,6 +92,8 @@ install(FILES third_party/schwung-6w6/LICENSE DESTINATION "${CMAKE_INSTALL_DOCDI
 install(FILES third_party/schwung-6w6/NOTICE DESTINATION "${CMAKE_INSTALL_DOCDIR}" RENAME "6w6-notice.txt")
 install(FILES third_party/schwung-6w6/THIRD_PARTY.md third_party/schwung-6w6/UPSTREAM.md DESTINATION "${CMAKE_INSTALL_DOCDIR}/6w6")
 install(FILES third_party/schwung-6w6/src/vendor/606/LICENSE.MIT DESTINATION "${CMAKE_INSTALL_DOCDIR}" RENAME "6w6-third-party-mit.txt")
+install(FILES third_party/signalsmith-stretch/LICENSE.txt DESTINATION "${CMAKE_INSTALL_DOCDIR}" RENAME "signalsmith-stretch-license.txt")
+install(FILES third_party/signalsmith-stretch/signalsmith-linear/LICENSE.txt DESTINATION "${CMAKE_INSTALL_DOCDIR}" RENAME "signalsmith-linear-license.txt")
 if(NOT USE_DESKTOP)
     install(FILES "${miniaudio_SOURCE_DIR}/LICENSE" DESTINATION "${CMAKE_INSTALL_DOCDIR}" RENAME "miniaudio-license.txt")
 endif()

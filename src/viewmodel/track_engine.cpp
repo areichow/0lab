@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 #include "track_viewmodel.h"
+#include "data_home.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <numeric>
 
 namespace viewmodel {
@@ -473,7 +475,7 @@ void TrackViewModel::pick_audio_wav(TrackId owner, PatternId pattern_id) {
                 audio.loop_end = info->total_frames;
                 audio.loop = false;
                 audio.source_bpm = detected_bpm;
-                audio.sync_bpm = false;
+                audio.stretch_mode = AudioStretchMode::Free;
                 if (s.set_pattern_audio(owner, pattern_id, audio, &err)) {
                     s.history.describe("Assign pattern WAV");
                     ok = true;
@@ -490,6 +492,85 @@ void TrackViewModel::pick_audio_wav(TrackId owner, PatternId pattern_id) {
                 status_ = err;
             }
         }, true);
+}
+
+void TrackViewModel::render_audio_offline(TrackId owner, PatternId pattern_id) {
+    OfflineStretchRequest req;
+    float target_bpm = 120.0f;
+    bool preserve_loop = false;
+    std::string src_stem;
+    bool valid = false;
+    app_.inspect_polyphonic([&](const auto& s) {
+        const int slot = lab_track_find(&s.seq.project, owner);
+        if (slot < 0 || !s.is_audio(slot) || !s.tracks) return;
+        const auto* pat = s.tracks->parts[slot].find(pattern_id);
+        if (!pat || pat->audio.path.empty()) return;
+        const auto& a = pat->audio;
+        target_bpm = float(s.seq.project.bpm);
+        const float src_bpm = a.source_bpm > 0.0f ? a.source_bpm : target_bpm;
+        req.source_path = a.path;
+        req.start_frame = a.loop ? a.loop_start : a.start_frame;
+        req.end_frame = a.loop ? a.loop_end : a.end_frame;
+        req.tempo_ratio = double(target_bpm) / double(src_bpm);
+        req.semitones = 0;
+        req.loop_wrap = a.loop;
+        preserve_loop = a.loop;
+        src_stem = std::filesystem::path(a.path).stem().string();
+        valid = true;
+    });
+    if (!valid) {
+        audio_eng_notice_ = "No WAV assigned";
+        return;
+    }
+    const auto rec_dir = data_home() / "recordings";
+    std::error_code ec;
+    std::filesystem::create_directories(rec_dir, ec);
+    std::string clean_stem;
+    for (char c : src_stem) {
+        if (std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_') clean_stem.push_back(c);
+        else if (c == ' ') clean_stem.push_back('_');
+    }
+    if (clean_stem.empty()) clean_stem = "audio";
+    if (clean_stem.size() > 24) clean_stem.resize(24);
+    const std::string base_name = clean_stem + "_" + std::to_string(int(std::lround(target_bpm))) + "bpm";
+    auto out_path = rec_dir / (base_name + ".wav");
+    for (int suffix = 2; std::filesystem::exists(out_path, ec) && suffix < 1000; ++suffix) {
+        out_path = rec_dir / (base_name + "_" + std::to_string(suffix) + ".wav");
+    }
+    req.output_path = out_path;
+
+    uint64_t out_frames = 0;
+    std::string err;
+    bool ok = false;
+    run_with_loading("STRETCHING WAV", "SignalsmithStretch: " + out_path.filename().string(),
+        [&](const PolyphonicSession::LoadProgress& prog) {
+            ok = render_stretched_wav(req, out_frames, err, [&](float p) {
+                prog("Rendering " + std::to_string(int(std::lround(p * 100.0f))) + "%", std::clamp(p, 0.05f, 0.98f));
+            });
+        });
+    if (!ok || !out_frames) {
+        audio_eng_notice_ = err.empty() ? "Stretch render failed" : err;
+        status_ = audio_eng_notice_;
+        return;
+    }
+    app_.with_polyphonic([&](auto& s) {
+        PatternAudio next;
+        next.path = out_path.string();
+        next.start_frame = 0;
+        next.end_frame = out_frames;
+        next.loop_start = 0;
+        next.loop_end = out_frames;
+        next.loop = preserve_loop;
+        next.source_bpm = target_bpm;
+        next.stretch_mode = AudioStretchMode::Free;
+        if (s.set_pattern_audio(owner, pattern_id, next, &err)) {
+            s.history.describe("Render stretched WAV");
+            audio_eng_notice_ = "Rendered: " + out_path.filename().string();
+            status_ = audio_eng_notice_;
+        } else {
+            audio_eng_notice_ = err;
+        }
+    });
 }
 
 bool TrackViewModel::audio_eng_input(app::InputCommand command, PolyphonicSession& s, int slot, bool& open_browser) {
@@ -530,24 +611,61 @@ bool TrackViewModel::audio_eng_input(app::InputCommand command, PolyphonicSessio
                 return true;
             }
             if (audio_eng_focus_ == 6) {
+                if (s.playing()) {
+                    audio_eng_notice_ = "Stop playback before offline render";
+                    return true;
+                }
+                const float target_bpm = float(s.seq.project.bpm);
+                const float src_bpm = pattern->audio.source_bpm > 0.0f ? pattern->audio.source_bpm : target_bpm;
+                const uint64_t r_start = pattern->audio.loop ? pattern->audio.loop_start : pattern->audio.start_frame;
+                const uint64_t r_end = pattern->audio.loop ? pattern->audio.loop_end : pattern->audio.end_frame;
+                if (r_end <= r_start) {
+                    audio_eng_notice_ = "Selected range is empty";
+                    return true;
+                }
+                char scope_buf[64];
+                std::snprintf(scope_buf, sizeof scope_buf, "%.2fs  %.1f -> %.0f BPM%s",
+                              double(r_end - r_start) / double(info->sample_rate),
+                              src_bpm, target_bpm, pattern->audio.loop ? " (LOOP)" : "");
+                const auto owner_id = selected_;
+                const auto pat_id = pattern->id;
+                ask("Render stretched WAV",
+                    std::filesystem::path(pattern->audio.path).filename().string(),
+                    "Saves to recordings/ & links ED pattern (Ctrl+Z undoes)",
+                    [this, owner_id, pat_id] { render_audio_offline(owner_id, pat_id); });
+                dialog_.scope_label = scope_buf;
+                return true;
+            }
+            if (audio_eng_focus_ >= 1 && audio_eng_focus_ <= 5) {
                 constexpr int bar_choices[4]{1, 2, 4, 8};
-                const int bars = bar_choices[audio_eng_bar_idx_ % 4];
-                audio_eng_bar_idx_ = (audio_eng_bar_idx_ + 1) % 4;
-                const uint64_t range_frames = pattern->audio.loop
-                    ? (pattern->audio.loop_end > pattern->audio.loop_start ? pattern->audio.loop_end - pattern->audio.loop_start : 0)
-                    : (pattern->audio.end_frame > pattern->audio.start_frame ? pattern->audio.end_frame - pattern->audio.start_frame : 0);
-                const float fit_bpm = bpm_for_bars(range_frames, info->sample_rate, bars);
-                if (fit_bpm <= 0.0f) {
-                    audio_eng_notice_ = "Range out of 20..300 BPM for " + std::to_string(bars) + " bars";
+                const float bpm = pattern->audio.source_bpm > 0.0f ? pattern->audio.source_bpm : float(s.seq.project.bpm);
+                int chosen_bars = 0;
+                uint64_t bar_frames = 0;
+                for (int attempt = 0; attempt < 4; ++attempt) {
+                    const int idx = (audio_eng_bar_idx_ + attempt) % 4;
+                    const int bars = bar_choices[idx];
+                    const uint64_t f = frames_for_bars(bpm, info->sample_rate, bars);
+                    if (f > 0 && pattern->audio.loop_start + f <= info->total_frames) {
+                        chosen_bars = bars;
+                        bar_frames = f;
+                        audio_eng_bar_idx_ = (idx + 1) % 4;
+                        break;
+                    }
+                }
+                if (!chosen_bars) {
+                    audio_eng_notice_ = "Not enough WAV left for 1 bar from Loop Start";
                     return true;
                 }
                 PatternAudio next = pattern->audio;
-                next.source_bpm = fit_bpm;
-                next.sync_bpm = true;
+                next.loop = true;
+                next.loop_end = next.loop_start + bar_frames;
+                if (next.end_frame < next.loop_end) next.end_frame = next.loop_end;
                 if (s.set_pattern_audio(selected_, pattern->id, next, &err)) {
-                    s.history.describe("Fit WAV to bars");
-                    char bbuf[32];
-                    std::snprintf(bbuf, sizeof bbuf, "Fit %d bar%s = %.1f BPM (SYNC)", bars, bars > 1 ? "s" : "", fit_bpm);
+                    s.history.describe("Set loop bars");
+                    char bbuf[48];
+                    std::snprintf(bbuf, sizeof bbuf, "Loop: %d bar%s (%.3fs @ %.1f BPM)",
+                                  chosen_bars, chosen_bars > 1 ? "s" : "",
+                                  double(bar_frames) / double(info->sample_rate), bpm);
                     audio_eng_notice_ = bbuf;
                 } else {
                     audio_eng_notice_ = err;
@@ -561,7 +679,7 @@ bool TrackViewModel::audio_eng_input(app::InputCommand command, PolyphonicSessio
             reset.loop_end = info->total_frames;
             reset.loop = false;
             reset.source_bpm = detect_wav_bpm(pattern->audio.path, 0, info->total_frames);
-            reset.sync_bpm = false;
+            reset.stretch_mode = AudioStretchMode::Free;
             if (s.set_pattern_audio(selected_, pattern->id, reset, &err)) {
                 s.history.describe("Reset WAV range");
                 audio_eng_notice_ = "Range reset";
@@ -641,8 +759,8 @@ bool TrackViewModel::audio_eng_input(app::InputCommand command, PolyphonicSessio
             return true;
         }
         auto next = pattern->audio;
-        next.sync_bpm = !next.sync_bpm;
-        if (next.sync_bpm && next.source_bpm <= 0.0f) {
+        next.stretch_mode = static_cast<AudioStretchMode>((int(next.stretch_mode) + 1) % 3);
+        if (next.stretch_mode != AudioStretchMode::Free && next.source_bpm <= 0.0f) {
             const float det = detect_wav_bpm(next.path, next.loop ? next.loop_start : next.start_frame,
                                              next.loop ? next.loop_end : next.end_frame);
             next.source_bpm = det > 0.0f ? det : float(s.seq.project.bpm);
@@ -651,7 +769,9 @@ bool TrackViewModel::audio_eng_input(app::InputCommand command, PolyphonicSessio
         if (!s.set_pattern_audio(selected_, pattern->id, next, &err)) {
             audio_eng_notice_ = err;
         } else {
-            s.history.describe(next.sync_bpm ? "Enable WAV BPM sync" : "Disable WAV BPM sync");
+            s.history.describe(next.stretch_mode == AudioStretchMode::Wsola ? "Enable WSOLA stretch" :
+                               next.stretch_mode == AudioStretchMode::Repitch ? "Enable Repitch sync" :
+                               "Disable WAV sync");
             audio_eng_notice_.clear();
         }
         return true;
@@ -761,31 +881,37 @@ bool TrackViewModel::audio_eng_input(app::InputCommand command, PolyphonicSessio
             }
             next.end_frame = cand;
         } else if (audio_eng_focus_ == 4) { // Loop Start
-            if (dir < 0 && next.loop_start <= next.start_frame) {
-                audio_eng_notice_ = "Invalid: Loop Start < Start";
+            const bool coupled = (next.start_frame == next.loop_start);
+            if (dir < 0 && next.loop_start <= (coupled ? 0ull : next.start_frame)) {
+                audio_eng_notice_ = coupled ? "Loop Start at 0:00.000" : "Invalid: Loop Start < Start";
                 return true;
             }
+            const uint64_t floor_f = coupled ? 0ull : next.start_frame;
             const uint64_t cand = dir < 0
-                ? (next.loop_start > step ? std::max(next.start_frame, next.loop_start - step) : next.start_frame)
+                ? (next.loop_start > step ? std::max(floor_f, next.loop_start - step) : floor_f)
                 : next.loop_start + step;
-            if (cand < next.start_frame || cand >= next.loop_end) {
+            if (cand < floor_f || cand >= next.loop_end) {
                 audio_eng_notice_ = "Invalid: Loop Start >= Loop End";
                 return true;
             }
             next.loop_start = cand;
+            if (coupled) next.start_frame = cand;
         } else if (audio_eng_focus_ == 5) { // Loop End
-            if (dir > 0 && next.loop_end >= next.end_frame) {
-                audio_eng_notice_ = "Invalid: Loop End > Stop";
+            const bool coupled_end = (next.end_frame == next.loop_end);
+            const uint64_t ceil_f = coupled_end ? info->total_frames : next.end_frame;
+            if (dir > 0 && next.loop_end >= ceil_f) {
+                audio_eng_notice_ = coupled_end ? "Loop End at EOF" : "Invalid: Loop End > Stop";
                 return true;
             }
             const uint64_t cand = dir < 0
                 ? (next.loop_end > step ? next.loop_end - step : 0)
-                : std::min(next.end_frame, next.loop_end + step);
-            if (cand <= next.loop_start || cand > next.end_frame) {
+                : std::min(ceil_f, next.loop_end + step);
+            if (cand <= next.loop_start || cand > ceil_f) {
                 audio_eng_notice_ = "Invalid: Loop End <= Loop Start";
                 return true;
             }
             next.loop_end = cand;
+            if (coupled_end && cand > next.end_frame) next.end_frame = cand;
         }
 
         if (s.set_pattern_audio(selected_, pattern->id, next, &err)) {
@@ -819,11 +945,15 @@ void TrackViewModel::audio_eng_view(TrackView& v, const PolyphonicSession& s, in
     av.has_file = !a.path.empty();
     av.loop_on = a.loop;
     av.loop_text = a.loop ? "ON" : "OFF";
-    av.sync_on = a.sync_bpm;
-    av.sync_text = a.sync_bpm ? "SYNC" : "FREE";
+    av.stretch_mode = a.stretch_mode;
+    av.sync_text = a.stretch_mode == AudioStretchMode::Wsola ? "WSLA" :
+                   a.stretch_mode == AudioStretchMode::Repitch ? "RPCH" : "FREE";
     if (a.source_bpm > 0.0f) {
-        char bbuf[24];
-        std::snprintf(bbuf, sizeof bbuf, "%.1f BPM", a.source_bpm);
+        char bbuf[40];
+        if (a.stretch_mode != AudioStretchMode::Free)
+            std::snprintf(bbuf, sizeof bbuf, "%.1f -> %d BPM", a.source_bpm, s.seq.project.bpm);
+        else
+            std::snprintf(bbuf, sizeof bbuf, "%.1f BPM", a.source_bpm);
         av.bpm_text = bbuf;
     } else {
         av.bpm_text = "--.- BPM";
@@ -865,7 +995,9 @@ void TrackViewModel::audio_eng_view(TrackView& v, const PolyphonicSession& s, in
         "3/9 STEP:1s  B/M +-1.0s  K/N +-10s",
     };
     av.step_label = av.focus == 6
-        ? "OK Sync  B/M +-0.1  K/N +-1  3/9 /2 x2  7 BAR"
+        ? "OK Mode  B/M +-0.1  K/N +-1  3/9 /2 x2  7 RND"
+        : av.focus == 0
+        ? "OK/5 Pick WAV   Bksp Clear   7 RST Reset"
         : step_hints[std::clamp(audio_eng_step_, 0, 3)];
     const auto stream_err = s.audio_stream_error(slot);
     if (!audio_eng_notice_.empty()) av.notice = audio_eng_notice_;

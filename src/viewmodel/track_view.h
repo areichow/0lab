@@ -176,7 +176,7 @@ struct AudioEngineView {
     std::string bpm_text;
     std::string step_label;
     bool loop_on = false;
-    bool sync_on = false;
+    model::AudioStretchMode stretch_mode = model::AudioStretchMode::Free;
     int focus = 0;
     uint64_t underruns = 0;
     std::string notice;

@@ -537,12 +537,13 @@ add_library(${PROJECT_NAME}_model
     src/instrument/track_fx.cpp
 )
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    set_property(SOURCE src/instrument/track_fx.cpp APPEND PROPERTY COMPILE_OPTIONS "$<$<CONFIG:Debug>:-O2>")
+    set_property(SOURCE src/instrument/track_fx.cpp src/model/wav_stream.cpp APPEND PROPERTY COMPILE_OPTIONS "$<$<CONFIG:Debug>:-O2>")
 endif()
 
 target_include_directories(${PROJECT_NAME}_model
     PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/src/model"
+        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/signalsmith-stretch"
 )
 if(NOT USE_DESKTOP)
     target_include_directories(${PROJECT_NAME}_model SYSTEM BEFORE PUBLIC ${CM0_MULTIARCH_INCLUDE_DIRS})

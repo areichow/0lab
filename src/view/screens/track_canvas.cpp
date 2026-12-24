@@ -484,7 +484,9 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
         else
             keys = {"Z PAR", "C CHD", "TAB DTL", "OK SEL", "ESC BCK"};
     } else if (v.audio_eng.visible)
-        keys = {"4 ENG", "5 WAV", "6 LOP", v.audio_eng.focus == 6 ? "7 BAR" : "7 RST", "8 FX"};
+        keys = {"4 ENG", "5 WAV", "6 LOP",
+                v.audio_eng.focus == 0 ? "7 RST" : v.audio_eng.focus == 6 ? "7 RND" : "7 BAR",
+                "8 FX"};
     else if (v.engine.valid && v.type == model::TrackType::Plugin)
         keys = {"4 PLG", "5 VCE", v.engine.scope_focus ? "6 MAP" : "6 LRN", "7 SMP", "8 INT"};
     else if (v.engine.valid) keys = {v.mode == model::SeqViewMode::Drum ? "4 KIT" : "4 ENG",
@@ -1971,8 +1973,10 @@ void audio_eng_screen(const Canvas& c, const AudioEngineView& av) {
             const auto fg = av.loop_on ? p.mint : p.muted;
             c.badge(96, y + 1, 34, rows[i].second, bg, fg);
         } else if (i == 6) {
-            const auto bg = av.sync_on ? p.cyanDim : p.panel;
-            const auto fg = av.sync_on ? p.cyan : p.muted;
+            const auto bg = av.stretch_mode == model::AudioStretchMode::Wsola ? p.mintDim :
+                            av.stretch_mode == model::AudioStretchMode::Repitch ? p.cyanDim : p.panel;
+            const auto fg = av.stretch_mode == model::AudioStretchMode::Wsola ? p.mint :
+                            av.stretch_mode == model::AudioStretchMode::Repitch ? p.cyan : p.muted;
             c.badge(96, y + 1, 38, av.sync_text, bg, fg);
             c.label(140, y + 3, 170, av.bpm_text, av.has_file ? p.text : p.muted);
         } else {

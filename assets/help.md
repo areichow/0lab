@@ -276,11 +276,11 @@
 - `B / M` - Fine adjust time (±1ms / ±10ms / ±0.1s / ±1s) or BPM (±0.1 BPM)
 - `K / N` - Coarse adjust time (±10ms / ±100ms / ±1s / ±10s) or BPM (±1.0 BPM)
 - `3 / 9` - Time step scale (1ms / 10ms / 100ms / 1s), or `÷2 / ×2` BPM on BPM / Sync row
-- `Enter` (on BPM / Sync) - Toggle real-time varispeed tempo sync (`FREE` / `SYNC`)
+- `Enter` (on BPM / Sync) - Cycle stretch mode: `FREE` / `RPCH` (varispeed) / `WSLA` (real-time WSOLA)
 - `Backspace` - Clear WAV assignment on WAV File row (undoable via Ctrl+Z)
 - `4 ENG` - Open ENG browser to switch track type
 - `6 LOP` - Toggle loop playback ON / OFF (stays within Start..Stop range)
-- `7 RST` / `7 BAR` - Reset full WAV bounds, or on BPM row fit active range to 1/2/4/8 bars
+- `7 RST / BAR / RND` - Reset WAV (row 0), snap Loop End to 1/2/4/8 bars (rows 1–5), or offline SignalsmithStretch render to `recordings/` (row 6, Ctrl+Z undoes)
 - `8 FX` - Jump to Track FX insert rack (use TRACKS `K/B N M` transpose for varispeed pitch)
 
 ### FX [R] Insert Slots
