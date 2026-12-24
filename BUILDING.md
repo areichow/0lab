@@ -51,7 +51,17 @@ Check the resulting package version with `dpkg-deb -f` rather than relying on it
 
 ## GitHub releases
 
-Build from the committed source that should be tagged, verify the package, then create a checksum and source snapshot from that same commit. This example uses rev14; replace the version and revision consistently:
+Build from the committed source that should be tagged, verify the package, then publish with `tools/publish.sh`:
+
+```sh
+./tools/publish.sh --dry-run
+./tools/publish.sh --draft
+./tools/publish.sh
+```
+
+`tools/publish.sh` reads `project(0lab VERSION ...)` from `CMakeLists.txt` and `APP_DEBIAN_REVISION` / `APP_DEBIAN_ARCHITECTURE` from `cmake/cm0-package.cmake`, validates `app-builder.json` and the matching `dist/0lab_<version>_<revision>_arm64.deb`, creates the `git archive` source snapshot and `SHA256SUMS`, tags `v<version>-<revision>`, pushes the commit and tag, and creates the GitHub release via `gh`.
+
+For manual steps (for example, using rev14; replace the version and revision consistently):
 
 ```sh
 git status --short --branch
