@@ -27,6 +27,7 @@ Use CANCEL and DO IT consistently for confirmation dialogs. Esc always cancels a
 - As a rule, we should allow Undo/Redo with Ctrl-Z and Ctrl-Y at all times, including while transport is enabled
 - If an action can be safely and reliably undone while transport is enaled, we do not need to prompt for confirmation
 - When we have scrollable text views (like patch manager, files, etc) we should support PgUp/PgDown, Home/End and display a 1px wide vertical scrollbar that is scaled to represent how much data is off screen, and it should scroll as you move through the list. The scrollbar should be the color of the page's accent.
+- Two-column ENG pages should respond to PgUp, PgDown, Home, and End. Home should take take you to the first parameter on the left column; End should take you to the last parameter on the right column; PgUp should take you to the first item in the current column; PgDown should take you to the last item in the current column.
 
 ### State and data integrity
 
