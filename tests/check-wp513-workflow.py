@@ -125,7 +125,7 @@ def main():
         capture_splash=True, capture_toast=True
     )
     assert custom_bundle["splash"].getpixel((0, 0)) == (0x12, 0x34, 0x56), "Custom bg not applied to splash"
-    assert has_color(custom_bundle["splash"], (20, 18, 108, 120), (0xFF, 0x00, 0xAA)), "Custom splashWaveInk missing"
+    assert not has_color(custom_bundle["splash"], (20, 18, 108, 120), (0xFF, 0x00, 0xAA)), "Legacy splashWaveInk should not draw marks"
     assert has_color(custom_bundle["toast"], (10, 24, 310, 50), (0x44, 0x22, 0x66)), "Custom toastPanel missing"
     assert has_color(custom_bundle["toast"], (288, 3, 319, 15), (0xFF, 0xE0, 0x66)), "Custom white on critical battery missing"
 

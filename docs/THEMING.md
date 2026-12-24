@@ -47,7 +47,7 @@ Used by [track_canvas.cpp](../src/view/screens/track_canvas.cpp) and [splash_can
 | `redDim` | `#4A1B1F` | `#FFE4E6` | DUB, muted performance badges, and destructive confirmation fills |
 | `blackKey` | `#131822` | `#E2E8F0` | Sharp pitch rows |
 | `white` | `#FFFFFF` | `#FFFFFF` | Foreground on solid red for TAKE and the critical-battery badge |
-| `splashWaveInk` | `#000000` | `#000000` | Splash flask waveform and zero glyph ink |
+| `splashWaveInk` | `#000000` | `#000000` | Legacy compatibility key; unused |
 
 The splash canvas shares `bg`, `panel`, `card`, `border`, `text`, `muted`, `mint`, `peach`, `cyan`, `yellow`, and `purple` with the track canvas. The edit-focus outline derives its 3/4 shade from the active accent color.
 

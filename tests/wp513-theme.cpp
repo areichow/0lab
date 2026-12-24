@@ -351,7 +351,7 @@ void test_canvas_and_splash_parity(const std::string& dark_example) {
     }
     assert(found_custom_white);
 
-    // Splash parity: built-in Default vs copied dark User block + custom splashWaveInk.
+    // Legacy splashWaveInk remains accepted but no longer changes the flask.
     screen::SplashState splash{"Loading...", 0.5f, "v0.3.0"};
     Framebuffer sp_default, sp_user_dark, sp_custom;
     screen::draw_splash(sp_default, splash, model::default_theme_colors());
@@ -360,8 +360,7 @@ void test_canvas_and_splash_parity(const std::string& dark_example) {
 
     custom.splash_wave_ink = 0xFF00AA;
     screen::draw_splash(sp_custom, splash, custom);
-    assert(sp_custom.pixels != sp_default.pixels);
-    assert(std::find(sp_custom.pixels.begin(), sp_custom.pixels.end(), 0xFF00AAu) != sp_custom.pixels.end());
+    assert(sp_custom.pixels == sp_default.pixels);
 }
 
 } // namespace

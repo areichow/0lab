@@ -41,7 +41,7 @@ struct ThemeColors {
     uint32_t black_key = 0x131822;
     uint32_t white = 0xFFFFFF;
 
-    // Splash waveform and zero glyph ink (1 key)
+    // Legacy compatibility key, unused (1 key)
     uint32_t splash_wave_ink = 0x000000;
 
     // LVGL surfaces and widgets (14 keys)
