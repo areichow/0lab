@@ -97,7 +97,7 @@ public:
 
 private:
     struct Hold { uint64_t order = 0; uint16_t count = 0; uint8_t velocity = 0; };
-    struct SeqHold { uint8_t raw = 0; int8_t sounding = -1; bool tie_out = false; };
+    struct SeqHold { uint8_t raw = 0; int8_t sounding = -1; bool tie_out = false; uint16_t note_index = 0; };
     struct Gates {
         std::array<std::array<Hold, 128>, 3> held{};
         std::array<uint8_t, 128> midi_sounding{}; // sounding pitch + 1, or 0 when not sounding/skipped
@@ -135,6 +135,8 @@ private:
     Send send_;
     Automation automation_;
     AudioLaunch audio_launch_ = nullptr;
+    uint64_t play_pass_ = 0;
+    bool triggers(const TrackEvent&, int slot, uint64_t origin) const;
     uint64_t order_ = 0, section_origin_ = 0;
     double now_ = 0;
     int section_ = -1, section_repeat_ = 0;

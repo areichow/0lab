@@ -147,7 +147,7 @@
           <div id="sim-corner-3" class="col-span-1 text-center py-1 rounded border tone-fn font-semibold">&lt;3</div>
           <div id="sim-soft-4" class="col-span-1 text-center py-1 rounded border border-[var(--border)] bg-[var(--card)] font-semibold truncate">4 MOD</div>
           <div id="sim-soft-5" class="col-span-1 text-center py-1 rounded border border-[var(--border)] bg-[var(--card)] font-semibold truncate">5 QNT</div>
-          <div id="sim-soft-6" class="col-span-1 text-center py-1 rounded border border-[var(--border)] bg-[var(--card)] font-semibold truncate">6 PROP</div>
+          <div id="sim-soft-6" class="col-span-1 text-center py-1 rounded border border-[var(--border)] bg-[var(--card)] font-semibold truncate">6 PRP</div>
           <div id="sim-soft-7" class="col-span-1 text-center py-1 rounded border border-[var(--border)] bg-[var(--card)] font-semibold truncate">7 FLW</div>
           <div id="sim-soft-8" class="col-span-1 text-center py-1 rounded border border-[var(--border)] bg-[var(--card)] font-semibold truncate">8 TLS</div>
           <div id="sim-corner-9" class="col-span-1 text-center py-1 rounded border tone-fn font-semibold">9&gt;</div>
@@ -394,13 +394,13 @@
       {
         id: 'seq', axis: 'A', keyBadge: 'Q', name: 'SEQ', subtitle: 'Track Sequencer', bootHome: true,
         pager: '<3 BAR 2/8» 9>', tabTarget: 'Grid ↔ Top Ribbon',
-        softkeys: ['4 MOD', '5 QNT', '6 PROP', '7 FLW', '8 TLS'],
+        softkeys: ['4 MOD', '5 QNT', '6 PRP', '7 FLW', '8 TLS'],
         chain: [
           { label: 'DRUM SEQ', dashed: true, note: '16-lane named grid + accent + odd loop wall' },
           { label: 'MONO SEQ', dashed: true, note: '16-step Pitch, Octave, Slide & Accent for any mono synth/MIDI/LV2' },
           { label: 'POLY SEQ', dashed: true, note: 'Polyphonic piano roll, micro-timing & chord durations' }
         ],
-        details: 'Supports decoupled ▶Playing vs ED:Editing (edit ED:A2 silently while ▶A1 loops, then launch when ready). 4:MOD toggles POLY SEQ ↔ MONO SEQ; K/B N M edits [PROP]; 7:FLW toggles Follow; Shift enters music. Backspace immediately clears the step using the remembered options. Ctrl+Backspace opens options. With a range, either opens scoped Clear. Ctrl+Z undoes a clear. K/N changes GATE by ±1/16 note, M/B by ±1/64. Ctrl+3/9 pages pitch up/down and Ctrl+B/M zooms 0.25×..4× in the unscoped base POLY grid (read-only). Ctrl+D immediately doubles the current full pattern (2×, undoable) and Ctrl+H halves it (½×, CANCEL/DO IT confirmation with removed-content disclosure), matching SEQ Tools > Double/Halve Pattern. 8:TLS opens SEQ Tools (Zoom, destructive ED: Pattern Transpose [-36..+36 st], Clear, Double, Halve, Rotate).'
+        details: '6 PRP cycles to pr:N% in every note grid. B/M change probability by 1 and K/N by 10 percentage points. Supports decoupled ▶Playing vs ED:Editing (edit ED:A2 silently while ▶A1 loops, then launch when ready). 4:MOD toggles POLY SEQ ↔ MONO SEQ; K/B N M edits [PROP]; 7:FLW toggles Follow; Shift enters music. Backspace immediately clears the step using the remembered options. Ctrl+Backspace opens options. With a range, either opens scoped Clear. Ctrl+Z undoes a clear. K/N changes GATE by ±1/16 note, M/B by ±1/64. Ctrl+3/9 pages pitch up/down and Ctrl+B/M zooms 0.25×..4× in the unscoped base POLY grid (read-only). Ctrl+D immediately doubles the current full pattern (2×, undoable) and Ctrl+H halves it (½×, CANCEL/DO IT confirmation with removed-content disclosure), matching SEQ Tools > Double/Halve Pattern. 8:TLS opens SEQ Tools (Zoom, destructive ED: Pattern Transpose [-36..+36 st], Clear, Double, Halve, Rotate).'
       },
       {
         id: 'auto', axis: 'A', keyBadge: 'A', name: 'AUTO', subtitle: 'Parameter & CC Lanes', bootHome: false,

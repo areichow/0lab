@@ -338,6 +338,12 @@ This table is the authoritative record of current implementation and acceptance 
 - **Physical key redesign.** The proposed L/M fine pair remains deferred to a separate review of navigation, Shift/PLAY, help and layouts. Retain B decrement, M increment, K increment and N decrement unless a later approved context-specific contract states otherwise.
 - **Design priority.** Favor rapid musical editing, predictable focus and reliable undo. Favor immediate, undoable unscoped step deletion. WP 4.9 records the accepted rev36 gesture and WP 4.10 specifies its replacement. Retain explicit loss disclosure and confirmation for larger or structural destructive operations unless separately approved.
 
+#### Owner assignment · SEQ probability and list navigation
+
+| Scope | Implementation and acceptance |
+| --- | --- |
+| SEQ probability | Poly, mono and drum grids cycle 6 PRP to `pr:N%`. B/M adjust by one point and K/N by ten. New and legacy notes default to 100%. TRACKS 20 stores non-default chances, with the prior format retained for projects at 100%. A draw gates each sequenced attack before engine and MIDI dispatch. Linked gates continue the initial decision. Timeline and Default canvas checks cover persistence, overlapping releases, skipped and certain attacks, repeated passes and label formatting. Owner playback and MIDI acceptance pending. |
+
 #### Current build and comparison evidence
 
 Rev50 (`387c541`, packaging `4fb1ef3`), Debian `0lab` `0.3.0-rev50`, arm64, is the current installed Zero build for the owner-accepted typeface merge recorded below. It retains the rev49 DSP behavior. The rev49 artifact, hashes and open busy-playback gate remain recorded in [WP 5.6a](#wp-56a--live-audio-and-midi-latency-optimization).

@@ -187,6 +187,35 @@ int main(int argc, char** argv) {
     }
     const std::filesystem::path dest(argv[1]);
     midi_import_timeline(dest);
+    {
+        LabProject config{};
+        auto project = track_project_example(config);
+        project.song = false;
+        auto& part = project.parts[0];
+        part.use_chain = false;
+        auto& pattern = *part.find(part.launch);
+        pattern.notes = {{0, LAB_STEP * 3, 60, 90, 0, 0}, {1, LAB_STEP, 60, 91},
+                         {0, LAB_STEP, 64, 92, 0, 50}};
+        project.prepare();
+        const auto file = dest / "chance.ztrack";
+        assert(!track_file_save(file, config, project, false));
+        TrackProject restored;
+        LabProject loaded{};
+        assert(!track_file_load(file, loaded, restored));
+        assert(restored.parts[0].find(part.launch)->notes == pattern.notes);
+        std::vector<Hit> hits;
+        TrackTransport transport(&hits, output);
+        assert(transport.start(project, config, 0));
+        transport.advance(project, config, 2 * LAB_STEP);
+        assert(std::count(hits.begin(), hits.end(), Hit{LAB_ATTACK, 0, 60, 90}) == 0);
+        assert(std::count(hits.begin(), hits.end(), Hit{LAB_ATTACK, 0, 60, 91}) == 1);
+        assert(std::count(hits.begin(), hits.end(), Hit{LAB_RELEASE, 0, 60, 0}) == 1);
+        transport.advance(project, config, 32 * pattern.duration() - 1);
+        const int hits64 = std::count(hits.begin(), hits.end(), Hit{LAB_ATTACK, 0, 64, 92});
+        assert(hits64 > 0 && hits64 < 32);
+        assert(std::count(hits.begin(), hits.end(), Hit{LAB_RELEASE, 0, 64, 0}) == hits64);
+        transport.stop(project);
+    }
     const auto path = dest / "long.ztrack";
     assert(!track_file_save(path, settings, p, false));
     LabProject loaded{};

@@ -607,6 +607,8 @@ static void tracks_overview_and_start_cues() {
     screen::draw_tracks(frame, seq, model::default_theme_colors());
     assert(frame.says("S01 C9 G:2.0 V:100 [SKP:1]"));
     assert(frame.at(24, 36 + 5 * 17 / 2 + 1) == yellow); // skipped note bar outlined in yellow
+    format_sequence_step(seq, {LAB_STEP, 95, 0, 1, 1, 37}, model::PropTarget::Probability);
+    assert(seq.property == "pr:37%");
     seq.seq.step = 9;
     seq.seq.pitch = 61;
     seq.seq.quantized = true;

@@ -447,7 +447,7 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
     c.label(x, 21, 210 - x, notice ? v.seq_notice : (v.context.empty() ? v.title : v.context),
             notice ? p.peach : p.muted);
     if (!v.property.empty()) {
-        const auto label = v.property.size() <= 5 ? "[" + v.property + "]" : v.property;
+        const auto label = v.property.size() <= 5 && v.property.rfind("pr:", 0) != 0 ? "[" + v.property + "]" : v.property;
         c.badge(214, 20, 44, label, p.cyanDim, p.cyan);
     }
     if (!v.pager.empty()) {

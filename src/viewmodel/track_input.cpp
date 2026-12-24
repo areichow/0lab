@@ -283,6 +283,12 @@ void TrackViewModel::property(int key) {
                 note->duration = length_;
                 break;
             }
+            case PropTarget::Probability: {
+                const int chance = std::clamp(int(note->probability) + amount, 0, 100);
+                if (chance == note->probability) return;
+                note->probability = uint8_t(chance);
+                break;
+            }
             case PropTarget::Velocity:
                 velocity_ = std::clamp(int(note->velocity) + amount, 1, 127);
                 note->velocity = velocity_;
@@ -443,9 +449,9 @@ void TrackViewModel::softkey(int key) {
         } else if (key == 5) scope_edit('4');
         else if (key == 6) {
             const auto mode = seq_view_mode();
-            constexpr std::array poly{PropTarget::Gate, PropTarget::Velocity, PropTarget::Pitch, PropTarget::Micro};
-            constexpr std::array drums{PropTarget::Velocity, PropTarget::Pitch, PropTarget::Micro, PropTarget::Accent};
-            constexpr std::array mono{PropTarget::Pitch, PropTarget::Octave, PropTarget::Slide, PropTarget::Accent, PropTarget::Gate};
+            constexpr std::array poly{PropTarget::Gate, PropTarget::Velocity, PropTarget::Pitch, PropTarget::Micro, PropTarget::Probability};
+            constexpr std::array drums{PropTarget::Velocity, PropTarget::Pitch, PropTarget::Micro, PropTarget::Accent, PropTarget::Probability};
+            constexpr std::array mono{PropTarget::Pitch, PropTarget::Octave, PropTarget::Slide, PropTarget::Accent, PropTarget::Gate, PropTarget::Probability};
             const auto cycle = [&](const auto& choices) {
                 auto next = std::find(choices.begin(), choices.end(), prop_target_);
                 prop_target_ = next == choices.end() || ++next == choices.end() ? choices.front() : *next;

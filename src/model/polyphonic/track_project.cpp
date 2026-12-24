@@ -15,14 +15,16 @@ void TrackPattern::prepare() {
     events.clear();
     tie_starts.reset();
     events.reserve(notes.size() * 2 + points.size());
+    uint16_t note_index = 0;
     const auto append_note = [&](const TrackNote& n) {
         const bool tie_in = continued_from && n.start == 0 && (n.ties & TieIn);
         const auto end = std::min<uint64_t>(duration(), uint64_t(n.start) + n.duration);
         if (tie_in) tie_starts.set(n.pitch);
         const bool tie_out = continues_to && uint64_t(n.start) + n.duration == duration() && (n.ties & TieOut);
         const auto ties = uint8_t((tie_in ? TieIn : 0) | (tie_out ? TieOut : 0));
-        events.push_back({n.start, TrackEvent::Attack, n.pitch, float(n.velocity), ties});
-        if (end < duration()) events.push_back({uint32_t(end), TrackEvent::Release, n.pitch, 0});
+        events.push_back({n.start, TrackEvent::Attack, n.pitch, float(n.velocity), ties, n.probability, note_index});
+        if (end < duration()) events.push_back({uint32_t(end), TrackEvent::Release, n.pitch, 0, 0, n.probability, note_index});
+        ++note_index;
     };
     if (!continued_from && !continues_to) {
         for (const auto& note : notes) append_note(note);
@@ -537,7 +539,7 @@ bool TrackProject::valid(const LabProject& settings) const {
             content += p.notes.size() + p.points.size();
             for (auto n : p.notes)
                 if (n.start >= p.duration() || !n.duration || n.duration > p.duration() || n.pitch > 127 ||
-                    !n.velocity || n.velocity > 127 || n.ties > (TieIn | TieOut) || (part.engine.type == TrackType::Drums &&
+                    !n.velocity || n.velocity > 127 || n.probability > 100 || n.ties > (TieIn | TieOut) || (part.engine.type == TrackType::Drums &&
                     instrument_voice(lab_descriptor(&settings, t), n.pitch) < 0)) return false;
             for (auto point : p.points) {
                 if (point.tick >= p.duration() || !std::isfinite(point.value) || point.parameter >= track_parameters_max) return false;

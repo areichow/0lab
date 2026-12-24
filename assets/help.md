@@ -122,7 +122,8 @@
 - `Ctrl+D/H` - Double (2x) / Halve (1/2x) pattern
 - `Ctrl+BS` - Open Clear options (notes / auto)
 - `Tab` - Toggle ribbon focus vs grid
-- `4..8` - Softkeys: Prop, Aud, Tools, Flw, Clr
+- `4..8` - Softkeys: Mode, Quantize, Property, Follow, Tools
+- `6` - Cycle to pr:N% for a selected note. B/M change the chance by 1%, K/N by 10%.
 
 ### SEQ [Q] Mono Acid
 <!-- id: seq_mono -->
@@ -136,7 +137,8 @@
 - `Ctrl+BS` - Open Clear options (notes / auto)
 - `V` - Cycle Beat / Bar / Pattern scope
 - `Tab` - Toggle ribbon focus vs grid
-- `4..8` - Softkeys: Prop, Aud, Tools, Flw, Clr
+- `4..8` - Softkeys: Mode, Quantize, Property, Follow, Tools
+- `6` - Cycle to pr:N% for a selected note. B/M change the chance by 1%, K/N by 10%.
 
 ### SEQ [Q] Drum Grid
 <!-- id: seq_drum -->
@@ -150,7 +152,8 @@
 - `Ctrl+D/H` - Double (2x) / Halve (1/2x) pattern
 - `Ctrl+BS` - Open Clear options (notes / auto)
 - `Tab` - Toggle ribbon focus vs grid
-- `4..8` - Softkeys: Prop, Aud, Tools, Flw, Clr
+- `4..8` - Softkeys: Mode, Quantize, Property, Follow, Tools
+- `6` - Cycle to pr:N% for a selected note. B/M change the chance by 1%, K/N by 10%.
 
 ### PAT [P] Pattern Bank
 <!-- id: pat_bank -->

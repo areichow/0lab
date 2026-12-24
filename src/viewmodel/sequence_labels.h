@@ -15,6 +15,7 @@ struct SequenceStepValues {
     uint32_t duration;
     int velocity, micro_percent;
     unsigned selected_index, note_count;
+    int probability = 100;
 };
 
 // Only use data already copied out of the serialized model.
@@ -34,6 +35,7 @@ inline void format_sequence_step(TrackView& view, const SequenceStepValues& step
 
     using model::PropTarget;
     switch (property) {
+        case PropTarget::Probability: view.property = "pr:" + std::to_string(step.probability) + "%"; break;
         case PropTarget::Velocity: view.property = "V:" + std::to_string(step.velocity); break;
         case PropTarget::Pitch: view.property = "P:" + (view.mode == model::SeqViewMode::Drum ?
             seq.drums[seq.lane - seq.lane_first].name.substr(0, 3) : pitch); break;

@@ -13,6 +13,7 @@
 namespace model {
 namespace {
 constexpr char header[] = "ZEROACID TRACKS 16\n";
+constexpr char probability_header[] = "ZEROACID TRACKS 20\n";
 constexpr char audio_header[] = "ZEROACID TRACKS 19\n";
 constexpr char ties_header[] = "ZEROACID TRACKS 18\n";
 constexpr char dx7_header[] = "ZEROACID TRACKS 17\n";
@@ -155,7 +156,7 @@ bool read_fx(Reader& r, TrackPart& part, size_t& asset_bytes, bool macro_cc, boo
 
 bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool legacy, bool expressive,
                 bool fx, bool macro_cc, bool drum_out, bool transpose_field, bool keyboard_field, bool master_field,
-                bool input_quantize_field, bool routes_field, bool dx7_field, bool ties_field, bool audio_field) {
+                bool input_quantize_field, bool routes_field, bool dx7_field, bool ties_field, bool audio_field, bool probability_field) {
     Reader r(file);
     int song, loop;
     if (!r.row("timeline") || !r.fields(p.next_pattern, song, loop) || song < 0 || song > 1 || loop < 0 || loop > 1) return false;
@@ -254,14 +255,16 @@ bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool le
             for (int n = 0; n < notes; ++n) {
                 TrackNote note{};
                 int pitch, velocity;
-                unsigned ties = 0;
-                if (!r.row("note") || !(ties_field ? r.fields(note.start, note.duration, pitch, velocity, ties) :
+                unsigned ties = 0, probability = 100;
+                if (!r.row("note") || !(probability_field ? r.fields(note.start, note.duration, pitch, velocity, ties, probability) :
+                    ties_field ? r.fields(note.start, note.duration, pitch, velocity, ties) :
                                             r.fields(note.start, note.duration, pitch, velocity)) ||
-                    ties > (TieIn | TieOut) ||
+                    probability > 100 || ties > (TieIn | TieOut) ||
                     pitch < 0 || pitch > 127 || velocity < 1 || velocity > 127) return false;
                 note.pitch = pitch;
                 note.velocity = velocity;
                 note.ties = uint8_t(ties);
+                note.probability = uint8_t(probability);
                 pattern.notes.push_back(note);
             }
             for (int n = 0; n < points; ++n) {
@@ -299,7 +302,7 @@ bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool le
     return r.row("end") && r.fields() && std::fgetc(file) == EOF && !std::ferror(file);
 }
 
-bool write_parts(FILE* file, const LabProject& settings, const TrackProject& p, bool dx7_field, bool ties_field, bool audio_field) {
+bool write_parts(FILE* file, const LabProject& settings, const TrackProject& p, bool dx7_field, bool ties_field, bool audio_field, bool probability_field) {
     std::ostringstream out;
     out.imbue(std::locale::classic());
     out << std::setprecision(std::numeric_limits<float>::max_digits10);
@@ -384,6 +387,7 @@ bool write_parts(FILE* file, const LabProject& settings, const TrackProject& p, 
             for (auto n : pattern.notes) {
                 out << "note " << n.start << ' ' << n.duration << ' ' << int(n.pitch) << ' ' << int(n.velocity);
                 if (ties_field) out << ' ' << int(n.ties);
+                if (probability_field) out << ' ' << int(n.probability);
                 out << '\n';
             }
             for (auto a : pattern.points)
@@ -411,7 +415,8 @@ const char* track_file_load(const std::filesystem::path& path, LabProject& setti
     TrackProject timeline;
     if (!std::fgets(first, sizeof first, file.get())) return "Empty track project";
     const bool legacy = !std::strcmp(first, legacy_header);
-    const bool audio_field = !std::strcmp(first, audio_header);
+    const bool probability_field = !std::strcmp(first, probability_header);
+    const bool audio_field = probability_field || !std::strcmp(first, audio_header);
     const bool ties_field = audio_field || !std::strcmp(first, ties_header);
     const bool dx7_field = ties_field || !std::strcmp(first, dx7_header);
     const bool routes_field = dx7_field || !std::strcmp(first, header);
@@ -423,10 +428,10 @@ const char* track_file_load(const std::filesystem::path& path, LabProject& setti
     const bool macro_cc = drum_out || !std::strcmp(first, macro_header);
     const bool fx = macro_cc || !std::strcmp(first, fx_header);
     const bool expressive = fx || !std::strcmp(first, expressive_header);
-    if (!legacy && !expressive && std::strcmp(first, lv2_header)) return "Expected a v6 through v19 track project";
+    if (!legacy && !expressive && std::strcmp(first, lv2_header)) return "Expected a v6 through v20 track project";
     if (!lab_read_track_settings(file.get(), &candidate) ||
         !read_parts(file.get(), candidate, timeline, legacy, expressive, fx, macro_cc, drum_out, transpose_field,
-                    keyboard_field, master_field, input_quantize_field, routes_field, dx7_field, ties_field, audio_field) ||
+                    keyboard_field, master_field, input_quantize_field, routes_field, dx7_field, ties_field, audio_field, probability_field) ||
         (track_cc_migrate(candidate, timeline), !timeline.valid(candidate))) return "Invalid track project";
     timeline.prepare();
     if (!lab_project_copy(&settings, &candidate)) return "Out of memory";
@@ -441,7 +446,12 @@ const char* track_file_save(const std::filesystem::path& path, const LabProject&
     const int fd = mkstemp(temp.data());
     if (fd < 0) return "Cannot create track save";
     FILE* file = fdopen(fd, "w");
-    const bool audio_field = std::any_of(p.parts.begin(), p.parts.end(), [](const auto& part) {
+    const bool probability_field = std::any_of(p.parts.begin(), p.parts.end(), [](const auto& part) {
+        return std::any_of(part.patterns.begin(), part.patterns.end(), [](const auto& pattern) {
+            return std::any_of(pattern.notes.begin(), pattern.notes.end(), [](auto n) { return n.probability != 100; });
+        });
+    });
+    const bool audio_field = probability_field || std::any_of(p.parts.begin(), p.parts.end(), [](const auto& part) {
         return part.engine.type == TrackType::Audio;
     });
     const bool dx7_field = std::any_of(p.parts.begin(), p.parts.end(), [](const auto& part) { return part.dx7_voice.has_value(); });
@@ -450,10 +460,10 @@ const char* track_file_save(const std::filesystem::path& path, const LabProject&
             return pattern.continued_from || pattern.continues_to;
         });
     });
-    const char* ver_header = audio_field ? audio_header : ties_field ? ties_header : dx7_field ? dx7_header : header;
+    const char* ver_header = probability_field ? probability_header : audio_field ? audio_header : ties_field ? ties_header : dx7_field ? dx7_header : header;
     bool ok = file && std::fputs(ver_header, file) >= 0 &&
         lab_write_track_settings(file, &settings) &&
-        write_parts(file, settings, p, dx7_field || ties_field || audio_field, ties_field || audio_field, audio_field) &&
+        write_parts(file, settings, p, dx7_field || ties_field || audio_field, ties_field || audio_field, audio_field, probability_field) &&
         !std::fflush(file) && !fsync(fd);
     if (file ? std::fclose(file) : close(fd)) ok = false;
     const char* error = nullptr;

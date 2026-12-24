@@ -46,7 +46,7 @@ constexpr int transposed_pitch(int pitch, int transpose) {
 enum class TrackType { Synth, Drums, Midi, Plugin, Audio };
 enum class VoiceMode { Poly, Mono };
 enum class SeqViewMode { Poly, Mono, Drum };
-enum class PropTarget { Gate, Velocity, Pitch, Micro, Length, Repeats, Value, Pan, Level, Octave, Slide, Accent, Transpose };
+enum class PropTarget { Gate, Velocity, Pitch, Micro, Length, Repeats, Value, Pan, Level, Octave, Slide, Accent, Transpose, Probability };
 enum class LaunchQuantize { Imm, Beat, Bar };
 enum class InputQuantize : uint8_t { Off, Eighth, Sixteenth, SixteenthTriplet, ThirtySecond };
 enum class TrackInputQuantize : uint8_t { Inherit, Off, Eighth, Sixteenth, SixteenthTriplet, ThirtySecond };
@@ -109,9 +109,9 @@ enum NoteTie : uint8_t { TieIn = 1, TieOut = 2 };
 struct TrackNote {
     uint32_t start, duration;
     uint8_t pitch, velocity;
-    uint8_t ties = 0;
+    uint8_t ties = 0, probability = 100;
     bool operator==(const TrackNote& n) const {
-        return start == n.start && duration == n.duration && pitch == n.pitch && velocity == n.velocity && ties == n.ties;
+        return start == n.start && duration == n.duration && pitch == n.pitch && velocity == n.velocity && ties == n.ties && probability == n.probability;
     }
 };
 struct TrackPoint {
@@ -129,9 +129,13 @@ struct TrackEvent {
     uint8_t ties;
     uint16_t item;
     float value;
+    uint8_t probability = 100;
+    uint16_t note_index = 0;
     TrackEvent() = default;
-    TrackEvent(uint32_t event_tick, Kind event_kind, uint16_t event_item, float event_value, uint8_t note_ties = 0)
-        : tick(event_tick), kind(event_kind), ties(note_ties), item(event_item), value(event_value) {}
+    TrackEvent(uint32_t event_tick, Kind event_kind, uint16_t event_item, float event_value, uint8_t note_ties = 0,
+               uint8_t chance = 100, uint16_t index = 0)
+        : tick(event_tick), kind(event_kind), ties(note_ties), item(event_item), value(event_value),
+          probability(chance), note_index(index) {}
 };
 struct PatternAudio {
     std::string path;

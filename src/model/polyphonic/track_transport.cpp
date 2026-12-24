@@ -284,9 +284,23 @@ int TrackTransport::count_beats() const {
     return int(std::ceil(std::max(0.0, *end - std::max(now_, double(start))) / PHRASE_BEAT));
 }
 
+// A note and its release share one draw, including when refresh rebuilds held gates.
+bool TrackTransport::triggers(const TrackEvent& event, int slot, uint64_t origin) const {
+    if (event.probability == 100) return true;
+    if (!event.probability) return false;
+    // SplitMix64 finalizer, bounded and local to the transport.
+    uint64_t x = origin + play_pass_ * 0x9e3779b97f4a7c15ULL;
+    x ^= (uint64_t(slot) << 48) | (uint64_t(event.note_index) << 32);
+    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+    x ^= x >> 31;
+    return x % 100 < event.probability;
+}
+
 bool TrackTransport::start(const TrackProject& p, const LabProject& settings, int section,
                            unsigned dub_count, std::optional<unsigned> take_count) {
     if (playing_ || (p.song && (section < 0 || section >= int(p.sections.size())))) return false;
+    ++play_pass_;
     section_origin_ = 0;
     section_ = p.song ? section : -1;
     section_repeat_ = 0;
@@ -474,14 +488,14 @@ void TrackTransport::track_until(TrackProject& p, const LabProject& settings, in
                         gates.carried.reset(e.item);
                         for (uint16_t i = 0; i < gates.seq_hold_count; ++i) {
                             auto& hold = gates.seq_holds[i];
-                            if (hold.raw == e.item) { hold.tie_out = e.ties & TieOut; break; }
+                            if (hold.raw == e.item) { hold.tie_out = e.ties & TieOut; hold.note_index = e.note_index; break; }
                         }
                         continue;
                     }
                     if (e.tick == 0 && consume_suppress_zero(t, pattern.id, e.item, c.origin)) continue;
-                    const int sounding = transposed_pitch(e.item, p.parts[t].transpose);
+                    const int sounding = triggers(e, t, c.origin) ? transposed_pitch(e.item, p.parts[t].transpose) : -1;
                     if (gates.seq_hold_count < gates.seq_holds.size())
-                        gates.seq_holds[gates.seq_hold_count++] = {uint8_t(e.item), int8_t(sounding), bool(e.ties & TieOut)};
+                        gates.seq_holds[gates.seq_hold_count++] = {uint8_t(e.item), int8_t(sounding), bool(e.ties & TieOut), e.note_index};
                     if (sounding >= 0) {
                         gates.sequence_up.reset(sounding);
                         set(p, t, Sequence, sounding, int(e.value), true);
@@ -490,7 +504,7 @@ void TrackTransport::track_until(TrackProject& p, const LabProject& settings, in
                     int sounding = -1;
                     bool found = false;
                     for (uint16_t i = 0; i < gates.seq_hold_count; ++i) {
-                        if (gates.seq_holds[i].raw == e.item) {
+                        if (gates.seq_holds[i].raw == e.item && gates.seq_holds[i].note_index == e.note_index) {
                             sounding = gates.seq_holds[i].sounding;
                             for (uint16_t j = i + 1; j < gates.seq_hold_count; ++j)
                                 gates.seq_holds[j - 1] = gates.seq_holds[j];
@@ -511,7 +525,7 @@ void TrackTransport::track_until(TrackProject& p, const LabProject& settings, in
             } else if (e.kind == TrackEvent::Release || audible) {
                 if (e.kind == TrackEvent::Attack && e.tick == 0 && consume_suppress_zero(t, pattern.id, e.item, c.origin))
                     continue;
-                drum_hit(p, t, Sequence, e.item, int(e.value), true);
+                if (triggers(e, t, c.origin)) drum_hit(p, t, Sequence, e.item, int(e.value), true);
             }
         }
         if (!due(next)) {
@@ -908,9 +922,9 @@ void TrackTransport::refresh(const TrackProject& p, const LabProject& settings, 
             }
         } else if (rebuild && audible) {
             if (event.kind == TrackEvent::Attack) {
-                const int sounding = transposed_pitch(event.item, p.parts[slot].transpose);
+                const int sounding = triggers(event, slot, c.origin) ? transposed_pitch(event.item, p.parts[slot].transpose) : -1;
                 if (gates.seq_hold_count < gates.seq_holds.size())
-                    gates.seq_holds[gates.seq_hold_count++] = {uint8_t(event.item), int8_t(sounding), bool(event.ties & TieOut)};
+                    gates.seq_holds[gates.seq_hold_count++] = {uint8_t(event.item), int8_t(sounding), bool(event.ties & TieOut), event.note_index};
                 if (sounding >= 0) {
                     auto& hold = gates.held[Sequence][sounding];
                     ++hold.count;
@@ -922,7 +936,7 @@ void TrackTransport::refresh(const TrackProject& p, const LabProject& settings, 
                 int sounding = -1;
                 bool found = false;
                 for (uint16_t i = 0; i < gates.seq_hold_count; ++i) {
-                    if (gates.seq_holds[i].raw == event.item) {
+                    if (gates.seq_holds[i].raw == event.item && gates.seq_holds[i].note_index == event.note_index) {
                         sounding = gates.seq_holds[i].sounding;
                         for (uint16_t j = i + 1; j < gates.seq_hold_count; ++j)
                             gates.seq_holds[j - 1] = gates.seq_holds[j];

@@ -137,7 +137,7 @@ SequenceStepValues TrackViewModel::sequence_view(TrackView& view, const Polyphon
         if (!s.control_available(slot, index)) continue;
         seq.controls[i] = {"M" + std::to_string(i + 1), s.control_normal(slot, index, s.control_value(slot, index))};
     }
-    return {duration, velocity, micro, selected_index, count};
+    return {duration, velocity, micro, selected_index, count, selected ? selected->probability : 100};
 }
 
 void TrackViewModel::pattern_bank_view(TrackView& view, const PolyphonicSession& s, int slot) const {
