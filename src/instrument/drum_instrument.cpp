@@ -1,6 +1,7 @@
 // ZeroAcid adapters for 6W6, 8W8 and 9W9 by A Thousand Details.
 // Modified ports. See third_party/schwung-*/NOTICE and LICENSE.
 #include "instrument.h"
+#include "pcm_voice.h"
 #include "sd606_engine.h"
 #include "w8_engine.h"
 extern "C" {
@@ -126,6 +127,7 @@ private:
 }
 
 std::unique_ptr<Instrument> make_drum(EngineId id) {
+    if (id == ENGINE_PCM) return std::make_unique<PcmDrum>();
     const auto* d = instrument_descriptor(id);
     return d && d->kind == TRACK_DRUM ? std::make_unique<Drum>(id) : nullptr;
 }

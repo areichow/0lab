@@ -6,6 +6,7 @@
 #include "polyphonic/project_file.h"
 #include "polyphonic/track_file.h"
 #include "wav_pcm.h"
+#include "pcm_samples.h"
 
 #include <algorithm>
 #include <cmath>
@@ -2203,8 +2204,177 @@ static void verify_wp517_amy_expansion_and_multicore(const char* directory) {
     std::puts("WP 5.17 AMY 128V/1024O expansion, fragmentation/atomic rejection, multicore bit-parity and lifecycle tests passed");
 }
 
+static void verify_pcm(const std::filesystem::path& scratch) {
+    using namespace model;
+    using namespace instrument;
+    namespace fs = std::filesystem;
+    const auto& desc = *instrument_descriptor(ENGINE_PCM);
+    assert(desc.voice_count == 16 && ENGINE_MIDI == 5);
+    for (int i = 0; i < PCM_PADS; ++i) {
+        assert(desc.voices[i].note == drum_note(i));
+        assert(instrument_parameter(&desc, "fine", drum_note(i)) == i * PCM_STRIDE + Fine);
+    }
+    auto kit = std::make_shared<PcmKit>();
+    for (const auto* name : {"CR-78", "DR-110"}) {
+        const auto folder = fs::path("assets/patches/pcm") / name;
+        const auto factory = read_patch(folder / "kit.patch");
+        assert(factory && factory->name == name && factory->pcm && factory->engine == "pcm");
+        for (const auto& pad : factory->pcm->pads) {
+            assert(pad.audio && fs::path(pad.path).parent_path() == fs::absolute(folder / "samples"));
+            assert(std::any_of(pad.audio->stereo.begin(), pad.audio->stereo.end(),
+                               [](float x) { return std::abs(x) > .001f; }));
+        }
+        for (const auto& control : factory->base) {
+            assert(std::any_of(desc.parameters, desc.parameters + desc.parameter_count,
+                [&](auto& p) { return patch_parameter(p) == control.first; }));
+        }
+    }
+    auto source = scratch / "sources";
+    const auto frames = 44100;
+    for (auto name : {"left", "right"}) {
+        fs::create_directories(source / name);
+        std::ofstream file(source / name / "tone.wav", std::ios::binary);
+        auto header = pcm_header(frames, 2);
+        file.write(header.data(), header.size());
+        for (int i = 0; i < frames; ++i) {
+            int16_t sample = int16_t(8192 * std::sin(2 * 3.14159265 * 440 * i / 44100));
+            int16_t zero = 0;
+            const bool left = name == std::string_view("left");
+            file.write(reinterpret_cast<char*>(left ? &sample : &zero), 2);
+            file.write(reinterpret_cast<char*>(left ? &zero : &sample), 2);
+        }
+    }
+    std::string error;
+    for (int lane = 0; lane < PCM_PADS; ++lane) {
+        auto& pad = kit->pads[lane];
+        pad.path = (source / (lane == 15 ? "right" : "left") / "tone.wav").string();
+        assert(prepare_pcm(pad, error));
+    }
+    assert(kit->pads[0].audio == kit->pads[14].audio);
+    auto drum = make_drum(ENGINE_PCM);
+    assert(drum->prepare(44100));
+    drum->samples(kit.get());
+    std::vector<float> l(frames*3), r(frames*3);
+    auto check = [&](int cents, int duration, bool stretch, double frequency) {
+        auto& pad = kit->pads[15];
+        pad.stretch = stretch;
+        pad.duration = duration;
+        assert(prepare_pcm(pad, error));
+        drum->set(15 * PCM_STRIDE + Coarse, 24 + cents / 100);
+        drum->set(15 * PCM_STRIDE + Fine, 100 + cents % 100);
+        drum->note_on(0, drum_note(15), 127);
+        drum->render_stereo(l.data(), r.data(), r.size());
+        int end = 0, crossings = 0;
+        for (int i = 1; i < int(r.size()); ++i) {
+            assert(std::abs(l[i]) < .0001f);
+            if (std::abs(r[i]) > .00005f) end = i;
+            if (r[i] >= 0 && r[i-1] < 0) ++crossings;
+        }
+        const double seconds = duration * .01 / std::exp2(cents / 1200.);
+        assert(std::abs(end - seconds * frames) < 256);
+        assert(std::abs(crossings / seconds - frequency) < .01 * frequency);
+    };
+    check(1200, 100, false, 880);
+    check(50, 100, false, 452.9);
+    check(0, 50, false, 880);
+    check(0, 200, false, 220);
+    check(0, 50, true, 440);
+    check(0, 200, true, 440);
+    check(1200, 200, true, 880);
+    for (int i = 0; i < 16; ++i) drum->note_on(0, drum_note(i), 100);
+    drum->render_stereo(l.data(), r.data(), 512);
+    assert(l[128] && r[128]);
+    drum->release(0);
+    drum->render_stereo(l.data(), r.data(), 512);
+    for (int i = 0; i < 512; ++i) assert(!l[i] && !r[i]);
+
+    // Releasing mid-attack starts from the instantaneous amplitude.
+    kit->pads[0].gated = true;
+    drum->set(Attack, 40);
+    drum->set(Release, 20);
+    drum->note_on(0, drum_note(0), 127);
+    drum->render_stereo(l.data(), r.data(), 512);
+    drum->note_off(0, drum_note(0));
+    drum->render_stereo(l.data(), r.data(), 1100);
+    assert(*std::max_element(l.begin(), l.begin()+240) > .01f);
+    assert(std::all_of(l.begin()+884, l.begin()+1100, [](float value) { return !value; }));
+    drum->note_on(0, drum_note(0), 127);
+    drum->render_stereo(l.data(), r.data(), 500);
+    drum->note_on(0, drum_note(0), 127);
+    drum->render_stereo(l.data(), r.data(), 2048);
+    assert(std::isfinite(l[1024]) && std::fabs(l[1024]) > .001f);
+    drum->release(0);
+    drum->set(Attack, 0);
+    drum->set(Cutoff, 70);
+    float peak[5]{};
+    for (int kind = 0; kind < 5; ++kind) {
+        drum->set(Filter, kind);
+        drum->note_on(0, drum_note(0), 127);
+        drum->render_stereo(l.data(), r.data(), 4096);
+        for (int j = 512; j < 4096; ++j) {
+            assert(std::isfinite(l[j]) && !r[j]);
+            peak[kind] = std::max(peak[kind], std::abs(l[j]));
+        }
+        drum->release(0);
+    }
+    assert(peak[1] < peak[0] / 3 && peak[2] > peak[1] && peak[3] > 0 && peak[4] > 0);
+    drum->set(Filter, 0);
+    auto broken = kit->pads[1];
+    broken.start = broken.end;
+    auto previous = broken.audio;
+    assert(!prepare_pcm(broken, error) && previous == broken.audio);
+
+    auto settings = std::make_unique<LabProject>();
+    lab_project_init(settings.get());
+    auto& track = settings->tracks[LAB_DRUM];
+    track.engine = ENGINE_PCM;
+    auto p = track_project_blank(*settings);
+    p.parts[LAB_DRUM].pcm = kit;
+    const int last = PCM_STRIDE * 15 + Mix;
+    settings->base[lab_kit_bank(&track)][last] = 57;
+    const auto linked = scratch / "linked.0tr", portable = scratch / "portable.0tr";
+    assert(!track_file_save(linked, *settings, p, true));
+    assert(!track_file_save(portable, *settings, p, true, true));
+    PatchPreset preset;
+    preset.name = "PCM Test";
+    preset.engine = "pcm";
+    preset.rom = 0;
+    preset.pcm = kit;
+    const auto file = scratch / "local.patch";
+    assert(write_patch(file, preset, false));
+    const auto local = read_patch(file);
+    assert(local && local->pcm->pads[15].audio);
+    assert(export_pcm_patch(scratch / "bundle", *local, error));
+    assert(!export_pcm_patch(scratch / "bundle", *local, error));
+    fs::rename(scratch / "bundle", scratch / "moved");
+    fs::rename(source, scratch / "offline");
+    const auto moved = read_patch(scratch / "moved/kit.patch");
+    assert(moved && moved->pcm->pads[15].audio && moved->pcm->pads[0].audio);
+    assert(moved->pcm->pads[0].path == moved->pcm->pads[14].path);
+    assert(moved->pcm->pads[0].path != moved->pcm->pads[15].path);
+    assert(fs::path(moved->pcm->pads[0].path).parent_path() == scratch / "moved/samples");
+    fs::remove(scratch / "moved/samples/pad-1.wav");
+    auto unavailable = read_patch(scratch / "moved/kit.patch");
+    assert(unavailable && !unavailable->pcm->pads[0].audio && unavailable->pcm->pads[15].audio);
+    assert(!export_pcm_patch(scratch / "partial", *unavailable, error));
+    assert(!fs::exists(scratch / "partial"));
+
+    auto restored = std::make_unique<LabProject>();
+    TrackProject loaded;
+    assert(!track_file_load(linked, *restored, loaded));
+    assert(!loaded.parts[LAB_DRUM].pcm->pads[0].audio);
+    assert(!track_file_load(portable, *restored, loaded));
+    assert(loaded.parts[LAB_DRUM].pcm->pads[15].audio);
+    assert(lab_parameter_base(restored.get(), LAB_DRUM, last) == 56);
+    assert(!track_file_save(scratch / "again.0tr", *restored, loaded, true));
+    assert(track_file_save(portable, *settings, p, true, true));
+    assert(!track_file_load(portable, *restored, loaded));
+    std::puts("PCM stereo, pitch, stretch, storage and relocated preset passed");
+}
+
 int main(int argc, char** argv) {
     assert(argc == 2);
+    verify_pcm(argv[1]);
     verify_dx7_patches(argv[1]);
     track_history_and_clipboard();
     verify_track_transpose();

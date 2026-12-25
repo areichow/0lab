@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include "catalog.h"
+#include "pcm.h"
 #include "../model/polyphonic/musical_time.h"
 
 namespace instrument {
@@ -24,6 +25,7 @@ public:
     virtual void level(int, int) {}
     virtual void parameter(int, int, int) {}
     virtual bool set(unsigned, int) { return false; } // -1 restores the exact factory setting.
+    virtual void samples(const PcmKit*) {}
     virtual void tempo(int) {}
     virtual void mute_lanes(uint32_t) {}
     virtual void render(float* mono, unsigned frames) = 0;

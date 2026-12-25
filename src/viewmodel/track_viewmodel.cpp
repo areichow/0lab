@@ -369,8 +369,18 @@ void TrackViewModel::ensure_lv2_catalog() {
 
 bool TrackViewModel::install(LabProject& settings, TrackProject p, std::string name, bool clean,
                              ProgressPresenter startup_progress) {
+    std::string missing_pcm;
+    for (const auto& part : p.parts) if (part.pcm) {
+        for (int lane = 0; lane < PCM_PADS; ++lane) {
+            const auto& pad = part.pcm->pads[lane];
+            if (!pad.path.empty() && !pad.audio && missing_pcm.empty())
+                missing_pcm = "MISSING pad " + std::to_string(lane + 1) + " " + pad.path;
+        }
+    }
     bool installed = false;
     auto before_commit = [this] {
+        if (pad_job_) pad_job_->cancel->store(true);
+        pending_pad_.reset();
         release_all();
         sample_stage_.reset();
     };
@@ -414,6 +424,7 @@ bool TrackViewModel::install(LabProject& settings, TrackProject p, std::string n
     fx_notice_.clear();
     active_file_.clear();
     active_file_stamp_.reset();
+    active_portable_ = false;
     name_ = std::move(name);
     app_.with_polyphonic([&](auto& s) {
         s.history.reset(s, clean);
@@ -421,6 +432,7 @@ bool TrackViewModel::install(LabProject& settings, TrackProject p, std::string n
     });
     status_ = name_.empty() ? "Track project ready" : "Opened " + name_;
     std::fprintf(stderr, "Tracks %s\n", status_.c_str());
+    if (!missing_pcm.empty()) status_ = missing_pcm;
     return true;
 }
 void TrackViewModel::example(bool dense, bool blank, bool mc101, bool sparse_long,
@@ -570,7 +582,7 @@ void TrackViewModel::save(const std::string& name, std::optional<FileStamp> repl
     if (error || !lab_file_name(name.c_str())) { status_ = file_notice_ = "Invalid save name or folder"; return; }
     const auto path = folder_ / (name + model::kProjectExtension);
     if (replace && !file_unchanged({path, replace})) return;
-    if (auto problem = track_file_save(path, settings, project, bool(replace))) {
+    if (auto problem = track_file_save(path, settings, project, bool(replace), portable_save_)) {
         status_ = file_notice_ = problem;
         return;
     }
@@ -582,12 +594,13 @@ void TrackViewModel::save(const std::string& name, std::optional<FileStamp> repl
         s.history.mark_saved(revision);
     });
     prompt_ = Prompt::None;
+    active_portable_ = portable_save_;
     status_ = file_notice_ = "Saved " + name;
     if (page_ == Screen::Files && file_tab_ == FileTab::Projects) refresh_files();
     std::fprintf(stderr, "Tracks %s\n", status_.c_str());
 }
 void TrackViewModel::name_key(int key) {
-    if (key == '\t' && (prompt_ == Prompt::Synth || prompt_ == Prompt::Drum || prompt_ == Prompt::Midi)) {
+    if (key == '\t' && (prompt_ == Prompt::Synth || prompt_ == Prompt::Drum || prompt_ == Prompt::Pcm || prompt_ == Prompt::Midi)) {
         new_quantized_ = !new_quantized_;
         return;
     }
@@ -725,7 +738,8 @@ void TrackViewModel::name_key(int key) {
                 show(Screen::Eng);
             }
         } else {
-            const EngineId engine = prompt_ == Prompt::Drum ? ENGINE_6W6 : prompt_ == Prompt::Midi ? ENGINE_MIDI : ENGINE_AMY;
+            const EngineId engine = prompt_ == Prompt::Pcm ? ENGINE_PCM :
+                prompt_ == Prompt::Drum ? ENGINE_6W6 : prompt_ == Prompt::Midi ? ENGINE_MIDI : ENGINE_AMY;
             const int added = s.add_track(engine, typed_.c_str());
             if (added < 0) { status_ = "Track or instrument budget exceeded"; return; }
             s.capture_mode(s.seq.project.tracks[added].id, 0, new_quantized_);
@@ -751,6 +765,11 @@ void TrackViewModel::name_key(int key) {
 }
 
 void TrackViewModel::action(std::string_view key, bool shift) {
+    if (pad_job_ && (key == "esc" || key == "escape" || key == "undo" || key == "redo")) {
+        pending_pad_.reset();
+        pad_job_->cancel->store(true);
+        if (key == "esc" || key == "escape") { engine_notice_ = "Cancelled"; return; }
+    }
     if (confirming()) return;
     const bool monitor_take = midi_monitor_.visible && key == "take";
     if (key == "help") { toggle_help(); return; }
@@ -767,13 +786,14 @@ void TrackViewModel::action(std::string_view key, bool shift) {
     if (key == "patterns") { show(Screen::Pat); return; }
     if (key == "song") { show(Screen::Song); return; }
     if (key == "save") {
+        portable_save_ = active_portable_;
         if (name_.empty()) save_prompt(); else request_save(name_, false);
         return;
     }
     if (key == "play") { app_.toggle_playback(); return; }
     if (page_ == Screen::Files) {
         if (key == "3") { load_file(); return; }
-        if (key == "2") { save_prompt(); return; }
+        if (key == "1" || key == "2") { save_prompt(key == "1"); return; }
         if (key == "v") { discard_or("Open mixed example", [this] { mixed_example(); }); return; }
         if (key == "g" || key == "t" || key == "d" || key == "n" || key == "i" || key == "l") {
             discard_or("Replace project", [this, key = key.front()] { example(key == 'd', key == 'n', key == 'i', key == 'l'); });
@@ -797,7 +817,11 @@ void TrackViewModel::action(std::string_view key, bool shift) {
             if (s.history.restore(s, key == "redo", status_) && !s.playing()) {
                 const int restored = lab_track_find(&s.seq.project, selected_);
                 const int next = restored < 0 ? s.seq.project.order[0] : restored;
+                const bool keep_pad = page_ == Screen::Eng && restored >= 0 &&
+                    s.seq.project.tracks[restored].engine == ENGINE_PCM;
+                const auto focus = engine_focus_;
                 select(s.seq.project, next);
+                if (keep_pad) engine_focus_ = focus;
                 s.select_encoder_track(next);
                 section_ = s.tracks->sections.empty() ? 0 : std::clamp(section_, 0, int(s.tracks->sections.size()) - 1);
                 song_scroll_ = std::clamp(song_scroll_, 0, std::max(0, int(s.tracks->sections.size()) - SongView::kVisibleRows));
@@ -857,7 +881,7 @@ void TrackViewModel::action(std::string_view key, bool shift) {
         auto prompt = [&](Prompt next, std::string name = {}) {
             prompt_ = next;
             typed_ = std::move(name);
-            if (next == Prompt::Synth || next == Prompt::Drum || next == Prompt::Midi) new_quantized_ = false;
+            if (next == Prompt::Synth || next == Prompt::Drum || next == Prompt::Pcm || next == Prompt::Midi) new_quantized_ = false;
         };
         const bool editing = !s.playing() && !s.track_transport.taking() &&
                              !s.track_transport.pending_take() && !s.sample_pending();
@@ -1258,7 +1282,7 @@ void TrackViewModel::action(std::string_view key, bool shift) {
                 if (!lab_change_voices(&s.seq, slot, lab_clamp(delta > 0 ? track.voices * 2 : track.voices / 2, 1, 8)))
                     status_ = "Voice or oscillator budget exceeded";
             } else if (track.kind == TRACK_DRUM && field_ == 4) {
-                const auto kit = EngineId(ENGINE_6W6 + wrap(track.engine - ENGINE_6W6 + delta, DRUM_KITS));
+                const auto kit = drum_engine(wrap(drum_index(track.engine) + delta, DRUM_KITS));
                 if (!s.change_track_type(slot, kit, confirmed_)) {
                     if (!confirmed_) destructive("Replace drum kit", track.name, "Incompatible notes or points removed");
                     else status_ = "Kit change unavailable";
@@ -1373,6 +1397,7 @@ void TrackViewModel::release_all() {
 }
 
 void TrackViewModel::refresh() {
+    poll_pad();
     update_midi_monitor();
     refresh_patch_midi();
     if (page_ == Screen::Files) {
@@ -1784,7 +1809,7 @@ TrackView TrackViewModel::snapshot() {
                 prompt_ == Prompt::RenameFile ? "Rename " + rename_target_.path.filename().string() :
                 prompt_ == Prompt::DuplicateFile ? "Duplicate " + rename_target_.path.filename().string() :
                 prompt_ == Prompt::Open ? "Open project by name" :
-                prompt_ == Prompt::Save ? "Save project as .0tr" : "Enter name";
+                prompt_ == Prompt::Save ? (portable_save_ ? "Save Portable .0tr" : "Save project as .0tr") : "Enter name";
             const auto caret = std::min(text_cursor_, typed_.size());
             v.modal.target = typed_;
             v.modal.target.insert(caret, 1, '_');
@@ -1792,7 +1817,7 @@ TrackView TrackViewModel::snapshot() {
             if (prompt_ == Prompt::Sample) v.modal.hint = status_;
             if (prompt_ == Prompt::Open || prompt_ == Prompt::Save || prompt_ == Prompt::RenameFile || prompt_ == Prompt::DuplicateFile)
                 v.modal.hint = file_notice_;
-            if (prompt_ == Prompt::Synth || prompt_ == Prompt::Drum || prompt_ == Prompt::Midi)
+            if (prompt_ == Prompt::Synth || prompt_ == Prompt::Drum || prompt_ == Prompt::Pcm || prompt_ == Prompt::Midi)
                 v.modal.hint = new_quantized_ ? "TAB: Q16" : "TAB: FREE";
         }
         if (v.screen == Screen::Eng) {

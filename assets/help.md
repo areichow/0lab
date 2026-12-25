@@ -243,6 +243,14 @@
 - `3 / 9` - Page drum voice controls
 - `Shift+Key` - Audition drum pads live
 - `Ctrl+P` - Save / load drum kit patches
+- PCM: Ctrl+P > Factory > CR-78 or DR-110
+- PCM: 5 selects a pad. 3/9 pages through SAMPLE, ENV, TONE, TIME
+- Enter on WAV assigns or relinks. Backspace clears. Ctrl+Z/Y undo/redo
+- TIME: ONE-SHOT uses Hold. GATED releases both envelopes on key-up
+- REPITCH links speed and pitch. STRETCH prepares in background. Esc cancels
+- FILES: 1 Save Portable. Ctrl+P: 4 SAVE, 8 PORT in Factory
+- Ctrl+P: 8 EXPORT on a User kit copies WAVs. Move the whole folder
+- Exports: Enter recalls. 4 PATH opens a moved kit.patch
 - `4 KIT` - Open ENG drum kit browser
 - `5 VCE` - Voice / polyphony settings
 - `6 LRN` - MIDI Learn focused pad control

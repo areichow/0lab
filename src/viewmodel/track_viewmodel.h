@@ -8,6 +8,7 @@
 #include "polyphonic/track_file.h"
 #include "polyphonic/midi_import.h"
 #include <chrono>
+#include <future>
 #include <string_view>
 #include <functional>
 #include <utility>
@@ -59,7 +60,7 @@ public:
     void refresh();
 private:
     enum class Browser { None, Add, EngBrowser, NativeVoice, Fx, Macro, LearnManager, PatchManager };
-    enum class Prompt { None, Open, Save, RenameFile, DuplicateFile, Pattern, Duplicate, RenamePattern, RenameTrack, RenameSection, Synth, Drum, Midi, Audio, Sample, Patch };
+    enum class Prompt { None, Open, Save, RenameFile, DuplicateFile, Pattern, Duplicate, RenamePattern, RenameTrack, RenameSection, Synth, Drum, Pcm, Midi, Audio, Sample, Patch };
     bool install(LabProject&, model::TrackProject, std::string name, bool clean,
                  ProgressPresenter startup_progress = {});
     void example(bool dense, bool blank = false, bool mc101 = false, bool sparse_long = false,
@@ -89,7 +90,7 @@ private:
     enum class FileTab { Projects, Templates, Wav, Midi };
     void save(const std::string&, std::optional<FileStamp>);
     void request_save(const std::string&, bool confirm_existing);
-    void save_prompt();
+    void save_prompt(bool portable = false);
     void open_file(const std::string&);
     void open_entry(FileEntry, bool from_template);
     void refresh_files();
@@ -146,6 +147,8 @@ private:
     };
     std::vector<LibraryEngine> patch_engines(bool user_only) const;
     std::vector<LibraryEntry> user_patches(const std::string& engine) const;
+    static constexpr std::array<const char*, 2> factory_kits{"CR-78", "DR-110"};
+    std::optional<LibraryEntry> pcm_preset_entry(int row) const;
     void select_patch_engine();
     void recall_eng_library_patch(const LibraryEngine&, const LibraryEntry&);
 
@@ -364,6 +367,19 @@ private:
     struct EngineFocus {
         int voice = 0, page = 0, card = 0;
     } engine_focus_;
+    struct PadJob {
+        model::TrackId owner;
+        unsigned revision;
+        int lane;
+        instrument::PcmState prior;
+        std::shared_ptr<instrument::PcmKit> next;
+        std::shared_ptr<std::atomic<bool>> cancel;
+        std::future<std::string> worker;
+    };
+    std::optional<PadJob> pad_job_, pending_pad_;
+    void stage_pad(PadJob);
+    void poll_pad();
+    bool portable_save_ = false, active_portable_ = false;
     model::TrackId native_picker_track_ = 0;
     int native_choice_ = 0;
     struct EngBrowserState {

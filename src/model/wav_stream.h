@@ -31,6 +31,7 @@ struct WavInfo {
 // Inspects a WAV file header and validates that it is a supported mono/stereo
 // uncompressed PCM (8/16/24/32-bit) or 32-bit IEEE float WAV (including
 // WAVE_FORMAT_EXTENSIBLE). Populates `error` with an actionable message on failure.
+void decode_frame(const uint8_t*, const WavInfo&, float&, float&);
 std::optional<WavInfo> inspect_wav(const std::filesystem::path& path, std::string* error = nullptr);
 
 // Formats a source sample frame position as "M:SS.mmm" (e.g. "0:00.000", "12:34.567").

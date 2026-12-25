@@ -68,6 +68,7 @@ TrackHistory::Entry::Entry(const PolyphonicSession& session, std::string descrip
 void TrackHistory::reset(const PolyphonicSession& session, bool clean) {
     entries_.clear();
     pending_native_ = {};
+    pending_pcm_ = 0;
     pending_midi_import_ = false;
     pending_performance_ = {};
     cursor_ = bytes_ = 0;
@@ -87,10 +88,16 @@ bool TrackHistory::dirty() const { return token() != saved_; }
 
 void TrackHistory::describe(std::string label, std::string gesture) {
     pending_native_ = {};
+    pending_pcm_ = 0;
     pending_midi_import_ = false;
     pending_performance_ = {};
     pending_ = std::move(label);
     gesture_ = std::move(gesture);
+}
+
+void TrackHistory::describe_pad(TrackId owner, int lane) {
+    describe("Edit PCM pad " + std::to_string(lane + 1));
+    pending_pcm_ = owner;
 }
 
 void TrackHistory::describe_midi_import() {
@@ -125,6 +132,7 @@ void TrackHistory::collect(const PolyphonicSession& session) {
         }
         entries_.emplace_back(session, std::move(pending_), next_++);
         entries_.back().native = std::move(pending_native_);
+        entries_.back().pcm_owner = pending_pcm_;
         entries_.back().midi_import = pending_midi_import_;
         entries_.back().performance = std::move(pending_performance_);
         const auto& e = entries_.back();
@@ -138,6 +146,7 @@ void TrackHistory::collect(const PolyphonicSession& session) {
         previous_gesture_ = gesture_;
     }
     pending_native_ = {};
+    pending_pcm_ = 0;
     pending_midi_import_ = false;
     pending_performance_ = {};
     pending_.clear();
@@ -237,7 +246,17 @@ bool TrackHistory::restore(PolyphonicSession& session, bool redo, std::string& m
     if (performance) {
         if (!session.restore_performance(*performance, message, prepared)) return false;
     } else if (session.playing()) {
-        if (edit.native.owner) {
+        if (edit.pcm_owner) {
+            auto* part = session.tracks->find(edit.pcm_owner);
+            const auto* saved = entry.project.find(edit.pcm_owner);
+            if (!part || !saved || !part->pcm_active || !saved->pcm_active) {
+                message = "PCM track changed";
+                return false;
+            }
+            // Keep the playhead and any ringing hit on its original buffer.
+            part->pcm = saved->pcm;
+            ++session.seq.revision;
+        } else if (edit.native.owner) {
             if (!session.restore_native_base(entry.settings, edit.native.owner, edit.native.controls)) {
                 message = "Engine control no longer available";
                 return false;
@@ -280,6 +299,8 @@ bool TrackClipboard::copy(PolyphonicSession& session, int slot, ClipboardKind ki
     const auto& source = session.tracks->parts[slot];
     if (kind == ClipboardKind::Pattern) {
         next.part_.engine = source.engine;
+        next.part_.pcm = source.pcm;
+        next.part_.pcm_active = source.pcm_active;
         for (const auto& control : source.plugin_controls) next.part_.plugin_controls.push_back({control.symbol, {}, 0});
         next.part_.patterns.push_back(*source.find(source.selected));
         for (int s = 0; s < instrument::kTrackFxSlots; ++s) {

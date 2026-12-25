@@ -371,6 +371,7 @@ private:
     void finish_play_dub(PlayDub&);
     void finish_play_dubs(TrackId owner = 0);
     std::array<PlayDub, musical_keys.size()> play_dubs_{};
+    std::array<std::array<PlayDub, 128>, LAB_TRACKS> midi_pad_dubs_{};
     std::array<DubNote, 256> dub_notes_{};
     unsigned dub_note_count_ = 0;
     unsigned click_left_ = 0, click_period_ = 0;

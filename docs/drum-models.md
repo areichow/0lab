@@ -1,8 +1,22 @@
 # Drum Models and Calibration
 
-ZeroAcid synthesizes drum kits at 44,100 Hz across eight selectable engines: **6W6, 8W8, 9W9, 808, 909, 606, 808 Early, CR-78**. Private reference recordings are absent from the repository and package; `9W9` uses Aaron Reichow's CC0 hi-hat, ride, and crash recordings (`third_party/schwung-9w9/samples/`).
+The 44.1 kHz drum family includes three synthesis engines (6W6, 8W8 and 9W9), the legacy modeled kits and the new PCM engine. PCM loads stereo WAVs and includes the two factory kits below. Legacy calibration references remain outside the package.
 
 Kit selection lives on **`ENG [E]`** (top Scope Strip `KIT` + 2×4 parameter cards across Kit Master, returns, and individual native voices — `75` parameters for `6W6`, `72` for `8W8`, `101` for `9W9`). Drum track pattern editing lives on **`SEQ [Q]`** (`DRUM SEQ` 16-lane matrix), and per-lane MIDI input/output note remapping lives on **`ROUTE / FX [R]` Pg 3**. Switching kits preserves pattern hits, accents (`vel >= 100`), lane mutes, and per-track 4-slot insert FX while parking kit-specific parameter banks safely for later return.
+
+## PCM
+
+Each installed factory folder holds a plaintext `kit.patch` and unchanged WAVs in `samples/`. Both kits start on pad 1 with kick, snare, closed hat and open hat on pads 1–4. On CR-78, pads 5–8 are low tom, high toms 1 and 2 and güiro 1. Pads 9–16 are snare 2, cymbal, tambourine, kick 2, güiro 2 and three retuned hits. DR-110 adds a clap on pad 9 and a cymbal on pad 10. Its remaining pads use tuned variations, including a low closed hat on pad 8.
+
+The factory selector offers **CR-78**, **DR-110** and **Empty kit**. The owner supplied the recordings under the matching model names. CR-78 uses both kicks, snares, hats and güiros, two high toms, a low tom, cymbal and tambourine. DR-110 uses kick, snare, closed and open hats, clap and cymbal. Variations share source WAVs and keep separate settings. Factory recall selects all 16 pads at once. Press 4 SAVE in Ctrl+P to keep an edited copy in User.
+
+Add PCM Drums in TRACKS or select **ENG → 4 KIT → Drums → PCM**. Each lane has its own WAV and note. From left to right, the two rows use `36 38 42 46 45 47 50 37` and `39 49 51 64 63 62 75 70`. The existing seventeenth lane remains in the shared catalog. Remapping MIDI keeps the lane’s sound and automation attached to its original pitch.
+
+Start is inclusive and End exclusive. In ONE-SHOT the amp and filter each use their own timed Hold and release. In GATED, key-up starts both releases from their current levels. Each stereo pad runs through its own filter, amplitude envelope, drive and bit reduction before level, pan and the shared rack. At neutral settings the filter and effects are bypassed.
+
+With duration fraction `d` and tune ratio `p`, REPITCH plays at `p/d`. STRETCH prepares the selected range at duration `d` before applying `p`. Sounding hits retain their original buffers. Preparation failures leave the last committed pad playable. Current software guards admit WAVs up to 64 MiB and 256 MiB of prepared stereo buffers shared across active voices, pending edits and retained versions. Physical memory and timing measurements are pending.
+
+The PCM User library saves a complete linked preset with **4 SAVE**. **8 EXPORT** on a User preset creates a new directory in the app data folder under `exports/`. Distinct WAVs receive separate filenames even when their basenames match. Copy the whole folder to move a kit. Its `kit.patch` resolves `samples/*.wav` relative to its own directory. See [PCM controls](0lab-navigation-map.html#pcm-keys).
 
 ## CR-78 Legacy 8-Lane Order
 

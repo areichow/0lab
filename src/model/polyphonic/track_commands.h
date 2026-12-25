@@ -15,6 +15,7 @@ public:
     void reset(const PolyphonicSession&, bool clean);
     void collect(const PolyphonicSession&);
     void describe(std::string label, std::string gesture = {});
+    void describe_pad(TrackId track, int lane);
     void describe_midi_import();
     void describe_native_base(TrackId owner, std::vector<int> controls, std::string label, std::string gesture = {});
     void describe_performance(std::shared_ptr<const PerformanceState> before,
@@ -33,10 +34,12 @@ private:
     struct NativeEdit { TrackId owner = 0; std::vector<int> controls; };
     struct PerformanceEdit { std::shared_ptr<const PerformanceState> before, after; };
     NativeEdit pending_native_;
+    TrackId pending_pcm_ = 0;
     bool pending_midi_import_ = false;
     PerformanceEdit pending_performance_;
     struct Entry {
         NativeEdit native;
+        TrackId pcm_owner = 0;
         bool midi_import = false;
         PerformanceEdit performance;
         LabProject settings;

@@ -23,6 +23,7 @@ void TrackPattern::prepare() {
         const bool tie_out = continues_to && uint64_t(n.start) + n.duration == duration() && (n.ties & TieOut);
         const auto ties = uint8_t((tie_in ? TieIn : 0) | (tie_out ? TieOut : 0));
         events.push_back({n.start, TrackEvent::Attack, n.pitch, float(n.velocity), ties, n.probability, note_index});
+        events.back().duration = n.duration;
         if (end < duration()) events.push_back({uint32_t(end), TrackEvent::Release, n.pitch, 0, 0, n.probability, note_index});
         ++note_index;
     };
@@ -291,6 +292,8 @@ void TrackProject::add(int slot, const LabTrack& track) {
     part = {};
     part.owner = track.id;
     part.engine.type = track_type(track);
+    part.pcm_active = track.engine == ENGINE_PCM;
+    if (part.pcm_active) part.pcm = std::make_shared<instrument::PcmKit>();
     part.launch = create(track.id, "Pattern 1", 16);
 }
 void TrackProject::erase(int slot) {

@@ -36,7 +36,7 @@ static bool read_kit(FILE *f, uint8_t *base, const InstrumentDescriptor *d, uint
             end_row(text, used)) {
             int parameter = instrument_parameter(d, key, voice);
             if (parameter < 0 || (d->engine == ENGINE_AMY && parameter >= AMY_LEGACY_PARAMS) ||
-                value < 0 || value > 127 || base[parameter]) return false;
+                value < 0 || value > d->parameters[parameter].maximum || base[parameter]) return false;
             base[parameter] = value + 1;
         } else if (edits && sscanf(text, "edit %31s %7d%n", key, &value, &used) == 2 && end_row(text, used)) {
             int parameter = instrument_parameter(d, key, 0);
@@ -150,8 +150,16 @@ static bool read_tracks(FILE *f, LabProject *p)
             if (drum_slots & (1u << kit_slot)) return false;
             drum_slots |= 1u << kit_slot;
             for (int k = 0; k < DRUM_KITS; ++k) {
+                if (k == drum_index(ENGINE_PCM)) {
+                    long pos = ftell(f);
+                    if (pos < 0 || !row(f, text) || fseek(f, pos, SEEK_SET)) return false;
+                    if (strncmp(text, "part ", 5)) {
+                        if (track->engine == ENGINE_PCM) return false;
+                        break; /* pre-PCM */
+                    }
+                }
                 const int bank = kit_slot * DRUM_KITS + k;
-                const InstrumentDescriptor *d = instrument_descriptor(ENGINE_6W6 + k);
+                const InstrumentDescriptor *d = instrument_descriptor(drum_engine(k));
                 if (!read_part_kit(f, t, d, p->base[bank], NULL) ||
                     !read_bank(f, t, d, &p->drum_controls[bank])) return false;
             }
@@ -216,8 +224,12 @@ static void write_tracks(FILE *f, const LabProject *p)
                     track->send_cc[1], track->send_cc[2], track->send_cc[3]);
         if (track->kind == TRACK_DRUM) {
             for (int k = 0; k < DRUM_KITS; ++k) {
+                // Keep the legacy settings prefix intact for projects without PCM.
                 const int bank = track->kit_slot * DRUM_KITS + k;
-                const InstrumentDescriptor *d = instrument_descriptor(ENGINE_6W6 + k);
+                const InstrumentDescriptor *d = instrument_descriptor(drum_engine(k));
+                if (d->engine == ENGINE_PCM && track->engine != ENGINE_PCM &&
+                    !memcmp(p->base[bank], (uint8_t[DRUM_CONTROLS]){0}, DRUM_CONTROLS) &&
+                    !memcmp(&p->drum_controls[bank], &(LabControlBank){0}, sizeof(LabControlBank))) continue;
                 write_controls(f, "part", t, d, p->base[bank], NULL);
                 write_control_bank(f, t, d, &p->drum_controls[bank]);
             }

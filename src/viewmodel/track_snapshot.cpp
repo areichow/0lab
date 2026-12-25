@@ -431,14 +431,15 @@ void TrackViewModel::tracks_view(TrackView& view, const PolyphonicSession& s, in
 
     if (tracks_add_choice_) {
         tv.add_chooser.title = "ADD TRACK";
-        tv.add_chooser.total = 5;
+        tv.add_chooser.total = 6;
         tv.add_chooser.first = 0;
-        tv.add_chooser.focus = std::clamp(*tracks_add_choice_, 0, 4);
+        tv.add_chooser.focus = std::clamp(*tracks_add_choice_, 0, 5);
         tv.add_chooser.names[0] = "Synth (AMY Juno / DX-7)";
         tv.add_chooser.names[1] = "Drums (6W6 / 8W8 / 9W9)";
         tv.add_chooser.names[2] = "LV2 Plugin Instrument";
         tv.add_chooser.names[3] = "External MIDI";
         tv.add_chooser.names[4] = "Audio (Streamed WAV)";
+        tv.add_chooser.names[5] = "PCM Drums (16 WAV pads)";
     }
 }
 

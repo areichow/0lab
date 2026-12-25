@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "track_file.h"
+#include "../pcm_samples.h"
+#include <fstream>
 #include "project_file.h"
 #include <cstring>
 #include <cmath>
@@ -13,6 +15,7 @@
 namespace model {
 namespace {
 constexpr char header[] = "ZEROACID TRACKS 16\n";
+constexpr char pcm_header[] = "ZEROACID TRACKS 21\n";
 constexpr char probability_header[] = "ZEROACID TRACKS 20\n";
 constexpr char audio_header[] = "ZEROACID TRACKS 19\n";
 constexpr char ties_header[] = "ZEROACID TRACKS 18\n";
@@ -191,6 +194,7 @@ bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool le
             chain < 0 || chain > 1 || patterns < 1 || patterns > track_patterns_max ||
             entries < 0 || entries > track_chain_max) return false;
         part.engine.type = static_cast<TrackType>(type);
+        part.pcm_active = settings.tracks[t].engine == ENGINE_PCM;
         part.voice = static_cast<VoiceMode>(voice);
         part.use_chain = chain;
         if (expressive && (!r.row("capture") || !r.fields(part.quantized))) return false;
@@ -415,7 +419,8 @@ const char* track_file_load(const std::filesystem::path& path, LabProject& setti
     TrackProject timeline;
     if (!std::fgets(first, sizeof first, file.get())) return "Empty track project";
     const bool legacy = !std::strcmp(first, legacy_header);
-    const bool probability_field = !std::strcmp(first, probability_header);
+    const bool pcm_field = !std::strcmp(first, pcm_header);
+    const bool probability_field = pcm_field || !std::strcmp(first, probability_header);
     const bool audio_field = probability_field || !std::strcmp(first, audio_header);
     const bool ties_field = audio_field || !std::strcmp(first, ties_header);
     const bool dx7_field = ties_field || !std::strcmp(first, dx7_header);
@@ -428,9 +433,19 @@ const char* track_file_load(const std::filesystem::path& path, LabProject& setti
     const bool macro_cc = drum_out || !std::strcmp(first, macro_header);
     const bool fx = macro_cc || !std::strcmp(first, fx_header);
     const bool expressive = fx || !std::strcmp(first, expressive_header);
-    if (!legacy && !expressive && std::strcmp(first, lv2_header)) return "Expected a v6 through v20 track project";
-    if (!lab_read_track_settings(file.get(), &candidate) ||
-        !read_parts(file.get(), candidate, timeline, legacy, expressive, fx, macro_cc, drum_out, transpose_field,
+    if (!legacy && !expressive && std::strcmp(first, lv2_header)) return "Expected a v6 through v21 track project";
+    if (!lab_read_track_settings(file.get(), &candidate)) return "Invalid track settings";
+    if (pcm_field) {
+        std::ifstream assets(path, std::ios::binary);
+        assets.seekg(std::ftell(file.get()));
+        for (int i = 0; i < candidate.track_count; ++i) {
+            const int slot = candidate.order[i];
+            if (candidate.tracks[slot].kind == TRACK_DRUM &&
+                !read_pcm(assets, timeline.parts[slot].pcm)) return "Invalid PCM kit or WAV capacity";
+        }
+        if (!assets || std::fseek(file.get(), long(assets.tellg()), SEEK_SET)) return "Cannot read PCM kit";
+    }
+    if (!read_parts(file.get(), candidate, timeline, legacy, expressive, fx, macro_cc, drum_out, transpose_field,
                     keyboard_field, master_field, input_quantize_field, routes_field, dx7_field, ties_field, audio_field, probability_field) ||
         (track_cc_migrate(candidate, timeline), !timeline.valid(candidate))) return "Invalid track project";
     timeline.prepare();
@@ -439,14 +454,16 @@ const char* track_file_load(const std::filesystem::path& path, LabProject& setti
     return nullptr;
 }
 
-const char* track_file_save(const std::filesystem::path& path, const LabProject& settings, const TrackProject& p, bool replace) {
+const char* track_file_save(const std::filesystem::path& path, const LabProject& settings, const TrackProject& p, bool replace, bool portable) {
     if (!p.valid(settings)) return "Invalid track project";
     auto temp = (path.parent_path() / ".tracks-XXXXXX").string();
     const auto name = path.string();
     const int fd = mkstemp(temp.data());
     if (fd < 0) return "Cannot create track save";
     FILE* file = fdopen(fd, "w");
-    const bool probability_field = std::any_of(p.parts.begin(), p.parts.end(), [](const auto& part) {
+    const bool pcm_field = std::any_of(p.parts.begin(), p.parts.end(), [](const auto& part) { return bool(part.pcm); }) ||
+        std::any_of(std::begin(settings.tracks), std::end(settings.tracks), [](auto& t) { return t.engine == ENGINE_PCM; });
+    const bool probability_field = pcm_field || std::any_of(p.parts.begin(), p.parts.end(), [](const auto& part) {
         return std::any_of(part.patterns.begin(), part.patterns.end(), [](const auto& pattern) {
             return std::any_of(pattern.notes.begin(), pattern.notes.end(), [](auto n) { return n.probability != 100; });
         });
@@ -460,14 +477,33 @@ const char* track_file_save(const std::filesystem::path& path, const LabProject&
             return pattern.continued_from || pattern.continues_to;
         });
     });
-    const char* ver_header = probability_field ? probability_header : audio_field ? audio_header : ties_field ? ties_header : dx7_field ? dx7_header : header;
+    const char* ver_header = pcm_field ? pcm_header : probability_field ? probability_header : audio_field ? audio_header : ties_field ? ties_header : dx7_field ? dx7_header : header;
     bool ok = file && std::fputs(ver_header, file) >= 0 &&
-        lab_write_track_settings(file, &settings) &&
+        lab_write_track_settings(file, &settings);
+    static thread_local std::string asset_problem;
+    asset_problem.clear();
+    for (int i = 0; pcm_field && ok && i < settings.track_count; ++i) {
+        const int t = settings.order[i];
+        if (settings.tracks[t].kind != TRACK_DRUM) continue;
+        const auto& kit = p.parts[t].pcm;
+        if (kit && (portable || kit->portable)) {
+            for (int lane = 0; lane < PCM_PADS; ++lane) {
+                const auto& pad = kit->pads[lane];
+                if (pad.path.empty() || (pad.audio && (pad.original || access(pad.path.c_str(), R_OK) == 0))) continue;
+                asset_problem = "MISSING " + std::string(settings.tracks[t].name) + " pad " +
+                    std::to_string(lane + 1) + " " + pad.path;
+                ok = false;
+                break;
+            }
+        }
+        if (ok) ok = write_pcm(file, kit, portable);
+    }
+    ok = ok &&
         write_parts(file, settings, p, dx7_field || ties_field || audio_field, ties_field || audio_field, audio_field, probability_field) &&
         !std::fflush(file) && !fsync(fd);
     if (file ? std::fclose(file) : close(fd)) ok = false;
     const char* error = nullptr;
-    if (!ok) error = "Could not write track project";
+    if (!ok) error = asset_problem.empty() ? "Could not write track project" : asset_problem.c_str();
     else if (replace ? std::rename(temp.c_str(), name.c_str()) : link(temp.c_str(), name.c_str()))
         error = "Could not install save (check for existing name)";
     unlink(temp.c_str());

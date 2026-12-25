@@ -6,9 +6,9 @@ extern "C" {
 #endif
 
 typedef enum { TRACK_MELODIC = 1, TRACK_DRUM } TrackKind;
-typedef enum { ENGINE_AMY = 1, ENGINE_6W6, ENGINE_8W8, ENGINE_9W9, ENGINE_MIDI } EngineId;
+typedef enum { ENGINE_AMY = 1, ENGINE_6W6, ENGINE_8W8, ENGINE_9W9, ENGINE_MIDI, ENGINE_PCM } EngineId;
 enum { MIX_NATIVE_LEVEL = -1000, MIX_NATIVE_PAN = -1001 };
-enum { DRUM_KITS = 3, DRUM_CONTROLS = 160, DRUM_LANES = 17 };
+enum { DRUM_KITS = 4, PCM_PADS = 16, PCM_STRIDE = 27, DRUM_CONTROLS = PCM_PADS * PCM_STRIDE + 2, DRUM_LANES = 17 };
 
 typedef struct { int id; const char *name; } InstrumentPatch;
 typedef struct {
@@ -38,6 +38,8 @@ typedef struct {
     unsigned voice_count;
 } InstrumentDescriptor;
 
+static inline int drum_index(int engine) { return engine == ENGINE_PCM ? 3 : engine - ENGINE_6W6; }
+static inline EngineId drum_engine(int index) { return (EngineId)(index == 3 ? ENGINE_PCM : ENGINE_6W6 + index); }
 const InstrumentDescriptor *instrument_descriptor(EngineId);
 const InstrumentDescriptor *instrument_by_id(const char *);
 int instrument_parameter(const InstrumentDescriptor *, const char *id, int voice);

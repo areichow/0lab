@@ -149,7 +149,71 @@ static void midi_import_timeline(const std::filesystem::path& scratch) {
     std::cout << "MIDI metadata, capacity, aligned windows, sustained PAT and SONG boundaries, and v18 round trip passed\n";
 }
 
+static void pcm_gates() {
+    LabProject timing{};
+    lab_project_init(&timing);
+    timing.tracks[LAB_DRUM].engine = ENGINE_PCM;
+    timing.swing = 50;
+    auto project = track_project_blank(timing);
+    auto& part = project.parts[LAB_DRUM];
+    auto kit = std::make_shared<instrument::PcmKit>();
+    kit->pads[0].audio = std::make_shared<instrument::PcmBuffer>();
+    kit->pads[0].gated = true;
+    part.pcm = kit;
+    auto& pattern = part.patterns.front();
+    const auto length = pattern.duration();
+    pattern.notes = {{0, LAB_STEP, 36, 100}, {LAB_STEP / 2, LAB_STEP, 36, 81},
+                     {LAB_STEP, LAB_STEP, 36, 110, 0, 0},
+                     {length - LAB_STEP, 2 * LAB_STEP, 36, 85}};
+    pattern.prepare();
+    std::vector<Hit> played;
+    TrackTransport transport(&played, [](void* data, LabSound kind, int t, int key, int velocity) {
+        if (kind == LAB_ATTACK || kind == LAB_RELEASE) output(data, kind, t, key, velocity);
+    });
+    assert(transport.start(project, timing, 0));
+    transport.advance(project, timing, LAB_STEP);
+    assert((played == std::vector<Hit>{{LAB_ATTACK, LAB_DRUM, 36, 100}, {LAB_ATTACK, LAB_DRUM, 36, 81}}));
+    transport.advance(project, timing, 3 * LAB_STEP / 2);
+    assert((played.back() == Hit{LAB_RELEASE, LAB_DRUM, 36, 0}));
+    // Wrap to a skipped attack. It cannot steal the previous hit's release.
+    pattern.notes[0].probability = pattern.notes[1].probability = 0;
+    pattern.prepare();
+    transport.advance(project, timing, length);
+    assert((played.back() == Hit{LAB_ATTACK, LAB_DRUM, 36, 85}));
+    transport.advance(project, timing, length + LAB_STEP);
+    assert((played.back() == Hit{LAB_RELEASE, LAB_DRUM, 36, 0}));
+    transport.stop(project);
+    played.clear();
+    transport.live(project, LAB_DRUM, TrackTransport::Keyboard, 36, 100, true, true, 0);
+    transport.live(project, LAB_DRUM, TrackTransport::Midi, 36, 95);
+    transport.live(project, LAB_DRUM, TrackTransport::Keyboard, 36, 0, true, true, 0);
+    assert(played.size() == 2);
+    transport.live(project, LAB_DRUM, TrackTransport::Midi, 36, 0);
+    assert((played.size() == 3 && played.back() == Hit{LAB_RELEASE, LAB_DRUM, 36, 0}));
+    // A split MIDI gate continues into its adjacent window without retriggering.
+    const auto first = pattern.id;
+    const auto second = project.create(part.owner, "Window", 16);
+    assert(second);
+    part.chain = {{first, 1}, {second, 1}};
+    part.use_chain = true;
+    auto& a = *part.find(first);
+    auto& b = *part.find(second);
+    a.continues_to = second;
+    b.continued_from = first;
+    a.notes = {{length - LAB_STEP, LAB_STEP, 36, 89, TieOut}};
+    b.notes = {{0, LAB_STEP, 36, 89, TieIn}};
+    a.prepare();
+    b.prepare();
+    played.clear();
+    assert(transport.start(project, timing, 0));
+    transport.advance(project, timing, length + LAB_STEP);
+    assert((played == std::vector<Hit>{{LAB_ATTACK, LAB_DRUM, 36, 89}, {LAB_RELEASE, LAB_DRUM, 36, 0}}));
+    transport.stop(project);
+    lab_project_clear(&timing);
+}
+
 int main(int argc, char** argv) {
+    pcm_gates();
     assert(argc == 2);
     LabProject settings{};
     auto p = track_project_example(settings, true);

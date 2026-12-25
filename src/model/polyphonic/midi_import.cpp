@@ -286,7 +286,7 @@ int build_midi_import(const MidiImport& midi, const std::vector<TrackId>& destin
                     pattern.continued_from = part.patterns[first + index - 1].id;
                 }
                 if (end != note->end) {
-                    if (drums) return fail("Drum note crosses split" + where);
+                    if (drums && !part.pcm_active) return fail("Drum note crosses split" + where);
                     ties |= TieOut;
                     pattern.continues_to = part.patterns[first + index + 1].id;
                 }

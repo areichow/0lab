@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "track_viewmodel.h"
 #include "data_home.h"
+#include "pcm_samples.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -115,10 +116,11 @@ struct DrumMachineInfo {
     const char* detail;
 };
 
-constexpr std::array<DrumMachineInfo, 3> drum_machines{{
+constexpr std::array<DrumMachineInfo, 4> drum_machines{{
     {ENGINE_6W6, "Schwung 6W6", "7 voices, 72 params (606 analog)"},
     {ENGINE_8W8, "Schwung 8W8", "16 voices, 101 params (808 analog)"},
     {ENGINE_9W9, "Schwung 9W9", "11 voices, 93 params (909 + WAV)"},
+    {ENGINE_PCM, "PCM", "16 stereo WAV pads"},
 }};
 
 struct Lv2CategoryGroup {
@@ -293,6 +295,8 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
     bool handled = false;
     bool open_browser = false;
     bool open_learn = false;
+    std::optional<PadJob> pcm_edit;
+    bool browse_pad = false;
     std::optional<std::pair<TrackId, PatternId>> pick_wav;
     app_.with_polyphonic([&](auto& s) {
         const int slot = lab_track_find(&s.seq.project, selected_);
@@ -318,7 +322,7 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
         engine_notice_.clear();
         unsigned panel_count = 0;
         const AmyPanel* panels = d.engine == ENGINE_AMY ? amy_panels(track.patch, &panel_count) : nullptr;
-        const int voice = !panels && focus.voice ? instrument_voice(&d, focus.voice) : -1;
+        int voice = !panels && focus.voice ? instrument_voice(&d, focus.voice) : -1;
         int category = panels ? std::clamp(focus.voice, 0, int(panel_count) - 1) : voice + 1;
         const int categories = panels ? int(panel_count) : int(d.voice_count) + 1;
         const auto scope_value = [&](int index) {
@@ -386,6 +390,7 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
                 focus.page = std::clamp(next, 0, pages[category] - 1);
             }
             focus.voice = scope_value(category);
+            if (d.engine == ENGINE_PCM) voice = category - 1;
         }
         auto indices = panels ? std::vector<int>{} : scope_controls(s, slot, scope_value(category));
         const int pages = panels ? int(panels[category].pages) : scope_page_count(int(indices.size()));
@@ -398,6 +403,11 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
         const int count = std::min(cards_per_page, int(indices.size()) - first);
         if (count <= 0) return;
         if (command.list_key()) {
+            if (d.engine == ENGINE_PCM && voice >= 0 && focus.page == 3) {
+                focus.card = key < 0 ? 0 : count - 1;
+                second_pane_ = false;
+                return;
+            }
             const int column = focus.card % 2;
             const int bottom = count - 1;
             if (command.edge()) focus.card = key < 0 ? 0 : bottom;
@@ -418,7 +428,59 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
         const int card = focus.card;
         const int index = indices[first + card];
 
+        if (d.engine == ENGINE_PCM && voice >= 0 && !second_pane_) {
+            using namespace instrument;
+            const int field = index % PCM_STRIDE;
+            const auto& kit = s.tracks->parts[slot].pcm;
+            if (!kit || unsigned(voice) >= PCM_PADS) return;
+            const auto& pad = kit->pads[voice];
+            if (action == InputAction::Property && pad.gated && (field == Hold || field == FilterHold)) {
+                engine_notice_ = "GATED: release on lift";
+                return;
+            }
+            if (field == Wav && action == InputAction::Edit) {
+                browse_pad = key == '\n';
+                if (browse_pad || !pad.path.empty()) {
+                    pcm_edit = PadJob{selected_, s.seq.revision, voice, kit, std::make_shared<PcmKit>(*kit), {}, {}};
+                    if (!browse_pad) {
+                        auto& cleared = pcm_edit->next->pads[voice];
+                        cleared = {};
+                        cleared.duration = pad.duration;
+                        cleared.stretch = pad.stretch;
+                    }
+                }
+                return;
+            }
+            if (action == InputAction::Property && (field == Start || field == End || field >= Trigger)) {
+                auto next = std::make_shared<PcmKit>(*kit);
+                auto& edit = next->pads[voice];
+                const int dir = key == 'k' || key == 'm' ? 1 : -1;
+                const bool large = key == 'k' || key == 'n';
+                if (field == Trigger) edit.gated = dir > 0;
+                else if (field == Mode) edit.stretch = dir > 0;
+                else if (field == Duration) edit.duration = std::clamp(edit.duration + dir * (large ? 10 : 1), 50, 200);
+                else {
+                    if (!pad.audio) { engine_notice_ = "Assign WAV first"; return; }
+                    const int delta = dir * (large ? int(pad.rate / 100) : 1);
+                    if (field == Start) edit.start = std::clamp<int64_t>(int64_t(pad.start) + delta, 0, pad.end - 1);
+                    else edit.end = std::clamp<int64_t>(int64_t(pad.end) + delta, pad.start + 1, pad.frames);
+                }
+                if (edit.start == pad.start && edit.end == pad.end && edit.gated == pad.gated &&
+                    edit.stretch == pad.stretch && edit.duration == pad.duration) return;
+                pcm_edit = PadJob{selected_, s.seq.revision, voice, kit, std::move(next), {}, {}};
+                return;
+            }
+            if ((field == Wav || field == Start || field == End || field >= Trigger) &&
+                (action == InputAction::Property || (action == InputAction::Softkey && key == 6))) {
+                engine_notice_ = "Manual only";
+                return;
+            }
+        }
         if (action == InputAction::Steer) {
+            if (d.engine == ENGINE_PCM && voice >= 0 && focus.page == 3) {
+                focus.card = std::clamp(card + (key == 'x') - (key == 'f'), 0, count - 1);
+                return;
+            }
             const int row = std::clamp(card / 2 + (key == 'x') - (key == 'f'), 0, (count - 1) / 2);
             const int col = std::clamp(card % 2 + (key == 'c') - (key == 'z'), 0, 1);
             const int next = 2 * row + col;
@@ -457,10 +519,69 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
             }
         }
     });
+    if (pcm_edit && browse_pad) {
+        open_file_picker([](const auto& path) { return file_kind(path) == FileKind::Wav; },
+            [this, job = std::make_shared<PadJob>(std::move(*pcm_edit))](const FileEntry& entry) {
+                auto& pad = job->next->pads[job->lane];
+                const auto info = inspect_wav(entry.path, &file_notice_);
+                if (!info) return;
+                pad.path = std::filesystem::absolute(entry.path).string();
+                pad.original.reset();
+                pad.start = 0;
+                pad.end = info->total_frames;
+                pad.frames = info->total_frames;
+                file_picker_.reset();
+                stage_pad(std::move(*job));
+            }, true);
+    } else if (pcm_edit) stage_pad(std::move(*pcm_edit));
     if (pick_wav) pick_audio_wav(pick_wav->first, pick_wav->second);
     if (open_browser) open_eng_browser();
     if (open_learn) open_learn_manager();
     return handled;
+}
+
+void TrackViewModel::stage_pad(PadJob job) {
+    if (pad_job_) {
+        pad_job_->cancel->store(true);
+        pending_pad_ = std::move(job);
+        return;
+    }
+    job.cancel = std::make_shared<std::atomic<bool>>(false);
+    job.worker = std::async(std::launch::async, [kit = job.next, lane = job.lane, cancel = job.cancel] {
+        std::string error;
+        auto& pad = kit->pads[lane];
+        if (!pad.path.empty() && !prepare_pcm(pad, error, cancel.get()))
+            return error.empty() ? std::string("WAV preparation failed") : error;
+        return std::string{};
+    });
+    pad_job_ = std::move(job);
+}
+
+void TrackViewModel::poll_pad() {
+    if (!pad_job_ || pad_job_->worker.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+    auto job = std::move(*pad_job_);
+    pad_job_.reset();
+    const auto problem = job.worker.get();
+    if (pending_pad_) {
+        auto next = std::move(*pending_pad_);
+        pending_pad_.reset();
+        stage_pad(std::move(next));
+        return;
+    }
+    if (job.cancel->load()) return;
+    if (!problem.empty()) { status_ = engine_notice_ = problem; return; }
+    app_.with_polyphonic([&](auto& s) {
+        const int t = lab_track_find(&s.seq.project, job.owner);
+        if (!s.tracks || t < 0 || s.seq.project.tracks[t].engine != ENGINE_PCM ||
+            s.seq.revision != job.revision || s.tracks->parts[t].pcm != job.prior) {
+            status_ = "Pad edit expired";
+            return;
+        }
+        s.tracks->parts[t].pcm = job.next;
+        ++s.seq.revision;
+        s.history.describe_pad(job.owner, job.lane);
+        engine_notice_.clear();
+    });
 }
 
 void TrackViewModel::pick_audio_wav(TrackId owner, PatternId pattern_id) {
@@ -1159,7 +1280,9 @@ void TrackViewModel::recall_eng_library_patch(const LibraryEngine& engine, const
     if (name.empty()) return;
     const auto load = [this, owner, entry, prior, id = engine.id] {
         auto preset = read_patch(entry.file.path);
-        if (!preset || preset->engine != id || !(file_stamp(entry.file.path) == entry.file.stamp)) {
+        if (!preset || preset->engine != id || !(file_stamp(entry.file.path) == entry.file.stamp) ||
+            (entry.detail == "[KIT]" && (!preset->pcm || std::any_of(preset->pcm->pads.begin(),
+                preset->pcm->pads.end(), [](const auto& pad) { return !pad.audio; })))) {
             eng_browser_.notice = "Preset changed or invalid";
             return;
         }
@@ -1220,7 +1343,7 @@ void TrackViewModel::open_eng_browser() {
             state.depth = 2;
         } else if (track.kind == TRACK_DRUM) {
             state.source = 1;
-            state.category = std::clamp(int(track.engine) - int(ENGINE_6W6), 0, int(drum_machines.size()) - 1);
+            state.category = std::clamp(drum_index(track.engine), 0, int(drum_machines.size()) - 1);
             state.item = 0;
             state.depth = 1;
         } else {
@@ -1278,7 +1401,8 @@ bool TrackViewModel::eng_browser_input(app::InputCommand command) {
     };
     const auto item_count = [&]() -> int {
         if (b.source == 0) return amy_banks[std::clamp(b.category, 0, int(amy_banks.size()) - 1)].count;
-        if (b.source == 1) return 1;
+        if (b.source == 1) return drum_machines[b.category].engine == ENGINE_PCM ?
+            int(factory_kits.size()) + 1 : 1;
         if (b.source == 4) return b.library.empty() ? 0 : int(b.library[b.category].user.size());
         if (b.source == 2) {
             if (groups.empty()) return 0;
@@ -1449,6 +1573,12 @@ bool TrackViewModel::eng_browser_input(app::InputCommand command) {
         target.display_name = amy_patch_row_label(patch);
     } else if (b.source == 1) {
         const auto& m = drum_machines[b.category];
+        if (m.engine == ENGINE_PCM && b.item < int(factory_kits.size())) {
+            auto entry = pcm_preset_entry(b.item);
+            if (!entry) b.notice = "Factory kit unavailable";
+            else recall_eng_library_patch({"pcm", "PCM", "DRM", ENGINE_PCM, {}}, *entry);
+            return true;
+        }
         target.kind = EngTarget::Kind::Drum;
         target.engine = m.engine;
         target.patch = 0;
@@ -1599,7 +1729,10 @@ void TrackViewModel::eng_browser_view(TrackView& v) const {
                 level1.push_back({drum_machines[i].label, cur ? "*" : ">", false, cur, true, true});
             }
             const bool cur = !cur_plugin && track.engine == drum_machines[cat].engine;
-            level2.push_back({"Factory Kit", cur ? "*" : "", false, cur, true, false});
+            if (drum_machines[cat].engine == ENGINE_PCM) {
+                for (auto* name : factory_kits) level2.push_back({name, "[KIT]", false, false, true, false});
+                level2.push_back({"Empty kit", "", false, false, true, false});
+            } else level2.push_back({"Factory Kit", cur ? "*" : "", false, cur, true, false});
         } else if (src == 2) {
             for (int g = 0; g < int(groups.size()); ++g) {
                 bool has_cur = false;
@@ -1702,7 +1835,11 @@ void TrackViewModel::eng_browser_view(TrackView& v) const {
             out.detail_status = "READY";
             out.summary_line1 = std::string(m.label) + " | " + m.detail;
             out.detail_lines.push_back(std::string("Engine: ") + m.detail);
-            out.detail_lines.push_back("Preset: Factory Kit (no extra ROM banks)");
+            if (m.engine == ENGINE_PCM) {
+                const auto* name = unsigned(b.item) < factory_kits.size() ? factory_kits[b.item] : "Empty kit";
+                out.detail_lines.push_back(std::string("Kit: ") + name);
+                out.detail_lines.push_back("16 pads | stereo | 4 pages each");
+            } else out.detail_lines.push_back("Preset: Factory Kit (no extra ROM banks)");
         } else if (src == 2) {
             if (!lv2_ptr) {
                 out.detail_title = "No LV2 instruments";
@@ -1983,6 +2120,77 @@ void TrackViewModel::engine_view(TrackView& v, const PolyphonicSession& s, int s
             false, s.control_active(slot, index), d.parameters[index].automatable};
     }
     view.notice = engine_notice_;
+    if (d.engine == ENGINE_PCM) {
+        using namespace instrument;
+        const auto& kit = s.tracks->parts[slot].pcm;
+        if (!kit) return;
+        const auto label = [&](int lane) {
+            const auto& pad = kit->pads[lane];
+            return (lane < 9 ? "0" : "") + std::to_string(lane + 1) + " " + (pad.path.empty() ? "EMPTY" :
+                !pad.audio ? "MISSING" : std::filesystem::path(pad.path).filename().string());
+        };
+        auto& chooser = view.categories;
+        for (int i = 0; i < int(chooser.names.size()) && chooser.first+i < chooser.total; ++i)
+            chooser.names[i] = chooser.first+i ? label(chooser.first+i-1) : "KIT";
+        if (voice < 0) {
+            const int ready = std::count_if(kit->pads.begin(), kit->pads.end(), [](auto& p) { return bool(p.audio); });
+            view.summary = std::to_string(ready) + " / 16 pads loaded";
+            return;
+        }
+        const auto& pad = kit->pads[voice];
+        const int offset = voice * PCM_STRIDE;
+        const auto text = [&](int field) { return int(s.control_value(slot, offset + field)); };
+        const double pitch = text(Coarse) - 24 + (text(Fine) - 100) / 100.;
+        const double speed = std::exp2(pitch / 12.);
+        const double length = pad.rate ? double(pad.end - pad.start) / pad.rate : 0;
+        const auto ms = [](double sec) { return std::to_string(std::lround(sec * 1000)) + " ms"; };
+        const bool preparing = pad_job_ && pad_job_->owner == selected_ && pad_job_->lane == voice;
+        const std::string state = preparing ? "Preparing..." : pad.audio ? "Ready" : pad.path.empty() ? "EMPTY" : "MISSING";
+        view.scope = label(voice);
+        view.previous_scope = "< " + std::string(voice ? std::to_string(voice) : "KIT");
+        if (voice + 1 < PCM_PADS) view.next_scope = std::to_string(voice+2) + " >";
+        constexpr const char* titles[] = {"SAMPLE", "ENV", "TONE", "TIME"};
+        view.info = titles[page];
+        const auto card = [&](int cell, const std::string& value) {
+            auto& c = view.cards[cell];
+            c.asset = true;
+            c.value = value;
+        };
+        if (page == 0) {
+            card(0, pad.audio ? std::filesystem::path(pad.path).filename().string() : state);
+            card(2, pad.rate ? format_wav_time(pad.start, pad.rate) : "-");
+            card(4, pad.rate ? format_wav_time(pad.end, pad.rate) : "-");
+        }
+        if (page == 0 || page == 2) view.cards[page ? 1 : 7].active = !pad.gated;
+        if (page == 3) {
+            card(0, pad.gated ? "GATED" : "ONE-SHOT");
+            card(1, pad.stretch ? "STRETCH" : "REPITCH");
+            card(2, std::to_string(pad.duration) + "%");
+            // TIME readouts occupy the right column outside keyboard focus.
+            view.cards[4] = view.cards[2];
+            view.cards[2] = view.cards[1];
+            view.cards[6] = {};
+            if (view.focus >= 0) view.focus *= 2;
+            const auto readout = [&](int row, const char* title, std::string value) {
+                auto& c = view.cards[2*row+1];
+                c = {};
+                c.asset = true;
+                c.name = title;
+                c.value = std::move(value);
+            };
+            readout(0, "Source", ms(length));
+            readout(1, "Result", ms(length * pad.duration / (100 * speed)));
+            readout(2, "Pitch", std::to_string(int(std::round(100 * (pitch - (pad.stretch ? 0 : 12*std::log2(pad.duration/100.)))))) + " ct");
+            readout(3, "Status", state);
+        }
+        if (!pad.audio && !pad.path.empty() && page == 0 && view.focus == 0) {
+            view.cards[0].name = "MISSING - Enter relinks";
+            view.cards[0].value = std::filesystem::path(pad.path).filename().string();
+        }
+        if (preparing) view.notice = "Preparing - Esc cancels";
+        else if (!pad.audio && !pad.path.empty()) view.notice = "MISSING " + pad.path;
+        return;
+    }
     if (!view.scope_focus && view.focus >= 0) {
         const auto index = view.cards[view.focus].index;
         if (s.learning_cc(slot, index))

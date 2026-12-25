@@ -37,7 +37,7 @@ std::vector<TrackViewModel::LibraryEngine> TrackViewModel::patch_engines(bool us
         {"amy-piano", "AMY Piano", "AMY", ENGINE_AMY, {}},
         {"amy-board", "AMYBoard", "AMY", ENGINE_AMY, {}}
     };
-    for (const auto id : {ENGINE_6W6, ENGINE_8W8, ENGINE_9W9}) {
+    for (const auto id : {ENGINE_6W6, ENGINE_8W8, ENGINE_9W9, ENGINE_PCM}) {
         const auto* desc = instrument_descriptor(id);
         engines.push_back({desc->id, std::string("Drum ") + desc->id, "DRM", id, {}});
     }
@@ -63,6 +63,14 @@ std::vector<TrackViewModel::LibraryEngine> TrackViewModel::patch_engines(bool us
     return engines;
 }
 
+std::optional<TrackViewModel::LibraryEntry> TrackViewModel::pcm_preset_entry(int row) const {
+    if (unsigned(row) >= factory_kits.size()) return {};
+    const auto* name = factory_kits[row];
+    const auto path = dx7_factory_.parent_path() / "pcm" / name / "kit.patch";
+    if (auto stamp = file_stamp(path)) return LibraryEntry{name, "[KIT]", {}, 0, {path, stamp}};
+    return {};
+}
+
 void TrackViewModel::select_patch_engine() {
     auto& m = patches_;
     const auto& engine = m.engines[m.engine_row];
@@ -70,7 +78,11 @@ void TrackViewModel::select_patch_engine() {
     m.folder = patch_directory(data_home() / "patches", m.engine);
     m.row = 0;
     m.factory.clear();
-    if (engine.native != ENGINE_MIDI) {
+    if (engine.native == ENGINE_PCM) {
+        for (int i = 0; i < int(factory_kits.size()); ++i)
+            if (auto entry = pcm_preset_entry(i)) m.factory.emplace_back(std::move(*entry));
+        m.factory.push_back({"Empty kit", "[INIT]", {}, 0, {}});
+    } else if (engine.native != ENGINE_MIDI) {
         const auto& descriptor = *instrument_descriptor(engine.native);
         for (unsigned i = 0; i < descriptor.patch_count; ++i) {
             const auto& rom = descriptor.patches[i];
@@ -128,6 +140,16 @@ void TrackViewModel::refresh_patch_list() {
         }
     };
     m.user = user_patches(m.engine);
+    if (m.engine == "pcm") {
+        scan(data_home() / "exports", [&](FileEntry folder) {
+            const auto path = folder.path / "kit.patch";
+            auto stamp = file_stamp(path);
+            if (!stamp) return;
+            auto preset = read_patch(path, true);
+            if (preset && preset->engine == "pcm")
+                m.files.push_back({preset->name, "[KIT]", {}, preset->rom, {path, stamp}});
+        });
+    }
     if (m.engine != "amy-dx7") return;
     const auto add_bank = [&](FileEntry entry, bool factory) {
         auto ext = entry.path.extension().string();
@@ -220,6 +242,12 @@ void TrackViewModel::recall_patch(const PatchPreset& p, const std::string& facto
             for (auto& held : held_) if (held.track == owner) held = {};
             patches_.active_engine = p.engine;
             patches_.notice = "Loaded " + p.name;
+            if (p.pcm) for (int i = 0; i < PCM_PADS; ++i) {
+                const auto& pad = p.pcm->pads[i];
+                if (pad.path.empty() || pad.audio) continue;
+                patches_.notice = "MISSING pad " + std::to_string(i + 1) + " " + pad.path;
+                break;
+            }
             return;
         }
         patches_.notice = std::move(error);
@@ -257,6 +285,14 @@ void TrackViewModel::store_patch(PatchPreset patch, std::optional<FileEntry> ren
     const auto name = patch.name;
     const auto save = [this, p = std::move(patch), target, rename]() {
         if (target.stamp && !(file_stamp(target.path) == target.stamp)) { patches_.notice = "Preset changed"; return; }
+        if (p.pcm && (p.portable || p.pcm->portable)) {
+            for (int lane = 0; lane < PCM_PADS; ++lane) {
+                const auto& pad = p.pcm->pads[lane];
+                if (pad.path.empty() || pad.audio) continue;
+                patches_.notice = "MISSING pad " + std::to_string(lane + 1) + " " + pad.path;
+                return;
+            }
+        }
         if (!write_patch(target.path, p, target.stamp.has_value())) { patches_.notice = "Could not save preset"; return; }
         refresh_patch_list();
         if (patches_.mode == PatchManager::Mode::List) {
@@ -342,7 +378,7 @@ bool TrackViewModel::patch_manager_input(app::InputCommand command) {
     const auto& entries = m.tab == Tab::Factory ? m.factory : m.tab == Tab::Files ? m.files : m.user;
     const bool voices = m.mode == Mode::Voices;
     const int count = voices ? int(m.imported.size()) : m.tab == Tab::Midi ? int(!midi_dx7_.empty()) : int(entries.size());
-    const int groups = dx7 ? 4 : 2;
+    const int groups = dx7 ? 4 : m.engine == "pcm" ? 3 : 2;
     const bool steer = command.action == InputAction::Steer;
     const int key = command.value;
 
@@ -385,19 +421,53 @@ bool TrackViewModel::patch_manager_input(app::InputCommand command) {
         m.notice.clear();
         return true;
     }
+    if (!voices && m.engine == "pcm" && m.tab == Tab::Files && key == 4) {
+        patch_prompt("Path to kit.patch", {}, true, [this](const std::string& path) {
+            auto p = read_patch(path);
+            if (p && p->engine == "pcm") recall_patch(*p);
+            else patches_.notice = "Invalid PCM kit";
+        });
+        return true;
+    }
+    if (!voices && m.engine == "pcm" && key == 8 && m.tab == Tab::User &&
+        m.depth == 2 && unsigned(m.row) < m.user.size()) {
+        auto entry = m.user[m.row];
+        patch_prompt("Export kit folder", entry.name, false, [this, entry](std::string name) {
+            if (!patch_name_valid(name) || fs::path(name).has_parent_path() || name == "." || name == "..") {
+                patches_.notice = "Invalid folder name";
+                return;
+            }
+            auto p = read_patch(entry.file.path);
+            if (!p || p->engine != "pcm" || !(file_stamp(entry.file.path) == entry.file.stamp)) {
+                patches_.notice = "Preset changed or invalid";
+                return;
+            }
+            std::string error;
+            auto folder = data_home() / "exports" / name;
+            if (!export_pcm_patch(folder, *p, error)) {
+                patches_.notice = error.empty() ? "Export failed" : error;
+                return;
+            }
+            refresh_patch_list();
+            patches_.notice = "Exported exports/" + name;
+        });
+        return true;
+    }
     if (!voices && m.tab == Tab::Files && key == 4) {
         patch_prompt("Import .syx by path", {}, true, [this](std::string name) { load_dx7_file(name); });
         return true;
     }
-    if (!voices && (m.tab == Tab::User || m.tab == Tab::Factory) && key == 4) {
+    if (!voices && (m.tab == Tab::User || m.tab == Tab::Factory) &&
+        (key == 4 || (m.engine == "pcm" && key == 8))) {
         if (m.engine != m.active_engine) { m.notice = "Save from the active track's engine"; return true; }
-        patch_prompt("Save current sound", {}, false, [this](std::string name) {
+        patch_prompt(key != 4 ? "Save Portable" : "Save current sound", {}, false, [this, key](std::string name) {
             std::string error;
             std::optional<PolyphonicSession::PatchCapture> capture;
             app_.inspect_polyphonic([&](const auto& s) {
                 capture = s.capture_patch(patches_.owner, patches_.engine, error);
             });
             if (!capture || !capture->finish(error)) { patches_.notice = error.empty() ? "Could not capture sound" : error; return; }
+            capture->preset.portable = key != 4;
             capture->preset.name = std::move(name);
             store_patch(std::move(capture->preset));
         });
@@ -429,10 +499,21 @@ bool TrackViewModel::patch_manager_input(app::InputCommand command) {
     }
     const auto entry = entries[m.row];
     if (m.tab == Tab::Files) {
-        if (key == '\n') load_dx7_file(entry.file.path);
+        if (key == '\n' && m.engine == "pcm") {
+            auto p = read_patch(entry.file.path);
+            if (p && p->engine == "pcm") recall_patch(*p);
+            else m.notice = "Invalid PCM kit";
+        } else if (key == '\n') load_dx7_file(entry.file.path);
         return true;
     }
     if (m.tab == Tab::Factory) {
+        if (key == '\n' && m.engine == "pcm" && !entry.file.path.empty()) {
+            auto sound = read_patch(entry.file.path);
+            if (!sound || !sound->pcm || std::any_of(sound->pcm->pads.begin(), sound->pcm->pads.end(),
+                    [](auto& pad) { return !pad.audio; })) m.notice = "Factory WAV missing or invalid";
+            else recall_patch(*sound);
+            return true;
+        }
         if (key == '\n') {
             PatchPreset p;
             p.name = entry.name;
@@ -487,11 +568,12 @@ void TrackViewModel::patch_manager_view(TrackView& v) const {
     view.status = m.notice;
     const bool dx7 = m.engine == "amy-dx7";
     const bool can_save = m.engine == m.active_engine;
-    view.keys = {can_save ? "4 SAVE" : "", "", "", "", dx7 ? "8 EXPORT" : ""};
+    view.keys = {can_save ? "4 SAVE" : "", "", "", "", dx7 ? "8 EXPORT" : m.engine == "pcm" ? "8 PORT" : ""};
     if (m.tab == Tab::User && !m.user.empty() && m.depth == 2)
-        view.keys = {can_save ? "4 SAVE" : "", "5 REN", "6 DUP", "7 DEL", dx7 ? "8 EXPORT" : ""};
+        view.keys = {can_save ? "4 SAVE" : "", "5 REN", "6 DUP", "7 DEL", dx7 || m.engine == "pcm" ? "8 EXPORT" : ""};
     if (m.tab == Tab::Files) {
         view.keys[0] = "4 PATH";
+        if (m.engine == "pcm") view.keys[4] = "";
         view.hint = "Enter opens bank or voice";
     }
     if (m.tab == Tab::Midi) {
@@ -528,6 +610,7 @@ void TrackViewModel::patch_manager_view(TrackView& v) const {
         for (const auto& item : m.engines)
             engines.push_back({item.name, "", false, item.id == m.active_engine, true, true});
         groups = {{"User", "", false, false, true, true}, {"Factory", "", false, false, true, true}};
+        if (m.engine == "pcm") groups.push_back({"Exports", "", false, false, true, true});
         if (dx7) {
             groups.push_back({"Import .syx", "", false, false, true, true});
             groups.push_back({"MIDI", "", false, false, true, true});
@@ -549,7 +632,7 @@ void TrackViewModel::patch_manager_view(TrackView& v) const {
     }
     if (prompt_ == Prompt::Patch || prompt_ == Prompt::Save) {
         v.modal.kind = ModalKind::Text;
-        v.modal.title = prompt_ == Prompt::Save ? "Save project as .0tr" : m.prompt_title;
+        v.modal.title = prompt_ == Prompt::Save ? (portable_save_ ? "Save Portable .0tr" : "Save project as .0tr") : m.prompt_title;
         const auto caret = std::min(text_cursor_, typed_.size());
         v.modal.target = typed_;
         v.modal.target.insert(caret, 1, '_');

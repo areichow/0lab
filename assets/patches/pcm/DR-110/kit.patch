@@ -1,0 +1,34 @@
+0LAB PATCH 2
+engine "pcm"
+name "DR-110"
+author ""
+tags "Factory"
+rom 0
+data 10 0 0 0
+base "coarse/45" 19
+base "coarse/47" 28
+base "coarse/50" 31
+base "coarse/37" 12
+base "coarse/51" 29
+base "coarse/64" 31
+base "coarse/63" 18
+base "coarse/62" 31
+base "coarse/75" 19
+base "coarse/70" 12
+pcm 0
+pad "samples/kick.wav" 0 6042 44100 0 0 100 0 0
+pad "samples/snare.wav" 0 6231 44100 0 0 100 1 0
+pad "samples/chat.wav" 0 4189 44100 0 0 100 2 0
+pad "samples/ohat.wav" 0 70067 44100 0 0 100 3 0
+pad "samples/kick.wav" 0 6042 44100 0 0 100 4 0
+pad "samples/snare.wav" 0 6231 44100 0 0 100 5 0
+pad "samples/clap.wav" 0 35386 44100 0 0 100 6 0
+pad "samples/chat.wav" 0 4189 44100 0 0 100 7 0
+pad "samples/clap.wav" 0 35386 44100 0 0 100 8 0
+pad "samples/cymbal.wav" 0 51857 44100 0 0 100 9 0
+pad "samples/cymbal.wav" 0 51857 44100 0 0 100 10 0
+pad "samples/kick.wav" 0 6042 44100 0 0 100 11 0
+pad "samples/snare.wav" 0 6231 44100 0 0 100 12 0
+pad "samples/ohat.wav" 0 70067 44100 0 0 100 13 0
+pad "samples/clap.wav" 0 35386 44100 0 0 100 14 0
+pad "samples/cymbal.wav" 0 51857 44100 0 0 100 15 0

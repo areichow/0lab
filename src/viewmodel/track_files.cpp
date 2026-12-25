@@ -183,7 +183,8 @@ void TrackViewModel::open_entry(FileEntry entry, bool from_template) {
     });
 }
 
-void TrackViewModel::save_prompt() {
+void TrackViewModel::save_prompt(bool portable) {
+    portable_save_ = portable;
     app_.wav_audition().stop();
     prompt_ = Prompt::Save;
     typed_ = name_;
@@ -196,7 +197,7 @@ void TrackViewModel::request_save(const std::string& input, bool confirm_existin
     if (!lab_file_name(name.c_str())) { status_ = file_notice_ = "Invalid project name"; return; }
     const auto path = folder_ / (name + kProjectExtension);
     const auto stamp = file_stamp(path);
-    if (stamp && (confirm_existing || path != active_file_ || !(stamp == active_file_stamp_))) {
+    if (stamp && (portable_save_ || confirm_existing || path != active_file_ || !(stamp == active_file_stamp_))) {
         prompt_ = Prompt::None;
         ask("Overwrite project", path.filename().string(), "Existing file contents will be lost",
             [this, name, stamp] { save(name, stamp); });
@@ -389,7 +390,7 @@ bool TrackViewModel::files_input(app::InputCommand command) {
                 delete_file();
             return true;
         case app::InputAction::TrackStep:
-            if (command.value > 0) save_prompt();
+            save_prompt(command.value < 0);
             return true;
         default: return false;
     }
@@ -406,6 +407,7 @@ void TrackViewModel::files_view(TrackView& v) {
     files.details = file_detail_;
     files.audition = app_.wav_audition().active();
     files.notice = files.audition ? "Auditioning - Esc stops" : file_notice_;
+    if (file_tab_ == FileTab::Projects && files.notice.empty()) files.notice = "1 Portable   2 Save";
     if (files_.empty()) files.entries[0] = file_tab_ == FileTab::Wav ? "No recordings" :
         file_tab_ == FileTab::Midi ? "No MIDI files" : "No projects";
     else for (int row = 0; row < FilesView::kVisibleRows && file_scroll_ + row < files.total; ++row) {

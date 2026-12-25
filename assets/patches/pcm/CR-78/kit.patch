@@ -1,0 +1,28 @@
+0LAB PATCH 2
+engine "pcm"
+name "CR-78"
+author ""
+tags "Factory"
+rom 0
+data 4 0 0 0
+base "coarse/64" 12
+base "coarse/62" 29
+base "coarse/75" 19
+base "coarse/70" 12
+pcm 0
+pad "samples/kd1.wav" 0 23564 44100 0 0 100 0 0
+pad "samples/sd1.wav" 0 4940 44100 0 0 100 1 0
+pad "samples/hh1.wav" 0 3298 44100 0 0 100 2 0
+pad "samples/hh2.wav" 0 2962 44100 0 0 100 3 0
+pad "samples/lt2.wav" 0 5246 44100 0 0 100 4 0
+pad "samples/ht1.wav" 0 5019 44100 0 0 100 5 0
+pad "samples/ht2.wav" 0 5019 44100 0 0 100 6 0
+pad "samples/guiro1.wav" 0 23687 44100 0 0 100 7 0
+pad "samples/sd2.wav" 0 5432 44100 0 0 100 8 0
+pad "samples/cymb.wav" 0 3832 44100 0 0 100 9 0
+pad "samples/tamb.wav" 0 14080 44100 0 0 100 10 0
+pad "samples/kd2.wav" 0 39016 44100 0 0 100 11 0
+pad "samples/guiro2.wav" 0 42827 44100 0 0 100 12 0
+pad "samples/ht2.wav" 0 5019 44100 0 0 100 13 0
+pad "samples/tamb.wav" 0 14080 44100 0 0 100 14 0
+pad "samples/cymb.wav" 0 3832 44100 0 0 100 15 0

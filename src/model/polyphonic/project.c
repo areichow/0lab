@@ -131,7 +131,7 @@ bool lab_track_move(LabProject *p, int track, int delta)
 
 int lab_kit_bank(const LabTrack *track)
 {
-    return track->kit_slot * DRUM_KITS + track->engine - ENGINE_6W6;
+    return track->kit_slot * DRUM_KITS + drum_index(track->engine);
 }
 
 bool lab_voice_count_valid(int voices)
@@ -492,7 +492,7 @@ int lab_automation_find(const LabKit *kit, int parameter, int step)
 bool lab_automation_set(LabKit *kit, int parameter, int step, int value)
 {
     if (parameter < 0 || parameter >= DRUM_CONTROLS || step < 0 || step >= LAB_BARS * LAB_STEPS ||
-        value < -1 || value > 127) return false;
+        value < -1 || value > 254) return false;
     int slot = lab_automation_find(kit, parameter, step);
     if (value == -1) {
         if (slot < 0) return false;
@@ -760,7 +760,7 @@ bool lab_project_valid(const LabProject *p)
         if (lab_pattern_find(p, p->entries[i].pattern) < 0 ||
             !p->entries[i].repeats || p->entries[i].repeats > LAB_REPEATS) return false;
     for (int k = 0; k < LAB_KIT_BANKS; ++k) {
-        const InstrumentDescriptor *d = instrument_descriptor(ENGINE_6W6 + k % DRUM_KITS);
+        const InstrumentDescriptor *d = instrument_descriptor(drum_engine(k % DRUM_KITS));
         for (unsigned i = 0; i < DRUM_CONTROLS; ++i)
             if (p->base[k][i] && (i >= d->parameter_count ||
                 p->base[k][i] - 1 < d->parameters[i].minimum ||
@@ -793,7 +793,7 @@ bool lab_project_valid(const LabProject *p)
         for (unsigned i = 1; i < id_count; ++i)
             if (ids[i-1] == ids[i]) return false;
         for (int k = 0; k < LAB_KIT_BANKS; ++k)
-            if (!points_valid(&pattern->kits[k], instrument_descriptor(ENGINE_6W6 + k % DRUM_KITS),
+            if (!points_valid(&pattern->kits[k], instrument_descriptor(drum_engine(k % DRUM_KITS)),
                               pattern->bars)) return false;
         for (int t = 0; t < LAB_TRACKS; ++t)
             if (!points_valid(&pattern->levels[t], lab_descriptor(p, t), pattern->bars)) return false;

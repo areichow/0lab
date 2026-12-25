@@ -41,6 +41,8 @@ constexpr std::array<uint8_t, 16> kGuidFloat{
 constexpr uint32_t kMinSampleRate = 8000;
 constexpr uint32_t kMaxSampleRate = 192000;
 
+} // namespace
+
 void decode_frame(const uint8_t* src, const WavInfo& info, float& left, float& right) {
     const auto sample_at = [&](unsigned ch) -> float {
         const uint8_t* p = src + ch * (info.bits_per_sample / 8);
@@ -73,8 +75,6 @@ void decode_frame(const uint8_t* src, const WavInfo& info, float& left, float& r
     left = sample_at(0);
     right = info.channels == 2 ? sample_at(1) : left;
 }
-
-} // namespace
 
 std::optional<WavInfo> inspect_wav(const std::filesystem::path& path, std::string* error) {
     const auto fail = [&](const char* msg) -> std::optional<WavInfo> {

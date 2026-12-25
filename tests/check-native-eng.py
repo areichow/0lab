@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Drive native ENG over SDL and a disposable MIDI input."""
 import argparse
+import wave
 import os
 from pathlib import Path
 import pty
@@ -168,4 +169,62 @@ with workflow["DesktopKeyboard"](root, Path(__file__).with_name("polyphonic-sdl-
         trial.wait(lambda: "Tracks Saved ENGTEST" in trial.log.read_text(), "resave native sound")
         assert project.read_bytes() == saved
         trial.keys("ctrl+q")
+    # Create PCM through TRACKS and exercise the WAV chooser and patch library.
+    with trial.launch("pcm-pads"):
+        trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "PCM boot")
+        trial.keys("t", "4", *(["x"] * 5), "return", *"kit", "return", "e", "5")
+        for filename, data in (("01_hit.wav", b"\x11\x22"),):
+            with wave.open(str(trial.home / filename), "wb") as file:
+                file.setparams((1, 2, 44100, 0, "NONE", ""))
+                file.writeframes(data * 4096)
+        (trial.home / "00_bad.wav").write_bytes(b"RIFF")
+        trial.keys("return")
+        # Start from the last WAV and move up once to the malformed file.
+        trial.keys(*(["x"] * 10), "f", "return")
+        picker = capture(trial, "pcm-invalid")
+        trial.keys("x", "return")
+        time.sleep(.35)
+        pad = capture(trial, "pcm-loaded")
+        assert pad != picker
+        trial.keys("backspace")
+        time.sleep(.25)
+        empty = capture(trial, "pcm-clear")
+        assert pad != empty
+        trial.keys("ctrl+z")
+        capture(trial, "pcm-undo")
+        trial.keys("ctrl+y")
+        capture(trial, "pcm-redo")
+        trial.keys("ctrl+z", "tab", "return", *(["x"] * 16), "return", "tab")
+        capture(trial, "pcm-16")
+        trial.keys("ctrl+p", "4", *"exporttest", "return")
+        user = root / "data/0lab/patches/pcm"
+        trial.wait(lambda: any(user.glob("*.patch")), "save linked kit")
+        trial.keys("8", "2", "return")
+        exports = root / "data/0lab/exports"
+        trial.wait(lambda: any(exports.glob("*/kit.patch")), "export patch folder")
+        patch = next(exports.glob("*/kit.patch"))
+        assert b'"samples/' in patch.read_bytes() and bytes(trial.home) not in patch.read_bytes()
+        assert len(list((patch.parent / "samples").glob("*.wav"))) == 1
+        trial.keys("escape", "ctrl+s", *"pcmpad", "return")
+        snapshot = root / "data/0lab/tracks/PCMPAD.0tr"
+        trial.wait(snapshot.exists, "save project with PCM kit")
+        original = snapshot.read_bytes()
+        assert original.count(b'01_hit.wav') == 1 and b'00_bad.wav' not in original
+        trial.keys("ctrl+p", "z", "x", "c")
+        capture(trial, "pcm-factory-group")
+        trial.keys("return")
+        capture(trial, "pcm-factory-loaded")
+        trial.keys("escape", "ctrl+s")
+        trial.wait(lambda: b"kd1.wav" in snapshot.read_bytes(), "recall CR-78")
+        trial.keys("ctrl+p", "z", "x", "c", "x", "return", "escape")
+        capture(trial, "pcm-factory-pad")
+        trial.keys("ctrl+s")
+        trial.wait(lambda: b"kick.wav" in snapshot.read_bytes(), "recall DR-110")
+        assert b"kd1.wav" not in snapshot.read_bytes()
+        trial.keys("ctrl+p", "z", "x", "c", "8", *"cartridge", "return")
+        trial.wait(lambda: len(list(user.glob("*.patch"))) == 2, "save portable kit")
+        assert any(file.read_bytes().count(b"RIFF") == 6 for file in user.glob("*.patch"))
+        trial.keys("escape")
+        trial.keys("ctrl+q")
+
 print(f"Native ENG saved-state checks and 320x170 screenshots passed in {results}")

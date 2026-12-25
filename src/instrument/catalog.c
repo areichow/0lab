@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "drum_catalog.inc"
+#include "pcm_catalog.inc"
 
 #define COUNT(table) (sizeof(table) / sizeof(*(table)))
 static const InstrumentPatch external_patches[] = {{0, "External MIDI"}};
@@ -24,6 +25,7 @@ const InstrumentDescriptor *instrument_descriptor(EngineId id)
         KIT(ENGINE_6W6, "6w6", "6W6", controls_6w6, voices_6w6),
         KIT(ENGINE_8W8, "8w8", "8W8", controls_8w8, voices_8w8),
         KIT(ENGINE_9W9, "9w9", "9W9", controls_9w9, voices_9w9),
+        KIT(ENGINE_PCM, "pcm", "PCM", controls_pcm, voices_pcm),
     };
     static const InstrumentDescriptor external = {
         ENGINE_MIDI, "midi", "MIDI", TRACK_MELODIC, external_patches, COUNT(external_patches),
@@ -31,12 +33,13 @@ const InstrumentDescriptor *instrument_descriptor(EngineId id)
     };
     if (id == ENGINE_MIDI) return &external;
     if (id == ENGINE_AMY) return amy_descriptor();
+    if (id == ENGINE_PCM) return &drums[3];
     return id >= ENGINE_6W6 && id <= ENGINE_9W9 ? &drums[id - ENGINE_6W6] : NULL;
 }
 
 const InstrumentDescriptor *instrument_by_id(const char *id)
 {
-    for (int i = ENGINE_AMY; i <= ENGINE_MIDI; ++i) {
+    for (int i = ENGINE_AMY; i <= ENGINE_PCM; ++i) {
         const InstrumentDescriptor *d = instrument_descriptor(i);
         if (!strcmp(d->id, id)) return d;
     }

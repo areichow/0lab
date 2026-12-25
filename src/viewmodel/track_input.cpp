@@ -426,7 +426,8 @@ void TrackViewModel::toggle_step() {
             return note.start / LAB_STEP == unsigned(step_) && note.pitch == pitch;
         });
         if (!existing && !s.tracks->content_room()) { status_ = "Project content capacity reached"; return; }
-        if (!pattern.toggle(step_, pitch, accent_ ? std::max(100, velocity_) : velocity_, 1)) return;
+        const auto gate = s.tracks->parts[slot].pcm_active ? length_ : 1;
+        if (!pattern.toggle(step_, pitch, accent_ ? std::max(100, velocity_) : velocity_, gate)) return;
         if (s.playing() && s.track_transport.cursor(slot).active == pattern.id)
             s.track_transport.refresh(*s.tracks, s.seq.project, slot);
         s.history.describe("Toggle drum hit");
@@ -735,7 +736,7 @@ bool TrackViewModel::adjust_track_transpose(PolyphonicSession& s, int slot, int 
 void TrackViewModel::tracks_add_chooser_input(int key) {
     if (!tracks_add_choice_) return;
     if (key == 'f') { *tracks_add_choice_ = std::max(0, *tracks_add_choice_ - 1); return; }
-    if (key == 'x') { *tracks_add_choice_ = std::min(4, *tracks_add_choice_ + 1); return; }
+    if (key == 'x') { *tracks_add_choice_ = std::min(5, *tracks_add_choice_ + 1); return; }
     if (key != '\n') return;
     const int choice = *tracks_add_choice_;
     tracks_add_choice_.reset();
@@ -750,6 +751,7 @@ void TrackViewModel::tracks_add_chooser_input(int key) {
         detail_offset_ = 0;
     } else if (choice == 3) { prompt_ = Prompt::Midi; typed_.clear(); }
     else if (choice == 4) { prompt_ = Prompt::Audio; typed_.clear(); }
+    else if (choice == 5) { prompt_ = Prompt::Pcm; typed_.clear(); }
 }
 
 bool TrackViewModel::tracks_input(app::InputCommand command) {
@@ -1787,7 +1789,7 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
                 } else if (auto_chooser_) {
                     auto& list = *auto_chooser_;
                     list.row = command.page_target(list.row, int(list.rows.size()) - 1, ControlChooserView::rows);
-                } else if (tracks_add_choice_) *tracks_add_choice_ = command.page_target(*tracks_add_choice_, 4, 5);
+                } else if (tracks_add_choice_) *tracks_add_choice_ = command.page_target(*tracks_add_choice_, 5, 6);
                 else native_eng_input(command);
                 return;
             case InputAction::Steer:

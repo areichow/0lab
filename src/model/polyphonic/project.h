@@ -24,7 +24,7 @@ typedef struct {
 } LabNote;
 
 typedef struct {
-    uint8_t parameter; /* Catalog slot; the codec stores the stable key and voice. */
+    uint16_t parameter; /* Catalog slot; the codec stores the stable key and voice. */
     uint8_t step;
     uint8_t value;
 } LabAutomation;

@@ -99,6 +99,12 @@ private:
     struct Hold { uint64_t order = 0; uint16_t count = 0; uint8_t velocity = 0; };
     struct SeqHold { uint8_t raw = 0; int8_t sounding = -1; bool tie_out = false; uint16_t note_index = 0; };
     struct Gates {
+        struct Strike {
+            int owner = -1;
+            uint64_t end = 0;
+            bool tie_out = false;
+        };
+        std::array<Strike, PCM_PADS> strikes{};
         std::array<std::array<Hold, 128>, 3> held{};
         std::array<uint8_t, 128> midi_sounding{}; // sounding pitch + 1, or 0 when not sounding/skipped
         std::array<uint8_t, 128> key_sounding{};  // sounding pitch + 1 for unslotted keyboard calls
@@ -160,7 +166,7 @@ private:
     bool consume_suppress_zero(int slot, PatternId pattern, int pitch, uint64_t origin);
     std::vector<TrackNote> take_;
     std::vector<double> take_down_;
-    std::vector<uint8_t> take_wrapped_;
+    std::vector<uint8_t> take_can_cross_;
     std::vector<TrackPoint> take_points_;
     struct ZeroSuppress { int slot = -1; PatternId pattern = 0; uint8_t pitch = 0; uint64_t origin = 0; };
     std::array<ZeroSuppress, 32> suppress_zero_{};

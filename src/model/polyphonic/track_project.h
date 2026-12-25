@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "dx7_patch.h"
+#include "../../instrument/pcm.h"
 #include "project.h"
 #include "master_limiter.h"
 #include "musical_keys.h"
@@ -131,6 +132,7 @@ struct TrackEvent {
     float value;
     uint8_t probability = 100;
     uint16_t note_index = 0;
+    uint32_t duration = 0; // Prepared attack length, including merged import ties.
     TrackEvent() = default;
     TrackEvent(uint32_t event_tick, Kind event_kind, uint16_t event_item, float event_value, uint8_t note_ties = 0,
                uint8_t chance = 100, uint16_t index = 0)
@@ -297,6 +299,8 @@ struct DrumMidiRoute {
 struct TrackPart {
     TrackId owner = 0;
     EngineAssignment engine;
+    instrument::PcmState pcm;
+    bool pcm_active = false; // Derived from the native engine for transport.
     std::vector<PluginControl> plugin_controls;
     instrument::Lv2State plugin_state;
     std::optional<Dx7Voice> dx7_voice;

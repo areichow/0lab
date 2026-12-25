@@ -119,6 +119,14 @@ def capture_gallery(trial, screenshot):
         shot("midi-monitor", "4")
         keys("escape", "space", "ctrl+q")
 
+    with trial.launch("pcm"):
+        keys("t", "4", *(["x"] * 5), "return", *"pcm", "return", "e", "5")
+        keys("ctrl+p", "return", "escape", "tab", "return", *(["x"] * 16), "return", "tab")
+        screenshot(trial, "eng-pcm")
+        keys("9", "9", "9")
+        screenshot(trial, "eng-pcm-time")
+        keys("ctrl+q", "return")
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

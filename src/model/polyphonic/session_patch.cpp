@@ -83,6 +83,7 @@ std::optional<PolyphonicSession::PatchCapture> PolyphonicSession::capture_patch(
         for (size_t i = 0; i < part.plugin_controls.size(); ++i)
             if (plugin_parameter(t, i)) p.base.emplace(part.plugin_controls[i].symbol, control_base(t, i));
     } else {
+        if (track.engine == ENGINE_PCM) p.pcm = part.pcm;
         p.rom = track.patch;
         p.dx7 = part.dx7_voice;
         const auto* bytes = lab_base_const(&seq.project, t);
@@ -166,6 +167,10 @@ bool PolyphonicSession::recall_native_patch(TrackId owner, const PatchPreset& pr
         track_overrides_[t].set.reset(i);
     }
     for (const auto& [index, value] : base) set_parameter(t, index, value);
+    if (track.engine == ENGINE_PCM) {
+        active_drum(t).release(t);
+        tracks->parts[t].pcm = preset.pcm ? preset.pcm : std::make_shared<instrument::PcmKit>();
+    }
     tracks->parts[t].dx7_voice = preset.dx7;
     live_[t].fill(-1);
     parameters_[t].step = -2;
