@@ -233,18 +233,18 @@
     </section>
 
     <section id="pcm-eng" class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-3 text-sm">
-      <h2 class="font-semibold">PCM drum ENG · WP 5.19 proposal</h2>
-      <p>Use the native drum header and scope strip. KIT shows pad count and output level. Each numbered pad shows its sample name or EMPTY, mapped note and engine-wide page count. Keep the pad number visible when clipping long names. The cards below share the existing 320×170 ENG workspace.</p>
+      <h2 class="font-semibold">PCM drum ENG · WP 5.19 planned controls</h2>
+      <p>Use the native drum header and scope strip. KIT shows pad count and output level. Each numbered pad shows its sample name, EMPTY or MISSING, mapped note and engine-wide page count. Keep the pad number visible when clipping long names. The cards below share the existing 320×170 ENG workspace.</p>
       <table class="w-full text-left text-sm">
         <thead><tr><th>Page</th><th>Left column ↓</th><th>Right column ↓</th></tr></thead>
         <tbody>
           <tr><th>SAMPLE</th><td>WAV, Start, End, Level</td><td>Pan, Coarse (st), Fine (ct), Amp Hold</td></tr>
           <tr><th>ENV</th><td>Amp A, D, S, R</td><td>Filter A, D, S, R</td></tr>
           <tr><th>TONE</th><td>Type, Cutoff, Resonance, Env amount</td><td>Filter Hold, Drive, Crush, FX Mix</td></tr>
-          <tr><th>TIME</th><td>Mode, Duration (%)</td><td>Source length, Result length, Effective pitch, Status (read-only)</td></tr>
+          <tr><th>TIME</th><td>Trigger, Time mode, Duration (%)</td><td>Source length, Result length, Effective pitch, Status (read-only)</td></tr>
         </tbody>
       </table>
-      <p>REPITCH links duration to pitch. STRETCH keeps pitch steady when duration changes. Show preparation progress while the previous sound plays. Skip readouts and unused cells when moving focus. Keep 4 KIT, 5 VCE, 6 LRN/MAP, 7 INT and 8 RTE in the drum footer. <a class="underline" href="0lab-navigation-map.html#pcm-keys">PCM navigation and audition</a></p>
+      <p>Trigger selects ONE-SHOT or GATED per pad. Dim both Hold controls in GATED and retain their values. REPITCH changes speed and pitch immediately. STRETCH preserves pitch and shows progress while the current sound stays playable. The next hit after completion uses the new stretch. Skip readouts and unused cells when moving focus. Keep 4 KIT, 5 VCE, 6 LRN/MAP, 7 INT and 8 RTE in the drum footer. <a class="underline" href="0lab-navigation-map.html#pcm-keys">PCM navigation and audition</a></p>
     </section>
 
     <!-- 3. CONTACT SHEET -->
