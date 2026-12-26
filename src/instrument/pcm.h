@@ -25,6 +25,8 @@ struct PcmBuffer {
 };
 struct PcmPad {
     std::string path;
+    std::string name;
+    int choke = 0; // Off or one of 16 groups in this kit.
     uint64_t start = 0, end = 0, frames = 0;
     unsigned rate = 0;
     bool stretch = false, gated = false;

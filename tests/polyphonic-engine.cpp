@@ -2255,6 +2255,33 @@ static void verify_pcm(const std::filesystem::path& scratch) {
     assert(drum->prepare(44100));
     drum->samples(kit.get());
     std::vector<float> l(frames*3), r(frames*3);
+    // Left-only lanes 1 and 2 share a group. The right-only lane must
+    // cut both immediately, even after a live assignment with tails ringing.
+    kit->pads[0].choke = 16;
+    kit->pads[15].choke = 16;
+    kit->pads[0].name = "Open Hat";
+    drum->note_on(0, drum_note(0), 100);
+    drum->note_on(0, drum_note(1), 100);
+    drum->render_stereo(l.data(), r.data(), 512);
+    assert(l[128] && !r[128]);
+    kit->pads[1].choke = 16;
+    drum->mute_lanes(1u << 15);
+    drum->note_on(0, drum_note(15), 100);
+    drum->render_stereo(l.data(), r.data(), 128);
+    assert(l[80] && !r[80]);
+    drum->mute_lanes(0);
+    drum->note_on(0, drum_note(15), 100);
+    drum->render_stereo(l.data(), r.data(), 512);
+    assert(std::all_of(l.begin(), l.begin()+512, [](float x) { return x == 0; }) && r[128]);
+    kit->pads[1].choke = 1;
+    drum->note_on(0, drum_note(1), 100);
+    drum->render_stereo(l.data(), r.data(), 512);
+    assert(l[128] && r[128]);
+    drum->note_on(0, drum_note(0), 100);
+    drum->render_stereo(l.data(), r.data(), 512);
+    assert(l[128] && !r[128]);
+    drum->release(0);
+    kit->pads[0].choke = kit->pads[1].choke = kit->pads[15].choke = 0;
     auto check = [&](int cents, int duration, bool stretch, double frequency) {
         auto& pad = kit->pads[15];
         pad.stretch = stretch;
@@ -2330,6 +2357,12 @@ static void verify_pcm(const std::filesystem::path& scratch) {
     track.engine = ENGINE_PCM;
     auto p = track_project_blank(*settings);
     p.parts[LAB_DRUM].pcm = kit;
+    kit->pads[0].choke = 16;
+    kit->pads[15].choke = 1;
+    const auto check_lanes = [](const PcmState& saved) {
+        assert(saved && saved->pads[0].name == "Open Hat" && saved->pads[0].choke == 16);
+        assert(saved->pads[14].name.empty() && !saved->pads[14].choke && saved->pads[15].choke == 1);
+    };
     const int last = PCM_STRIDE * 15 + Mix;
     settings->base[lab_kit_bank(&track)][last] = 57;
     const auto linked = scratch / "linked.0tr", portable = scratch / "portable.0tr";
@@ -2344,6 +2377,7 @@ static void verify_pcm(const std::filesystem::path& scratch) {
     assert(write_patch(file, preset, false));
     const auto local = read_patch(file);
     assert(local && local->pcm->pads[15].audio);
+    check_lanes(local->pcm);
     assert(export_pcm_patch(scratch / "bundle", *local, error));
     assert(!export_pcm_patch(scratch / "bundle", *local, error));
     fs::rename(scratch / "bundle", scratch / "moved");
@@ -2353,7 +2387,9 @@ static void verify_pcm(const std::filesystem::path& scratch) {
     assert(moved->pcm->pads[0].path == moved->pcm->pads[14].path);
     assert(moved->pcm->pads[0].path != moved->pcm->pads[15].path);
     assert(fs::path(moved->pcm->pads[0].path).parent_path() == scratch / "moved/samples");
-    fs::remove(scratch / "moved/samples/pad-1.wav");
+    check_lanes(moved->pcm);
+    assert(fs::path(moved->pcm->pads[0].path).filename() == "tone.wav");
+    fs::remove(scratch / "moved/samples/tone.wav");
     auto unavailable = read_patch(scratch / "moved/kit.patch");
     assert(unavailable && !unavailable->pcm->pads[0].audio && unavailable->pcm->pads[15].audio);
     assert(!export_pcm_patch(scratch / "partial", *unavailable, error));
@@ -2362,8 +2398,10 @@ static void verify_pcm(const std::filesystem::path& scratch) {
     auto restored = std::make_unique<LabProject>();
     TrackProject loaded;
     assert(!track_file_load(linked, *restored, loaded));
+    check_lanes(loaded.parts[LAB_DRUM].pcm);
     assert(!loaded.parts[LAB_DRUM].pcm->pads[0].audio);
     assert(!track_file_load(portable, *restored, loaded));
+    check_lanes(loaded.parts[LAB_DRUM].pcm);
     assert(loaded.parts[LAB_DRUM].pcm->pads[15].audio);
     assert(lab_parameter_base(restored.get(), LAB_DRUM, last) == 56);
     assert(!track_file_save(scratch / "again.0tr", *restored, loaded, true));

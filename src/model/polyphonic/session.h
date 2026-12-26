@@ -269,6 +269,7 @@ public:
     bool change_output_cc(int track, int index, int delta);
     void change_program(int track, int program);
     bool send_program(int track);
+    std::string drum_label(int track, int lane) const;
     int drum_input_note(int track, int lane) const;
     bool change_drum_input(int track, int lane, int pitch);
     int drum_output_note(int track, int lane) const;

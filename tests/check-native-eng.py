@@ -196,6 +196,14 @@ with workflow["DesktopKeyboard"](root, Path(__file__).with_name("polyphonic-sdl-
         capture(trial, "pcm-redo")
         trial.keys("ctrl+z", "tab", "return", *(["x"] * 16), "return", "tab")
         capture(trial, "pcm-16")
+        trial.keys("tab", "return", *(["f"] * 15), "return", "tab")
+        trial.keys("9", "9", "9", "f", "f", "f", "x", "x", "x", "return")
+        capture(trial, "pcm-name-prompt")
+        trial.keys(*"long", "space", *"hat", "return", "c", "k", "m")
+        capture(trial, "pcm-name-choke")
+        trial.keys("ctrl+z")
+        capture(trial, "pcm-group-undo")
+        trial.keys("ctrl+y")
         trial.keys("ctrl+p", "4", *"exporttest", "return")
         user = root / "data/0lab/patches/pcm"
         trial.wait(lambda: any(user.glob("*.patch")), "save linked kit")
@@ -204,12 +212,21 @@ with workflow["DesktopKeyboard"](root, Path(__file__).with_name("polyphonic-sdl-
         trial.wait(lambda: any(exports.glob("*/kit.patch")), "export patch folder")
         patch = next(exports.glob("*/kit.patch"))
         assert b'"samples/' in patch.read_bytes() and bytes(trial.home) not in patch.read_bytes()
-        assert len(list((patch.parent / "samples").glob("*.wav"))) == 1
+        assert b'5 "long hat"' in patch.read_bytes()
+        assert [file.name for file in (patch.parent / "samples").glob("*.wav")] == ["01_hit.wav"]
         trial.keys("escape", "ctrl+s", *"pcmpad", "return")
         snapshot = root / "data/0lab/tracks/PCMPAD.0tr"
         trial.wait(snapshot.exists, "save project with PCM kit")
         original = snapshot.read_bytes()
         assert original.count(b'01_hit.wav') == 1 and b'00_bad.wav' not in original
+        assert b'5 "long hat"' in original
+        trial.keys("q")
+        capture(trial, "pcm-named-seq")
+        trial.keys("e", "4", "return", "x")
+        capture(trial, "pcm-browser-second")
+        trial.keys("return", "ctrl+s")
+        trial.wait(lambda: b"kick.wav" in snapshot.read_bytes(), "select DR-110 from ENG browser")
+        assert b"long hat" not in snapshot.read_bytes()
         trial.keys("ctrl+p", "z", "x", "c")
         capture(trial, "pcm-factory-group")
         trial.keys("return")

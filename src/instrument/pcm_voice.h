@@ -79,7 +79,12 @@ public:
         const int lane = drum_lane(pitch);
         if (!kit_ || unsigned(lane) >= PCM_PADS || (muted_ & (1u << lane))) return;
         const auto& pad = kit_->pads[lane];
-        if (!pad.audio) return;
+        if (!pad.audio || velocity <= 0) return;
+        // Chokes bypass both one-shot hold and gated release, including retrigger tails.
+        if (pad.choke) {
+            for (int other = 0; other < PCM_PADS; ++other)
+                if (other != lane && kit_->pads[other].choke == pad.choke) hits_[other] = {};
+        }
         auto& hit = hits_[lane];
         const auto* p = controls_.data() + lane * PCM_STRIDE;
         const auto tail = hit.last;

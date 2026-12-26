@@ -13,6 +13,9 @@ using app::InputAction;
 
 namespace {
 constexpr int cards_per_page = 8;
+// Keep the three TIME controls at their existing automation addresses.
+// The last row edits pad metadata, outside the control catalog.
+constexpr std::array<int, 5> time_cells{0, 2, 4, 6, 7};
 
 bool native_engine(const PolyphonicSession& s, int slot) {
     if (!s.tracks || slot < 0) return false;
@@ -400,11 +403,12 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
             for (int item : panels[category].cards[focus.page])
                 if (item) indices.push_back(item - 1);
         }
-        const int count = std::min(cards_per_page, int(indices.size()) - first);
+        const bool pad_time = d.engine == ENGINE_PCM && voice >= 0 && focus.page == 3;
+        const int count = pad_time ? int(time_cells.size()) : std::min(cards_per_page, int(indices.size()) - first);
         if (count <= 0) return;
         if (command.list_key()) {
-            if (d.engine == ENGINE_PCM && voice >= 0 && focus.page == 3) {
-                focus.card = key < 0 ? 0 : count - 1;
+            if (pad_time) {
+                focus.card = key < 0 ? 0 : (command.edge() || focus.card == 4 ? 4 : 3);
                 second_pane_ = false;
                 return;
             }
@@ -426,7 +430,33 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
             focus.card = nearest;
         }
         const int card = focus.card;
-        const int index = indices[first + card];
+        if (pad_time && action == InputAction::Steer) {
+            if (key == 'f') focus.card = std::max(0, std::min(card, 3) - 1);
+            if (key == 'x') focus.card = card == 4 ? 4 : std::min(3, card + 1);
+            if (key == 'c') focus.card = 4;
+            if (key == 'z' && card == 4) focus.card = 3;
+            return;
+        }
+        if (pad_time && card >= 3 && !second_pane_) {
+            const auto& kit = s.tracks->parts[slot].pcm;
+            if (!kit || unsigned(voice) >= PCM_PADS) return;
+            if (pad_job_) { engine_notice_ = "Wait for WAV or Esc"; return; }
+            const auto& pad = kit->pads[voice];
+            if (card == 3 && action == InputAction::Edit && key == '\n') {
+                prompt_ = Prompt::PadName;
+                typed_ = pad.name;
+                text_cursor_ = typed_.size();
+            } else if (card == 4 && action == InputAction::Property) {
+                const int delta = key == 'k' ? 4 : key == 'n' ? -4 : key == 'm' ? 1 : -1;
+                const int group = std::clamp(pad.choke + delta, 0, 16);
+                if (group == pad.choke) return;
+                auto next = std::make_shared<instrument::PcmKit>(*kit);
+                next->pads[voice].choke = group;
+                apply_pad(s, slot, voice, std::move(next));
+            } else if (action == InputAction::Softkey && key == 6) engine_notice_ = "Manual only";
+            if (action != InputAction::Softkey || key != 7) return;
+        }
+        const int index = indices[first + (pad_time ? std::min(card, 2) : card)];
 
         if (d.engine == ENGINE_PCM && voice >= 0 && !second_pane_) {
             using namespace instrument;
@@ -445,6 +475,9 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
                     if (!browse_pad) {
                         auto& cleared = pcm_edit->next->pads[voice];
                         cleared = {};
+                        cleared.name = pad.name;
+                        cleared.choke = pad.choke;
+                        cleared.gated = pad.gated;
                         cleared.duration = pad.duration;
                         cleared.stretch = pad.stretch;
                     }
@@ -477,10 +510,6 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
             }
         }
         if (action == InputAction::Steer) {
-            if (d.engine == ENGINE_PCM && voice >= 0 && focus.page == 3) {
-                focus.card = std::clamp(card + (key == 'x') - (key == 'f'), 0, count - 1);
-                return;
-            }
             const int row = std::clamp(card / 2 + (key == 'x') - (key == 'f'), 0, (count - 1) / 2);
             const int col = std::clamp(card % 2 + (key == 'c') - (key == 'z'), 0, 1);
             const int next = 2 * row + col;
@@ -540,6 +569,13 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
     return handled;
 }
 
+void TrackViewModel::apply_pad(PolyphonicSession& s, int slot, int lane, instrument::PcmState kit) {
+    s.tracks->parts[slot].pcm = std::move(kit);
+    ++s.seq.revision;
+    s.history.describe_pad(s.seq.project.tracks[slot].id, lane);
+    engine_notice_.clear();
+}
+
 void TrackViewModel::stage_pad(PadJob job) {
     if (pad_job_) {
         pad_job_->cancel->store(true);
@@ -577,10 +613,7 @@ void TrackViewModel::poll_pad() {
             status_ = "Pad edit expired";
             return;
         }
-        s.tracks->parts[t].pcm = job.next;
-        ++s.seq.revision;
-        s.history.describe_pad(job.owner, job.lane);
-        engine_notice_.clear();
+        apply_pad(s, t, job.lane, std::move(job.next));
     });
 }
 
@@ -1372,6 +1405,10 @@ void TrackViewModel::open_eng_browser() {
     browser_ = Browser::EngBrowser;
 }
 
+int TrackViewModel::drum_items(int category) {
+    return drum_machines[category].engine == ENGINE_PCM ? int(factory_kits.size()) + 1 : 1;
+}
+
 bool TrackViewModel::eng_browser_input(app::InputCommand command) {
     if (browser_ != Browser::EngBrowser || confirming() || naming() || help_.visible) return false;
     const auto action = command.action;
@@ -1401,8 +1438,7 @@ bool TrackViewModel::eng_browser_input(app::InputCommand command) {
     };
     const auto item_count = [&]() -> int {
         if (b.source == 0) return amy_banks[std::clamp(b.category, 0, int(amy_banks.size()) - 1)].count;
-        if (b.source == 1) return drum_machines[b.category].engine == ENGINE_PCM ?
-            int(factory_kits.size()) + 1 : 1;
+        if (b.source == 1) return drum_items(b.category);
         if (b.source == 4) return b.library.empty() ? 0 : int(b.library[b.category].user.size());
         if (b.source == 2) {
             if (groups.empty()) return 0;
@@ -1545,7 +1581,8 @@ bool TrackViewModel::eng_browser_input(app::InputCommand command) {
             if ((b.source != 2 || !refreshed.empty()) && (b.source != 4 || !b.library.empty())) { b.depth = 1; b.category = 0; b.item = 0; b.preset = 0; }
             return true;
         }
-        if (b.depth == 1 && (b.source == 0 || b.source == 2 || b.source == 4)) {
+        if (b.depth == 1 && (b.source == 0 || b.source == 2 || b.source == 4 ||
+                (b.source == 1 && item_count() > 1))) {
             if (item_count() > 0) { b.depth = 2; b.preset = 0; }
             return true;
         }
@@ -1688,7 +1725,7 @@ void TrackViewModel::eng_browser_view(TrackView& v) const {
             src == 2 ? int(groups.size()) : src == 4 ? int(b.library.size()) : 1;
         const int cat = cat_count > 0 ? std::clamp(b.category, 0, cat_count - 1) : 0;
         const int itm_count = src == 0 ? amy_banks[cat].count :
-            src == 1 ? 1 :
+            src == 1 ? drum_items(cat) :
             src == 2 ? (groups.empty() ? 0 : int(groups[cat].plugins.size())) :
             src == 4 ? (b.library.empty() ? 0 : int(b.library[cat].user.size())) : 1;
         const int itm = itm_count > 0 ? std::clamp(b.item, 0, itm_count - 1) : 0;
@@ -2126,8 +2163,11 @@ void TrackViewModel::engine_view(TrackView& v, const PolyphonicSession& s, int s
         if (!kit) return;
         const auto label = [&](int lane) {
             const auto& pad = kit->pads[lane];
-            return (lane < 9 ? "0" : "") + std::to_string(lane + 1) + " " + (pad.path.empty() ? "EMPTY" :
-                !pad.audio ? "MISSING" : std::filesystem::path(pad.path).filename().string());
+            std::string row = (lane < 9 ? "0" : "") + std::to_string(lane + 1);
+            if (!pad.path.empty() || !pad.name.empty()) row += " " + s.drum_label(slot, lane);
+            if (pad.path.empty()) row += " EMPTY";
+            else if (!pad.audio) row += " MISSING";
+            return row;
         };
         auto& chooser = view.categories;
         for (int i = 0; i < int(chooser.names.size()) && chooser.first+i < chooser.total; ++i)
@@ -2169,8 +2209,7 @@ void TrackViewModel::engine_view(TrackView& v, const PolyphonicSession& s, int s
             // TIME readouts occupy the right column outside keyboard focus.
             view.cards[4] = view.cards[2];
             view.cards[2] = view.cards[1];
-            view.cards[6] = {};
-            if (view.focus >= 0) view.focus *= 2;
+            view.focus = time_cells[std::clamp(focus.card, 0, int(time_cells.size()) - 1)];
             const auto readout = [&](int row, const char* title, std::string value) {
                 auto& c = view.cards[2*row+1];
                 c = {};
@@ -2181,7 +2220,13 @@ void TrackViewModel::engine_view(TrackView& v, const PolyphonicSession& s, int s
             readout(0, "Source", ms(length));
             readout(1, "Result", ms(length * pad.duration / (100 * speed)));
             readout(2, "Pitch", std::to_string(int(std::round(100 * (pitch - (pad.stretch ? 0 : 12*std::log2(pad.duration/100.)))))) + " ct");
-            readout(3, "Status", state);
+            auto& name = view.cards[6];
+            name = {};
+            name.asset = true;
+            name.name = "Name - Enter edits";
+            name.value = pad.name.empty() ? "Auto: " + s.drum_label(slot, voice) : pad.name;
+            readout(3, "Choke group", pad.choke ? std::to_string(pad.choke) : "Off");
+            if (view.notice.empty()) view.notice = state;
         }
         if (!pad.audio && !pad.path.empty() && page == 0 && view.focus == 0) {
             view.cards[0].name = "MISSING - Enter relinks";
@@ -2510,7 +2555,7 @@ std::vector<TrackViewModel::AutoRow> TrackViewModel::auto_rows(const PolyphonicS
     } else {
         for (int voice = -1; voice < int(d.voice_count); ++voice)
             for (int index : scope_controls(s, slot, voice < 0 ? 0 : d.voices[voice].note))
-                append(index, scope_name(d, voice));
+                append(index, voice < 0 ? scope_name(d, voice) : s.drum_label(slot, voice));
     }
     for (unsigned i = s.is_plugin(slot) ? s.tracks->parts[slot].plugin_controls.size() : d.parameter_count;
          i < s.control_count(slot); ++i) append(i, {});
@@ -2539,6 +2584,7 @@ void TrackViewModel::auto_from_engine() {
         engine_view(view, s, slot);
         if (view.engine.focus < 0) return;
         const int index = view.engine.cards[view.engine.focus].index;
+        if (index < 0) return;
         auto next = auto_lane(s, slot, s.control_address(slot, index));
         if (next.address < 0) return;
         last_control_lanes_[selected_] = lane = std::move(next);

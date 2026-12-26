@@ -111,7 +111,10 @@ bool write_pcm(FILE* file, const PcmState& state, bool portable) {
     const PcmKit empty;
     const auto& kit = state ? *state : empty;
     portable |= kit.portable;
-    if (fprintf(file, "pcm %d\n", portable) < 0) return false;
+    // Both project and patch records use this self-contained kit payload.
+    const bool metadata = std::any_of(kit.pads.begin(), kit.pads.end(),
+        [](const auto& pad) { return pad.choke || !pad.name.empty(); });
+    if (fprintf(file, "%s %d\n", metadata ? "pcm2" : "pcm", portable) < 0) return false;
     for (int i = 0; i < PCM_PADS; ++i) {
         auto& pad = kit.pads[i];
         int ref = i;
@@ -134,7 +137,13 @@ bool write_pcm(FILE* file, const PcmState& state, bool portable) {
         }
         std::ostringstream row;
         row << "pad " << std::quoted(pad.path) << ' ' << pad.start << ' ' << pad.end << ' '
-            << pad.rate << ' ' << pad.gated << ' ' << pad.stretch << ' ' << pad.duration << ' ' << ref << ' ' << bytes << '\n';
+            << pad.rate << ' ' << pad.gated << ' ' << pad.stretch << ' ' << pad.duration << ' ' << ref << ' ' << bytes;
+        if (metadata) {
+            if (pad.choke < 0 || pad.choke > 16 || pad.name.size() > 12 ||
+                pad.name.find_first_of("\r\n\0", 0, 3) != std::string::npos) return false;
+            row << ' ' << pad.choke << ' ' << std::quoted(pad.name);
+        }
+        row << '\n';
         const auto line = row.str();
         if (pad.path.size() > 4096 || line.size() > 8192 || line.find('\n') != line.size()-1 ||
             fwrite(line.data(), 1, line.size(), file) != line.size()) return false;
@@ -158,14 +167,18 @@ bool write_pcm(FILE* file, const PcmState& state, bool portable) {
 bool read_pcm(std::istream& input, PcmState& state, const fs::path& folder) {
     auto kit = std::make_shared<PcmKit>();
     std::string tag;
-    if (!(input >> tag >> kit->portable) || tag != "pcm" || input.get() != '\n') return false;
+    if (!(input >> tag >> kit->portable) || (tag != "pcm" && tag != "pcm2") || input.get() != '\n') return false;
+    const bool metadata = tag == "pcm2";
     size_t remaining = budget;
     for (int i = 0; i < PCM_PADS; ++i) {
         auto& pad = kit->pads[i];
         size_t bytes;
         int ref;
         if (!(input >> tag >> std::quoted(pad.path) >> pad.start >> pad.end >> pad.rate >> pad.gated >>
-              pad.stretch >> pad.duration >> ref >> bytes) || tag != "pad" || input.get() != '\n' ||
+              pad.stretch >> pad.duration >> ref >> bytes) || tag != "pad" ||
+              (metadata && (!(input >> pad.choke >> std::quoted(pad.name)) || pad.choke < 0 || pad.choke > 16 ||
+                            pad.name.size() > 12 || pad.name.find_first_of("\r\n\0", 0, 3) != std::string::npos)) ||
+              input.get() != '\n' ||
               pad.path.size() > 4096 || pad.path.find_first_of("\r\n\0", 0, 3) != std::string::npos ||
               pad.duration < 50 || pad.duration > 200 || ref < 0 || ref > i ||
               bytes > source_limit || bytes > remaining) return false;

@@ -42,7 +42,7 @@ void TrackViewModel::play_view(TrackView& view, const PolyphonicSession& s, int 
         if (play.drums) {
             if (unsigned(key.lane()) >= descriptor.voice_count) continue;
             const auto& voice = descriptor.voices[key.lane()];
-            card.label = voice.name;
+            card.label = s.drum_label(slot, key.lane());
             const int lane = drum_lane(voice.note);
             card.muted = lane >= 0 && (s.seq.project.tracks[slot].lane_mutes & (1u << lane));
             card.available = true;
@@ -107,7 +107,7 @@ SequenceStepValues TrackViewModel::sequence_view(TrackView& view, const Polyphon
         for (int i = 0; i < 8 && i + seq.lane_first < seq.lane_count; ++i) {
             const auto& voice = kit.voices[i + seq.lane_first];
             const int lane = drum_lane(voice.note);
-            seq.drums[i] = {voice.name, voice.note, lane >= 0 && bool(s.seq.project.tracks[slot].lane_mutes & (1u << lane))};
+            seq.drums[i] = {s.drum_label(slot, i + seq.lane_first), voice.note, lane >= 0 && bool(s.seq.project.tracks[slot].lane_mutes & (1u << lane))};
         }
         seq.pitch = kit.voices[seq.lane].note;
     }

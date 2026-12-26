@@ -688,6 +688,24 @@ void TrackViewModel::name_key(int key) {
         else open_file(typed_);
         return;
     }
+    if (prompt_ == Prompt::PadName) {
+        prompt_ = Prompt::None;
+        app_.with_polyphonic([&](auto& s) {
+            const int slot = lab_track_find(&s.seq.project, selected_);
+            if (slot < 0 || s.seq.project.tracks[slot].engine != ENGINE_PCM) return;
+            auto& kit = s.tracks->parts[slot].pcm;
+            const int lane = instrument_voice(&s.descriptor(slot), engine_focus_.voice);
+            if (!kit || unsigned(lane) >= PCM_PADS) return;
+            const auto first = typed_.find_first_not_of(' ');
+            const auto name = first == typed_.npos ? std::string{} :
+                typed_.substr(first, typed_.find_last_not_of(' ') - first + 1);
+            if (kit->pads[lane].name == name) return;
+            auto next = std::make_shared<instrument::PcmKit>(*kit);
+            next->pads[lane].name = name;
+            apply_pad(s, slot, lane, std::move(next));
+        });
+        return;
+    }
     if (!track_name_valid(typed_)) { status_ = "Enter a valid name"; return; }
     app_.with_polyphonic([&](auto& s) {
         auto& p = *s.tracks;
@@ -1731,6 +1749,10 @@ TrackView TrackViewModel::snapshot() {
         const auto eff_iq = effective_input_quantize(*s.tracks, slot);
         v.context = std::to_string(pattern.steps) + "st" + (pattern.steps % 16 ? " ODD" : "") +
             (eff_iq != InputQuantize::Off ? input_quantize_tag(eff_iq) : (pattern.quantized ? " Q16" : " FREE"));
+        if (v.screen == Screen::Seq && part.pcm_active) {
+            const int lane = std::clamp(lane_, 0, PCM_PADS - 1);
+            v.context = std::to_string(lane + 1) + " " + s.drum_label(slot, lane) + "  " + v.context;
+        }
         if (v.screen == Screen::Auto || v.screen == Screen::Seq) {
             const int page_steps = (v.screen == Screen::Seq && v.mode == SeqViewMode::Poly)
                 ? poly_zoom_steps(poly_zoom_) : 16;
@@ -1804,7 +1826,8 @@ TrackView TrackViewModel::snapshot() {
         }
         if (naming()) {
             v.modal.kind = ModalKind::Text;
-            v.modal.title = prompt_ == Prompt::Sample ? "Sample file path" :
+            v.modal.title = prompt_ == Prompt::PadName ? "Lane name (12 chars)" :
+                prompt_ == Prompt::Sample ? "Sample file path" :
                 prompt_ == Prompt::RenameSection ? "Rename section" :
                 prompt_ == Prompt::RenameFile ? "Rename " + rename_target_.path.filename().string() :
                 prompt_ == Prompt::DuplicateFile ? "Duplicate " + rename_target_.path.filename().string() :
@@ -1814,6 +1837,7 @@ TrackView TrackViewModel::snapshot() {
             v.modal.target = typed_;
             v.modal.target.insert(caret, 1, '_');
             v.modal.target = v.modal.target.substr(caret > 38 ? caret - 38 : 0, 40);
+            if (prompt_ == Prompt::PadName) v.modal.hint = "Blank uses sample name";
             if (prompt_ == Prompt::Sample) v.modal.hint = status_;
             if (prompt_ == Prompt::Open || prompt_ == Prompt::Save || prompt_ == Prompt::RenameFile || prompt_ == Prompt::DuplicateFile)
                 v.modal.hint = file_notice_;

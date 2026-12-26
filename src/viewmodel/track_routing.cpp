@@ -272,7 +272,7 @@ void TrackViewModel::routing_view(TrackView& v, const PolyphonicSession& s, int 
     if (route.drum_map) {
         const auto& d = s.descriptor(slot);
         for (unsigned i = 0; i < d.voice_count; ++i)
-            route.pads[i] = {d.voices[i].name, s.drum_input_note(slot, i), s.drum_output_note(slot, i)};
+            route.pads[i] = {s.drum_label(slot, i), s.drum_input_note(slot, i), s.drum_output_note(slot, i)};
         route.focus = std::min(routing_pad_, int(d.voice_count) - 1);
         return;
     }

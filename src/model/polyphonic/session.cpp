@@ -3,6 +3,7 @@
 #include "../../platform/performance_trace.h"
 #include "../../instrument/amy_driver.h"
 #include <algorithm>
+#include <filesystem>
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -3165,6 +3166,19 @@ bool PolyphonicSession::send_program(int t) {
     if (!midi_output(track.output, track.id, frame_, 0xc0 | (track.send_channel - 1), track.program - 1)) return false;
     sent_program_[t] = track.program;
     return true;
+}
+
+std::string PolyphonicSession::drum_label(int slot, int lane) const {
+    const auto& d = descriptor(slot);
+    if (unsigned(lane) >= d.voice_count) return {};
+    if (d.engine != ENGINE_PCM) return d.voices[lane].name;
+    const auto& kit = tracks->parts[slot].pcm;
+    if (kit) {
+        const auto& pad = kit->pads[lane];
+        if (!pad.name.empty()) return pad.name;
+        if (!pad.path.empty()) return std::filesystem::path(pad.path).stem().string();
+    }
+    return (lane < 9 ? "0" : "") + std::to_string(lane + 1);
 }
 
 int PolyphonicSession::drum_input_note(int t, int lane) const {

@@ -218,7 +218,13 @@ bool export_pcm_patch(const fs::path& folder, const PatchPreset& preset, std::st
         if (ref < i) { pad.path = kit->pads[ref].path; pad.original.reset(); continue; }
         error = "Cannot copy pad " + std::to_string(i + 1) + " " + pad.path;
         if (!pad.audio) return false;
-        const auto relative = "samples/pad-" + std::to_string(i + 1) + ".wav";
+        // Keep automatic lane labels stable when the whole kit moves. A
+        // second source with the same basename must still get a distinct file.
+        const auto stem = fs::path(pad.path).stem().string();
+        auto relative = "samples/" + stem + ".wav";
+        for (int suffix = 2; fs::exists(staged.path / relative, ec); ++suffix)
+            relative = "samples/" + stem + "-" + std::to_string(suffix) + ".wav";
+        if (ec) return false;
         const auto dest = staged.path / relative;
         if (pad.original) {
             std::ofstream out(dest, std::ios::binary);

@@ -60,7 +60,7 @@ public:
     void refresh();
 private:
     enum class Browser { None, Add, EngBrowser, NativeVoice, Fx, Macro, LearnManager, PatchManager };
-    enum class Prompt { None, Open, Save, RenameFile, DuplicateFile, Pattern, Duplicate, RenamePattern, RenameTrack, RenameSection, Synth, Drum, Pcm, Midi, Audio, Sample, Patch };
+    enum class Prompt { None, Open, Save, RenameFile, DuplicateFile, Pattern, Duplicate, RenamePattern, PadName, RenameTrack, RenameSection, Synth, Drum, Pcm, Midi, Audio, Sample, Patch };
     bool install(LabProject&, model::TrackProject, std::string name, bool clean,
                  ProgressPresenter startup_progress = {});
     void example(bool dense, bool blank = false, bool mc101 = false, bool sparse_long = false,
@@ -147,6 +147,7 @@ private:
     };
     std::vector<LibraryEngine> patch_engines(bool user_only) const;
     std::vector<LibraryEntry> user_patches(const std::string& engine) const;
+    static int drum_items(int category);
     static constexpr std::array<const char*, 2> factory_kits{"CR-78", "DR-110"};
     std::optional<LibraryEntry> pcm_preset_entry(int row) const;
     void select_patch_engine();
@@ -377,6 +378,7 @@ private:
         std::future<std::string> worker;
     };
     std::optional<PadJob> pad_job_, pending_pad_;
+    void apply_pad(model::PolyphonicSession&, int slot, int lane, instrument::PcmState);
     void stage_pad(PadJob);
     void poll_pad();
     bool portable_save_ = false, active_portable_ = false;
