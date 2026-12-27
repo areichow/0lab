@@ -8,10 +8,10 @@
 
 ## CORE RULES
 
-### Six Rules & Navigation
+### Navigation
 <!-- id: core_rules -->
 
-#### SIX CORE RULES
+#### NAVIGATION
 - `F Z X C` - Steer cursor, row, lane or control
 - `K B N M` - Adjust focused value (coarse / fine)
 - `Tab` - Switch pane or focus group
