@@ -124,7 +124,9 @@ Play both rows. TIME compares gated pad 2 and one-shot pad 1. Start PAT for
 the 16-pad chord and rolls. Switch WAVs on pad 16 and undo. In PCM-COPY,
 relink pad 16 to home/wavs/relink.wav, undo and redo. Open PCM-PORTABLE
 with home/wavs renamed. Ctrl+P selects linked and embedded presets. Export
-one with 8 and recall from Exports. Use PCM-MIX for SONG + Audio + AMY +
+one with 8 as testpatch1. Copy data/0lab/exports/testpatch1.0lab to home/.
+FILES > 8 ALL > Enter imports it. Recall testpatch1 from Sample Drums / User.
+Use PCM-MIX for SONG + Audio + AMY +
 internal FX. Add an installed LV2 insert, then record with Ctrl+R.
 """)
     with (root / "SHA256SUMS").open("w") as f:

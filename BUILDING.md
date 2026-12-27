@@ -4,7 +4,7 @@ Run commands from the repository root. Builds use CMake 3.31 or newer and Ninja 
 
 ## Desktop simulator
 
-Install a C/C++ compiler, CMake, Ninja, and SDL2, FreeType, libpng, libjpeg, zlib, and fmt development libraries. Linux also needs the Lilv and LV2 development headers, named `liblilv-dev` and `lv2-dev` on Debian. On Linux x86-64:
+Install a C/C++ compiler, CMake, Ninja, and SDL2, FreeType, libpng, libjpeg, zlib, libarchive (libarchive-dev on Debian), and fmt development libraries. Linux also needs the Lilv and LV2 development headers, named `liblilv-dev` and `lv2-dev` on Debian. On Linux x86-64:
 
 ```sh
 cmake --preset linux-x86-64
