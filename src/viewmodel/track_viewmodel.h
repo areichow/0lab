@@ -104,7 +104,7 @@ private:
     void file_name_prompt(bool duplicate);
     void rename_file();
     void duplicate_file();
-    enum class FileKind { Unsupported, Project, Wav, Midi };
+    enum class FileKind { Unsupported, Project, Wav, Midi, Bundle };
     static FileKind file_kind(const std::filesystem::path&);
     struct FilePicker {
         struct Entry { std::filesystem::path path; std::string label; bool directory; std::optional<FileStamp> stamp; };

@@ -22,9 +22,11 @@ std::string patch_engine(EngineId, int rom, const std::string& uri);
 std::string patch_parameter(const InstrumentParameter&);
 std::filesystem::path patch_directory(const std::filesystem::path& root, const std::string& engine);
 bool patch_name_valid(const std::string&);
-std::optional<PatchPreset> read_patch(const std::filesystem::path&, bool metadata_only = false);
+std::optional<PatchPreset> read_patch(const std::filesystem::path&, bool metadata_only = false, bool bundle = false);
 bool write_patch(const std::filesystem::path&, const PatchPreset&, bool replace);
-bool export_pcm_patch(const std::filesystem::path& folder, const PatchPreset&, std::string& error);
+bool export_pcm_patch(const std::filesystem::path& archive, const PatchPreset&, std::string& error);
+bool import_bundle(const std::filesystem::path& archive, const std::filesystem::path& library,
+                   std::string& installed, std::string& error);
 bool write_patch_bytes(const std::filesystem::path&, const std::vector<uint8_t>&, bool replace);
 PatchPreset dx7_preset(const Dx7Voice&);
 }

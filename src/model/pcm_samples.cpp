@@ -164,7 +164,7 @@ bool write_pcm(FILE* file, const PcmState& state, bool portable) {
     return true;
 }
 
-bool read_pcm(std::istream& input, PcmState& state, const fs::path& folder) {
+bool read_pcm(std::istream& input, PcmState& state, const fs::path& folder, bool bundle) {
     auto kit = std::make_shared<PcmKit>();
     std::string tag;
     if (!(input >> tag >> kit->portable) || (tag != "pcm" && tag != "pcm2") || input.get() != '\n') return false;
@@ -188,8 +188,10 @@ bool read_pcm(std::istream& input, PcmState& state, const fs::path& folder) {
         }
         if (pad.end <= pad.start || pad.rate < 8000 || pad.rate > 192000) return false;
         const fs::path sample(pad.path);
+        // A shared ZIP can only refer to the files beside its definition.
+        if (bundle && (kit->portable || sample.has_parent_path() || pad.path.find_first_of(":\\") != std::string::npos)) return false;
         if (sample.is_relative()) {
-            if (kit->portable || folder.empty() || sample.parent_path() != "samples" ||
+            if (kit->portable || folder.empty() || (!sample.parent_path().empty() && sample.parent_path() != "samples") ||
                 sample.extension() != ".wav") return false;
             pad.path = fs::absolute(folder / sample).lexically_normal().string();
         }

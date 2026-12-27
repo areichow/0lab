@@ -103,7 +103,7 @@ bool patch_name_valid(const std::string& name) {
     return single_line(name, 48) && name.find_first_not_of(' ') != name.npos;
 }
 
-std::optional<PatchPreset> read_patch(const fs::path& path, bool metadata_only) {
+std::optional<PatchPreset> read_patch(const fs::path& path, bool metadata_only, bool bundle) {
     std::error_code error;
     const auto size = fs::file_size(path, error);
     if (error || size > (257u << 20)) return {};
@@ -117,10 +117,11 @@ std::optional<PatchPreset> read_patch(const fs::path& path, bool metadata_only) 
     if ((version == "0LAB PATCH 2") != (p.engine == "pcm")) return {};
     if (version == header && size > instrument::lv2_asset_max + instrument::lv2_state_max + 512 * 1024) return {};
     if (metadata_only) return p;
+    if (bundle && p.engine != "pcm") return {};
 
     unsigned controls, properties, assets, dx7;
     if (!row(input, "data", controls, properties, assets, dx7) || controls > track_engine_parameters_max ||
-        properties > 1024 || assets > 32 || dx7 > 1) return {};
+        properties > 1024 || assets > 32 || dx7 > 1 || (bundle && (properties || assets || dx7))) return {};
     for (unsigned i = 0; i < controls; ++i) {
         std::string key;
         float value = 0;
@@ -154,7 +155,7 @@ std::optional<PatchPreset> read_patch(const fs::path& path, bool metadata_only) 
             std::any_of(p.dx7->begin(), p.dx7->end(), [](uint8_t b) { return b > 127; })) return {};
     }
     asset_bytes = 0;
-    if (version != header && !read_pcm(input, p.pcm, path.parent_path())) return {};
+    if (version != header && !read_pcm(input, p.pcm, path.parent_path(), bundle)) return {};
     if (!valid_lv2_state(p.state, asset_bytes) || input.peek() != EOF) return {};
     return p;
 }
@@ -190,66 +191,6 @@ bool write_patch(const fs::path& path, const PatchPreset& p, bool replace) {
         }
         return flush() && (p.engine != "pcm" || write_pcm(file, p.pcm, p.portable)) && (!p.dx7 || write_blob(file, p.dx7->data(), p.dx7->size()));
     });
-}
-
-// Publish only after the staged definition and every sample can be reopened.
-bool export_pcm_patch(const fs::path& folder, const PatchPreset& preset, std::string& error) {
-    if (!preset.pcm || preset.engine != "pcm" || folder.filename().empty() ||
-        folder.filename() == "." || folder.filename() == "..") return false;
-    std::error_code ec;
-    if (fs::exists(folder, ec) || ec) { error = "Choose a new folder"; return false; }
-    fs::create_directories(folder.parent_path(), ec);
-    if (ec) { error = "Cannot create export folder"; return false; }
-    auto temp = (folder.parent_path() / ".kit-XXXXXX").string();
-    if (!mkdtemp(temp.data())) { error = "Cannot stage export"; return false; }
-    struct Cleanup {
-        fs::path path;
-        ~Cleanup() { std::error_code ec; if (!path.empty()) fs::remove_all(path, ec); }
-    } staged{temp};
-    auto kit = std::make_shared<instrument::PcmKit>(*preset.pcm);
-    kit->portable = false;
-    if (!fs::create_directory(staged.path / "samples", ec)) return false;
-    for (int i = 0; i < PCM_PADS; ++i) {
-        auto& pad = kit->pads[i];
-        if (pad.path.empty()) continue;
-        int ref = 0;
-        while (ref < i && (preset.pcm->pads[ref].path != pad.path ||
-                preset.pcm->pads[ref].original != pad.original)) ++ref;
-        if (ref < i) { pad.path = kit->pads[ref].path; pad.original.reset(); continue; }
-        error = "Cannot copy pad " + std::to_string(i + 1) + " " + pad.path;
-        if (!pad.audio) return false;
-        // Keep automatic lane labels stable when the whole kit moves. A
-        // second source with the same basename must still get a distinct file.
-        const auto stem = fs::path(pad.path).stem().string();
-        auto relative = "samples/" + stem + ".wav";
-        for (int suffix = 2; fs::exists(staged.path / relative, ec); ++suffix)
-            relative = "samples/" + stem + "-" + std::to_string(suffix) + ".wav";
-        if (ec) return false;
-        const auto dest = staged.path / relative;
-        if (pad.original) {
-            std::ofstream out(dest, std::ios::binary);
-            out.write(pad.original->data(), pad.original->size());
-            out.close();
-            if (!out) return false;
-        } else if (!fs::copy_file(pad.path, dest, ec)) return false;
-        pad.path = relative;
-        pad.original.reset();
-    }
-    PatchPreset linked = preset;
-    linked.pcm = kit;
-    linked.portable = false;
-    const auto definition = staged.path / "kit.patch";
-    error = "Cannot verify exported kit";
-    if (!write_patch(definition, linked, false)) return false;
-    auto check = read_patch(definition);
-    if (!check || !check->pcm) return false;
-    for (const auto& pad : check->pcm->pads)
-        if (!pad.path.empty() && !pad.audio) return false;
-    fs::rename(staged.path, folder, ec);
-    if (ec) { error = "Cannot install export"; return false; }
-    staged.path.clear();
-    error.clear();
-    return true;
 }
 
 bool write_patch_bytes(const fs::path& path, const std::vector<uint8_t>& bytes, bool replace) {

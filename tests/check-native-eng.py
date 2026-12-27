@@ -3,6 +3,7 @@
 """Drive native ENG over SDL and a disposable MIDI input."""
 import argparse
 import wave
+import zipfile
 import os
 from pathlib import Path
 import pty
@@ -211,11 +212,20 @@ with workflow["DesktopKeyboard"](root, Path(__file__).with_name("polyphonic-sdl-
         trial.wait(lambda: any(user.glob("*.patch")), "save linked kit")
         trial.keys("8", "2", "return")
         exports = root / "data/0lab/exports"
-        trial.wait(lambda: any(exports.glob("*/kit.patch")), "export patch folder")
-        patch = next(exports.glob("*/kit.patch"))
-        assert b'"samples/' in patch.read_bytes() and bytes(trial.home) not in patch.read_bytes()
-        assert b'5 "long hat"' in patch.read_bytes()
-        assert [file.name for file in (patch.parent / "samples").glob("*.wav")] == ["01_hit.wav"]
+        trial.wait(lambda: any(exports.glob("*.0lab")), "export kit ZIP")
+        package = next(exports.glob("*.0lab"))
+        name = package.stem
+        assert list(exports.iterdir()) == [package]
+        with zipfile.ZipFile(package) as archive:
+            assert set(archive.namelist()) == {f"{name}/{name}.patch", f"{name}/01_hit.wav"}
+            definition = archive.read(f"{name}/{name}.patch")
+            assert b'"01_hit.wav"' in definition and bytes(trial.home) not in definition
+            assert b'5 "long hat"' in definition
+            assert archive.read(f"{name}/01_hit.wav") == (trial.home / "01_hit.wav").read_bytes()
+        incoming = trial.home / "zz.0lab"
+        with zipfile.ZipFile(incoming, "w") as bad:
+            bad.writestr(f"{name}/{name}.patch", definition)
+            bad.writestr(f"{name}/../escape.wav", b"outside")
         trial.keys("escape", "ctrl+s", *"pcmpad", "return")
         snapshot = root / "data/0lab/tracks/PCMPAD.0tr"
         trial.wait(snapshot.exists, "save project with PCM kit")
@@ -243,7 +253,19 @@ with workflow["DesktopKeyboard"](root, Path(__file__).with_name("polyphonic-sdl-
         trial.keys("ctrl+p", "z", "x", "c", "8", *"cartridge", "return")
         trial.wait(lambda: len(list(user.glob("*.patch"))) == 2, "save portable kit")
         assert any(file.read_bytes().count(b"RIFF") == 6 for file in user.glob("*.patch"))
-        trial.keys("escape")
+        trial.keys("escape", "o", "8", *(["x"] * 16), "return")
+        installed = user / name / (name + ".patch")
+        time.sleep(.25)
+        assert not installed.parent.exists() and not (user.parent / "escape.wav").exists()
+        incoming.write_bytes(package.read_bytes())
+        trial.keys("escape", "8", *(["x"] * 16), "return")
+        trial.wait(installed.exists, "import shared Sample Drums kit through FILES")
+        assert installed.read_bytes() == definition
+        assert (installed.parent / "01_hit.wav").read_bytes() == (trial.home / "01_hit.wav").read_bytes()
+        assert b"kick.wav" in snapshot.read_bytes()
+        trial.keys("e", "ctrl+p", "9", "return", "escape", "ctrl+s")
+        trial.wait(lambda: b'5 "long hat"' in snapshot.read_bytes(), "recall imported User kit")
+        assert bytes(installed.parent) in snapshot.read_bytes()
         trial.keys("ctrl+q")
 
 print(f"Native ENG saved-state checks and 320x170 screenshots passed in {results}")

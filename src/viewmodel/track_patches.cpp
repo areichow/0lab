@@ -16,7 +16,11 @@ std::vector<TrackViewModel::LibraryEntry> TrackViewModel::user_patches(const std
     const auto folder = patch_directory(data_home() / "patches", engine);
     std::error_code error;
     for (fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
-        const auto& path = it->path();
+        auto path = it->path();
+        if (engine == "pcm" && fs::is_directory(it->symlink_status(error))) {
+            if (path.filename().string().front() == '.') continue;
+            path /= path.filename().string() + ".patch";
+        }
         if (path.extension() != ".patch") continue;
         const auto stamp = file_stamp(path);
         if (!stamp) continue;
@@ -142,6 +146,10 @@ void TrackViewModel::refresh_patch_list() {
     m.user = user_patches(m.engine);
     if (m.engine == "pcm") {
         scan(data_home() / "exports", [&](FileEntry folder) {
+            if (folder.path.extension() == ".0lab") {
+                m.files.push_back({folder.path.stem().string(), "[ZIP]", {}, -1, folder});
+                return;
+            }
             const auto path = folder.path / "kit.patch";
             auto stamp = file_stamp(path);
             if (!stamp) return;
@@ -432,9 +440,10 @@ bool TrackViewModel::patch_manager_input(app::InputCommand command) {
     if (!voices && m.engine == "pcm" && key == 8 && m.tab == Tab::User &&
         m.depth == 2 && unsigned(m.row) < m.user.size()) {
         auto entry = m.user[m.row];
-        patch_prompt("Export kit folder", entry.name, false, [this, entry](std::string name) {
+        patch_prompt("Export .0lab kit", entry.name, false, [this, entry](std::string name) {
+            if (fs::path(name).extension() == ".0lab") name = fs::path(name).stem().string();
             if (!patch_name_valid(name) || fs::path(name).has_parent_path() || name == "." || name == "..") {
-                patches_.notice = "Invalid folder name";
+                patches_.notice = "Invalid kit name";
                 return;
             }
             auto p = read_patch(entry.file.path);
@@ -443,13 +452,13 @@ bool TrackViewModel::patch_manager_input(app::InputCommand command) {
                 return;
             }
             std::string error;
-            auto folder = data_home() / "exports" / name;
-            if (!export_pcm_patch(folder, *p, error)) {
+            auto archive = data_home() / "exports" / (name + ".0lab");
+            if (!export_pcm_patch(archive, *p, error)) {
                 patches_.notice = error.empty() ? "Export failed" : error;
                 return;
             }
             refresh_patch_list();
-            patches_.notice = "Exported exports/" + name;
+            patches_.notice = "Exported exports/" + archive.filename().string();
         });
         return true;
     }
@@ -499,7 +508,21 @@ bool TrackViewModel::patch_manager_input(app::InputCommand command) {
     }
     const auto entry = entries[m.row];
     if (m.tab == Tab::Files) {
-        if (key == '\n' && m.engine == "pcm") {
+        if (key == '\n' && entry.detail == "[ZIP]") {
+            std::string name, error;
+            if (!file_unchanged(entry.file)) { m.notice = "Archive changed"; return true; }
+            if (!import_bundle(entry.file.path, data_home() / "patches", name, error)) {
+                m.notice = error;
+                return true;
+            }
+            refresh_patch_list();
+            m.tab = Tab::User;
+            const auto row = std::find_if(m.user.begin(), m.user.end(), [&](const auto& item) {
+                return item.file.path == m.folder / name / (name + ".patch");
+            });
+            m.row = row == m.user.end() ? 0 : int(row - m.user.begin());
+            m.notice = "Imported " + name;
+        } else if (key == '\n' && m.engine == "pcm") {
             auto p = read_patch(entry.file.path);
             if (p && p->engine == "pcm") recall_patch(*p);
             else m.notice = "Invalid Sample Drums kit";
@@ -574,7 +597,7 @@ void TrackViewModel::patch_manager_view(TrackView& v) const {
     if (m.tab == Tab::Files) {
         view.keys[0] = "4 PATH";
         if (m.engine == "pcm") view.keys[4] = "";
-        view.hint = "Enter opens bank or voice";
+        view.hint = m.engine == "pcm" ? "Enter imports .0lab or loads kit.patch" : "Enter opens bank or voice";
     }
     if (m.tab == Tab::Midi) {
         view.keys[0] = {};

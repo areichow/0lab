@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "track_viewmodel.h"
 #include "data_home.h"
+#include "polyphonic/patch_store.h"
 #include "polyphonic/project_file.h"
 #include "wav_take.h"
 
@@ -45,6 +46,7 @@ std::string byte_count(uintmax_t bytes) {
 TrackViewModel::FileKind TrackViewModel::file_kind(const fs::path& path) {
     const auto ext = uppercase(path.extension().string());
     if (ext == ".0TR" || ext == ".ZTRACK") return FileKind::Project;
+    if (ext == ".0LAB") return FileKind::Bundle;
     if (ext == ".WAV") return FileKind::Wav;
     if (ext == ".MID" || ext == ".MIDI") return FileKind::Midi;
     return FileKind::Unsupported;
@@ -352,6 +354,14 @@ void TrackViewModel::files_softkey(int key) {
                             file_picker_.reset();
                             open_entry(file, false);
                             break;
+                        case FileKind::Bundle: {
+                            std::string name, error;
+                            if (import_bundle(file.path, data_home() / "patches", name, error)) {
+                                file_picker_.reset();
+                                file_notice_ = "Imported " + name + " > Sample Drums / User";
+                            } else file_notice_ = error;
+                            break;
+                        }
                         case FileKind::Wav: audition_file(file); break;
                         case FileKind::Midi: start_midi_import(file); break;
                         default: break;
@@ -525,7 +535,9 @@ void TrackViewModel::file_overlay_view(FileOverlayView& view) const {
     view.subtitle = picker.directory.string();
     if (view.subtitle.size() > 48) view.subtitle = "..." + view.subtitle.substr(view.subtitle.size() - 45);
     view.notice = app_.wav_audition().active() ? "Auditioning WAV" : file_notice_;
-    view.hint = "Arrows move     Enter open     Esc close";
+    const bool bundle = !picker.entries.empty() && !picker.entries[picker.row].directory &&
+        file_kind(picker.entries[picker.row].path) == FileKind::Bundle;
+    view.hint = bundle ? "Enter imports .0lab    Esc closes" : "Arrows move    Enter open    Esc close";
     view.first = picker.first;
     view.total = int(picker.entries.size());
     view.focus = picker.row - picker.first;

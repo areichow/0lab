@@ -16,7 +16,7 @@ Start is inclusive and End exclusive. In ONE-SHOT the amp and filter each use th
 
 With duration fraction `d` and tune ratio `p`, REPITCH plays at `p/d`. STRETCH prepares the selected range at duration `d` before applying `p`. Sounding hits retain their original buffers. Preparation failures leave the last committed pad playable. Current software guards admit WAVs up to 64 MiB and 256 MiB of prepared stereo buffers shared across active voices, pending edits and retained versions. Physical memory and timing measurements are pending.
 
-The Sample Drums User library saves a complete linked preset with **4 SAVE**. **8 EXPORT** on a User preset creates a new directory in the app data folder under `exports/`. Distinct WAVs receive separate filenames even when their basenames match. Copy the whole folder to move a kit. Its `kit.patch` resolves `samples/*.wav` relative to its own directory. See [Sample Drums controls](0lab-navigation-map.html#pcm-keys).
+Select a Sample Drums User preset in Ctrl+P and press 8 EXPORT. Share the single ZIP file under '`'exports/NAME.0lab'`' in the app data directory. The archive contains one folder with its matching patch and sibling WAVs. References are relative, repeated sources share one copy and distinct files with matching basenames receive unique names. FILES → 8 ALL → Enter validates the archive and installs the kit under Sample Drums → User without replacing an existing folder or editing the project.
 
 ## CR-78 Legacy 8-Lane Order
 

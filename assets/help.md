@@ -253,8 +253,8 @@
 - TIME: ONE-SHOT uses Hold. GATED releases both envelopes on key-up
 - REPITCH links speed and pitch. STRETCH prepares in background. Esc cancels
 - FILES: 1 Save Portable. Ctrl+P: 4 SAVE, 8 PORT in Factory
-- Ctrl+P: 8 EXPORT on a User kit copies WAVs. Move the whole folder
-- Exports: Enter recalls. 4 PATH opens a moved kit.patch
+- Ctrl+P: 8 EXPORT on a User kit writes exports/NAME.0lab
+- Exports: Enter imports a ZIP. 4 PATH opens a legacy kit.patch
 - `4 KIT` - Open ENG drum kit browser
 - `5 VCE` - Voice / polyphony settings
 - `6 LRN` - MIDI Learn focused pad control
@@ -423,6 +423,8 @@
 - `U` - Open SETUP directly
 
 #### ALL FILES
+- Enter on .0lab validates the ZIP and installs a Sample Drums User kit
+- The project stays open. Ctrl+P recalls the kit. Existing folders are kept
 - `Arrows / F Z X C` - Move selection
 - `Enter` - Open directory or supported file
 - `.` - Refresh directory
