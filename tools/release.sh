@@ -3,6 +3,27 @@
 # Bump 0lab's semantic version, build the ARM64 .deb, publish to GitHub via
 # tools/publish.sh, and submit the version bump to the CardputerZero store
 # via `czdev bump --deb <deb>`.
+#
+#  How to use
+#
+#  To publish 0.3.1 right now (uses the already-built dist/0lab_0.3.1_arm64.deb — add --allow-dirty if your unrelated AGENTS.md edit is still uncommitted):
+#
+#    ./tools/release.sh --no-bump --skip-build
+#
+#  For future releases:
+#
+#    ./tools/release.sh patch      # 0.3.1 -> 0.3.2 (default), build .deb, GitHub + czdev bump
+#    ./tools/release.sh minor      # 0.3.1 -> 0.4.0 (alias: point)
+#    ./tools/release.sh major      # 0.3.1 -> 1.0.0
+#    ./tools/release.sh --dry-run  # preview without modifying or publishing
+#
+#  For a build-time override without editing files:
+#
+#    PKG_VERSION=0.3.2 cmake --workflow --preset cp0-cross-package
+#
+
+
+
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
