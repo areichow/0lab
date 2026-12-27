@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "track_viewmodel.h"
+#include "sequence_labels.h"
 #include "../instrument/catalog.h"
 
 #include <algorithm>
@@ -17,8 +18,8 @@ app::InputContext TrackViewModel::input_context() {
             auto_chooser_ || tracks_add_choice_ || tools_chooser_ || scale_picker_ || file_picker_ || midi_import_,
             !help && page_ == Screen::Play,
             seq_view_mode() == SeqViewMode::Drum, !help && page_ == Screen::TimeDrawer,
-            !help && page_ == Screen::Seq && ribbon_selection_ < 0,
-            !help && ((page_ == Screen::Seq && ribbon_selection_ < 0) || page_ == Screen::Pat),
+            !help && page_ == Screen::Seq && seq_focus_ == SeqFocus::Grid,
+            !help && ((page_ == Screen::Seq && seq_focus_ == SeqFocus::Grid) || page_ == Screen::Pat),
             dialog_.action == PatternAction::Clear,
             bool(help || plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_ ||
                  tools_chooser_ || scale_picker_ || browser_ == Browser::EngBrowser ||
@@ -61,7 +62,7 @@ void TrackViewModel::show(Screen screen) {
     routing_notice_.clear();
     previous_screen_ = page_;
     page_ = screen;
-    ribbon_selection_ = -1;
+    seq_focus_ = SeqFocus::Grid;
     if (page_ == Screen::Files) {
         file_notice_.clear();
         refresh_files();
@@ -181,8 +182,10 @@ void TrackViewModel::steer(int key) {
         }
         return;
     }
-    if (page_ == Screen::Seq && ribbon_selection_ >= 0) {
-        if (key == 'z' || key == 'c') ribbon_selection_ = (ribbon_selection_ + (key == 'z' ? 5 : 1)) % 6;
+    if (page_ == Screen::Seq && seq_focus_ != SeqFocus::Grid) {
+        if (key == 'z') seq_focus_ = SeqFocus::Parameter;
+        if (key == 'c') seq_focus_ = SeqFocus::Bar;
+        if (key == 'x') seq_focus_ = SeqFocus::Grid;
         return;
     }
     if (page_ == Screen::Pat && !second_pane_ && (key == 'f' || key == 'x')) {
@@ -242,7 +245,8 @@ void TrackViewModel::property(int key) {
         action(key == 'b' || key == 'n' ? "7" : "8", coarse);
         return;
     }
-    const int delta = key == 'b' || key == 'k' ? -1 : 1;
+    const bool decrease = key == 'b' || (page_ == Screen::Seq ? key == 'n' : key == 'k');
+    const int delta = decrease ? -1 : 1;
     if (page_ != Screen::Seq && page_ != Screen::Mixer) { action(delta < 0 ? "7" : "8", coarse); return; }
     app_.with_polyphonic([&](auto& s) {
         const int slot = lab_track_find(&s.seq.project, selected_);
@@ -269,15 +273,18 @@ void TrackViewModel::property(int key) {
         });
         if (note == pattern.notes.end() && !drum && part.voice == VoiceMode::Mono)
             note = std::find_if(pattern.notes.begin(), pattern.notes.end(), [&](const auto& n) { return n.start / LAB_STEP == unsigned(step_); });
+        const int gate_delta = delta * (coarse ? LAB_STEP : LAB_STEP / 4);
         if (note == pattern.notes.end()) {
-            if (prop_target_ == PropTarget::Accent) accent_ = delta > 0;
+            if (prop_target_ == PropTarget::Gate) {
+                length_ = std::clamp(length_ + gate_delta, LAB_STEP / 4, int(pattern.duration() - first));
+                s.set_dub_length(length_);
+            } else if (prop_target_ == PropTarget::Accent) accent_ = delta > 0;
             else if (prop_target_ == PropTarget::Velocity) velocity_ = std::clamp(velocity_ + amount, 1, 127);
             return;
         }
         switch (prop_target_) {
             case PropTarget::Gate: {
-                const int change = (key == 'k' || key == 'm' ? 1 : -1) * (coarse ? LAB_STEP : LAB_STEP / 4);
-                length_ = std::clamp(int(note->duration) + change, 1, int(pattern.duration() - note->start));
+                length_ = std::clamp(int(note->duration) + gate_delta, 1, int(pattern.duration() - note->start));
                 s.set_dub_length(length_);
                 if (note->duration == unsigned(length_)) return;
                 note->duration = length_;
@@ -299,10 +306,8 @@ void TrackViewModel::property(int key) {
                     lane_ = std::clamp(lane_ + delta, 0, int(d.voice_count) - 1);
                     note->pitch = cursor_pitch_ = d.voices[lane_].note;
                 } else {
-                    const bool mono = part.voice == VoiceMode::Mono;
-                    const bool octave = coarse || (!mono && prop_target_ == PropTarget::Octave);
-                    const int direction = mono && coarse ? -delta : delta;
-                    note->pitch = cursor_pitch_ = std::clamp(int(note->pitch) + direction * (octave ? 12 : 1), 0, 127);
+                    const int change = part.voice == VoiceMode::Mono ? delta * (coarse ? 12 : 1) : amount;
+                    note->pitch = cursor_pitch_ = std::clamp(int(note->pitch) + change, 0, 127);
                 }
                 break;
             }
@@ -412,7 +417,8 @@ void TrackViewModel::adjust_time(int field, int delta) {
 }
 
 void TrackViewModel::toggle_step() {
-    if (seq_view_mode() != SeqViewMode::Drum) { action("audition_at"); return; }
+    const auto mode = seq_view_mode();
+    if (mode == SeqViewMode::Mono) { action("audition_at"); return; }
     app_.with_polyphonic([&](auto& s) {
         const int slot = lab_track_find(&s.seq.project, selected_);
         if (slot < 0) return;
@@ -420,17 +426,23 @@ void TrackViewModel::toggle_step() {
         auto& pattern = *part.find(part.selected);
         if (s.sample_pending() || s.track_transport.protects(pattern.id)) return;
         const auto& kit = s.descriptor(slot);
-        if (!kit.voice_count) return;
-        const int pitch = kit.voices[std::clamp(lane_, 0, int(kit.voice_count) - 1)].note;
+        const bool drum = mode == SeqViewMode::Drum;
+        if (part.engine.type == TrackType::Audio || (drum && !kit.voice_count)) return;
+        const int pitch = drum ? kit.voices[std::clamp(lane_, 0, int(kit.voice_count) - 1)].note : cursor_pitch_;
         const bool existing = std::any_of(pattern.notes.begin(), pattern.notes.end(), [&](auto note) {
             return note.start / LAB_STEP == unsigned(step_) && note.pitch == pitch;
         });
+        if (existing && !drum) {
+            step_ = std::min(step_ + 1, pattern.steps - 1);
+            return;
+        }
         if (!existing && !s.tracks->content_room()) { status_ = "Project content capacity reached"; return; }
-        const auto gate = s.tracks->parts[slot].pcm_active ? length_ : 1;
-        if (!pattern.toggle(step_, pitch, accent_ ? std::max(100, velocity_) : velocity_, gate)) return;
+        const int gate = drum && !part.pcm_active ? 1 : length_;
+        if (!pattern.toggle(step_, pitch, drum && accent_ ? std::max(100, velocity_) : velocity_, gate)) return;
+        if (!drum) step_ = std::min(step_ + 1, pattern.steps - 1);
         if (s.playing() && s.track_transport.cursor(slot).active == pattern.id)
             s.track_transport.refresh(*s.tracks, s.seq.project, slot);
-        s.history.describe("Toggle drum hit");
+        s.history.describe(drum ? "Toggle drum hit" : "Insert note");
         ++s.seq.revision;
     });
 }
@@ -449,18 +461,10 @@ void TrackViewModel::softkey(int key) {
             });
         } else if (key == 5) scope_edit('4');
         else if (key == 6) {
-            const auto mode = seq_view_mode();
-            constexpr std::array poly{PropTarget::Gate, PropTarget::Velocity, PropTarget::Pitch, PropTarget::Micro, PropTarget::Probability};
-            constexpr std::array drums{PropTarget::Velocity, PropTarget::Pitch, PropTarget::Micro, PropTarget::Accent, PropTarget::Probability};
-            constexpr std::array mono{PropTarget::Pitch, PropTarget::Octave, PropTarget::Slide, PropTarget::Accent, PropTarget::Gate, PropTarget::Probability};
-            const auto cycle = [&](const auto& choices) {
-                auto next = std::find(choices.begin(), choices.end(), prop_target_);
-                prop_target_ = next == choices.end() || ++next == choices.end() ? choices.front() : *next;
-            };
-            if (mode == SeqViewMode::Mono) cycle(mono);
-            else cycle(mode == SeqViewMode::Drum ? drums : poly);
-        }
-        else if (key == 7) follow_ = !follow_;
+            const auto& choices = sequence_properties(seq_view_mode());
+            auto next = std::find(choices.begin(), choices.end(), prop_target_);
+            prop_target_ = next == choices.end() || ++next == choices.end() ? choices.front() : *next;
+        } else if (key == 7) follow_ = !follow_;
         else if (key == 8) open_tools_chooser(Screen::Seq);
     } else if (page_ == Screen::Pat) {
         if (key == 4) action("n");
@@ -520,7 +524,7 @@ void TrackViewModel::softkey(int key) {
 }
 
 bool TrackViewModel::setup_input(app::InputCommand command) {
-    if (page_ != Screen::Setup || browsing() || confirming() || naming() || ribbon_selection_ >= 0) return false;
+    if (page_ != Screen::Setup || browsing() || confirming() || naming()) return false;
     if (!setup_draft_loaded_) setup_sync_draft();
     const auto cycle_string = [](std::string& value, const std::vector<std::string>& options, int delta) {
         if (options.empty()) return;
@@ -756,7 +760,7 @@ void TrackViewModel::tracks_add_chooser_input(int key) {
 
 bool TrackViewModel::tracks_input(app::InputCommand command) {
     if (page_ != Screen::Tracks || browsing() || confirming() || naming() || help_.visible ||
-        ribbon_selection_ >= 0 || tracks_add_choice_) return false;
+        tracks_add_choice_) return false;
     const int key = command.value;
 
     const auto request_delete = [&] {
@@ -1016,7 +1020,7 @@ bool TrackViewModel::tracks_input(app::InputCommand command) {
 }
 
 bool TrackViewModel::mixer_input(app::InputCommand command) {
-    if (page_ != Screen::Mixer || browsing() || confirming() || naming() || ribbon_selection_ >= 0) return false;
+    if (page_ != Screen::Mixer || browsing() || confirming() || naming()) return false;
     const int key = command.value;
     switch (command.action) {
         case InputAction::Steer:
@@ -1119,7 +1123,7 @@ bool TrackViewModel::mixer_input(app::InputCommand command) {
 }
 
 bool TrackViewModel::song_input(app::InputCommand command) {
-    if (page_ != Screen::Song || browsing() || confirming() || naming() || ribbon_selection_ >= 0) return false;
+    if (page_ != Screen::Song || browsing() || confirming() || naming()) return false;
     const int key = command.value;
     const auto sync_scroll = [this](int total) {
         if (total <= 0) {
@@ -1625,10 +1629,13 @@ void TrackViewModel::tools_chooser_input(int key) {
         return;
     }
     if (key != '\n') return;
-    const auto tool = chooser.items[chooser.row].action;
+    const auto& item = chooser.items[chooser.row];
+    const auto tool = item.action;
+    const auto parameter = item.parameter;
     const auto origin = chooser.screen;
     tools_chooser_.reset();
     switch (tool) {
+        case ToolAction::Parameter: prop_target_ = parameter; break;
         case ToolAction::ZoomOut: step_poly_zoom(-1); break;
         case ToolAction::ZoomIn: step_poly_zoom(1); break;
         case ToolAction::ZoomReset:
@@ -1880,7 +1887,7 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
             if (browsing()) browser_ = Browser::None;
             else if (help_.visible) help_.visible = false;
             else if (panel_open()) show(panel_underlay_);
-            else if (ribbon_selection_ >= 0) ribbon_selection_ = -1;
+            else if (seq_focus_ != SeqFocus::Grid) seq_focus_ = SeqFocus::Grid;
             else if (second_pane_) second_pane_ = false;
             else show(page_ == Screen::Seq ? Screen::Tracks : page_ == Screen::Tracks ? Screen::Tracks : Screen::Seq);
             break;
@@ -1913,14 +1920,14 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
         case InputAction::ScopeChanged: scope_ = static_cast<Scope>(key); range_ = {}; break;
         case InputAction::ScopeEdit: scope_edit(key); break;
         case InputAction::PatternTool:
-            if ((page_ == Screen::Seq && ribbon_selection_ < 0) || page_ == Screen::Pat) {
+            if ((page_ == Screen::Seq && seq_focus_ == SeqFocus::Grid) || page_ == Screen::Pat) {
                 if (key == 'd') double_pattern();
                 else if (key == 'h') halve_pattern();
             }
             break;
         case InputAction::TrackStep: action(key < 0 ? "prev_track" : "next_track"); break;
         case InputAction::PageStep:
-            if (page_ == Screen::Seq && ribbon_selection_ < 0 && command.list_key() &&
+            if (page_ == Screen::Seq && seq_focus_ == SeqFocus::Grid && command.list_key() &&
                 seq_view_mode() == SeqViewMode::Drum) {
                 app_.inspect_polyphonic([&](const auto& s) {
                     const int slot = lab_track_find(&s.seq.project, selected_);
@@ -1955,12 +1962,7 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
             else if (page_ == Screen::Tracks || page_ == Screen::Mixer) action(key < 0 ? "prev_bank" : "next_bank");
             break;
         case InputAction::Softkey:
-            if (panel_open()) softkey(key);
-            else {
-                if (ribbon_selection_ >= 0) show(static_cast<Screen>(key - 4));
-                else softkey(key);
-                ribbon_selection_ = -1;
-            }
+            softkey(key);
             break;
         case InputAction::BarEdge:
             app_.inspect_polyphonic([&](const auto& s) {
@@ -1984,7 +1986,7 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
         case InputAction::Property: property(key); break;
         case InputAction::Pane:
             if (page_ == Screen::TimeDrawer) time_field_ = (time_field_ + 3) % 9;
-            else if (page_ == Screen::Seq) ribbon_selection_ = ribbon_selection_ >= 0 ? -1 : int(page_);
+            else if (page_ == Screen::Seq) seq_focus_ = seq_focus_ == SeqFocus::Grid ? SeqFocus::Parameter : SeqFocus::Grid;
             else if (page_ == Screen::Play) play_controls_ = !play_controls_;
             else if (page_ != Screen::RouteFx) second_pane_ = !second_pane_;
             break;
@@ -2000,9 +2002,18 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
         case InputAction::MusicSoftkey: music_softkey(key); break;
         case InputAction::Edit:
             if (key == '\n') {
-                if (ribbon_selection_ >= 0) {
-                    show(static_cast<Screen>(ribbon_selection_));
-                    ribbon_selection_ = -1;
+                if (page_ == Screen::Seq && seq_focus_ == SeqFocus::Parameter) {
+                    ToolsChooser chooser;
+                    chooser.title = "SEQ PARAM";
+                    for (auto property : sequence_properties(seq_view_mode())) {
+                        if (property == prop_target_) chooser.row = int(chooser.items.size());
+                        chooser.items.push_back({ToolAction::Parameter, property_title(property), property});
+                    }
+                    tools_chooser_ = std::move(chooser);
+                } else if (page_ == Screen::Seq && seq_focus_ == SeqFocus::Bar) {
+                    prompt_ = Prompt::Bar;
+                    typed_.clear();
+                    text_cursor_ = 0;
                 } else if (page_ == Screen::Pat && !second_pane_) {
                     int pattern = 0;
                     app_.with_polyphonic([&](auto& s) {
@@ -2016,7 +2027,7 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
                 else if (page_ == Screen::Auto && !second_pane_) open_auto_chooser();
                 else action("enter");
             } else if (key == '\b' || key == 127) {
-                if (page_ == Screen::Seq && !help_.visible && !confirming() && ribbon_selection_ < 0) delete_seq();
+                if (page_ == Screen::Seq && !help_.visible && !confirming() && seq_focus_ == SeqFocus::Grid) delete_seq();
                 else if (scope_ != Scope::None && page_ != Screen::Seq) scope_edit(key);
                 else action("backspace");
             }

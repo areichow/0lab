@@ -117,47 +117,108 @@
 
 - `F / X` - Move pitch cursor up / down
 - `Z / C` - Move step cursor left / right
-- `Enter` - Toggle note at cursor pitch & step
-- `K B N M` - Adjust velocity, gate or micro-timing
+- `Enter` - Add note with gate, then advance
+- `K B N M` - Edit the cyan value on this pitch
 - `Ctrl+B/M` - Zoom piano roll out / in
-- `Ctrl+3/9` - Shift piano roll pitch +/- 1 octave
+- `Ctrl+3/9` - Page pitch by an octave
 - `Fn+L/M` - Page pitch up / down by 1 octave
 - `Fn+K/N` - Jump to current bar start / end
 - `Ctrl+D/H` - Double (2x) / Halve (1/2x) pattern
 - `Ctrl+BS` - Open Clear options (notes / auto)
-- `Tab` - Toggle ribbon focus vs grid
-- `4..8` - Softkeys: Mode, Quantize, Property, Follow, Tools
-- `6` - Cycle to pr:N% for a selected note. B/M change the chance by 1%, K/N by 10%.
+
+#### HEADER AND SOFT BUTTONS
+- `Tab` - Focus the value. Enter lists parameters.
+- `F/X` - Browse. Enter picks. Esc cancels.
+- `C/Z` - Right to BAR, left to parameter.
+- `Enter` - On BAR type number, Enter jumps.
+- `X / Tab` - Return from either box to the grid.
+- `4 MODE` - Melody tracks switch poly/mono.
+- `5 QUANT` - Quantize pattern or V selection.
+- `6 PARAM` - Cycle available parameters.
+- `7 FOLLOW` - Track playback until a bar jump.
+- `8 TOOLS` - Pattern edits and poly zoom.
+
+#### PARAMETERS
+- `K/N` - Raise/lower. M/B for fine edits.
+- Gate is length. K/N: 1 step, M/B: 1/4.
+- Set gate on a blank step for new notes.
+- Velocity is strike strength (1-127). K/N: 10.
+- Pitch sets note or lane. B/M move one.
+- Chance is trigger probability per pass.
+- Chance: K/N change 10%, M/B 1% (0-100%).
+- Poly pitch: K adds 10 semitones, N removes 10.
+- Micro timing delays by ticks. K/N: 10, M/B: 1.
 
 ### SEQ [Q] Mono Acid
 <!-- id: seq_mono -->
 
 - `Z / C` - Select step left / right
-- `F / X` - Adjust step pitch or property
-- `Enter` - Toggle step gate on / off
+- `F / X` - Move the pitch cursor up or down
+- `Enter` - Audition from this step
 - `K B N M` - Edit pitch, gate, slide, accent
 - `Fn+K/N` - Jump to current bar start / end
 - `Ctrl+D/H` - Double (2x) / Halve (1/2x) pattern
 - `Ctrl+BS` - Open Clear options (notes / auto)
 - `V` - Cycle Beat / Bar / Pattern scope
-- `Tab` - Toggle ribbon focus vs grid
-- `4..8` - Softkeys: Mode, Quantize, Property, Follow, Tools
-- `6` - Cycle to pr:N% for a selected note. B/M change the chance by 1%, K/N by 10%.
+
+#### HEADER AND SOFT BUTTONS
+- `Tab` - Focus the value. Enter lists parameters.
+- `F/X` - Browse. Enter picks. Esc cancels.
+- `C/Z` - Right to BAR, left to parameter.
+- `Enter` - On BAR type number, Enter jumps.
+- `X / Tab` - Return from either box to the grid.
+- `4 MODE` - Switch back to poly.
+- `5 QUANT` - Quantize pattern or V selection.
+- `6 PARAM` - Cycle available parameters.
+- `7 FOLLOW` - Track playback until a bar jump.
+- `8 TOOLS` - Pattern edits and poly zoom.
+
+#### PARAMETERS
+- `K/N` - Raise/lower. M/B for fine edits.
+- Gate is length. K/N: 1 step, M/B: 1/4.
+- Set gate on a blank step for new notes.
+- Velocity is strike strength (1-127). K/N: 10.
+- Pitch sets note or lane. B/M move one.
+- Chance is trigger probability per pass.
+- Chance: K/N change 10%, M/B 1% (0-100%).
+- Pitch K/N: one octave. Octave shows register.
+- Slide extends gate. Accent sets velocity >=100.
 
 ### SEQ [Q] Drum Grid
 <!-- id: seq_drum -->
 
-- `F / X` - Select drum pad lane 1..8
+- `F / X` - Select a drum lane
 - `Z / C` - Move step cursor left / right
 - `Enter` - Toggle drum hit at lane & step
-- `K B N M` - Adjust hit velocity, flam or roll
+- `K B N M` - Edit the cyan value on this lane
 - `Fn+K/N` - Jump to current bar start / end
 - `Alt+Pads` - Mute or solo individual drum lanes
 - `Ctrl+D/H` - Double (2x) / Halve (1/2x) pattern
 - `Ctrl+BS` - Open Clear options (notes / auto)
-- `Tab` - Toggle ribbon focus vs grid
-- `4..8` - Softkeys: Mode, Quantize, Property, Follow, Tools
-- `6` - Cycle to pr:N% for a selected note. B/M change the chance by 1%, K/N by 10%.
+
+#### HEADER AND SOFT BUTTONS
+- `Tab` - Focus the value. Enter lists parameters.
+- `F/X` - Browse. Enter picks. Esc cancels.
+- `C/Z` - Right to BAR, left to parameter.
+- `Enter` - On BAR type number, Enter jumps.
+- `X / Tab` - Return from either box to the grid.
+- `4 MODE` - Drums stay in grid mode.
+- `5 QUANT` - Quantize pattern or V selection.
+- `6 PARAM` - Cycle available parameters.
+- `7 FOLLOW` - Track playback until a bar jump.
+- `8 TOOLS` - Pattern edits and poly zoom.
+
+#### PARAMETERS
+- `K/N` - Raise/lower. M/B for fine edits.
+- Gate is length. K/N: 1 step, M/B: 1/4.
+- Set gate on a blank step for new notes.
+- Velocity is strike strength (1-127). K/N: 10.
+- Pitch sets note or lane. B/M move one.
+- Chance is trigger probability per pass.
+- Chance: K/N change 10%, M/B 1% (0-100%).
+- Pitch picks lane. Accent sets velocity >=100.
+- Micro timing delays a hit by ticks.
+- Gated samples release at gate end.
 
 ### PAT [P] Pattern Bank
 <!-- id: pat_bank -->
@@ -253,8 +314,8 @@
 - TIME: ONE-SHOT uses Hold. GATED releases both envelopes on key-up
 - REPITCH links speed and pitch. STRETCH prepares in background. Esc cancels
 - FILES: 1 Save Portable. Ctrl+P: 4 SAVE, 8 PORT in Factory
-- Ctrl+P: 8 EXPORT on a User kit writes exports/NAME.0lab
-- Exports: Enter imports a ZIP. 4 PATH opens a legacy kit.patch
+- Ctrl+P: 8 EXPORT writes exports/NAME.0lab
+- Exports: Enter imports ZIP. 4 PATH reads kits.
 - `4 KIT` - Open ENG drum kit browser
 - `5 VCE` - Voice / polyphony settings
 - `6 LRN` - MIDI Learn focused pad control
@@ -423,8 +484,8 @@
 - `U` - Open SETUP directly
 
 #### ALL FILES
-- Enter on .0lab validates the ZIP and installs a Sample Drums User kit
-- The project stays open. Ctrl+P recalls the kit. Existing folders are kept
+- Enter installs a .0lab kit in Sample Drums User.
+- Ctrl+P recalls it. Your project stays open.
 - `Arrows / F Z X C` - Move selection
 - `Enter` - Open directory or supported file
 - `.` - Refresh directory

@@ -128,7 +128,7 @@
             </div>
           </div>
           <div class="flex items-center gap-1.5 flex-wrap">
-            <span id="sim-prop" class="px-1.5 py-0.5 rounded border tone-cyan badge-cyan font-semibold">[PROP: GATE]</span>
+            <span id="sim-prop" class="px-1.5 py-0.5 rounded border tone-cyan badge-cyan font-semibold">gate  1.00</span>
             <span id="sim-badge" class="hidden px-2 py-0.5 rounded border font-semibold"></span>
             <span id="sim-rec" class="px-1.5 py-0.5 rounded border tone-rec badge-rec">0 ●DUB</span>
             <span class="px-1.5 py-0.5 rounded border border-[var(--card-border)] text-[var(--foreground)]">PAT ▶ 124.0</span>
@@ -145,11 +145,11 @@
           <div id="sim-wing-1" class="col-span-1 text-center py-1 rounded border border-[var(--card-border)] text-[var(--muted-foreground)]">1 T−</div>
           <div id="sim-wing-2" class="col-span-1 text-center py-1 rounded border border-[var(--card-border)] text-[var(--muted-foreground)]">2 T+</div>
           <div id="sim-corner-3" class="col-span-1 text-center py-1 rounded border tone-fn font-semibold">&lt;3</div>
-          <div id="sim-soft-4" class="col-span-1 text-center py-1 rounded border border-[var(--border)] bg-[var(--card)] font-semibold truncate">4 MOD</div>
-          <div id="sim-soft-5" class="col-span-1 text-center py-1 rounded border border-[var(--border)] bg-[var(--card)] font-semibold truncate">5 QNT</div>
-          <div id="sim-soft-6" class="col-span-1 text-center py-1 rounded border border-[var(--border)] bg-[var(--card)] font-semibold truncate">6 PRP</div>
-          <div id="sim-soft-7" class="col-span-1 text-center py-1 rounded border border-[var(--border)] bg-[var(--card)] font-semibold truncate">7 FLW</div>
-          <div id="sim-soft-8" class="col-span-1 text-center py-1 rounded border border-[var(--border)] bg-[var(--card)] font-semibold truncate">8 TLS</div>
+          <div id="sim-soft-4" class="col-span-1 text-center py-1 rounded border border-[var(--border)] bg-[var(--card)] font-semibold truncate">4 MODE</div>
+          <div id="sim-soft-5" class="col-span-1 text-center py-1 rounded border border-[var(--border)] bg-[var(--card)] font-semibold truncate">5 QUANT</div>
+          <div id="sim-soft-6" class="col-span-1 text-center py-1 rounded border border-[var(--border)] bg-[var(--card)] font-semibold truncate">6 PARAM</div>
+          <div id="sim-soft-7" class="col-span-1 text-center py-1 rounded border border-[var(--border)] bg-[var(--card)] font-semibold truncate">7 FOLLOW</div>
+          <div id="sim-soft-8" class="col-span-1 text-center py-1 rounded border border-[var(--border)] bg-[var(--card)] font-semibold truncate">8 TOOLS</div>
           <div id="sim-corner-9" class="col-span-1 text-center py-1 rounded border tone-fn font-semibold">9&gt;</div>
           <div id="sim-wing-0" class="col-span-1 text-center py-1 rounded border tone-rec font-semibold">0 ●</div>
           <div id="sim-wing-bs" class="col-span-1 text-center py-1 rounded border border-[var(--card-border)] text-[var(--muted-foreground)]">⌫</div>
@@ -171,7 +171,7 @@
               <span>Right: M8 [PROP] Pad (K/B N M) &amp; Commit ▶</span>
             </div>
             <button type="button" data-key="TAB" class="key-tile col-span-2 text-left rounded-lg border p-2 flex items-center justify-between gap-2 bg-[var(--background)] border-[var(--border)]">
-              <span id="key-lbl-TAB" class="text-xs font-medium truncate">Hop Pane / Ribbon</span>
+              <span id="key-lbl-TAB" class="text-xs font-medium truncate">Hop Pane / SEQ Param</span>
               <span class="font-mono font-bold text-xs">TAB</span>
             </button>
           </div>
@@ -202,7 +202,7 @@
               <span class="ml-2 text-xs font-mono font-normal text-[var(--muted-foreground)]">PAT [P] ↔ SEQ [Q] ↔ AUTO [A] ↔ ENG [E] ↔ FX [R] · PLAY popover [L]</span>
             </h2>
             <p class="text-xs text-[var(--muted-foreground)]">
-              Ctrl+R shows a red REC badge in Row 1 while the master WAV is recording. Row 1 displays the persistent <strong>Global Stereo Master Meter</strong> (stacked L/R bars with transient red clip latch), while pressing <span class="font-mono text-[var(--foreground)]">G</span> or <span class="font-mono text-[var(--foreground)]">Tab</span>-to-ribbon expands full Track Ribbon labels (<span class="font-mono text-[var(--foreground)]">P:PAT · Q:SEQ · A:AUTO · E:ENG · R:FX · L:PLAY</span>) in Row 2. PAT &amp; AUTO flank SEQ in 1 step; bare 1-key letters jump directly from anywhere except PLAY.
+              Ctrl+R shows a red REC badge in Row 1 while the master WAV is recording. Row 1 displays the persistent <strong>Global Stereo Master Meter</strong> (stacked L/R bars with transient red clip latch), while pressing <span class="font-mono text-[var(--foreground)]">G</span> expands full Track Ribbon labels (<span class="font-mono text-[var(--foreground)]">P:PAT · Q:SEQ · A:AUTO · E:ENG · R:FX · L:PLAY</span>) in Row 2. PAT &amp; AUTO flank SEQ in 1 step; bare 1-key letters jump directly from anywhere except PLAY.
             </p>
           </div>
           <span class="text-xs font-mono px-2 py-1 rounded border tone-home self-start">SEQ [Q] = Boot Home</span>
@@ -313,7 +313,7 @@
           <div class="space-y-1 text-xs">
             <h3 class="font-semibold text-sm">Esc out (hold = Quit); ↵ OK commits; Tab hops</h3>
             <p class="text-[var(--muted-foreground)]">
-              <span class="font-mono text-[var(--foreground)]">Esc</span> peels off locks/selection/drawers → <span class="font-mono text-[var(--foreground)]">SEQ</span> → <span class="font-mono text-[var(--foreground)]">TRACKS</span>; long-press <span class="font-mono text-[var(--foreground)]">Esc</span> quits to Home (prompts if dirty), and <span class="font-mono text-[var(--foreground)]">Ctrl+Esc</span> fires MIDI/Audio Panic. <span class="font-mono text-[var(--foreground)]">↵ OK</span> commits <span class="font-mono text-[var(--foreground)]">DO IT</span>; <span class="font-mono text-[var(--foreground)]">Tab</span> hops panes &amp; ribbon.
+              <span class="font-mono text-[var(--foreground)]">Esc</span> peels off locks/selection/drawers → <span class="font-mono text-[var(--foreground)]">SEQ</span> → <span class="font-mono text-[var(--foreground)]">TRACKS</span>; long-press <span class="font-mono text-[var(--foreground)]">Esc</span> quits to Home (prompts if dirty), and <span class="font-mono text-[var(--foreground)]">Ctrl+Esc</span> fires MIDI/Audio Panic. <span class="font-mono text-[var(--foreground)]">↵ OK</span> commits <span class="font-mono text-[var(--foreground)]">DO IT</span>; <span class="font-mono text-[var(--foreground)]">Tab</span> focuses the SEQ parameter or switches panes.
             </p>
           </div>
         </article>
@@ -371,7 +371,7 @@
       <h2 class="font-semibold">WP 4.10 · Screen shortcuts and focus</h2>
       <ul class="list-disc pl-5 space-y-2">
         <li><strong>List focus.</strong> PgUp/PgDn (Fn+L/M) page through the active list or browser column. Home/End (Fn+K/N) jump to its first or last entry. On two-column ENG controls PgUp/PgDn move to the top or bottom of the current column and Home/End to the first or last parameter on the page. Use 3/9 for screen paging.</li>
-        <li><strong>SEQ.</strong> Backspace clears the focused pitch/lane and step automation/CC according to the remembered toggles. Ctrl+Backspace opens Clear options. Either key opens scoped Clear with an active range. F/X selects the toggle, Z/C changes it, Enter applies, and Esc cancels. GATE uses K/N for ±1/16 note and M/B for ±1/64 note. In the base unscoped POLY SEQ grid, Ctrl+3/9 moves pitch up/down one octave and Ctrl+B/M zooms out/in across 0.25× (4 bars/36 rows), 0.5× (2 bars/24 rows), 1× (1 bar/12 rows), 2× (8 steps/1/32), and 4× (4 steps/1/64) without mutating notes; 3/9 pages the active viewport window. Ctrl+D immediately doubles the full pattern (2×, undoable) and Ctrl+H halves it (½×, CANCEL/DO IT confirmation with removed-content disclosure), matching SEQ Tools > Double/Halve Pattern; PAT applies the same Ctrl+D/Ctrl+H shortcuts to its current pattern. 8 TLS opens SEQ Tools (Zoom, undoable destructive Pattern Transpose [-36..+36 st] with clamp/drop confirmation, Clear, Double, Halve, Rotate).</li>
+        <li><strong>SEQ.</strong> Tab focuses the parameter. Enter opens the list. C moves to BAR. Enter, type a number and press Enter to jump. Z returns to the parameter and X returns to the grid. Backspace clears the focused pitch/lane and step automation/CC according to the remembered toggles. Ctrl+Backspace opens Clear options. Either key opens scoped Clear with an active range. F/X selects the toggle, Z/C changes it, Enter applies, and Esc cancels. GATE uses K/N for ±1/16 note and M/B for ±1/64 note. In the base unscoped POLY SEQ grid, Ctrl+3/9 moves pitch up/down one octave and Ctrl+B/M zooms out/in across 0.25× (4 bars/36 rows), 0.5× (2 bars/24 rows), 1× (1 bar/12 rows), 2× (8 steps/1/32), and 4× (4 steps/1/64) without mutating notes; 3/9 pages the active viewport window. Ctrl+D immediately doubles the full pattern (2×, undoable) and Ctrl+H halves it (½×, CANCEL/DO IT confirmation with removed-content disclosure), matching SEQ Tools > Double/Halve Pattern; PAT applies the same Ctrl+D/Ctrl+H shortcuts to its current pattern. 8 TLS opens SEQ Tools (Zoom, undoable destructive Pattern Transpose [-36..+36 st] with clamp/drop confirmation, Clear, Double, Halve, Rotate).</li>
         <li><strong>Patch Manager.</strong> Ctrl+P opens the Engine, Group and Patch columns with the active track's audio engine selected. Browse AMY, drum and LV2 libraries from any track. ENG also lists saved sounds under User and under each LV2 instrument's presets. Workspace shortcuts such as Q for SEQ and T for TRACKS close the library and take you to that view. Z/C or Tab moves between columns, F/X selects, 3/9 pages, Enter recalls and Esc backs out. Stop transport to recall a sound. Hold Shift and play keys to audition the loaded sound. Ctrl+Z/Y undoes or redoes recalls. The DX-7 Import .syx and MIDI tabs list received voices and banks.</li>
         <li><strong>ENG.</strong> Tab alternates cards and the category strip. On the strip, Z/C steps categories and Enter opens the list. F/X highlights a row, Enter selects, and Esc returns with the original scope/page/focus. 3/9 crosses category boundaries on AMY, native drums and LV2. Native ENG shows adjacent categories and counts pages across the engine. Space retains transport in the chooser. Juno categories are DCO, VCF, ENV, LFO and VCA/Output. DX-7 categories are Algorithm, OP1 through OP6, Pitch EG, LFO and Output.</li>
         <li><strong>AUTO.</strong> Bare A from ENG opens the active automatable card on the same track and ED pattern. An unavailable target leaves the prior valid lane or an empty selection with feedback. Tab shifts the active highlight between selector and curve. 4 PRM or Enter on the selector browses all eligible engine, FX and MIDI CC lanes. F/X moves, Enter selects, and Esc cancels. In the curve K/N raises/lowers by ten descriptor steps and M/B by one.</li>
@@ -411,14 +411,14 @@
       },
       {
         id: 'seq', axis: 'A', keyBadge: 'Q', name: 'SEQ', subtitle: 'Track Sequencer', bootHome: true,
-        pager: '<3 BAR 2/8» 9>', tabTarget: 'Grid ↔ Top Ribbon',
-        softkeys: ['4 MOD', '5 QNT', '6 PRP', '7 FLW', '8 TLS'],
+        pager: '<3 BAR 2/8» 9>', tabTarget: 'Parameter ↔ Grid',
+        softkeys: ['4 MODE', '5 QUANT', '6 PARAM', '7 FOLLOW', '8 TOOLS'],
         chain: [
           { label: 'DRUM SEQ', dashed: true, note: '16-lane named grid + accent + odd loop wall' },
           { label: 'MONO SEQ', dashed: true, note: '16-step Pitch, Octave, Slide & Accent for any mono synth/MIDI/LV2' },
           { label: 'POLY SEQ', dashed: true, note: 'Polyphonic piano roll, micro-timing & chord durations' }
         ],
-        details: '6 PRP cycles to pr:N% in every note grid. B/M change probability by 1 and K/N by 10 percentage points. Supports decoupled ▶Playing vs ED:Editing (edit ED:A2 silently while ▶A1 loops, then launch when ready). 4:MOD toggles POLY SEQ ↔ MONO SEQ; K/B N M edits [PROP]; 7:FLW toggles Follow; Shift enters music. Backspace immediately clears the step using the remembered options. Ctrl+Backspace opens options. With a range, either opens scoped Clear. Ctrl+Z undoes a clear. K/N changes GATE by ±1/16 note, M/B by ±1/64. Ctrl+3/9 pages pitch up/down and Ctrl+B/M zooms 0.25×..4× in the unscoped base POLY grid (read-only). Ctrl+D immediately doubles the current full pattern (2×, undoable) and Ctrl+H halves it (½×, CANCEL/DO IT confirmation with removed-content disclosure), matching SEQ Tools > Double/Halve Pattern. 8:TLS opens SEQ Tools (Zoom, destructive ED: Pattern Transpose [-36..+36 st], Clear, Double, Halve, Rotate).'
+        details: 'Tab focuses the parameter. Enter lists the available choices, F/X highlights a row and Enter selects it. Right (C) focuses BAR. Enter, type a bar number and press Enter to jump. Left (Z) returns to the parameter. Down (X) or Tab returns to the grid. K raises and N lowers gate by one step, velocity by 10 and poly pitch by 10 semitones. M/B change gate by a quarter step or velocity and pitch by one. Gate is duration in steps, velocity sets strike strength, pitch selects a note or lane, µ timing delays the hit and chance sets trigger probability. In poly, Enter inserts at the cursor with the current gate and advances one step. 4 MODE toggles mono/poly on melodic tracks. 5 QUANT opens quantization, 6 PARAM cycles parameters, 7 FOLLOW tracks playback and 8 TOOLS opens pattern edits. Chance is trigger probability (0–100%). Supports decoupled ▶Playing vs ED:Editing (edit ED:A2 silently while ▶A1 loops, then launch when ready). Shift enters music. Backspace immediately clears the step using the remembered options. Ctrl+Backspace opens options. With a range, either opens scoped Clear. Ctrl+Z undoes a clear. K/N changes GATE by ±1/16 note, M/B by ±1/64. Ctrl+3/9 pages pitch up/down and Ctrl+B/M zooms 0.25×..4× in the unscoped base POLY grid (read-only). Ctrl+D immediately doubles the current full pattern (2×, undoable) and Ctrl+H halves it (½×, CANCEL/DO IT confirmation with removed-content disclosure), matching SEQ Tools > Double/Halve Pattern. 8 TOOLS opens SEQ Tools (Zoom, destructive ED: Pattern Transpose [-36..+36 st], Clear, Double, Halve, Rotate).'
       },
       {
         id: 'auto', axis: 'A', keyBadge: 'A', name: 'AUTO', subtitle: 'Parameter & CC Lanes', bootHome: false,
@@ -514,7 +514,7 @@
           { label: 'FILES [O]', dashed: false, note: 'PROJECTS / TEMPLATES / WAV / MIDI · Tab focus · Z/C tabs · F/X list · Backspace delete' },
           { label: 'SETUP [U]', dashed: false, note: 'Theme (Default / User) · Audio Sink · MIDI I/O · 8Encoder · LRN CH (Track/All) · CC MAP Manager · MIDI Monitor · Diagnostics' }
         ],
-        details: 'O opens FILES. Ctrl+Shift+O opens a project by name. Enter or LOAD opens a project, loads a template, auditions WAV, or offers One Track, Multiple Tracks and Full Import for MIDI. The unnumbered FILES ribbon maps to 4 LOAD, 5 SAVE, 6 RENAME, 7 DUPE and 8 ALL. ALL starts at home or the last directory in this session. Arrows move, Enter opens, and Esc restores FILES focus. MIDI import adds new patterns in every destination. One Track defaults to a new External MIDI track. Use F/X to select rows, Z/C to choose a destination or change source selection, and Enter to review and commit. Use Ctrl+Z/Y for live undo and redo. U opens SETUP directly. SETUP starts below Row 1. Diagnostics shows the live CPU% box at its foot and an orange asterisk when settings are unsaved. Setting messages appear briefly as toasts. F/X selects a row, and Z/C, B/M/K/N or Enter changes its value. The THEME row selects Default or User, Tab or Enter on CC MAP opens Learn Manager, and Enter on MIDI MON opens MIDI LOG. The SETUP ribbon uses 4 LOG, 5 AUDIO to test/apply audio with rollback, 6 SCN MIDI to rescan/apply configured ports with rollback, 7 SAVE or Ctrl+S to persist ~/.0lab.conf, and 8 RESET to restore saved settings. Row 1 displays the global stereo master meter and right-aligned battery chrome with non-modal <=15% warning (OD-5.7). Ctrl+L opens or closes the cyan MIDI LOG popover globally. Tab switches between the rows and filter strip. F/X and 3/9 scroll or page the list. On the strip, Z/C selects a field, F/X changes a value, and Enter opens the options. 4 pauses/resumes, 5 clears the log and filters, 6 resets filters, 7 cycles Type, and 8 cycles Direction. Ctrl+Z/Y undoes or redoes filter resets. Space and 0 retain transport and recording controls. Esc closes the popover and long Esc requests app quit. Esc from SETUP returns to your workspace.'
+        details: 'O → 8 ALL → Enter imports a .0lab ZIP into Sample Drums → User. Ctrl+Shift+O opens a project by name. Enter or LOAD opens a project, loads a template, auditions WAV, or offers One Track, Multiple Tracks and Full Import for MIDI. The unnumbered FILES ribbon maps to 4 LOAD, 5 SAVE, 6 RENAME, 7 DUPE and 8 ALL. ALL starts at home or the last directory in this session. Arrows move, Enter opens, and Esc restores FILES focus. MIDI import adds new patterns in every destination. One Track defaults to a new External MIDI track. Use F/X to select rows, Z/C to choose a destination or change source selection, and Enter to review and commit. Use Ctrl+Z/Y for live undo and redo. U opens SETUP directly. SETUP starts below Row 1. Diagnostics shows the live CPU% box at its foot and an orange asterisk when settings are unsaved. Setting messages appear briefly as toasts. F/X selects a row, and Z/C, B/M/K/N or Enter changes its value. The THEME row selects Default or User, Tab or Enter on CC MAP opens Learn Manager, and Enter on MIDI MON opens MIDI LOG. The SETUP ribbon uses 4 LOG, 5 AUDIO to test/apply audio with rollback, 6 SCN MIDI to rescan/apply configured ports with rollback, 7 SAVE or Ctrl+S to persist ~/.0lab.conf, and 8 RESET to restore saved settings. Row 1 displays the global stereo master meter and right-aligned battery chrome with non-modal <=15% warning (OD-5.7). Ctrl+L opens or closes the cyan MIDI LOG popover globally. Tab switches between the rows and filter strip. F/X and 3/9 scroll or page the list. On the strip, Z/C selects a field, F/X changes a value, and Enter opens the options. 4 pauses/resumes, 5 clears the log and filters, 6 resets filters, 7 cycles Type, and 8 cycles Direction. Ctrl+Z/Y undoes or redoes filter resets. Space and 0 retain transport and recording controls. Esc closes the popover and long Esc requests app quit. Esc from SETUP returns to your workspace.'
       }
     ];
 
@@ -634,7 +634,7 @@
       // Explicit [PROP] rule indicator
       if (scr.id === 'seq') {
         propBadge.classList.remove('hidden');
-        propBadge.textContent = activeLayer === 'alt_drm' ? '[PROP: VEL]' : '[PROP: GATE]';
+        propBadge.textContent = activeLayer === 'alt_drm' ? 'velocity  96' : 'gate  1.00';
       } else if (scr.id === 'auto') {
         propBadge.classList.remove('hidden');
         propBadge.textContent = '[PROP: CUTOFF]';
@@ -884,7 +884,7 @@
     document.querySelector('[data-key="TAB"]').addEventListener('click', () => {
       inspectKey({
         id: 'TAB', zone: 'Upper-Right Shoulder',
-        base: 'Hop Split Panes / Focus Top Ribbon',
+        base: 'SEQ parameter and BAR focus / hop split panes',
         shift: 'Hop Pane', alt_syn: 'Hop Pane', alt_drm: 'Hop Pane',
         go: 'Focus Ribbon', go_global: 'Focus Ribbon', scope: 'Hop Pane'
       });

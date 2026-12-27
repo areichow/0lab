@@ -313,7 +313,8 @@ void TrackViewModel::select(const LabProject& p, int slot) {
     engine_notice_.clear();
     if (page_ == Screen::Eng) second_pane_ = false;
     step_ = chain_ = parameter_ = lane_ = field_ = 0;
-    pattern_bank_ = ribbon_selection_ = -1;
+    pattern_bank_ = -1;
+    seq_focus_ = SeqFocus::Grid;
     prop_target_ = p.tracks[slot].kind == TRACK_DRUM ? PropTarget::Velocity : PropTarget::Gate;
     range_ = {};
 }
@@ -402,7 +403,8 @@ bool TrackViewModel::install(LabProject& settings, TrackProject p, std::string n
     overdub_ = second_pane_ = false;
     play_controls_ = false;
     app_.with_polyphonic([this](auto& s) { s.set_dub(false); s.set_dub_length(length_); });
-    pattern_bank_ = ribbon_selection_ = -1;
+    pattern_bank_ = -1;
+    seq_focus_ = SeqFocus::Grid;
     performance_snapshot_.reset();
     auto_lanes_.clear();
     last_control_lanes_.clear();
@@ -615,6 +617,27 @@ void TrackViewModel::name_key(int key) {
     if (key == LV_KEY_RIGHT) { if (text_cursor_ < typed_.size()) ++text_cursor_; return; }
     if (key == '\b') { if (text_cursor_) typed_.erase(--text_cursor_, 1); return; }
     if (key == LV_KEY_DEL) { if (text_cursor_ < typed_.size()) typed_.erase(text_cursor_, 1); return; }
+    if (prompt_ == Prompt::Bar) {
+        if (key == '\n') {
+            int bar = 0;
+            for (char digit : typed_) bar = bar * 10 + digit - '0';
+            app_.inspect_polyphonic([&](const auto& s) {
+                const auto* part = s.tracks ? s.tracks->find(selected_) : nullptr;
+                const auto* pattern = part ? part->find(part->selected) : nullptr;
+                if (!pattern || bar < 1 || bar > (pattern->steps + 15) / 16) {
+                    typed_.clear();
+                    text_cursor_ = 0;
+                    return;
+                }
+                step_ = (bar - 1) * 16;
+                follow_ = false;
+                prompt_ = Prompt::None;
+                seq_focus_ = SeqFocus::Grid;
+            });
+        } else if (key >= '0' && key <= '9' && typed_.size() < 3)
+            typed_.insert(text_cursor_++, 1, char(key));
+        return;
+    }
     if (prompt_ == Prompt::Patch) {
         if (key == '\n') {
             auto accept = std::move(patches_.accept);
@@ -1642,8 +1665,7 @@ TrackView TrackViewModel::snapshot() {
     v.follow = follow_;
     v.overdub = overdub_;
     v.second_pane = second_pane_;
-    v.ribbon_selection = ribbon_selection_;
-    v.ribbon_focus = ribbon_selection_ >= 0;
+    v.seq_focus = seq_focus_;
     v.status = status_;
     v.seq_notice = seq_notice_;
     if (tools_chooser_) {
@@ -1756,34 +1778,11 @@ TrackView TrackViewModel::snapshot() {
         if (v.screen == Screen::Auto || v.screen == Screen::Seq) {
             const int page_steps = (v.screen == Screen::Seq && v.mode == SeqViewMode::Poly)
                 ? poly_zoom_steps(poly_zoom_) : 16;
-            const int first_step = (step_ / page_steps) * page_steps;
             const int total_bars = (pattern.steps + 15) / 16;
-            if (v.screen == Screen::Seq && v.mode == SeqViewMode::Poly && poly_zoom_ != PolyZoom::Normal) {
-                v.context += std::string(" ") + poly_zoom_label(poly_zoom_);
-                if (poly_zoom_ == PolyZoom::Double) {
-                    const int bar = first_step / 16 + 1;
-                    const int half = (first_step % 16) / 8;
-                    v.pager = "B" + std::to_string(bar) + (half ? ".3-4" : ".1-2");
-                } else if (poly_zoom_ == PolyZoom::Quad) {
-                    const int bar = first_step / 16 + 1;
-                    const int beat = (first_step % 16) / 4 + 1;
-                    auto label = "B" + std::to_string(bar) + "." + std::to_string(beat);
-                    const auto suffix = "/" + std::to_string(total_bars);
-                    if (label.size() + suffix.size() <= 7) label += suffix;
-                    v.pager = std::move(label);
-                } else {
-                    const int first_bar = first_step / 16 + 1;
-                    const int last_bar = std::min(total_bars, (first_step + page_steps - 1) / 16 + 1);
-                    auto label = last_bar > first_bar
-                        ? ("B" + std::to_string(first_bar) + "-" + std::to_string(last_bar))
-                        : ("B" + std::to_string(first_bar));
-                    const auto suffix = "/" + std::to_string(total_bars);
-                    if (label.size() + suffix.size() <= 7) label += suffix;
-                    v.pager = std::move(label);
-                }
-            } else {
-                v.pager = "B" + std::to_string(step_ / 16 + 1) + "/" + std::to_string(total_bars);
-            }
+            if (v.screen == Screen::Seq && v.mode == SeqViewMode::Poly && poly_zoom_ != PolyZoom::Normal)
+                v.context = std::string(poly_zoom_label(poly_zoom_)) + " " + v.context;
+            v.pager = std::string(v.screen == Screen::Seq ? "BAR " : "B") +
+                std::to_string(step_ / 16 + 1) + "/" + std::to_string(total_bars);
             v.page_back = step_ >= page_steps;
             v.page_forward = step_ / page_steps < (pattern.steps - 1) / page_steps;
         }
@@ -1826,7 +1825,8 @@ TrackView TrackViewModel::snapshot() {
         }
         if (naming()) {
             v.modal.kind = ModalKind::Text;
-            v.modal.title = prompt_ == Prompt::PadName ? "Lane name (12 chars)" :
+            v.modal.title = prompt_ == Prompt::Bar ? "Go to bar (1-" + std::to_string((pattern.steps + 15) / 16) + ")" :
+                prompt_ == Prompt::PadName ? "Lane name (12 chars)" :
                 prompt_ == Prompt::Sample ? "Sample file path" :
                 prompt_ == Prompt::RenameSection ? "Rename section" :
                 prompt_ == Prompt::RenameFile ? "Rename " + rename_target_.path.filename().string() :
@@ -1837,6 +1837,7 @@ TrackView TrackViewModel::snapshot() {
             v.modal.target = typed_;
             v.modal.target.insert(caret, 1, '_');
             v.modal.target = v.modal.target.substr(caret > 38 ? caret - 38 : 0, 40);
+            if (prompt_ == Prompt::Bar) v.modal.hint = "Enter jumps to the first step";
             if (prompt_ == Prompt::PadName) v.modal.hint = "Blank uses sample name";
             if (prompt_ == Prompt::Sample) v.modal.hint = status_;
             if (prompt_ == Prompt::Open || prompt_ == Prompt::Save || prompt_ == Prompt::RenameFile || prompt_ == Prompt::DuplicateFile)

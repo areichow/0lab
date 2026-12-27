@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Verify WP 5.13a: SETUP Diagnostics CPU readout, TRACKS per-track meters,
-and Row-1 global stereo master meter (with transient clip latch and preserved ribbon navigation)
+and Row-1 global stereo master meter (with transient clip latch and SEQ header navigation)
 in the Default theme.
 """
 import argparse
@@ -178,22 +178,24 @@ def exercise(root, binary):
             trial.keys("ctrl+shift+o", *"meter", "return")
             trial.wait(lambda: "Tracks Opened METER" in trial.log.read_text(), "open METER")
 
-            # --- 1. Row-1 Global Stereo Master Meter at silence (SEQ) + preserved ribbon nav ---
+            # --- 1. Row-1 Global Stereo Master Meter at silence (SEQ) + SEQ header navigation ---
             seq_silent = shot(f"seq-silent-{palette_name}")
             assert seq_silent.getpixel((76, 3)) == border, f"Header meter border missing ({palette_name})"
             assert seq_silent.getpixel((117, 14)) == border, f"Header meter right border missing ({palette_name})"
             assert all_color(seq_silent, (78, 5, 116, 13), bg), f"Header meter not empty at silence ({palette_name})"
             assert seq_silent.getpixel((92, 3)) != peach, f"Stale ribbon pip badge still present ({palette_name})"
 
-            # Verify Tab-to-ribbon and G places overlay still expand Row-2 place labels.
+            # Tab focuses the parameter and bar boxes. G still opens the places overlay.
             trial.keys("tab")
             time.sleep(0.1)
-            ribbon_img = shot(f"seq-ribbon-{palette_name}")
-            assert has_color(ribbon_img, (56, 20, 104, 32), yellow), f"Tab ribbon Row-2 focus missing ({palette_name})"
-            trial.keys("9", "return")
-            time.sleep(0.1)
-            # Navigated from SEQ (index 1) right to AUTO (index 2); return to SEQ with 'q'.
-            trial.keys("q")
+            parameter_img = shot(f"seq-parameter-{palette_name}")
+            assert parameter_img.getpixel((189, 20)) != seq_silent.getpixel((189, 20))
+            assert parameter_img.crop((0, 20, 108, 32)) == seq_silent.crop((0, 20, 108, 32))
+            trial.keys("c")
+            bar_img = shot(f"seq-bar-{palette_name}")
+            assert bar_img.getpixel((241, 20)) != seq_silent.getpixel((241, 20))
+            trial.keys("z", "x")
+            assert shot(f"seq-grid-{palette_name}").crop((0, 20, 320, 32)) == seq_silent.crop((0, 20, 320, 32))
             time.sleep(0.1)
             trial.keys("g")
             time.sleep(0.1)

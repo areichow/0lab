@@ -60,7 +60,7 @@ public:
     void refresh();
 private:
     enum class Browser { None, Add, EngBrowser, NativeVoice, Fx, Macro, LearnManager, PatchManager };
-    enum class Prompt { None, Open, Save, RenameFile, DuplicateFile, Pattern, Duplicate, RenamePattern, PadName, RenameTrack, RenameSection, Synth, Drum, Pcm, Midi, Audio, Sample, Patch };
+    enum class Prompt { None, Bar, Open, Save, RenameFile, DuplicateFile, Pattern, Duplicate, RenamePattern, PadName, RenameTrack, RenameSection, Synth, Drum, Pcm, Midi, Audio, Sample, Patch };
     bool install(LabProject&, model::TrackProject, std::string name, bool clean,
                  ProgressPresenter startup_progress = {});
     void example(bool dense, bool blank = false, bool mc101 = false, bool sparse_long = false,
@@ -430,7 +430,8 @@ private:
     std::array<MuteGesture, 24> mute_gestures_{};
     std::shared_ptr<const model::PerformanceState> performance_snapshot_;
     int step_ = 0, chain_ = 0, section_ = 0, parameter_ = 0, lane_ = 0, field_ = 0;
-    int pattern_bank_ = -1, ribbon_selection_ = -1;
+    int pattern_bank_ = -1;
+    SeqFocus seq_focus_ = SeqFocus::Grid;
     int velocity_ = 95, length_ = LAB_STEP;
     int play_control_ = 4;
     bool play_latch_ = false, play_controls_ = false, play_meters_ = true;
@@ -442,12 +443,13 @@ private:
     };
     std::optional<ScalePicker> scale_picker_;
     enum class ToolAction : uint8_t {
-        ZoomOut, ZoomIn, ZoomReset,
+        Parameter, ZoomOut, ZoomIn, ZoomReset,
         Transpose, Clear, Double, Halve, Quantize, RotateLeft, RotateRight
     };
     struct ToolItem {
         ToolAction action;
         std::string label;
+        model::PropTarget parameter = model::PropTarget::Gate;
     };
     struct ToolsChooser {
         std::string title;

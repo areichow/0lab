@@ -76,6 +76,16 @@ struct Canvas {
         box(x, y, width, 12, fill, border);
         label(x + 1, y + 1, width - 2, value, ink, GfxFont::kDinaCompact, Align::Center);
     }
+    void parameter(int x, int y, int w, std::string_view text, IGfxColor ink, Align align) const {
+        if (text != "µ timing") { label(x, y, w, text, ink, GfxFont::kDinaCompact, align); return; }
+        // The compact face has ASCII glyphs only. Draw a lowercase mu with a descender.
+        gfx.setFont(GfxFont::kDinaCompact);
+        if (align == Align::Right) x += w - gfx.textWidth("M timing");
+        gfx.fillRect(x + 1, y + 3, 1, 7, ink);
+        gfx.fillRect(x + 2, y + 7, 3, 1, ink);
+        gfx.fillRect(x + 4, y + 3, 1, 5, ink);
+        label(x + gfx.textWidth("M"), y, w, " timing", ink);
+    }
     void play(int x, int y, IGfxColor ink) const {
         for (int i = 0; i < 4; ++i) gfx.fillRect(x + i, y + i, 1, 7 - 2 * i, ink);
     }
@@ -104,7 +114,6 @@ Layer layer(const TrackView& v) {
     if (v.time_drawer || v.screen == Screen::TimeDrawer) return Layer::Time;
     if (v.play_drawer) return Layer::Play;
     if (v.scope != app::Scope::None) return Layer::Scope;
-    if (v.ribbon_focus) return Layer::Go;
     return Layer::Normal;
 }
 
@@ -113,7 +122,7 @@ constexpr std::string_view screen_names[]{"PAT", "SEQ", "AUTO", "ENG", "FX", "PL
 using Keys = std::array<std::string_view, 5>;
 constexpr Keys base_keys[] = {
     {"4 NEW","5 DUP","6 H/D","7 CHN","8 TLS"},
-    {"4 MOD","5 QNT","6 PRP","7 FLW","8 TLS"},
+    {"4 MODE","5 QUANT","6 PARAM","7 FOLLOW","8 TOOLS"},
     {"4 PRM","5 WRT","6 RSM","7 FLW","8 CC"},
     {"4 PLG","5 VCE","6 RTE","7 SMP","8 RTE"},
     {"","","","",""},
@@ -218,7 +227,7 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
         constexpr std::string_view names[]{"P:PAT","Q:SEQ","A:AUT","E:ENG","R:FX","L:PLY"};
         constexpr std::string_view global[]{"T:TRK","I:MXR","S:SNG","W:TIME","O:FILE","U:SET"};
         const auto& places = v.go && v.global_places ? global : names;
-        const int focus = v.ribbon_selection >= 0 ? v.ribbon_selection : ribbon;
+        const int focus = ribbon;
         for (int i = 0; i < 6; ++i)
             c.badge(4 + 52 * i, 20, 48, places[i], i == focus ? p.yellowDim : p.card,
                     i == focus ? p.yellow : p.borderStrong);
@@ -444,6 +453,17 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
         }
     }
     const bool notice = (v.screen == Screen::Seq || v.screen == Screen::Pat) && !v.seq_notice.empty();
+    if (v.screen == Screen::Seq && !v.property_name.empty()) {
+        const bool parameter = v.seq_focus == viewmodel::SeqFocus::Parameter;
+        const bool bar = v.seq_focus == viewmodel::SeqFocus::Bar;
+        c.label(x, 21, 126 - x, notice ? v.seq_notice : v.context, notice ? p.peach : p.muted);
+        c.parameter(128, 21, 57, v.property_name, p.muted, Align::Right);
+        c.badge(189, 20, 49, v.property, p.cyanDim, p.cyan, parameter ? focus_outline(p.cyan) : p.cyan);
+        c.box(241, 20, 75, 12, bar ? p.cyanDim : p.card, bar ? focus_outline(p.cyan) : p.border);
+        c.label(242, 21, v.follow ? 65 : 73, v.pager, bar ? p.cyan : p.text, GfxFont::kDinaCompact, Align::Center);
+        if (v.follow) c.queue(308, 24, p.mint);
+        return;
+    }
     c.label(x, 21, 210 - x, notice ? v.seq_notice : (v.context.empty() ? v.title : v.context),
             notice ? p.peach : p.muted);
     if (!v.property.empty()) {
@@ -564,7 +584,7 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
         const bool play = top == Layer::Play;
         const bool mixer_active = v.mixer.visible && top == Layer::Normal &&
             ((i == 2 && v.mixer.pan_focus) || (i == 4 && v.mixer.recording_wav));
-        const bool active = (keys[i] == "7 FLW" && v.follow) || mixer_active ||
+        const bool active = ((keys[i] == "7 FLW" || keys[i] == "7 FOLLOW") && v.follow) || mixer_active ||
             (v.learn_manager.visible && i == 3 && v.learn_manager.learn_all_channels) ||
             (play && ((i == 2 && v.keyboard.latch) || (i == 4 && !v.keyboard.meters)));
         const bool focused = play && i + 4 == v.keyboard.focus;
@@ -1149,7 +1169,7 @@ void control_chooser(const Canvas& c, const ControlChooserView& categories) {
         const int y = 50 + 11 * i;
         const bool selected = categories.first + i == categories.focus;
         if (selected) c.box(31, y, 258, 11, p.mintDim, focus_outline(p.mint));
-        c.label(35, y, 250, categories.names[i], selected ? p.text : p.muted);
+        c.parameter(35, y, 250, categories.names[i], selected ? p.text : p.muted, Align::Left);
     }
     scrollbar(c, 291, 50, 77, int(categories.names.size()), categories.first, categories.total, p.mint);
     c.label(33, 138, 254, "F/X Move   ENTER Select   ESC Cancel", p.muted);

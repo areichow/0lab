@@ -93,7 +93,7 @@ def exercise(trial):
         keys("w")
         restored = Image.open(BytesIO(shot("seq-after")))
         initial = Image.open(BytesIO(seq))
-        # The expanded ribbon and sequence focus are restored. Timing edits are above the body.
+        # The parameter box and sequence focus are restored. Timing edits are above the body.
         assert restored.crop((0, 18, 320, 170)).tobytes() == initial.crop((0, 18, 320, 170)).tobytes()
         keys("tab")
 

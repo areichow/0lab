@@ -93,12 +93,13 @@ def exercise(root: Path, binary: str):
                 assert pattern_header(doubled, "Poly64")[:2] == (1, 128), pattern_header(doubled, "Poly64")
                 assert WP57["pattern_block"](doubled, "Poly64") == expected_doubled
                 assert WP57["pattern_block"](doubled, "Keep") == orig_keep, "Sibling pattern changed on SEQ Double"
-                assert shot("seq-doubled") != seq_before
+                seq_doubled = shot("seq-doubled")
+                assert seq_doubled != seq_before
 
                 trial.keys("ctrl+h")
                 time.sleep(0.08)
                 halve_dialog = shot("seq-halve-dialog")
-                assert halve_dialog != shot("seq-doubled"), "Ctrl+H must open the Halve confirmation dialog"
+                assert halve_dialog != seq_doubled, "Ctrl+H must open the Halve confirmation dialog"
                 # Underlying modal blocks Ctrl+D/H: cancellation leaves the doubled pattern unchanged.
                 trial.keys("ctrl+d", "ctrl+h")
                 time.sleep(0.08)
@@ -136,11 +137,12 @@ def exercise(root: Path, binary: str):
                 assert pattern_header(doubled_pat, "Poly64")[:2] == (1, 128)
                 assert WP57["pattern_block"](doubled_pat, "Poly64") == expected_doubled
                 assert WP57["pattern_block"](doubled_pat, "Keep") == orig_keep, "Sibling pattern changed on PAT Double"
-                assert shot("pat-doubled") != pat_before
+                pat_doubled = shot("pat-doubled")
+                assert pat_doubled != pat_before
 
                 trial.keys("ctrl+h")
                 time.sleep(0.08)
-                assert shot("pat-halve-dialog") != shot("pat-doubled"), "PAT Ctrl+H must open confirmation"
+                assert shot("pat-halve-dialog") != pat_doubled, "PAT Ctrl+H must open confirmation"
                 trial.keys("escape")
                 time.sleep(0.08)
                 assert save() == doubled_pat, "Cancelled PAT Halve mutated the pattern"
@@ -170,6 +172,37 @@ def exercise(root: Path, binary: str):
                 trial.keys("ctrl+d", "ctrl+h")
                 time.sleep(0.08)
                 assert save() == baseline, "TRACKS must ignore Ctrl+D/H"
+
+                trial.keys("ctrl+q")
+
+            with trial.launch("seq-editing"):
+                trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
+                trial.keys("ctrl+shift+o", *"wp57", "return")
+                trial.wait(lambda: "Tracks Opened WP57" in trial.log.read_text(), "open WP57 fixture")
+                baseline = save()
+                # SEQ header edits and bar jumps must reach the model through normal input.
+                keys = trial.keys
+                keys("tab", "return", "x", "return", "k")
+                assert "note 6000 24000 60 110" in save()
+                keys("n", "6", "k")
+                assert "note 6000 24000 70 100" in save()
+                keys("n", "c", "return")
+                seq_before = shot("bar-dialog")
+                keys("5", "return")
+                assert shot("invalid-bar") == seq_before, "Bar 5 is outside this four-bar pattern"
+                keys("2", "return", "c", "tab", "return", "f", "f", "return", "k", "m", "x",
+                     "return", "return")
+                inserted = WP57["pattern_block"](save(), "Poly64")
+                assert "note 408000 54000 60 100" in inserted, inserted
+                assert "note 432000 54000 60 100" in inserted, inserted
+                keys("ctrl+z", "ctrl+z")
+                assert save() == baseline
+                keys("2", "k")
+                assert "note 0 1 36 120" in save()
+                keys("n", "1", "4", "6", "6", "6", "6", "6", "6", "k")
+                assert "note 6000 24000 60 110" in save()
+                keys("n", "4")
+                assert save() == baseline
 
                 trial.keys("ctrl+q")
     finally:

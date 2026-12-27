@@ -485,6 +485,8 @@ struct HelpView {
     bool page_forward = false;
 };
 
+enum class SeqFocus { Grid, Parameter, Bar };
+
 struct TrackView {
     int list_first = 0, list_total = 0;
     SequencerView seq;
@@ -524,7 +526,8 @@ struct TrackView {
     int octave = 3, velocity = 95, mute_bank = 0;
     bool kit_macros = false, time_drawer = false, play_drawer = false, accent = false, chord_stack = false;
     bool time_mode_blocked = false;
-    int ribbon_selection = -1;
+    SeqFocus seq_focus = SeqFocus::Grid;
+    std::string property_name;
     model::Screen screen = model::Screen::Seq;
     model::SeqViewMode mode = model::SeqViewMode::Poly;
     model::TrackType type = model::TrackType::Synth;
@@ -536,7 +539,7 @@ struct TrackView {
     bool playing = false, song = false, dirty = false, follow = false;
     bool recording_master = false, page_back = false, page_forward = false;
     bool overdub = false, taking = false, second_pane = false;
-    bool shift = false, go = false, global_places = false, go_places = false, ribbon_focus = false, pattern_queue = false;
+    bool shift = false, go = false, global_places = false, go_places = false, pattern_queue = false;
     app::AltMode alt = app::AltMode::Off;
     app::Scope scope = app::Scope::None;
 };

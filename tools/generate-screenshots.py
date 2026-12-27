@@ -81,6 +81,9 @@ def capture_gallery(trial, screenshot):
         keys("escape")
         shot("setup", "u")
         shot("seq-poly", "g", "2", "q")
+        shot("seq-parameters", "tab", "return")
+        shot("seq-bar", "escape", "c", "return")
+        keys("escape", "x")
         shot("play-keys", "l")
         keys("escape")
         shot("time-transport", "w")
@@ -120,7 +123,7 @@ def capture_gallery(trial, screenshot):
         keys("escape", "space", "ctrl+q")
 
     with trial.launch("pcm"):
-        keys("t", "4", *(["x"] * 5), "return", *"pcm", "return", "e", "5")
+        keys("t", "4", *(["x"] * 5), "return", *"kit", "return", "e", "5")
         keys("ctrl+p", "return", "escape", "tab", "return", *(["9"] * 8), "x", "x", "x", "x")
         screenshot(trial, "eng-sample-pages")
         keys("return", "tab")

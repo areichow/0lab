@@ -608,22 +608,28 @@ static void tracks_overview_and_start_cues() {
     assert(frame.says("S01 C9 G:2.0 V:100 [SKP:1]"));
     assert(frame.at(24, 36 + 5 * 17 / 2 + 1) == yellow); // skipped note bar outlined in yellow
     format_sequence_step(seq, {LAB_STEP, 95, 0, 1, 1, 37}, model::PropTarget::Probability);
-    assert(seq.property == "pr:37%");
+    assert(seq.property_name == "chance" && seq.property == "37%");
     seq.seq.step = 9;
     seq.seq.pitch = 61;
     seq.seq.quantized = true;
     seq.seq.skipped_notes = 0;
     format_sequence_step(seq, {LAB_STEP / 2, 87, 25, 2, 3}, model::PropTarget::Pitch);
-    assert(seq.property == "P:C#4");
+    assert(seq.property_name == "pitch" && seq.property == "C#4");
     screen::draw_tracks(frame, seq, model::default_theme_colors());
     assert(frame.says("S10 C#4(2/3) G:0.5 V:87"));
     assert(frame.says("u:+25% (Q16)"));
     format_sequence_step(seq, {LAB_STEP, 95, 0, 0, 3}, model::PropTarget::Velocity);
-    assert(seq.seq.inspector == "S10 C#4 G:1.0 V:95" && seq.property == "V:95");
+    assert(seq.seq.inspector == "S10 C#4 G:1.0 V:95" && seq.property_name == "velocity" && seq.property == "95");
     seq.mode = model::SeqViewMode::Drum;
     seq.seq.drums[0].name = "Kick";
     format_sequence_step(seq, {LAB_STEP, 95, 0, 0, 0}, model::PropTarget::Pitch);
-    assert(seq.property == "P:Kic");
+    assert(seq.property_name == "pitch" && seq.property == "Kick");
+    format_sequence_step(seq, {LAB_STEP * 5 / 4, 95, 0, 0, 0}, model::PropTarget::Gate);
+    seq.pager = "BAR 1/4";
+    screen::draw_tracks(frame, seq, model::default_theme_colors());
+    assert(frame.says("gate") && frame.says("1.25") && frame.says("BAR 1/4"));
+    assert(frame.says("4 MODE") && frame.says("5 QUANT") && frame.says("6 PARAM") &&
+           frame.says("7 FOLLOW") && frame.says("8 TOOLS"));
     (void)mint;
     (void)peach;
 }
