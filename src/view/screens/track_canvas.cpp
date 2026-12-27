@@ -122,7 +122,7 @@ constexpr std::string_view screen_names[]{"PAT", "SEQ", "AUTO", "ENG", "FX", "PL
 using Keys = std::array<std::string_view, 5>;
 constexpr Keys base_keys[] = {
     {"4 NEW","5 DUP","6 H/D","7 CHN","8 TLS"},
-    {"4 MODE","5 QUANT","6 PARAM","7 FOLLOW","8 TOOLS"},
+    {"MODE","QUANT","PARAM","FOLLOW","TOOLS"},
     {"4 PRM","5 WRT","6 RSM","7 FLW","8 CC"},
     {"4 PLG","5 VCE","6 RTE","7 SMP","8 RTE"},
     {"","","","",""},
@@ -584,7 +584,7 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
         const bool play = top == Layer::Play;
         const bool mixer_active = v.mixer.visible && top == Layer::Normal &&
             ((i == 2 && v.mixer.pan_focus) || (i == 4 && v.mixer.recording_wav));
-        const bool active = ((keys[i] == "7 FLW" || keys[i] == "7 FOLLOW") && v.follow) || mixer_active ||
+        const bool active = ((keys[i] == "7 FLW" || keys[i] == "FOLLOW") && v.follow) || mixer_active ||
             (v.learn_manager.visible && i == 3 && v.learn_manager.learn_all_channels) ||
             (play && ((i == 2 && v.keyboard.latch) || (i == 4 && !v.keyboard.meters)));
         const bool focused = play && i + 4 == v.keyboard.focus;

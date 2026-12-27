@@ -628,8 +628,13 @@ static void tracks_overview_and_start_cues() {
     seq.pager = "BAR 1/4";
     screen::draw_tracks(frame, seq, model::default_theme_colors());
     assert(frame.says("gate") && frame.says("1.25") && frame.says("BAR 1/4"));
-    assert(frame.says("4 MODE") && frame.says("5 QUANT") && frame.says("6 PARAM") &&
-           frame.says("7 FOLLOW") && frame.says("8 TOOLS"));
+    for (const auto mode : {model::SeqViewMode::Drum, model::SeqViewMode::Poly, model::SeqViewMode::Mono}) {
+        seq.mode = mode;
+        Framebuffer grid;
+        screen::draw_tracks(grid, seq, model::default_theme_colors());
+        assert(grid.says("MODE") && grid.says("QUANT") && grid.says("PARAM") &&
+               grid.says("FOLLOW") && grid.says("TOOLS"));
+    }
     (void)mint;
     (void)peach;
 }

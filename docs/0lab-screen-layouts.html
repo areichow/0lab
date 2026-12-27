@@ -330,7 +330,7 @@
         trackName: 'T-03 JUNO-Z', trackColor: 'cyan',
         pagerBase: 'BAR ', pagerCur: 2, pagerMax: 8,
         props: ['gate:3.50', 'velocity:96', 'pitch:E4', 'µ timing:+6%', 'chance:90%'],
-        softkeys: ['4 MODE', '5 QUANT', '6 PARAM', '7 FOLLOW', '8 TOOLS'],
+        softkeys: ['MODE', 'QUANT', 'PARAM', 'FOLLOW', 'TOOLS'],
         desc: 'Polyphonic piano roll supporting unquantized 96k-tpq timing, overlapping notes, and decoupled Playing (▶A1) vs Editing (ED:A2) patterns.',
         regions: 'Row 2 shows the playing and edited patterns, a right-aligned muted label, a centered cyan value and BAR n/N. Grid shows micro-offset note bars. Footer strip displays chord tone index and micro-timing: S21 E4(2/3) G:3.5 V:96 μ:+6%.',
         controls: [
@@ -356,7 +356,7 @@
         trackName: 'T-01 8W8 KIT', trackColor: 'peach',
         pagerBase: 'BAR ', pagerCur: 1, pagerMax: 1,
         props: ['velocity:100', 'pitch:Kick', 'µ timing:+0%', 'accent:on', 'chance:90%', 'gate:1.00'],
-        softkeys: ['4 MODE', '5 QUANT', '6 PARAM', '7 FOLLOW', '8 TOOLS'],
+        softkeys: ['MODE', 'QUANT', 'PARAM', 'FOLLOW', 'TOOLS'],
         desc: '16-lane drum sequencer with clear visual End-of-Pattern loop walls (║) for odd polyrhythmic lengths like 15 steps.',
         regions: 'Row 2 shows the pattern length and timing. When length is divisible by four, empty cells on steps 1, 5, 9, 13 and subsequent beats use a contrasting neutral fill. Hits and loop walls retain their own styling.',
         controls: [
@@ -381,7 +381,7 @@
         trackName: 'T-02 ACID MONO', trackColor: 'peach',
         pagerBase: 'BAR ', pagerCur: 1, pagerMax: 4,
         props: ['pitch:C2', 'octave:2', 'slide:on', 'accent:on', 'gate:1.00', 'chance:90%', 'velocity:110'],
-        softkeys: ['4 MODE', '5 QUANT', '6 PARAM', '7 FOLLOW', '8 TOOLS'],
+        softkeys: ['MODE', 'QUANT', 'PARAM', 'FOLLOW', 'TOOLS'],
         desc: 'Universal mono synth step column view (Pitch, Octave, Slide via gate overlap, Accent via vel ≥ 100) for AMY mono, LV2 mono, and External MIDI synths alike.',
         regions: 'Row 2 shows ▶A1 · 64st Q16. Upper 16 columns show Note, Octave, Slide tie, and Accent; lower 4 mini-bars display live CUT · RES · ENV · DEC.',
         controls: [
@@ -1027,7 +1027,7 @@
       const toneTxt  = softTone === 'mint' ? p.mint    : softTone === 'purple' ? p.purple    : softTone === 'yellow' ? p.yellow    : softTone === 'cyan' ? p.cyan    : p.text;
 
       xs.forEach((sx, i) => {
-        const isToggleActive = (['7 FLW','7 FOLLOW'].includes(softkeys[i]) && follow) || (softkeys[i] === '6 PARAM' && propIdx > 0);
+        const isToggleActive = (['7 FLW','FOLLOW'].includes(softkeys[i]) && follow) || (softkeys[i] === 'PARAM' && propIdx > 0);
         rRect(ctx, sx, 156, 55, 12, isToggleActive ? p.cyanDim : toneFill, true, isToggleActive ? p.cyan : toneBdr);
         txt(ctx, softkeys[i], sx + 27, 158, isToggleActive ? p.cyan : toneTxt, 8, true, 'center');
       });
