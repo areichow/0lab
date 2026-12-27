@@ -6,7 +6,16 @@
 
 cmake_minimum_required(VERSION 3.31)
 
-project(0lab VERSION 0.3.0 LANGUAGES C CXX)
+project(0lab VERSION 0.3.1 LANGUAGES C CXX)
+
+if(DEFINED PKG_VERSION AND NOT "${PKG_VERSION}" STREQUAL "")
+    set(APP_VERSION "${PKG_VERSION}")
+elseif(DEFINED ENV{PKG_VERSION} AND NOT "$ENV{PKG_VERSION}" STREQUAL "")
+    set(APP_VERSION "$ENV{PKG_VERSION}")
+else()
+    set(APP_VERSION "${PROJECT_VERSION}")
+endif()
+message(STATUS "Application version: ${APP_VERSION}")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -622,6 +631,11 @@ target_include_directories(${PROJECT_NAME}_view
         ${CMAKE_CURRENT_SOURCE_DIR}/src/platform
 )
 
+target_compile_definitions(${PROJECT_NAME}_view
+    PUBLIC
+        APP_VERSION="${APP_VERSION}"
+)
+
 target_link_libraries(${PROJECT_NAME}_view
     PUBLIC
         lvgl
@@ -712,6 +726,7 @@ target_include_directories(${PROJECT_NAME}_core
 target_compile_definitions(${PROJECT_NAME}_core
     PUBLIC
         APP_NAME="${APP_NAME}"
+        APP_VERSION="${APP_VERSION}"
         APP_CONFIG_FILE="${APP_CONFIG_FILE}"
         APP_CMAKE_ASSETS_ROOT="${APP_ASSETS_ROOT}"
         APP_SOURCE_ASSETS_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/assets"

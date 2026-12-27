@@ -124,7 +124,7 @@ Changing roles requires explicit owner direction.
 
 At the completion of each implementation work package, including corrective implementation assignments, Imp must:
 
-- Increment `APP_DEBIAN_REVISION` by exactly one from the latest assigned package revision.
+- Increment the patch ("point-point") semantic version (e.g., `0.3.1` → `0.3.2`) on every code change using `./tools/bump-version.sh patch` (which updates `CMakeLists.txt`, `app-builder.json`, `src/view/screens/splash_canvas.h`, and `README.md` together). Keep `APP_DEBIAN_REVISION` empty so Debian packages carry a clean semantic version (`0lab_<version>_arm64.deb`) as required by the CardputerZero store (`czdev bump`).
 - Build a fresh ARM64 Debian package using the existing `cp0-cross-package` workflow and documented build procedures.
 - Verify package metadata, architecture, contents and executable identity.
 - Install the package on the physical Zero if available. Preserve existing user data and configuration. Follow the physical Zero testing instructions above if 0lab is already running.
@@ -133,7 +133,7 @@ At the completion of each implementation work package, including corrective impl
 
 Preserve previous package artifacts for regression testing and rollback.
 
-Increment the revision once per completed implementation assignment, not per commit, intermediate build or documentation-only review. Never reuse a previously delivered revision for changed application code.
+Increment the patch version on every code change and never reuse a previously delivered version for changed application code (documentation-only reviews need no version bump). Use `./tools/release.sh [patch|minor|major|<X.Y.Z>]` to bump the version, build a new `.deb`, publish to GitHub via `tools/publish.sh`, and submit `czdev bump --deb dist/0lab_<version>_arm64.deb`.
 
 If the Zero is unavailable or another active test prevents deployment, complete the package build and record installation as pending. Do not omit packaging because physical hardware testing is deferred.
 

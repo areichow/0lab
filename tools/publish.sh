@@ -38,19 +38,40 @@ parse_cmake_project() {
 
 parse_package_var() {
   local var_name="$1"
+  local allow_empty="${2:-false}"
   local pkg_cmake="$ROOT/cmake/cm0-package.cmake"
   [[ -f "$pkg_cmake" ]] || die "Missing $pkg_cmake"
 
+  local line
+  line="$(grep -E "^[[:space:]]*set\(${var_name}[[:space:]]+\"[^\"]*\"" "$pkg_cmake" | head -n 1 || true)"
+  [[ -n "$line" ]] || die "Could not parse ${var_name} from $pkg_cmake"
+
   local val
-  val="$(sed -nE "s/^[[:space:]]*set\\(${var_name}[[:space:]]+\"([^\"]+)\".*/\\1/p" "$pkg_cmake" | head -n 1)"
-  [[ -n "$val" ]] || die "Could not parse ${var_name} from $pkg_cmake"
+  val="$(printf '%s\n' "$line" | sed -nE "s/^[[:space:]]*set\\(${var_name}[[:space:]]+\"([^\"]*)\".*/\\1/p")"
+  if [[ -z "$val" && "$allow_empty" != true ]]; then
+    die "Empty value for ${var_name} in $pkg_cmake"
+  fi
   printf '%s' "$val"
 }
 
 parse_cmake_project
 APP_DISPLAY_NAME="$(parse_package_var APP_DISPLAY_NAME)"
-APP_DEBIAN_REVISION="$(parse_package_var APP_DEBIAN_REVISION)"
+APP_DEBIAN_REVISION="$(parse_package_var APP_DEBIAN_REVISION true)"
 APP_DEBIAN_ARCHITECTURE="$(parse_package_var APP_DEBIAN_ARCHITECTURE)"
+
+if [[ -n "$APP_DEBIAN_REVISION" ]]; then
+  DEFAULT_TAG="v${PROJECT_VERSION}-${APP_DEBIAN_REVISION}"
+  DEFAULT_TITLE="${APP_DISPLAY_NAME} ${PROJECT_VERSION} ${APP_DEBIAN_REVISION}"
+  DEFAULT_BASE_NAME="${PROJECT_NAME}_${PROJECT_VERSION}_${APP_DEBIAN_REVISION}"
+  EXPECTED_DEB_VERSION="${PROJECT_VERSION}-${APP_DEBIAN_REVISION}"
+  ARCHIVE_PREFIX="${PROJECT_NAME}-${PROJECT_VERSION}-${APP_DEBIAN_REVISION}/"
+else
+  DEFAULT_TAG="v${PROJECT_VERSION}"
+  DEFAULT_TITLE="${APP_DISPLAY_NAME} ${PROJECT_VERSION}"
+  DEFAULT_BASE_NAME="${PROJECT_NAME}_${PROJECT_VERSION}"
+  EXPECTED_DEB_VERSION="${PROJECT_VERSION}"
+  ARCHIVE_PREFIX="${PROJECT_NAME}-${PROJECT_VERSION}/"
+fi
 
 REMOTE="${REMOTE:-origin}"
 DRAFT=false
@@ -71,16 +92,16 @@ Publishes the current release to GitHub using the gh CLI.
 Detected release metadata:
   Project:      ${PROJECT_NAME} (${APP_DISPLAY_NAME})
   Version:      ${PROJECT_VERSION}
-  Revision:     ${APP_DEBIAN_REVISION}
+  Revision:     ${APP_DEBIAN_REVISION:-<none>}
   Architecture: ${APP_DEBIAN_ARCHITECTURE}
-  Tag:          v${PROJECT_VERSION}-${APP_DEBIAN_REVISION}
-  Package:      dist/${PROJECT_NAME}_${PROJECT_VERSION}_${APP_DEBIAN_REVISION}_${APP_DEBIAN_ARCHITECTURE}.deb
+  Tag:          ${DEFAULT_TAG}
+  Package:      dist/${DEFAULT_BASE_NAME}_${APP_DEBIAN_ARCHITECTURE}.deb
 
 Options:
   --draft              Create the GitHub release as a draft
   --prerelease         Mark the GitHub release as a prerelease
   --dry-run            Validate locally and print release commands without pushing or publishing
-  --title <text>       Override the release title (default: "${APP_DISPLAY_NAME} ${PROJECT_VERSION} ${APP_DEBIAN_REVISION}")
+  --title <text>       Override the release title (default: "${DEFAULT_TITLE}")
   --notes <text>       Use explicit release notes instead of --generate-notes
   --notes-file <path>  Read release notes from a file instead of --generate-notes
   --remote <name>      Git remote to push commit and tag to (default: origin)
@@ -158,16 +179,15 @@ if [[ "$SKIP_VALIDATE" == false ]]; then
   need_cmd cmake
 fi
 
-TAG="v${PROJECT_VERSION}-${APP_DEBIAN_REVISION}"
-TITLE="${CUSTOM_TITLE:-${APP_DISPLAY_NAME} ${PROJECT_VERSION} ${APP_DEBIAN_REVISION}}"
-BASE_NAME="${PROJECT_NAME}_${PROJECT_VERSION}_${APP_DEBIAN_REVISION}"
+TAG="${DEFAULT_TAG}"
+TITLE="${CUSTOM_TITLE:-${DEFAULT_TITLE}}"
+BASE_NAME="${DEFAULT_BASE_NAME}"
 DEB_REL="dist/${BASE_NAME}_${APP_DEBIAN_ARCHITECTURE}.deb"
 SOURCE_TAR_REL="dist/${BASE_NAME}_source.tar.gz"
 CHECKSUMS_REL="dist/${BASE_NAME}_SHA256SUMS"
 DEB_PATH="${ROOT}/${DEB_REL}"
 SOURCE_TAR_PATH="${ROOT}/${SOURCE_TAR_REL}"
 CHECKSUMS_PATH="${ROOT}/${CHECKSUMS_REL}"
-EXPECTED_DEB_VERSION="${PROJECT_VERSION}-${APP_DEBIAN_REVISION}"
 
 log "Release metadata"
 printf '  Project:  %s\n' "$PROJECT_NAME"
@@ -245,7 +265,7 @@ fi
 
 if [[ "$DRY_RUN" == true ]]; then
   log "Dry run — commands that would be executed"
-  printf '  git archive --format=tar.gz --prefix=%q -o %q HEAD\n' "${PROJECT_NAME}-${PROJECT_VERSION}-${APP_DEBIAN_REVISION}/" "$SOURCE_TAR_REL"
+  printf '  git archive --format=tar.gz --prefix=%q -o %q HEAD\n' "$ARCHIVE_PREFIX" "$SOURCE_TAR_REL"
   printf '  (cd dist && sha256sum %q %q > %q)\n' "$(basename "$DEB_REL")" "$(basename "$SOURCE_TAR_REL")" "$(basename "$CHECKSUMS_REL")"
   printf '  (cd dist && sha256sum -c %q)\n' "$(basename "$CHECKSUMS_REL")"
   if [[ "$tag_exists_locally" == false ]]; then
@@ -271,7 +291,7 @@ if gh release view "$TAG" >/dev/null 2>&1; then
 fi
 
 log "Creating source archive and SHA-256 checksums"
-git archive --format=tar.gz --prefix="${PROJECT_NAME}-${PROJECT_VERSION}-${APP_DEBIAN_REVISION}/" -o "$SOURCE_TAR_PATH" HEAD
+git archive --format=tar.gz --prefix="$ARCHIVE_PREFIX" -o "$SOURCE_TAR_PATH" HEAD
 (
   cd "$ROOT/dist"
   sha256sum "$(basename "$DEB_PATH")" "$(basename "$SOURCE_TAR_PATH")" > "$(basename "$CHECKSUMS_PATH")"

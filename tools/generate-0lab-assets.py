@@ -2,12 +2,22 @@
 """Generate 0lab APPLaunch icon and 320x170 dark/light splash PNG assets."""
 from __future__ import annotations
 
+import argparse
 import math
+import re
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "assets" / "images"
+
+
+def read_cmake_version() -> str:
+    cmake_text = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
+    match = re.search(r"project\(\s*0lab\s+VERSION\s+([0-9]+(?:\.[0-9]+)+)", cmake_text)
+    if not match:
+        raise RuntimeError("Could not parse project VERSION from CMakeLists.txt")
+    return match.group(1)
 
 DARK = {
     "bg": (0x0F, 0x13, 0x1A, 255),
@@ -180,7 +190,7 @@ def make_icon() -> None:
     img.save(OUT / "0lab.png", "PNG")
 
 
-def make_splash(name: str, pal: dict[str, tuple[int, int, int, int]]) -> None:
+def make_splash(name: str, pal: dict[str, tuple[int, int, int, int]], version: str) -> None:
     img = Image.new("RGBA", (320, 170), pal["bg"])
     draw = ImageDraw.Draw(img)
     draw.rectangle([0, 138, 319, 169], fill=pal["panel"])
@@ -189,15 +199,19 @@ def make_splash(name: str, pal: dict[str, tuple[int, int, int, int]]) -> None:
     draw_wordmark(img, 126, 26, 6, pal)
     font = ImageFont.load_default()
     draw.text((126, 76), "POCKET MUSIC LABORATORY", fill=pal["text"], font=font)
-    draw.text((126, 94), "v0.3.0", fill=pal["muted"], font=font)
+    draw.text((126, 94), f"v{version.lstrip('v')}", fill=pal["muted"], font=font)
     img.convert("RGB").save(OUT / name, "PNG")
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", default=None, help="Version label (defaults to CMakeLists.txt)")
+    args = parser.parse_args()
+    version = args.version or read_cmake_version()
     OUT.mkdir(parents=True, exist_ok=True)
     make_icon()
-    make_splash("0lab-splash-dark.png", DARK)
-    make_splash("0lab-splash-light.png", LIGHT)
+    make_splash("0lab-splash-dark.png", DARK, version)
+    make_splash("0lab-splash-light.png", LIGHT, version)
 
 
 if __name__ == "__main__":

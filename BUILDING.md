@@ -24,34 +24,54 @@ For a Linux x86-64 cross build, put `aarch64-linux-gnu-gcc` and `aarch64-linux-g
 cmake --workflow --preset cp0-cross-package
 ```
 
-The package is written to `dist/0lab_<version>_<revision>_arm64.deb`. For a build without packaging, use `cmake --preset cp0-cross` followed by `cmake --build --preset cp0-cross-dbg` or `cp0-cross-rel`. The `cp0-native` preset is for building directly on a compatible CardputerZero Linux environment: configure with `cmake --preset cp0-native`, then build with `cmake --build --preset cp0-native-rel` (or `cp0-native-dbg`). It does not cross compile.
+The package is written to `dist/0lab_<version>_arm64.deb` (or `dist/0lab_<version>_<revision>_arm64.deb` if `APP_DEBIAN_REVISION` is explicitly set). For a build without packaging, use `cmake --preset cp0-cross` followed by `cmake --build --preset cp0-cross-dbg` or `cp0-cross-rel`. The `cp0-native` preset is for building directly on a compatible CardputerZero Linux environment: configure with `cmake --preset cp0-native`, then build with `cmake --build --preset cp0-native-rel` (or `cp0-native-dbg`). It does not cross compile.
 
 Inspect and validate a package before release, substituting the actual filename:
 
 ```sh
-dpkg-deb -f dist/0lab_0.3.0_rev41_arm64.deb Package Version Architecture
-dpkg-deb -c dist/0lab_0.3.0_rev41_arm64.deb
-cmake -DPACKAGE_FILE=dist/0lab_0.3.0_rev41_arm64.deb -P .agents/skills/cardputerzero-package-release/scripts/validate_app_builder.cmake
+dpkg-deb -f dist/0lab_0.3.1_arm64.deb Package Version Architecture
+dpkg-deb -c dist/0lab_0.3.1_arm64.deb
+cmake -DPACKAGE_FILE=dist/0lab_0.3.1_arm64.deb -P .agents/skills/cardputerzero-package-release/scripts/validate_app_builder.cmake
 ```
 
 The package installs `/usr/bin/0lab`, assets, `/etc/0lab.conf`, and an APPLaunch entry (declaring `Replaces: zeroacid` / `Conflicts: zeroacid`). Device installation and audio, keyboard, and performance checks require a physical Zero. `deploy.sh` is a device deployment helper, not a GitHub release tool.
 
-## Version and revision
+## Version and releases
 
-The application version is `project(0lab VERSION ...)` in `CMakeLists.txt`; keep `app-builder.json`'s `version` in sync. The Debian revision defaults to `APP_DEBIAN_REVISION` in `cmake/cm0-package.cmake`. For example, application version `0.3.0` and revision `rev41` produce Debian version `0.3.0-rev41` and filename `0lab_0.3.0_rev41_arm64.deb`.
+The canonical semantic version lives in `project(0lab VERSION ...)` in `CMakeLists.txt` and is propagated at build time as `APP_VERSION` (used by the splash screen and CPack). `APP_DEBIAN_REVISION` in `cmake/cm0-package.cmake` defaults to empty so Debian packages use clean semantic versions (`Version: 0.3.1`, filename `dist/0lab_0.3.1_arm64.deb`) as required by the CardputerZero store (`czdev bump`).
 
-For each new package release, advance the revision and commit that change along with the release source. Change the application version when appropriate and keep the manifest aligned. CMake caches the revision: changing the file's default does not replace an existing cache value. Set it explicitly on the existing build before packaging, for example:
+You can override the version at build time with `PKG_VERSION` (environment variable or `-DPKG_VERSION=...`):
 
 ```sh
-cmake --preset cp0-cross -DAPP_DEBIAN_REVISION=rev14
-cmake --workflow --preset cp0-cross-package
+PKG_VERSION=0.3.2 cmake --workflow --preset cp0-cross-package
 ```
 
-Check the resulting package version with `dpkg-deb -f` rather than relying on its filename. Avoid reusing a revision for different builds: CPack can overwrite the existing file. Builds are not currently guaranteed bit-for-bit reproducible across directories.
+To bump the canonical version across `CMakeLists.txt`, `app-builder.json`, `src/view/screens/splash_canvas.h`, and `README.md`:
 
-## GitHub releases
+```sh
+./tools/bump-version.sh patch   # 0.3.1 -> 0.3.2 (default, also: point-point)
+./tools/bump-version.sh minor   # 0.3.1 -> 0.4.0 (also: point)
+./tools/bump-version.sh major   # 0.3.1 -> 1.0.0
+./tools/bump-version.sh 0.3.2   # explicit version
+```
 
-Build from the committed source that should be tagged, verify the package, then publish with `tools/publish.sh`:
+If an existing build directory still has a cached `APP_DEBIAN_REVISION` from earlier builds, clear it once with `cmake --preset cp0-cross -DAPP_DEBIAN_REVISION=`.
+
+Check the resulting package version with `dpkg-deb -f` rather than relying on its filename. Never reuse a version for different builds: CPack can overwrite the existing file. Builds are not currently guaranteed bit-for-bit reproducible across directories.
+
+## GitHub and CardputerZero Store releases
+
+To bump the version, commit the bump, build and validate the ARM64 `.deb`, publish to GitHub via `tools/publish.sh`, and run `czdev bump --deb dist/0lab_<version>_arm64.deb` in one step:
+
+```sh
+./tools/release.sh --dry-run          # preview a patch release
+./tools/release.sh patch              # bump patch (0.3.1 -> 0.3.2), build, GitHub + czdev bump
+./tools/release.sh minor              # bump point/minor (0.3.1 -> 0.4.0), build, GitHub + czdev bump
+./tools/release.sh major              # bump major (0.3.1 -> 1.0.0), build, GitHub + czdev bump
+./tools/release.sh --no-bump          # build & publish the current version without bumping
+```
+
+To publish an already-built `.deb` to GitHub only:
 
 ```sh
 ./tools/publish.sh --dry-run
@@ -59,7 +79,7 @@ Build from the committed source that should be tagged, verify the package, then 
 ./tools/publish.sh
 ```
 
-`tools/publish.sh` reads `project(0lab VERSION ...)` from `CMakeLists.txt` and `APP_DEBIAN_REVISION` / `APP_DEBIAN_ARCHITECTURE` from `cmake/cm0-package.cmake`, validates `app-builder.json` and the matching `dist/0lab_<version>_<revision>_arm64.deb`, creates the `git archive` source snapshot and `SHA256SUMS`, tags `v<version>-<revision>`, pushes the commit and tag, and creates the GitHub release via `gh`.
+`tools/publish.sh` reads `project(0lab VERSION ...)` from `CMakeLists.txt` and `APP_DEBIAN_REVISION` / `APP_DEBIAN_ARCHITECTURE` from `cmake/cm0-package.cmake`, validates `app-builder.json` and the matching `dist/0lab_<version>_arm64.deb`, creates the `git archive` source snapshot and `SHA256SUMS`, tags `v<version>`, pushes the commit and tag, and creates the GitHub release via `gh`.
 
 For manual steps (for example, using rev14; replace the version and revision consistently):
 
