@@ -77,10 +77,30 @@
 <!-- id: mod_go_scope -->
 
 #### GO LEADER [G]
-- `G + 1..9` - Jump to track or pattern by number
-- `G + 4..8` - Jump to ribbon or global screen
-- `G + 3/9` - Toggle ribbon vs global GO targets
-- `G + G` - Return to previous screen
+- `G` - Open GO prompt (Esc cancels, BS edits)
+- `G G` - Return to previous screen / underlay
+- `G 1..32` - Jump to track 1..32 (Enter or 0.6s)
+- `G <scr>` - Jump screen: p q a e r l t i s w o u
+- `G <t><scr>` - Jump to track <t> on screen <scr>
+- `G <t>p<n>` - Switch to track <t>, edit pattern <n>
+- `G p<n> Ent` - Queue/launch pat <n> on current track
+- `G 3/9 4..8` - Flip Track/Global places & jump (4..8)
+- `PgUp/PgDn` - Toggle place softkeys (or < / >)
+
+#### GO EXAMPLES
+- `G 4` - Switch to Track 4 (current screen)
+- `G 12` - Switch to Track 12 (auto after 0.6s)
+- `G 3e` - Jump to Track 3 ENG screen at once
+- `G 12r` - Jump to Track 12 FX screen at once
+- `G 2q` - Jump to Track 2 SEQ screen at once
+- `G 3p1` - Switch to Track 3, edit Pattern 1
+- `G 12p4 Ent` - Switch to Track 12, edit Pattern 4
+- `G p4 Ent` - Queue Pattern 4 on current track
+- `G p Ent` - Open PAT screen (p waits for Enter)
+- `G i` - Jump straight to MIXER (t i s w o u)
+- `G 9 4` - Flip Track/Global -> TRACKS or PAT
+- `G 3 Ent` - Jump to Track 3 (3/9 + Enter = track)
+- `G G` - Toggle back to previous screen
 
 #### SCOPE SELECTION [V]
 - `V` - Cycle scope: Off -> Beat -> Bar -> Pat
