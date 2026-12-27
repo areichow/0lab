@@ -308,9 +308,22 @@
 - Sample Drums: ENG > 4 > Drums > Sample Drums > Enter. F/X picks a kit, Enter loads
 - TIME: Enter on Name edits. Blank uses the WAV filename without .wav
 - TIME: Choke group Off or 1-16 (B/M). A hit cuts other pads in its group
-- Tab then Enter lists all 65 pages and what each edits. F/X, Enter selects
-- Sample Drums: 5 selects a pad. 3/9 pages through SAMPLE, ENV, TONE, TIME
+- Tab then Enter lists all 81 pages and what each edits. F/X, Enter selects
+- Sample Drums: 5 selects a pad. 3/9 pages through SAMPLE, ENV, TONE, TIME, LFO
 - Enter on WAV assigns or relinks. Backspace clears. Ctrl+Z/Y undo/redo
+#### TWO LFOS PER PAD
+- On LFO use Z/C to pick LFO1 or LFO2.
+- F/X moves between Dest, Wave, Depth and Freq.
+- Dest: Off, Pitch, Level, Pan, Cutoff, Resonance
+- Cutoff and resonance need Filter on TONE.
+- Wave: sine, triangle, saw up/down, square,
+- or S&H (hold a random value each cycle).
+- Depth: 0-100%. Both can use the same target.
+- Freq: 0.1-20 Hz. M/B: +/-0.1, K/N: +/-1 Hz.
+- Each hit starts both waves again.
+- Try Pitch at 4 Hz and Pan at 2 Hz.
+
+#### PLAYBACK AND SHARING
 - TIME: ONE-SHOT uses Hold. GATED releases both envelopes on key-up
 - REPITCH links speed and pitch. STRETCH prepares in background. Esc cancels
 - FILES: 1 Save Portable. Ctrl+P: 4 SAVE, 8 PORT in Factory

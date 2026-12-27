@@ -195,11 +195,11 @@ with workflow["DesktopKeyboard"](root, Path(__file__).with_name("polyphonic-sdl-
         capture(trial, "pcm-undo")
         trial.keys("ctrl+y")
         capture(trial, "pcm-redo")
-        trial.keys("ctrl+z", "tab", "return", *(["9"] * 8), "x", "x", "x", "x")
+        trial.keys("ctrl+z", "tab", "return", *(["9"] * 12), *(["f"] * 4))
         capture(trial, "sample-drum-pages")
         trial.keys("return", "tab")
         capture(trial, "pcm-16")
-        trial.keys("tab", "return", *(["3"] * 9), "x", "x", "x", "x", "return", "tab")
+        trial.keys("tab", "return", *(["3"] * 12), *(["x"] * 4), "return", "tab")
         trial.keys("x", "x", "x", "return")
         capture(trial, "pcm-name-prompt")
         trial.keys(*"long", "space", *"hat", "return", "c", "k", "m")
@@ -207,6 +207,16 @@ with workflow["DesktopKeyboard"](root, Path(__file__).with_name("polyphonic-sdl-
         trial.keys("ctrl+z")
         capture(trial, "pcm-group-undo")
         trial.keys("ctrl+y")
+        # The new page follows TIME. Preserve the group and both modulator columns.
+        trial.keys("9", "f", "f", "f", "z")
+        neutral = capture(trial, "pcm-lfo-default")
+        trial.keys("m", "c", "m", "m", "m", "x", "m", "x", "k", "x", "m")
+        edited = capture(trial, "pcm-lfo-pair")
+        assert edited != neutral
+        trial.keys("ctrl+z")
+        assert capture(trial, "pcm-lfo-undo") != edited
+        trial.keys("ctrl+y")
+        assert capture(trial, "pcm-lfo-redo") == edited
         trial.keys("ctrl+p", "4", *"exporttest", "return")
         user = root / "data/0lab/patches/pcm"
         trial.wait(lambda: any(user.glob("*.patch")), "save linked kit")
@@ -221,6 +231,9 @@ with workflow["DesktopKeyboard"](root, Path(__file__).with_name("polyphonic-sdl-
             definition = archive.read(f"{name}/{name}.patch")
             assert b'"01_hit.wav"' in definition and bytes(trial.home) not in definition
             assert b'5 "long hat"' in definition
+            for param in (b'lfo1_dest/36" 1', b'lfo2_dest/36" 3', b'lfo2_wave/36" 1',
+                          b'lfo2_depth/36" 35', b'lfo2_freq/36" 51'):
+                assert param in definition, (param, definition)
             assert archive.read(f"{name}/01_hit.wav") == (trial.home / "01_hit.wav").read_bytes()
         incoming = trial.home / "zz.0lab"
         with zipfile.ZipFile(incoming, "w") as bad:
@@ -266,6 +279,8 @@ with workflow["DesktopKeyboard"](root, Path(__file__).with_name("polyphonic-sdl-
         trial.keys("e", "ctrl+p", "9", "return", "escape", "ctrl+s")
         trial.wait(lambda: b'5 "long hat"' in snapshot.read_bytes(), "recall imported User kit")
         assert bytes(installed.parent) in snapshot.read_bytes()
+        assert b"base lfo1_dest 36 1" in snapshot.read_bytes()
+        assert b"base lfo2_freq 36 51" in snapshot.read_bytes()
         trial.keys("ctrl+q")
 
 print(f"Native ENG saved-state checks and 320x170 screenshots passed in {results}")

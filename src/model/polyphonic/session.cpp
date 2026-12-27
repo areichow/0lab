@@ -1706,7 +1706,7 @@ float PolyphonicSession::control_adjust(int t, int index, float value, int steps
     return lab_clamp(int(value) + steps, d.minimum, d.maximum);
 }
 float PolyphonicSession::engine_control_adjust(int t, int index, float value, int direction, bool coarse) const {
-    if (seq.project.tracks[t].engine == ENGINE_PCM && unsigned(index) < PCM_PADS * PCM_STRIDE &&
+    if (seq.project.tracks[t].engine == ENGINE_PCM && unsigned(index) < descriptor(t).parameter_count &&
         descriptor(t).parameters[index].choices) return control_adjust(t, index, value, direction);
     if (!coarse) return control_adjust(t, index, value, direction);
     if (const auto* port = plugin_parameter(t, index)) {
@@ -1749,7 +1749,10 @@ std::string PolyphonicSession::control_text(int t, int index, float value) const
     if (seq.project.tracks[t].engine == ENGINE_PCM && descriptor(t).parameters[index].voice) {
         using namespace instrument;
         const int raw = int(value);
-        switch (index % PCM_STRIDE) {
+        if (index >= PCM_LFO_BASE) {
+            if ((index - PCM_LFO_BASE) % PCM_LFO_STRIDE >= LfoFrequency)
+                return std::to_string(raw / 10) + "." + std::to_string(raw % 10) + " Hz";
+        } else switch (index % PCM_STRIDE) {
             case Coarse: return std::to_string(raw - 24) + " st";
             case Fine: return std::to_string(raw - 100) + " ct";
             case Pan: return std::to_string(raw - 50) + "%";

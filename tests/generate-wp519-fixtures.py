@@ -67,7 +67,7 @@ def generate(root, target):
             (f'0LAB PATCH 2\nengine "pcm"\nname "PCM {"Portable" if embed else "Linked"}"\n'
              'author "0lab"\ntags "WP519"\nrom 0\ndata 0 0 0 0\n').encode() + kit(embed))
 
-    def project(mixed=False, portable=False, missing=False):
+    def project(mixed=False, portable=False, missing=False, modulated=False):
         if mixed:
             backing = target / "home/wavs/backing.wav"
             audio["write_long_wav"](wav / "backing.wav", 44100, 2, 16, True)
@@ -96,6 +96,15 @@ def generate(root, target):
         lines[row] = f"track {symbol} drum pcm 0 60 0 10 0 0 PCM"
         first = lines.index(f"part {symbol} 9w9") + 4
         lines[first:first] = [f"part {symbol} pcm", "endkit", f"controls {symbol} pcm 0", "endcontrols"]
+        if modulated:
+            # Same MIDI pattern and WAVs as PCM16, with both LFOs active on all lanes.
+            controls = []
+            for note in notes:
+                for label, value in [("lfo1_dest", 1), ("lfo1_freq", 40), ("lfo1_depth", 50),
+                                     ("lfo2_dest", 3), ("lfo2_wave", 1), ("lfo2_depth", 100),
+                                     ("lfo2_freq", 20)]:
+                    controls.append(f"base {label} {note} {value}")
+            lines[first + 1:first + 1] = controls
         pos = next(i for i,s in enumerate(lines) if s.startswith(f"pattern {pid} "))
         end = lines.index("sections 4" if mixed else "sections 0", pos)
         hits = [f"note {i*24000} {12000 if i%2 else 36000} {note} 90 0 100" for i,note in enumerate(notes)]
@@ -108,7 +117,7 @@ def generate(root, target):
         before, after = ("\n".join(lines)+"\n").split("timeline ", 1)
         return before.encode() + kit(portable, missing) + ("timeline "+after).encode()
 
-    for name, options in [("PCM16", {}), ("PCM-COPY", {"missing": True}),
+    for name, options in [("PCM16", {}), ("LFO16", {"modulated": True}), ("PCM-COPY", {"missing": True}),
                           ("PCM-PORTABLE", {"portable": True}), ("PCM-MIX", {"mixed": True})]:
         (projects / (name+".0tr")).write_bytes(project(**options))
     launch = root / "launch.sh"
@@ -120,6 +129,9 @@ exec "${PCM_APP:-/usr/bin/0lab}" "$@"
 """)
     launch.chmod(0o755)
     (root / "README.txt").write_text("""Run ./launch.sh with Default. Open PCM16, select track 3, ENG, 5.
+LFO16 uses the same notes with 4 Hz pitch and 2 Hz pan on all 16 pads.
+Select pad 1 and page right four times to LFO. Listen for vibrato and
+a triangle pan sweep. Use PCM16 for the dry comparison.
 Play both rows. TIME compares gated pad 2 and one-shot pad 1. Start PAT for
 the 16-pad chord and rolls. Switch WAVs on pad 16 and undo. In PCM-COPY,
 relink pad 16 to home/wavs/relink.wav, undo and redo. Open PCM-PORTABLE

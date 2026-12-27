@@ -2210,9 +2210,13 @@ static void verify_pcm(const std::filesystem::path& scratch) {
     namespace fs = std::filesystem;
     const auto& desc = *instrument_descriptor(ENGINE_PCM);
     assert(desc.voice_count == 16 && ENGINE_MIDI == 5);
+    assert(lab_mix_level_index(&desc) == 432 && lab_mix_pan_index(&desc) == 433);
+    assert(pcm_lfo_index(15, 1) + LfoFrequency == int(desc.parameter_count) - 1);
     for (int i = 0; i < PCM_PADS; ++i) {
         assert(desc.voices[i].note == drum_note(i));
         assert(instrument_parameter(&desc, "fine", drum_note(i)) == i * PCM_STRIDE + Fine);
+        assert(instrument_parameter(&desc, "lfo1_dest", drum_note(i)) == pcm_lfo_index(i, 0));
+        assert(instrument_parameter(&desc, "lfo2_freq", drum_note(i)) == pcm_lfo_index(i, 1) + LfoFrequency);
     }
     auto kit = std::make_shared<PcmKit>();
     for (const auto* name : {"CR-78", "DR-110"}) {
@@ -2255,6 +2259,63 @@ static void verify_pcm(const std::filesystem::path& scratch) {
     assert(drum->prepare(44100));
     drum->samples(kit.get());
     std::vector<float> l(frames*3), r(frames*3);
+    // Compare phase-aligned stereo samples against the unmodulated first pad.
+    const int one = pcm_lfo_index(0, 0), two = pcm_lfo_index(0, 1);
+    const auto strike = [&](int lane = 0) {
+        drum->release(0);
+        drum->note_on(0, drum_note(lane), 127);
+        drum->render_stereo(l.data(), r.data(), 8820);
+    };
+    strike();
+    std::vector<float> reference(l.begin(), l.begin() + 8820);
+    drum->set(one + LfoDepth, 100);
+    drum->set(one + LfoFrequency, 100);
+    drum->set(two + LfoDepth, 100);
+    drum->set(two + LfoFrequency, 50);
+    drum->set(two + LfoWave, 4);
+    strike();
+    assert(std::equal(reference.begin(), reference.end(), l.begin())); // Off
+    drum->set(one + LfoDest, 2); // Level, 10 Hz sine
+    drum->set(two + LfoDest, 3); // Pan, 5 Hz square
+    strike();
+    for (int i = 0; i < 8820; ++i) {
+        const double expected = i < 4410 ? 0 : reference[i] * (1 + std::sin(i * (2 * 3.14159265 / 4410)));
+        assert(std::abs(l[i] - expected) < .0001 && r[i] == 0);
+    }
+    strike(1);
+    assert(std::equal(reference.begin(), reference.end(), l.begin())); // Same WAV, separate LFOs
+    drum->set(two + LfoDepth, 0);
+    drum->set(one + LfoWave, 4);
+    drum->set(one + LfoDest, 1);
+    strike();
+    for (int i = 64; i < 2000; ++i) assert(std::abs(l[i] - reference[2*i]) < .0001);
+    drum->set(one + LfoDest, 2);
+    for (int wave = 0; wave <= 5; ++wave) {
+        drum->set(one + LfoWave, wave);
+        strike();
+        const std::vector<float> whole(l.begin(), l.begin() + 8820);
+        assert(whole != reference);
+        drum->release(0);
+        drum->note_on(0, drum_note(0), 127);
+        drum->render_stereo(l.data(), r.data(), 347);
+        drum->render_stereo(l.data()+347, r.data()+347, 8820-347);
+        assert(std::equal(whole.begin(), whole.end(), l.begin())); // re-hit, different block split
+    }
+    drum->set(Filter, 1);
+    drum->set(Cutoff, 80);
+    drum->set(one + LfoDest, 4);
+    drum->set(one + LfoWave, 0);
+    drum->set(two + LfoDest, 5);
+    drum->set(two + LfoDepth, 100);
+    strike();
+    const std::vector<float> filtered(l.begin(), l.begin() + 8820);
+    for (float value : filtered) assert(std::isfinite(value));
+    drum->set(two + LfoDest, 0);
+    strike();
+    assert(!std::equal(filtered.begin(), filtered.end(), l.begin()));
+    drum->set(one + LfoDest, 0);
+    drum->set(Filter, 0);
+    drum->release(0);
     // Left-only lanes 1 and 2 share a group. The right-only lane must
     // cut both immediately, even after a live assignment with tails ringing.
     kit->pads[0].choke = 16;
@@ -2365,6 +2426,8 @@ static void verify_pcm(const std::filesystem::path& scratch) {
     };
     const int last = PCM_STRIDE * 15 + Mix;
     settings->base[lab_kit_bank(&track)][last] = 57;
+    const int last_lfo = pcm_lfo_index(15, 1) + LfoFrequency;
+    settings->base[lab_kit_bank(&track)][last_lfo] = 201;
     const auto linked = scratch / "linked.0tr", portable = scratch / "portable.0tr";
     assert(!track_file_save(linked, *settings, p, true));
     assert(!track_file_save(portable, *settings, p, true, true));
@@ -2410,6 +2473,8 @@ static void verify_pcm(const std::filesystem::path& scratch) {
     check_lanes(loaded.parts[LAB_DRUM].pcm);
     assert(loaded.parts[LAB_DRUM].pcm->pads[15].audio);
     assert(lab_parameter_base(restored.get(), LAB_DRUM, last) == 56);
+    assert(lab_parameter_base(restored.get(), LAB_DRUM, last_lfo) == 200);
+    assert(lab_parameter_base(restored.get(), LAB_DRUM, one + LfoFrequency) == 50);
     assert(!track_file_save(scratch / "again.0tr", *restored, loaded, true));
     assert(track_file_save(portable, *settings, p, true, true));
     assert(!track_file_load(portable, *restored, loaded));

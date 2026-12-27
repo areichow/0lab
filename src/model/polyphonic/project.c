@@ -546,11 +546,13 @@ int lab_parameter_default(const LabProject *p, int track, int parameter)
 
 int lab_mix_level_index(const InstrumentDescriptor *d)
 {
+    if (d->engine == ENGINE_PCM) return PCM_MIX_LEVEL;
     return d->engine == ENGINE_MIDI ? -1 : d->kind == TRACK_DRUM ? (int)d->parameter_count - 2 : AMY_PARAM_LEVEL;
 }
 
 int lab_mix_pan_index(const InstrumentDescriptor *d)
 {
+    if (d->engine == ENGINE_PCM) return PCM_MIX_PAN;
     return d->engine == ENGINE_MIDI ? -1 : d->engine == ENGINE_AMY ? AMY_PARAM_PAN : (int)d->parameter_count - 1;
 }
 

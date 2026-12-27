@@ -235,8 +235,9 @@
     <section id="pcm-eng" class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-3 text-sm">
       <h2 class="font-semibold">Sample Drums in ENG</h2>
       <div class="flex flex-wrap gap-3"><img src="../screenshot/eng-pcm.png" alt="SAMPLE controls on pad 16" width="320" height="170"><img src="../screenshot/eng-pcm-time.png" alt="TIME controls with calculated duration and pitch" width="320" height="170"></div>
+      <img src="../screenshot/eng-pcm-lfo.png" alt="Two LFO columns for pad 16 with independent destinations, waveforms, depths and frequencies" width="320" height="170">
       <p>Ctrl+P → User → 8 EXPORT writes a single .0lab ZIP with the patch and WAVs side by side. FILES → 8 ALL → Enter installs it in the Sample Drums User library.</p>
-      <p>Choose CR-78, DR-110 or Empty kit in the Sample Drums factory list. Tab to the category strip and press Enter to list all 65 pages. Select KIT for track output or any pad’s SAMPLE (WAV and tuning), ENV (envelopes), TONE (filter and effects) or TIME (trigger, duration, name and choke) page. KIT shows pad count and output level. Each numbered pad shows its sample name, EMPTY or MISSING, mapped note and engine-wide page count. Keep the pad number visible when clipping long names. The cards below share the existing 320×170 ENG workspace.</p>
+      <p>Choose CR-78, DR-110 or Empty kit in the Sample Drums factory list. Tab to the category strip and press Enter to list all 81 pages. Select KIT for track output or any pad’s SAMPLE (WAV and tuning), ENV (envelopes), TONE (filter and effects), TIME (trigger, duration, name and choke) or LFO (two modulation sources) page. KIT shows pad count and output level. Each numbered pad shows its sample name, EMPTY or MISSING, mapped note and engine-wide page count. Keep the pad number visible when clipping long names. The cards below share the existing 320×170 ENG workspace.</p>
       <table class="w-full text-left text-sm">
         <thead><tr><th>Page</th><th>Left column ↓</th><th>Right column ↓</th></tr></thead>
         <tbody>
@@ -244,8 +245,10 @@
           <tr><th>ENV</th><td>Amp A, D, S, R</td><td>Filter A, D, S, R</td></tr>
           <tr><th>TONE</th><td>Type, Cutoff, Resonance, Env amount</td><td>Filter Hold, Drive, Crush, FX Mix</td></tr>
           <tr><th>TIME</th><td>Trigger, Time mode, Duration (%), Name (Enter)</td><td>Source length, Result length and Effective pitch (read-only), Choke group (Off, 1–16)</td></tr>
+          <tr><th>LFO</th><td>LFO1 Dest, Wave, Depth, Freq</td><td>LFO2 Dest, Wave, Depth, Freq</td></tr>
         </tbody>
       </table>
+      <p>The LFO page has an independent column for each modulator. Dest selects Off, Pitch, Level, Pan, Cutoff or Resonance. Wave offers sine, triangle, rising/falling saw, square or sample and hold. Each hit restarts both waves. Depth runs from 0 to 100% and Freq from 0.1 to 20.0 Hz. The two filter destinations act when TONE has a filter selected.</p>
       <p>TIME shows the lane name and choke group on its last row. A blank name follows the sample filename without its extension. SEQ shows the selected lane name above the grid. Each group cuts its other ringing pads on the same track.</p>
       <p>Trigger selects ONE-SHOT or GATED per pad. Dim both Hold controls in GATED and retain their values. REPITCH changes speed and pitch immediately. STRETCH preserves pitch and shows progress while the current sound stays playable. The next hit after completion uses the new stretch. Skip readouts and unused cells when moving focus. Keep 4 KIT, 5 VCE, 6 LRN/MAP, 7 INT and 8 RTE in the drum footer. <a class="underline" href="0lab-navigation-map.html#pcm-keys">Sample Drums navigation and audition</a></p>
     </section>

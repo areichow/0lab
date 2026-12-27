@@ -13,6 +13,7 @@ using app::InputAction;
 
 namespace {
 constexpr int cards_per_page = 8;
+constexpr int lfo_page = 4;
 // Keep the three TIME controls at their existing automation addresses.
 // The last row edits pad metadata, outside the control catalog.
 struct PadPage { const char* title; const char* purpose; };
@@ -21,8 +22,15 @@ constexpr PadPage pad_pages[] = {
     {"ENV", "Amp & filter ADSR"},
     {"TONE", "Filter, drive, FX"},
     {"TIME", "Gate, rate, name, choke"},
+    {"LFO", "Two modulation sources"},
 };
 constexpr int pad_page_count = std::size(pad_pages);
+static_assert(pad_page_count == lfo_page + 1 && cards_per_page == int(PCM_LFO_STRIDE));
+
+// TIME ends after three controls. Its labels and choke settings are metadata.
+int first_card(const InstrumentDescriptor& d, int page) {
+    return d.engine == ENGINE_PCM && page == lfo_page ? PCM_STRIDE : page * cards_per_page;
+}
 
 constexpr std::array<int, 5> time_cells{0, 2, 4, 6, 7};
 
@@ -132,7 +140,7 @@ constexpr std::array<DrumMachineInfo, 4> drum_machines{{
     {ENGINE_6W6, "Schwung 6W6", "7 voices, 72 params (606 analog)"},
     {ENGINE_8W8, "Schwung 8W8", "16 voices, 101 params (808 analog)"},
     {ENGINE_9W9, "Schwung 9W9", "11 voices, 93 params (909 + WAV)"},
-    {ENGINE_PCM, "Sample Drums", "16 stereo WAV pads"},
+    {ENGINE_PCM, "Sample Drums", "16 WAV pads, dual LFOs"},
 }};
 
 struct Lv2CategoryGroup {
@@ -418,7 +426,7 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
         auto indices = panels ? std::vector<int>{} : scope_controls(s, slot, scope_value(category));
         const int pages = panels ? int(panels[category].pages) : scope_page_count(int(indices.size()));
         focus.page = std::clamp(focus.page, 0, pages - 1);
-        const int first = panels ? 0 : focus.page * cards_per_page;
+        const int first = panels ? 0 : first_card(d, focus.page);
         if (panels) {
             for (int item : panels[category].cards[focus.page])
                 if (item) indices.push_back(item - 1);
@@ -478,7 +486,7 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
         }
         const int index = indices[first + (pad_time ? std::min(card, 2) : card)];
 
-        if (d.engine == ENGINE_PCM && voice >= 0 && !second_pane_) {
+        if (d.engine == ENGINE_PCM && voice >= 0 && index < PCM_MIX_LEVEL && !second_pane_) {
             using namespace instrument;
             const int field = index % PCM_STRIDE;
             const auto& kit = s.tracks->parts[slot].pcm;
@@ -1895,7 +1903,7 @@ void TrackViewModel::eng_browser_view(TrackView& v) const {
             if (m.engine == ENGINE_PCM) {
                 const auto* name = unsigned(b.item) < factory_kits.size() ? factory_kits[b.item] : "Empty kit";
                 out.detail_lines.push_back(std::string("Kit: ") + name);
-                out.detail_lines.push_back("16 pads | stereo | 4 pages each");
+                out.detail_lines.push_back("16 pads | stereo | 5 pages each");
             } else out.detail_lines.push_back("Preset: Factory Kit (no extra ROM banks)");
         } else if (src == 2) {
             if (!lv2_ptr) {
@@ -2111,7 +2119,7 @@ void TrackViewModel::engine_view(TrackView& v, const PolyphonicSession& s, int s
     const int current = std::accumulate(pages.begin(), pages.begin() + category, page + 1);
     const int total = std::accumulate(pages.begin(), pages.end(), 0);
     auto indices = panels ? std::vector<int>{} : scope_controls(s, slot, voice < 0 ? 0 : focus.voice);
-    const int first = panels ? 0 : page * cards_per_page;
+    const int first = panels ? 0 : first_card(d, page);
     if (panels) {
         for (int item : panels[category].cards[page])
             if (item) indices.push_back(item - 1);

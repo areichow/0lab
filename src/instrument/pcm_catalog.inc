@@ -1,6 +1,8 @@
 static const char *const filters[] = {"Off", "LP", "HP", "BP", "Notch"};
 static const char *const triggers[] = {"ONE-SHOT", "GATED"};
 static const char *const modes[] = {"REPITCH", "STRETCH"};
+static const char *const lfo_destinations[] = {"Off", "Pitch", "Level", "Pan", "Cutoff", "Resonance"};
+static const char *const lfo_waves[] = {"Sine", "Triangle", "Saw up", "Saw down", "Square", "S&H"};
 static const InstrumentVoice voices_pcm[] = {
     {36, "Pad 01", 0},
     {38, "Pad 02", 1},
@@ -46,7 +48,17 @@ static const InstrumentVoice voices_pcm[] = {
     {"mix", "FX.Mix", "%", 0, 100, 100, NULL, note, true, 23}, \
     {"trigger", "Trigger", "", 0, 1, 0, triggers, note, false, 24}, \
     {"mode", "Mode", "", 0, 1, 0, modes, note, false, 25}, \
-    {"duration", "Duration", "%", 0, 150, 50, NULL, note, false, 26}, \
+    {"duration", "Duration", "%", 0, 150, 50, NULL, note, false, 26},
+
+// Interleave the two columns so each row edits the same field.
+#define PCM_LFO_PAIR(note, id, name, unit, lo, hi, init, labels, field) \
+    {"lfo1_" id, "LFO1 " name, unit, lo, hi, init, labels, note, true, 2 * field}, \
+    {"lfo2_" id, "LFO2 " name, unit, lo, hi, init, labels, note, true, 2 * field + 1},
+#define PCM_LFOS(note) \
+    PCM_LFO_PAIR(note, "dest", "Dest", "", 0, 5, 0, lfo_destinations, 0) \
+    PCM_LFO_PAIR(note, "wave", "Wave", "", 0, 5, 0, lfo_waves, 1) \
+    PCM_LFO_PAIR(note, "depth", "Depth", "%", 0, 100, 25, NULL, 2) \
+    PCM_LFO_PAIR(note, "freq", "Freq", "Hz", 1, 200, 50, NULL, 3)
 
 static const InstrumentParameter controls_pcm[] = {
     PCM_PAD(36)
@@ -67,5 +79,23 @@ static const InstrumentParameter controls_pcm[] = {
     PCM_PAD(70)
     {"mix_level", "Track level", "%", 0, 100, 80, NULL, 0, true, MIX_NATIVE_LEVEL},
     {"pan", "Pan", "", 0, 100, 50, NULL, 0, true, MIX_NATIVE_PAN},
+    PCM_LFOS(36)
+    PCM_LFOS(38)
+    PCM_LFOS(42)
+    PCM_LFOS(46)
+    PCM_LFOS(45)
+    PCM_LFOS(47)
+    PCM_LFOS(50)
+    PCM_LFOS(37)
+    PCM_LFOS(39)
+    PCM_LFOS(49)
+    PCM_LFOS(51)
+    PCM_LFOS(64)
+    PCM_LFOS(63)
+    PCM_LFOS(62)
+    PCM_LFOS(75)
+    PCM_LFOS(70)
 };
+#undef PCM_LFO_PAIR
+#undef PCM_LFOS
 #undef PCM_PAD

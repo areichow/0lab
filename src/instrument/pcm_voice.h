@@ -46,6 +46,43 @@ class PcmDrum final : public Instrument {
             }
         }
     };
+    struct Lfo {
+        unsigned phase = 0;
+        uint32_t random = 0;
+        float sample(const int* control) {
+            // Integer increments give exact periods for rates in tenths of Hz.
+            constexpr unsigned cycle = 44100 * 10;
+            const float t = float(phase) / cycle;
+            phase += control[LfoFrequency];
+            const bool wrapped = phase >= cycle;
+            if (wrapped) phase -= cycle;
+            switch (control[LfoWave]) {
+                case 1: return 1 - 4 * std::abs(t - .5f);
+                case 2: return 2 * t - 1;
+                case 3: return 1 - 2 * t;
+                case 4: return t < .5f ? 1.f : -1.f;
+                case 5: {
+                    const float held = float(random >> 8) / 8388608.f - 1;
+                    if (wrapped) random = 1664525u * random + 1013904223u;
+                    return held;
+                }
+                default: return std::sin(6.28318531f * t);
+            }
+        }
+    };
+    struct Modulation {
+        float pitch = 0, level = 0, pan = 0, cutoff = 0, resonance = 0;
+        void add(Lfo& lfo, const int* control) {
+            const float amount = lfo.sample(control) * control[LfoDepth] * .01f;
+            switch (control[LfoDest]) {
+                case 1: pitch += amount; break;
+                case 2: level += amount; break;
+                case 3: pan += amount; break;
+                case 4: cutoff += amount; break;
+                case 5: resonance += amount; break;
+            }
+        }
+    };
     struct Hit {
         std::shared_ptr<const PcmBuffer> buffer;
         double position = 0, step = 1;
@@ -53,6 +90,7 @@ class PcmDrum final : public Instrument {
         bool gated = false;
         float velocity = 0, cutoff = 0, damping = 0;
         Envelope amp, filter;
+        Lfo lfos[2];
         FilterState channel[2];
         std::array<float, 2> last{}, tail{};
         unsigned fade = 0;
@@ -91,6 +129,10 @@ public:
         hit = {};
         hit.tail = tail;
         hit.fade = (tail[0] || tail[1]) ? 64 : 0;
+        // Each accepted strike restarts both phases. Independent deterministic
+        // seeds keep sample-and-hold repeatable and local to this pad.
+        hit.lfos[0].random = 0x9e3779b9u * (2 * lane + 1);
+        hit.lfos[1].random = 0x9e3779b9u * (2 * lane + 2);
         hit.buffer = pad.audio;
         hit.gated = pad.gated;
         hit.velocity = velocity / 127.f;
@@ -120,7 +162,10 @@ public:
             const auto& data = h.buffer->stereo;
             const size_t end = data.size() / 2;
             const float gain = h.velocity * p[Level] * .01f;
-            const float pan[] = {std::min(1.f, (100 - p[Pan]) * .02f), std::min(1.f, p[Pan] * .02f)};
+            const int* lfo = controls_.data() + pcm_lfo_index(lane, 0);
+            const bool first = lfo[LfoDest] && lfo[LfoDepth];
+            const bool second = lfo[LfoDest + 1] && lfo[LfoDepth + 1];
+            const bool pitch_lfo = (first && lfo[LfoDest] == 1) || (second && lfo[LfoDest + 1] == 1);
             const float drive = 1 + p[Drive] * .15f;
             const int bits = 1 << (16 - p[Crush]);
             for (unsigned i = 0; i < frames; ++i) {
@@ -128,18 +173,28 @@ public:
                 if (a >= end) { h = {}; break; }
                 const size_t b = std::min(a + 1, end - 1);
                 const float frac = h.position - a;
-                float amp = h.amp.advance(p, 0, h.gated, h.length);
+                Modulation mod;
+                if (first) mod.add(h.lfos[0], lfo);
+                if (second) mod.add(h.lfos[1], lfo + 1);
+                const double step = mod.pitch ? h.step * std::exp2(std::clamp(mod.pitch, -1.f, 1.f)) : h.step;
+                // Sample-length holds follow the unread source when playback speed varies.
+                const unsigned length = pitch_lfo ? h.amp.age + unsigned(std::ceil((end - h.position) / step)) : h.length;
+                float amp = h.amp.advance(p, 0, h.gated, length);
                 if (h.amp.released && !amp) { h = {}; break; }
-                const float env = h.filter.advance(p, 1, h.gated, h.length);
+                const float env = h.filter.advance(p, 1, h.gated, length);
                 h.cutoff += .01f * (p[Cutoff] - h.cutoff);
                 h.damping += .01f * (p[Resonance] - h.damping);
-                const float hz = std::clamp(20.f * std::exp2(h.cutoff / 20 + env * (p[Amount] - 100) * .08f), 20.f, 19000.f);
+                const float octaves = h.cutoff / 20 + env * (p[Amount] - 100) * .08f + mod.cutoff * 4;
+                const float hz = std::clamp(20.f * std::exp2(octaves), 20.f, 19000.f);
+                const float resonance = std::clamp(h.damping + 50 * mod.resonance, 0.f, 100.f);
                 const float g = p[Filter] ? std::tan(3.14159265f * hz / 44100) : 0;
                 const float fade = h.fade / 64.f;
-                amp *= gain * std::min(1.0, (end - h.position) / (64 * h.step));
+                const float balance = std::clamp(p[Pan] + mod.pan * 50, 0.f, 100.f);
+                const float pan[] = {std::min(1.f, (100 - balance) * .02f), std::min(1.f, balance * .02f)};
+                amp *= gain * std::clamp(1 + mod.level, 0.f, 2.f) * std::min(1.0, (end - h.position) / (64 * step));
                 for (int c = 0; c < 2; ++c) {
                     float x = data[2*a+c] + frac * (data[2*b+c] - data[2*a+c]);
-                    x = h.channel[c].run(x, p[Filter], g, 2 - h.damping * .019f) * amp;
+                    x = h.channel[c].run(x, p[Filter], g, 2 - resonance * .019f) * amp;
                     if (p[Mix] && (p[Drive] || p[Crush])) {
                         float wet = p[Drive] ? std::tanh(x * drive) : x;
                         if (p[Crush]) wet = std::round(wet * bits) / bits;
@@ -149,7 +204,7 @@ public:
                     if (!(muted_ & (1u << lane))) (c ? right : left)[i] += h.last[c];
                 }
                 if (h.fade) --h.fade;
-                h.position += h.step;
+                h.position += step;
             }
         }
     }

@@ -72,6 +72,7 @@ int drum_note(int lane)
     return lane >= 0 && lane < DRUM_LANES ? lane_notes[lane] : -1;
 }
 
+_Static_assert(COUNT(controls_pcm) == DRUM_CONTROLS, "inconsistent Sample Drums controls");
 _Static_assert(COUNT(lane_notes) == DRUM_LANES, "inconsistent drum lane catalog");
 _Static_assert(COUNT(controls_6w6) <= DRUM_CONTROLS && COUNT(controls_8w8) <= DRUM_CONTROLS &&
                COUNT(controls_9w9) <= DRUM_CONTROLS, "insufficient parameter storage");

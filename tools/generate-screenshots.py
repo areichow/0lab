@@ -124,12 +124,14 @@ def capture_gallery(trial, screenshot):
 
     with trial.launch("pcm"):
         keys("t", "4", *(["x"] * 5), "return", *"kit", "return", "e", "5")
-        keys("ctrl+p", "return", "escape", "tab", "return", *(["9"] * 8), "x", "x", "x", "x")
+        keys("ctrl+p", "return", "escape", "tab", "return", *(["9"] * 12), *(["f"] * 4))
         screenshot(trial, "eng-sample-pages")
         keys("return", "tab")
         screenshot(trial, "eng-pcm")
         keys("9", "9", "9", "x", "x", "x", "c", "m")
         screenshot(trial, "eng-pcm-time")
+        keys("9", "f", "f", "f", "z", "m", "c", "m", "m", "m", "x", "m", "x", "k", "x", "k", "k")
+        screenshot(trial, "eng-pcm-lfo")
         keys("ctrl+q", "return")
 
 

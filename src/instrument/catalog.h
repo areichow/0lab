@@ -8,7 +8,12 @@ extern "C" {
 typedef enum { TRACK_MELODIC = 1, TRACK_DRUM } TrackKind;
 typedef enum { ENGINE_AMY = 1, ENGINE_6W6, ENGINE_8W8, ENGINE_9W9, ENGINE_MIDI, ENGINE_PCM } EngineId;
 enum { MIX_NATIVE_LEVEL = -1000, MIX_NATIVE_PAN = -1001 };
-enum { DRUM_KITS = 4, PCM_PADS = 16, PCM_STRIDE = 27, DRUM_CONTROLS = PCM_PADS * PCM_STRIDE + 2, DRUM_LANES = 17 };
+// Preserve the original pad blocks and the two mix addresses in saved automation.
+enum {
+    DRUM_KITS = 4, DRUM_LANES = 17, PCM_PADS = 16, PCM_STRIDE = 27,
+    PCM_MIX_LEVEL = PCM_PADS * PCM_STRIDE, PCM_MIX_PAN, PCM_LFO_BASE,
+    PCM_LFO_STRIDE = 8, DRUM_CONTROLS = PCM_LFO_BASE + PCM_PADS * PCM_LFO_STRIDE
+};
 
 typedef struct { int id; const char *name; } InstrumentPatch;
 typedef struct {

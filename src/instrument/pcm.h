@@ -17,6 +17,11 @@ enum PcmControl {
     Trigger, Mode, Duration
 };
 static_assert(Duration + 1 == PCM_STRIDE);
+enum PcmLfoControl { LfoDest = 0, LfoWave = 2, LfoDepth = 4, LfoFrequency = 6 };
+static_assert(LfoFrequency + 2 == PCM_LFO_STRIDE);
+constexpr int pcm_lfo_index(int lane, int lfo) {
+    return PCM_LFO_BASE + lane * PCM_LFO_STRIDE + lfo;
+}
 struct PcmBuffer {
     std::vector<float> stereo;
     double rate = 0;
