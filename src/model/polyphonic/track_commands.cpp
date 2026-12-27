@@ -96,7 +96,7 @@ void TrackHistory::describe(std::string label, std::string gesture) {
 }
 
 void TrackHistory::describe_pad(TrackId owner, int lane) {
-    describe("Edit PCM pad " + std::to_string(lane + 1));
+    describe("Edit Sample Drums pad " + std::to_string(lane + 1));
     pending_pcm_ = owner;
 }
 
@@ -250,7 +250,7 @@ bool TrackHistory::restore(PolyphonicSession& session, bool redo, std::string& m
             auto* part = session.tracks->find(edit.pcm_owner);
             const auto* saved = entry.project.find(edit.pcm_owner);
             if (!part || !saved || !part->pcm_active || !saved->pcm_active) {
-                message = "PCM track changed";
+                message = "Sample Drums track changed";
                 return false;
             }
             // Keep the playhead and any ringing hit on its original buffer.

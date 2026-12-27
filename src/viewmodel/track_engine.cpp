@@ -15,6 +15,15 @@ namespace {
 constexpr int cards_per_page = 8;
 // Keep the three TIME controls at their existing automation addresses.
 // The last row edits pad metadata, outside the control catalog.
+struct PadPage { const char* title; const char* purpose; };
+constexpr PadPage pad_pages[] = {
+    {"SAMPLE", "WAV, trim, tuning"},
+    {"ENV", "Amp & filter ADSR"},
+    {"TONE", "Filter, drive, FX"},
+    {"TIME", "Gate, rate, name, choke"},
+};
+constexpr int pad_page_count = std::size(pad_pages);
+
 constexpr std::array<int, 5> time_cells{0, 2, 4, 6, 7};
 
 bool native_engine(const PolyphonicSession& s, int slot) {
@@ -123,7 +132,7 @@ constexpr std::array<DrumMachineInfo, 4> drum_machines{{
     {ENGINE_6W6, "Schwung 6W6", "7 voices, 72 params (606 analog)"},
     {ENGINE_8W8, "Schwung 8W8", "16 voices, 101 params (808 analog)"},
     {ENGINE_9W9, "Schwung 9W9", "11 voices, 93 params (909 + WAV)"},
-    {ENGINE_PCM, "PCM", "16 stereo WAV pads"},
+    {ENGINE_PCM, "Sample Drums", "16 stereo WAV pads"},
 }};
 
 struct Lv2CategoryGroup {
@@ -359,19 +368,30 @@ bool TrackViewModel::native_eng_input(app::InputCommand command) {
             return;
         }
 
+        const bool sample_drums = d.engine == ENGINE_PCM;
         if (native_category_) {
+            const int last = sample_drums ? PCM_PADS * pad_page_count : categories - 1;
             if (action == InputAction::PageStep) {
-                *native_category_ = command.page_target(*native_category_, categories - 1, ControlChooserView::rows);
+                *native_category_ = command.page_target(*native_category_, last, ControlChooserView::rows);
             } else if (key == '\n') {
-                set_scope(std::clamp(*native_category_, 0, categories - 1));
+                const int row = std::clamp(*native_category_, 0, last);
+                if (sample_drums && row) {
+                    set_scope(1 + (row - 1) / pad_page_count);
+                    focus.page = (row - 1) % pad_page_count;
+                    focus.card = 0;
+                } else set_scope(row);
                 native_category_.reset();
             } else if (key == 'f' || key == 'x') {
-                *native_category_ = std::clamp(*native_category_ + (key == 'x' ? 1 : -1), 0, categories - 1);
+                *native_category_ = std::clamp(*native_category_ + (key == 'x' ? 1 : -1), 0, last);
             }
             return;
         }
         if (second_pane_) {
-            if (action == InputAction::Edit) { native_category_ = category; return; }
+            if (action == InputAction::Edit) {
+                native_category_ = sample_drums && category ?
+                    1 + voice * pad_page_count + std::clamp(focus.page, 0, pad_page_count - 1) : category;
+                return;
+            }
             if (action == InputAction::Softkey && key == 6) { open_learn = true; return; }
             if (action == InputAction::Steer) {
                 if (key == 'z' || key == 'c')
@@ -1613,7 +1633,7 @@ bool TrackViewModel::eng_browser_input(app::InputCommand command) {
         if (m.engine == ENGINE_PCM && b.item < int(factory_kits.size())) {
             auto entry = pcm_preset_entry(b.item);
             if (!entry) b.notice = "Factory kit unavailable";
-            else recall_eng_library_patch({"pcm", "PCM", "DRM", ENGINE_PCM, {}}, *entry);
+            else recall_eng_library_patch({"pcm", "Sample Drums", "DRM", ENGINE_PCM, {}}, *entry);
             return true;
         }
         target.kind = EngTarget::Kind::Drum;
@@ -2106,12 +2126,24 @@ void TrackViewModel::engine_view(TrackView& v, const PolyphonicSession& s, int s
     v.page_forward = current < total;
     if (native_category_) {
         auto& popup = view.categories;
-        popup.title = "ENG CATEGORY";
-        popup.total = categories;
+        const bool sample_drums = d.engine == ENGINE_PCM;
+        popup.title = sample_drums ? "Sample Drums / Pages" : "ENG CATEGORY";
+        popup.total = sample_drums ? 1 + PCM_PADS * pad_page_count : categories;
         popup.focus = std::clamp(*native_category_, 0, popup.total - 1);
         popup.first = std::clamp(popup.focus - 3, 0, std::max(0, popup.total - int(popup.names.size())));
-        for (int i = 0; i < int(popup.names.size()) && popup.first + i < popup.total; ++i)
-            popup.names[i] = panels ? panels[popup.first + i].name : scope_name(d, popup.first + i - 1);
+        for (int i = 0; i < int(popup.names.size()) && popup.first + i < popup.total; ++i) {
+            const int row = popup.first + i;
+            if (!sample_drums) popup.names[i] = panels ? panels[row].name : scope_name(d, row - 1);
+            else if (!row) popup.names[i] = "KIT     Output level and pan";
+            else {
+                const int lane = (row - 1) / pad_page_count;
+                const auto& entry = pad_pages[(row - 1) % pad_page_count];
+                const auto label = s.drum_label(slot, lane);
+                std::string prefix = (lane < 9 ? "0" : "") + std::to_string(lane + 1);
+                if (label != prefix) prefix += " " + label.substr(0, 7);
+                popup.names[i] = prefix + "  " + entry.title + "  " + entry.purpose;
+            }
+        }
     }
     if (d.kind == TRACK_DRUM) {
         view.info = d.name;
@@ -2169,9 +2201,6 @@ void TrackViewModel::engine_view(TrackView& v, const PolyphonicSession& s, int s
             else if (!pad.audio) row += " MISSING";
             return row;
         };
-        auto& chooser = view.categories;
-        for (int i = 0; i < int(chooser.names.size()) && chooser.first+i < chooser.total; ++i)
-            chooser.names[i] = chooser.first+i ? label(chooser.first+i-1) : "KIT";
         if (voice < 0) {
             const int ready = std::count_if(kit->pads.begin(), kit->pads.end(), [](auto& p) { return bool(p.audio); });
             view.summary = std::to_string(ready) + " / 16 pads loaded";
@@ -2189,8 +2218,7 @@ void TrackViewModel::engine_view(TrackView& v, const PolyphonicSession& s, int s
         view.scope = label(voice);
         view.previous_scope = "< " + std::string(voice ? std::to_string(voice) : "KIT");
         if (voice + 1 < PCM_PADS) view.next_scope = std::to_string(voice+2) + " >";
-        constexpr const char* titles[] = {"SAMPLE", "ENV", "TONE", "TIME"};
-        view.info = titles[page];
+        view.info = pad_pages[page].title;
         const auto card = [&](int cell, const std::string& value) {
             auto& c = view.cards[cell];
             c.asset = true;

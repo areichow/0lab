@@ -439,7 +439,7 @@ void TrackViewModel::tracks_view(TrackView& view, const PolyphonicSession& s, in
         tv.add_chooser.names[2] = "LV2 Plugin Instrument";
         tv.add_chooser.names[3] = "External MIDI";
         tv.add_chooser.names[4] = "Audio (Streamed WAV)";
-        tv.add_chooser.names[5] = "PCM Drums (16 WAV pads)";
+        tv.add_chooser.names[5] = "Sample Drums (16 WAV pads)";
     }
 }
 

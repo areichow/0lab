@@ -441,9 +441,9 @@ const char* track_file_load(const std::filesystem::path& path, LabProject& setti
         for (int i = 0; i < candidate.track_count; ++i) {
             const int slot = candidate.order[i];
             if (candidate.tracks[slot].kind == TRACK_DRUM &&
-                !read_pcm(assets, timeline.parts[slot].pcm)) return "Invalid PCM kit or WAV capacity";
+                !read_pcm(assets, timeline.parts[slot].pcm)) return "Invalid Sample Drums kit or WAV capacity";
         }
-        if (!assets || std::fseek(file.get(), long(assets.tellg()), SEEK_SET)) return "Cannot read PCM kit";
+        if (!assets || std::fseek(file.get(), long(assets.tellg()), SEEK_SET)) return "Cannot read Sample Drums kit";
     }
     if (!read_parts(file.get(), candidate, timeline, legacy, expressive, fx, macro_cc, drum_out, transpose_field,
                     keyboard_field, master_field, input_quantize_field, routes_field, dx7_field, ties_field, audio_field, probability_field) ||

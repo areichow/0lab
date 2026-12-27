@@ -243,11 +243,12 @@
 - `3 / 9` - Page drum voice controls
 - `Shift+Key` - Audition drum pads live
 - `Ctrl+P` - Save / load drum kit patches
-- PCM: Ctrl+P > Factory > CR-78 or DR-110
-- PCM: ENG > 4 > Drums > PCM > Enter. F/X picks a kit, Enter loads
+- Sample Drums: Ctrl+P > Factory > CR-78 or DR-110
+- Sample Drums: ENG > 4 > Drums > Sample Drums > Enter. F/X picks a kit, Enter loads
 - TIME: Enter on Name edits. Blank uses the WAV filename without .wav
 - TIME: Choke group Off or 1-16 (B/M). A hit cuts other pads in its group
-- PCM: 5 selects a pad. 3/9 pages through SAMPLE, ENV, TONE, TIME
+- Tab then Enter lists all 65 pages and what each edits. F/X, Enter selects
+- Sample Drums: 5 selects a pad. 3/9 pages through SAMPLE, ENV, TONE, TIME
 - Enter on WAV assigns or relinks. Backspace clears. Ctrl+Z/Y undo/redo
 - TIME: ONE-SHOT uses Hold. GATED releases both envelopes on key-up
 - REPITCH links speed and pitch. STRETCH prepares in background. Esc cancels

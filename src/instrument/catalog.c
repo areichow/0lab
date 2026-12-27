@@ -25,7 +25,7 @@ const InstrumentDescriptor *instrument_descriptor(EngineId id)
         KIT(ENGINE_6W6, "6w6", "6W6", controls_6w6, voices_6w6),
         KIT(ENGINE_8W8, "8w8", "8W8", controls_8w8, voices_8w8),
         KIT(ENGINE_9W9, "9w9", "9W9", controls_9w9, voices_9w9),
-        KIT(ENGINE_PCM, "pcm", "PCM", controls_pcm, voices_pcm),
+        KIT(ENGINE_PCM, "pcm", "Sample Drums", controls_pcm, voices_pcm),
     };
     static const InstrumentDescriptor external = {
         ENGINE_MIDI, "midi", "MIDI", TRACK_MELODIC, external_patches, COUNT(external_patches),

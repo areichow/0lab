@@ -39,7 +39,7 @@ std::vector<TrackViewModel::LibraryEngine> TrackViewModel::patch_engines(bool us
     };
     for (const auto id : {ENGINE_6W6, ENGINE_8W8, ENGINE_9W9, ENGINE_PCM}) {
         const auto* desc = instrument_descriptor(id);
-        engines.push_back({desc->id, std::string("Drum ") + desc->id, "DRM", id, {}});
+        engines.push_back({desc->id, id == ENGINE_PCM ? desc->name : std::string("Drum ") + desc->id, "DRM", id, {}});
     }
     for (const auto& plugin : instrument::lv2_instruments())
         engines.push_back({patch_engine(ENGINE_MIDI, 0, plugin.uri), plugin.name, "LV2", ENGINE_MIDI, {}});
@@ -425,7 +425,7 @@ bool TrackViewModel::patch_manager_input(app::InputCommand command) {
         patch_prompt("Path to kit.patch", {}, true, [this](const std::string& path) {
             auto p = read_patch(path);
             if (p && p->engine == "pcm") recall_patch(*p);
-            else patches_.notice = "Invalid PCM kit";
+            else patches_.notice = "Invalid Sample Drums kit";
         });
         return true;
     }
@@ -502,7 +502,7 @@ bool TrackViewModel::patch_manager_input(app::InputCommand command) {
         if (key == '\n' && m.engine == "pcm") {
             auto p = read_patch(entry.file.path);
             if (p && p->engine == "pcm") recall_patch(*p);
-            else m.notice = "Invalid PCM kit";
+            else m.notice = "Invalid Sample Drums kit";
         } else if (key == '\n') load_dx7_file(entry.file.path);
         return true;
     }

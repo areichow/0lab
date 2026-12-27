@@ -37,7 +37,7 @@ bool prepare_pcm(PcmPad& pad, std::string& error, const std::atomic<bool>* cance
     cache.erase(std::remove_if(cache.begin(), cache.end(), [](auto& b) { return b.unique(); }), cache.end());
     size_t used = 0;
     for (auto& b : cache) used += b->stereo.size() * sizeof(float);
-    if (cache.size() >= 4096 || used >= budget) { error = "PCM memory full"; return false; }
+    if (cache.size() >= 4096 || used >= budget) { error = "Sample Drums memory full"; return false; }
     Scratch temp;
     if (temp.dir.empty()) { error = "No staging directory"; return false; }
     fs::path path = pad.path;
@@ -67,7 +67,7 @@ bool prepare_pcm(PcmPad& pad, std::string& error, const std::atomic<bool>* cance
     const double frames = (pad.end - pad.start) * 44100.0 / pad.rate;
     const bool stretch = pad.stretch && pad.duration != 100;
     if (used + 8 * (stretch ? frames * pad.duration / 100 : double(pad.end - pad.start)) + 16 > budget) {
-        error = "PCM memory full"; return false;
+        error = "Sample Drums memory full"; return false;
     }
     uint64_t start = pad.start, count = pad.end - pad.start;
     if (stretch) {
@@ -78,7 +78,7 @@ bool prepare_pcm(PcmPad& pad, std::string& error, const std::atomic<bool>* cance
         if (!info || count != info->total_frames) return false;
         start = 0;
     }
-    if (!count || count > (budget - used) / 8) { error = "PCM memory full"; return false; }
+    if (!count || count > (budget - used) / 8) { error = "Sample Drums memory full"; return false; }
     auto buffer = std::make_shared<PcmBuffer>();
     buffer->key = key;
     buffer->original = pad.original;
@@ -91,7 +91,7 @@ bool prepare_pcm(PcmPad& pad, std::string& error, const std::atomic<bool>* cance
         if (cancel && cancel->load()) return false;
         const size_t n = std::min<size_t>(4096, count - i);
         if (!file.read(reinterpret_cast<char*>(bytes.data()), n * info->block_align)) {
-            error = "Short PCM read"; return false;
+            error = "Short sample read"; return false;
         }
         for (size_t j = 0; j < n; ++j) {
             auto* pair = buffer->stereo.data() + 2 * (i+j);
