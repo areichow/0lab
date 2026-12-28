@@ -25,11 +25,11 @@
 set -euo pipefail
 
 gh auth setup-git
-GIT_CONFIG_COUNT=2
-GIT_CONFIG_KEY_0="url.https://github.com/.insteadOf"
-GIT_CONFIG_VALUE_0="git@github.com:"
-GIT_CONFIG_KEY_1="url.https://github.com/.insteadOf"
-GIT_CONFIG_VALUE_1="ssh://git@github.com/"
+export GIT_CONFIG_COUNT=2
+export GIT_CONFIG_KEY_0="url.https://github.com/.insteadOf"
+export GIT_CONFIG_VALUE_0="git@github.com:"
+export GIT_CONFIG_KEY_1="url.https://github.com/.insteadOf"
+export GIT_CONFIG_VALUE_1="ssh://git@github.com/"
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
