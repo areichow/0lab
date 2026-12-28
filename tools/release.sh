@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Bump 0lab's semantic version, build the ARM64 .deb, publish to GitHub via
 # tools/publish.sh, and submit the version bump to the CardputerZero store
-# via `czdev bump --deb <deb>`.
+# via `czdev publish --deb <deb>`.
 #
 #  How to use
 #
@@ -12,7 +12,7 @@
 #
 #  For future releases:
 #
-#    ./tools/release.sh patch      # 0.3.1 -> 0.3.2 (default), build .deb, GitHub + czdev bump
+#    ./tools/release.sh patch      # 0.3.1 -> 0.3.2 (default), build .deb, GitHub + czdev publish
 #    ./tools/release.sh minor      # 0.3.1 -> 0.4.0 (alias: point)
 #    ./tools/release.sh major      # 0.3.1 -> 1.0.0
 #    ./tools/release.sh --dry-run  # preview without modifying or publishing
@@ -22,9 +22,14 @@
 #    PKG_VERSION=0.3.2 cmake --workflow --preset cp0-cross-package
 #
 
-
-
 set -euo pipefail
+
+gh auth setup-git
+GIT_CONFIG_COUNT=2
+GIT_CONFIG_KEY_0="url.https://github.com/.insteadOf"
+GIT_CONFIG_VALUE_0="git@github.com:"
+GIT_CONFIG_KEY_1="url.https://github.com/.insteadOf"
+GIT_CONFIG_VALUE_1="ssh://git@github.com/"
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -50,7 +55,7 @@ Usage: ./tools/release.sh [patch|minor|major|point|point-point|<X.Y.Z>] [options
 
 Bumps the version (default: patch), commits the version bump, builds a fresh
 ARM64 Debian package, publishes the release to GitHub via tools/publish.sh,
-and runs \`czdev bump --deb <new-deb>\`.
+and runs \`czdev publish --deb <new-deb>\`.
 
 Current version: ${current}
 
@@ -65,7 +70,7 @@ Options:
   --no-commit          Do not commit the version bump (implies --allow-dirty for publish)
   --skip-build         Reuse existing dist/0lab_<version>_arm64.deb instead of building
   --skip-github        Skip tools/publish.sh
-  --skip-store         Skip \`czdev bump --deb ...\`
+  --skip-store         Skip \`czdev publish --deb ...\`
   --dry-run            Print the commands that would run without changing anything
   --draft              Forward --draft to tools/publish.sh
   --prerelease         Forward --prerelease to tools/publish.sh
@@ -175,7 +180,7 @@ printf '  Current version: %s\n' "$CURRENT_VERSION"
 printf '  Target version:  %s\n' "$TARGET_VERSION"
 printf '  Package:         %s\n' "$DEB_REL"
 printf '  GitHub publish:  %s\n' "$( [[ "$SKIP_GITHUB" == false ]] && echo "yes (tools/publish.sh)" || echo "skipped" )"
-printf '  CZ store bump:   %s\n' "$( [[ "$SKIP_STORE" == false ]] && echo "yes (czdev bump --deb ${DEB_REL})" || echo "skipped" )"
+printf '  CZ store publish:   %s\n' "$( [[ "$SKIP_STORE" == false ]] && echo "yes (czdev publish --deb ${DEB_REL})" || echo "skipped" )"
 
 if [[ "$DRY_RUN" == true ]]; then
   log "Dry run — commands that would be executed"
@@ -201,7 +206,7 @@ if [[ "$DRY_RUN" == true ]]; then
     printf '\n'
   fi
   if [[ "$SKIP_STORE" == false ]]; then
-    printf '  czdev bump --deb %q\n' "$DEB_REL"
+    printf '  czdev publish --deb %q\n' "$DEB_REL"
   fi
   exit 0
 fi
@@ -249,7 +254,7 @@ fi
 
 if [[ "$SKIP_STORE" == false ]]; then
   log "Submitting store version bump via czdev"
-  czdev bump --deb "$DEB_REL"
+  czdev publish --deb "$DEB_REL"
 fi
 
 log "Release ${TARGET_VERSION} complete"
