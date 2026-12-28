@@ -430,41 +430,85 @@ private:
     bool used_ = false;
 };
 
-bool encoder_register(int fd, uint8_t reg, uint8_t* data, uint16_t count) {
-    i2c_msg messages[] = {{0x41, 0, 1, &reg}, {0x41, I2C_M_RD, count, data}};
-    i2c_rdwr_ioctl_data transfer{messages, 2};
-    return ioctl(fd, I2C_RDWR, &transfer) == 2;
-}
-
-bool encoder_led(int fd, int index, const std::array<uint8_t,3>& rgb) {
-    uint8_t data[] = {static_cast<uint8_t>(0x70 + index * 3), rgb[0], rgb[1], rgb[2]};
-    i2c_msg message{0x41, 0, sizeof(data), data};
-    i2c_rdwr_ioctl_data transfer{&message, 1};
-    return ioctl(fd, I2C_RDWR, &transfer) == 1;
-}
-
-int32_t signed_counter(const uint8_t* bytes) {
-    const uint32_t raw = uint32_t(bytes[0]) | uint32_t(bytes[1]) << 8 |
-                         uint32_t(bytes[2]) << 16 | uint32_t(bytes[3]) << 24;
-    return static_cast<int32_t>(raw);
-}
-
-bool poll_encoder(int fd, model::Pattern& pattern, bool& seeded,
-                  std::array<int32_t,8>& previous, std::array<std::array<uint8_t,3>,8>& colors) {
-    uint8_t counters[32];
-    for (int i = 0; i < 8; ++i)
-        if (!encoder_register(fd, static_cast<uint8_t>(i * 4), counters + i * 4, 4)) return false;
-    auto next = colors;
-    pattern.with_polyphonic([&](model::PolyphonicSession& session) {
-        session.encoder_frame(counters, previous, seeded);
-        next.fill({80, 130, 170});
-    });
-    for (int i = 0; i < 8; ++i)
-        if ((!seeded || colors[i] != next[i]) && !encoder_led(fd, i, next[i])) return false;
-    colors = next;
-    seeded = true;
+bool encoder_probe_byte(int fd, uint8_t reg, uint8_t& out) {
+    if (::write(fd, &reg, 1) != 1) return false;
+    std::this_thread::sleep_for(2ms);
+    if (::read(fd, &out, 1) != 1) return false;
+    std::this_thread::sleep_for(2ms);
     return true;
 }
+
+class EncoderPoller {
+public:
+    void reset() {
+        phase_ = Phase::Select;
+        channel_ = 0;
+        seeded_ = false;
+        std::memset(raw_, 0, sizeof(raw_));
+        previous_.fill(0);
+        colors_.fill({});
+        next_colors_.fill({});
+    }
+
+    bool step(int fd, model::Pattern& pattern,
+              std::chrono::steady_clock::time_point now,
+              std::chrono::steady_clock::time_point& wake) {
+        if (phase_ == Phase::Select) {
+            const uint8_t reg = static_cast<uint8_t>(channel_ * 4);
+            if (::write(fd, &reg, 1) != 1) return false;
+            phase_ = Phase::Read;
+            wake = now + 2ms;
+            return true;
+        }
+        if (phase_ == Phase::Read) {
+            if (::read(fd, raw_ + channel_ * 4, 4) != 4) return false;
+            if (channel_ + 1 < 8) {
+                ++channel_;
+                phase_ = Phase::Select;
+                wake = now + 2ms;
+                return true;
+            }
+            next_colors_ = colors_;
+            pattern.with_polyphonic([&](model::PolyphonicSession& session) {
+                session.encoder_frame(raw_, previous_, seeded_);
+                next_colors_.fill({24, 48, 72});
+            });
+            channel_ = 0;
+            if (!seeded_ || next_colors_ != colors_) {
+                phase_ = Phase::Led;
+                wake = now + 5ms;
+            } else {
+                phase_ = Phase::Select;
+                wake = now + 20ms;
+            }
+            return true;
+        }
+        while (channel_ < 8 && seeded_ && colors_[channel_] == next_colors_[channel_]) ++channel_;
+        if (channel_ < 8) {
+            const auto& rgb = next_colors_[channel_];
+            const uint8_t data[] = {static_cast<uint8_t>(0x70 + channel_ * 3), rgb[0], rgb[1], rgb[2]};
+            if (::write(fd, data, sizeof(data)) != ssize_t(sizeof(data))) return false;
+            colors_[channel_] = rgb;
+            ++channel_;
+            wake = now + 6ms;
+            return true;
+        }
+        seeded_ = true;
+        channel_ = 0;
+        phase_ = Phase::Select;
+        wake = now + 20ms;
+        return true;
+    }
+
+private:
+    enum class Phase { Select, Read, Led };
+    Phase phase_ = Phase::Select;
+    int channel_ = 0;
+    bool seeded_ = false;
+    uint8_t raw_[32]{};
+    std::array<int32_t, 8> previous_{};
+    std::array<std::array<uint8_t, 3>, 8> colors_{}, next_colors_{};
+};
 class GroveI2cControl {
 public:
     ~GroveI2cControl() { release(); }
@@ -554,10 +598,8 @@ void ExternalIo::run() {
     unsigned rescan_revision = 0;
     auto scan = std::chrono::steady_clock::time_point{};
     auto encoder_wake = scan;
-    bool seeded = false;
+    EncoderPoller encoder_poller;
     bool polyphonic = false;
-    std::array<int32_t,8> counters{};
-    std::array<std::array<uint8_t,3>,8> colors{};
     Dx7Input primary_dx7;
     MidiMonitorInput primary_monitor;
     struct ExtraInput {
@@ -672,14 +714,14 @@ void ExternalIo::run() {
             polyphonic = active_polyphonic;
             groove.shutdown();
             encoder.close();
-            seeded = false;
+            encoder_poller.reset();
             scan = {};
         }
         if (changed) {
             settings = std::move(next);
             disconnect();
             encoder.close();
-            seeded = false;
+            encoder_poller.reset();
             const bool want_grove = settings.encoder && settings.encoder_bus == "/dev/i2c-1";
             scan = grove.sync(want_grove) ? std::chrono::steady_clock::now() + 250ms
                                           : std::chrono::steady_clock::time_point{};
@@ -707,11 +749,16 @@ void ExternalIo::run() {
                 } else {
                     encoder.value = ::open(settings.encoder_bus.c_str(), O_RDWR | O_CLOEXEC);
                     if (encoder.value >= 0) {
-                        uint8_t id[2]{};
-                        if (!encoder_register(encoder.value, 0xfe, id, 1) ||
-                            !encoder_register(encoder.value, 0xff, id + 1, 1) || !id[0] || id[0] == 255 || id[1] != 0x41)
+                        uint8_t fw = 0, addr = 0;
+                        if (ioctl(encoder.value, I2C_SLAVE, 0x41) != 0 ||
+                            !encoder_probe_byte(encoder.value, 0xfe, fw) ||
+                            !encoder_probe_byte(encoder.value, 0xff, addr) || !fw || fw == 255 || addr != 0x41)
                             encoder.close();
-                        else std::fprintf(stderr, "8Encoder connected: %s\n", settings.encoder_bus.c_str());
+                        else {
+                            encoder_poller.reset();
+                            encoder_wake = now + 5ms;
+                            std::fprintf(stderr, "8Encoder connected: %s (fw=%u)\n", settings.encoder_bus.c_str(), fw);
+                        }
                     }
                     scan = now + 1s;
                 }
@@ -720,11 +767,10 @@ void ExternalIo::run() {
             }
         }
         if (encoder.value >= 0 && now >= encoder_wake) {
-            if (!poll_encoder(encoder.value, pattern_, seeded, counters, colors)) {
-                seeded = false;
+            if (!encoder_poller.step(encoder.value, pattern_, now, encoder_wake)) {
+                encoder_poller.reset();
                 encoder.close();
             }
-            encoder_wake = now + 35ms;
         }
         if (polyphonic) {
             groove.tick(ports, state);
@@ -747,7 +793,7 @@ void ExternalIo::run() {
             extra_slot[poll_count - 1] = int(i);
             poll_fds[poll_count++] = {extra_inputs[i].fd.value, POLLIN, 0};
         }
-        if (poll(poll_fds.data(), poll_count, state.groove_outputs.empty() ? 5 : 2) <= 0) continue;
+        if (poll(poll_fds.data(), poll_count, state.groove_outputs.empty() && encoder.value < 0 ? 5 : 2) <= 0) continue;
 
         if (poll_fds[0].revents) {
             uint8_t bytes[128];
