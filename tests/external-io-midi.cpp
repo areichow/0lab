@@ -11,8 +11,11 @@
 #include <cassert>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <iostream>
 #include <pty.h>
@@ -423,6 +426,55 @@ int main() {
         return has_msg(wire, 0x93, 0x4e, 0x64) && has_msg(wire, 0x83, 0x4e, 0x00);
     }));
 
-    std::cout << "ExternalIo descriptor ownership, missed-snapshot preservation, reallocation, removal and primary/dedicated PTY reconnect passed\n";
+    // Verify Grove 5V power and I2C1 mux are enabled for /dev/i2c-1 and cleanly restored on disable/exit.
+    {
+        namespace fs = std::filesystem;
+        const auto fake_leds = fs::temp_directory_path() / ("0lab-grove-" + std::to_string(::getpid()));
+        fs::create_directories(fake_leds / "grove_5v_out");
+        fs::create_directories(fake_leds / "grove_fun");
+        const auto power = fake_leds / "grove_5v_out" / "brightness";
+        const auto mux = fake_leds / "grove_fun" / "brightness";
+        const auto write_text = [](const fs::path& p, const char* text) {
+            std::ofstream out(p, std::ios::trunc);
+            out << text;
+        };
+        const auto read_int = [](const fs::path& p) {
+            std::ifstream in(p);
+            int value = -1;
+            in >> value;
+            return value;
+        };
+        write_text(power, "0\n");
+        write_text(mux, "0\n");
+        ::setenv("ZEROACID_GROVE_LEDS_DIR", fake_leds.c_str(), 1);
+        {
+            model::Pattern grove_pattern;
+            platform::ExternalIo grove_io(grove_pattern);
+            model::ExternalSettings enc_settings{};
+            enc_settings.encoder = true;
+            enc_settings.encoder_bus = "/dev/i2c-1";
+            grove_io.configure(enc_settings);
+            assert(wait_for([&] { return read_int(power) == 1 && read_int(mux) == 1; }));
+
+            // Switching to another bus restores lines we enabled.
+            enc_settings.encoder_bus = "/dev/i2c-2";
+            grove_io.configure(enc_settings);
+            assert(wait_for([&] { return read_int(power) == 0 && read_int(mux) == 0; }));
+
+            // Pre-enabled power stays on after disable/exit; mux we enabled restores to 0.
+            write_text(power, "1\n");
+            enc_settings.encoder_bus = "/dev/i2c-1";
+            grove_io.configure(enc_settings);
+            assert(wait_for([&] { return read_int(power) == 1 && read_int(mux) == 1; }));
+
+            enc_settings.encoder = false;
+            grove_io.configure(enc_settings);
+            assert(wait_for([&] { return read_int(power) == 1 && read_int(mux) == 0; }));
+        }
+        ::unsetenv("ZEROACID_GROVE_LEDS_DIR");
+        fs::remove_all(fake_leds);
+    }
+
+    std::cout << "ExternalIo descriptor ownership, missed-snapshot preservation, reallocation, removal, primary/dedicated PTY reconnect and Grove I2C1 power/mux passed\n";
     return 0;
 }

@@ -465,10 +465,77 @@ bool poll_encoder(int fd, model::Pattern& pattern, bool& seeded,
     seeded = true;
     return true;
 }
+class GroveI2cControl {
+public:
+    ~GroveI2cControl() { release(); }
+
+    bool sync(bool enable) {
+        if (!enable) {
+            release();
+            return false;
+        }
+        bool changed = false;
+        changed |= ensure(power_path(), owned_power_);
+        changed |= ensure(mux_path(), owned_mux_);
+        return changed;
+    }
+
+    void release() {
+        restore(mux_path(), owned_mux_);
+        restore(power_path(), owned_power_);
+    }
+
+private:
+    static std::string base_dir() {
+        const char* override_dir = std::getenv("ZEROACID_GROVE_LEDS_DIR");
+        return override_dir && override_dir[0] ? std::string(override_dir) : std::string("/sys/class/leds");
+    }
+    static std::string power_path() { return base_dir() + "/grove_5v_out/brightness"; }
+    static std::string mux_path() { return base_dir() + "/grove_fun/brightness"; }
+
+    static bool read_state(const std::string& path, int& value) {
+        const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+        if (fd < 0) return false;
+        char buf[16]{};
+        const ssize_t n = ::read(fd, buf, sizeof(buf) - 1);
+        ::close(fd);
+        if (n <= 0) return false;
+        value = std::atoi(buf);
+        return true;
+    }
+
+    static bool write_state(const std::string& path, const char* value) {
+        const int fd = ::open(path.c_str(), O_WRONLY | O_CLOEXEC);
+        if (fd < 0) return false;
+        const size_t len = std::strlen(value);
+        const bool ok = ::write(fd, value, len) == ssize_t(len);
+        ::close(fd);
+        return ok;
+    }
+
+    static bool ensure(const std::string& path, bool& owned) {
+        int current = 0;
+        if (!read_state(path, current)) return false;
+        if (current > 0) return false;
+        if (!write_state(path, "1\n")) return false;
+        owned = true;
+        return true;
+    }
+
+    static void restore(const std::string& path, bool& owned) {
+        if (!owned) return;
+        write_state(path, "0\n");
+        owned = false;
+    }
+
+    bool owned_power_ = false;
+    bool owned_mux_ = false;
+};
 }
 
 void ExternalIo::run() {
     Fd input, encoder;
+    GroveI2cControl grove;
     DeviceDiscovery discovery;
     AudioThreadPriority priority;
     if (pattern_.polyphonic()) priority.raise("External I/O", 4);
@@ -613,7 +680,9 @@ void ExternalIo::run() {
             disconnect();
             encoder.close();
             seeded = false;
-            scan = {};
+            const bool want_grove = settings.encoder && settings.encoder_bus == "/dev/i2c-1";
+            scan = grove.sync(want_grove) ? std::chrono::steady_clock::now() + 250ms
+                                          : std::chrono::steady_clock::time_point{};
         }
         const auto now = std::chrono::steady_clock::now();
         const bool devices_changed = discovery.read(devices, ports, state.audio_sinks);
@@ -633,16 +702,22 @@ void ExternalIo::run() {
             }
             if (settings.encoder && encoder.value < 0 && settings.encoder_bus.rfind("/dev/i2c-",0) == 0 &&
                 settings.encoder_bus.size() > 9 && settings.encoder_bus.find_first_not_of("0123456789",9) == std::string::npos) {
-                encoder.value = ::open(settings.encoder_bus.c_str(), O_RDWR | O_CLOEXEC);
-                if (encoder.value >= 0) {
-                    uint8_t id[2]{};
-                    if (!encoder_register(encoder.value, 0xfe, id, 1) ||
-                        !encoder_register(encoder.value, 0xff, id + 1, 1) || !id[0] || id[0] == 255 || id[1] != 0x41)
-                        encoder.close();
-                    else std::fprintf(stderr, "8Encoder connected: %s\n", settings.encoder_bus.c_str());
+                if (settings.encoder_bus == "/dev/i2c-1" && grove.sync(true)) {
+                    scan = now + 250ms;
+                } else {
+                    encoder.value = ::open(settings.encoder_bus.c_str(), O_RDWR | O_CLOEXEC);
+                    if (encoder.value >= 0) {
+                        uint8_t id[2]{};
+                        if (!encoder_register(encoder.value, 0xfe, id, 1) ||
+                            !encoder_register(encoder.value, 0xff, id + 1, 1) || !id[0] || id[0] == 255 || id[1] != 0x41)
+                            encoder.close();
+                        else std::fprintf(stderr, "8Encoder connected: %s\n", settings.encoder_bus.c_str());
+                    }
+                    scan = now + 1s;
                 }
+            } else {
+                scan = now + 1s;
             }
-            scan = now + 1s;
         }
         if (encoder.value >= 0 && now >= encoder_wake) {
             if (!poll_encoder(encoder.value, pattern_, seeded, counters, colors)) {
