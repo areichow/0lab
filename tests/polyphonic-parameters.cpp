@@ -114,7 +114,7 @@ static void native_panels(const std::filesystem::path& folder) {
                     const auto& parameter = descriptor.parameters[index];
                     assert(!s.control_text(0, index, s.control_base(0, index)).empty());
                     if (!parameter.automatable) assert(!s.control_available(0, index, true));
-                    if (index < AMY_LEGACY_PARAMS) continue;
+                    if (!amy_parameter_wide(index)) continue;
                     assert(lab_amy_edit(&s.seq.project, 0, index) == AMY_UNSET_EDIT);
                     assert(s.control_base(0, index) >= parameter.minimum && s.control_base(0, index) <= parameter.maximum);
                     assert(s.set_parameter(0, index, parameter.maximum));
@@ -133,8 +133,9 @@ static void native_panels(const std::filesystem::path& folder) {
         TrackProject loaded;
         assert(!track_file_load(path, reopened, loaded));
         assert(loaded.parts[0].find(part.selected)->points == part.find(part.selected)->points);
-        for (int i = AMY_LEGACY_PARAMS; i < AMY_PARAMS; ++i)
-            assert(lab_amy_edit(&reopened, 0, i) == lab_amy_edit(&s.seq.project, 0, i));
+        for (int i = 0; i < AMY_PARAMS; ++i)
+            if (amy_parameter_wide(i))
+                assert(lab_amy_edit(&reopened, 0, i) == lab_amy_edit(&s.seq.project, 0, i));
         assert(lab_voices(&reopened) == lab_voices(&settings) && lab_oscillators(&reopened) == lab_oscillators(&settings));
 
         if (patch == 135) {
@@ -405,11 +406,103 @@ static void amy_all_258_presets(const std::filesystem::path& folder) {
     std::printf("All 258 AMY presets (0..257) allocated, rendered finite audio, and round-tripped cleanly\n");
 }
 
+static void amy_resolved_envelopes_and_wave(const std::filesystem::path& folder) {
+    using namespace model;
+    struct Case {
+        int patch, attack, decay, sustain, release;
+        const char* wave;
+    };
+    const Case cases[] = {
+        {0, 30, 1355, 35, 232, "Saw"},
+        {4, 110, 13385, 69, 277, "Pulse + Saw"},
+        {14, 14, 11888, 34, 366, "Pulse"},
+        {16, 6, 1272, 0, 651, "Off"},
+        {257, 0, 1000, 20, 100, "Pulse + Saw"},
+    };
+    for (const auto& c : cases) {
+        LabProject settings{};
+        lab_project_init(&settings);
+        settings.tracks[0].patch = c.patch;
+        auto project = track_project_blank(settings);
+        auto session = std::make_unique<PolyphonicSession>(instrument::make_amy());
+        assert(session->prepare() && session->install_tracks(settings, std::move(project)));
+        auto& s = *session;
+        assert(int(s.control_base(0, AMY_PARAM_ATTACK)) == c.attack);
+        assert(int(s.control_base(0, AMY_PARAM_DECAY)) == c.decay);
+        assert(int(s.control_base(0, AMY_PARAM_SUSTAIN)) == c.sustain);
+        assert(int(s.control_base(0, AMY_PARAM_RELEASE)) == c.release);
+        assert(s.control_text(0, AMY_PARAM_ATTACK, s.control_base(0, AMY_PARAM_ATTACK)) ==
+               std::to_string(c.attack) + "ms");
+        assert(s.control_text(0, AMY_PARAM_DECAY, s.control_base(0, AMY_PARAM_DECAY)) ==
+               std::to_string(c.decay) + "ms");
+        assert(s.control_text(0, AMY_PARAM_SUSTAIN, s.control_base(0, AMY_PARAM_SUSTAIN)) ==
+               std::to_string(c.sustain) + "%");
+        assert(s.control_text(0, AMY_PARAM_RELEASE, s.control_base(0, AMY_PARAM_RELEASE)) ==
+               std::to_string(c.release) + "ms");
+        assert(s.control_text(0, AMY_PARAM_WAVE, s.control_base(0, AMY_PARAM_WAVE)) == c.wave);
+        assert(s.control_normal(0, AMY_PARAM_DECAY, float(c.decay)) > 0.35f);
+    }
+
+    // Editing attack from a 0 ms ROM patch (AMYBoard Default) must audibly change output.
+    assert(distance(comparison(257, -1, -1), comparison(257, AMY_PARAM_ATTACK, 250)) > 0.25);
+
+    // DX7 Op EG Time defaults to 100% (1.0x), range 20%..250%, and 100% matches ROM bit-for-bit.
+    assert(comparison(135, -1, -1) == comparison(135, AMY_PARAM_FM_ENVELOPE, 100));
+    assert(distance(comparison(135, -1, -1), comparison(135, AMY_PARAM_FM_ENVELOPE, 250)) > 0.25);
+    {
+        LabProject settings{};
+        lab_project_init(&settings);
+        settings.tracks[0].patch = 135;
+        auto project = track_project_blank(settings);
+        auto session = std::make_unique<PolyphonicSession>(instrument::make_amy());
+        assert(session->prepare() && session->install_tracks(settings, std::move(project)));
+        auto& s = *session;
+        assert(int(s.control_base(0, AMY_PARAM_FM_ENVELOPE)) == 100);
+        assert(s.control_text(0, AMY_PARAM_FM_ENVELOPE, s.control_base(0, AMY_PARAM_FM_ENVELOPE)) == "100%");
+        assert(s.set_parameter(0, AMY_PARAM_FM_ENVELOPE, 175));
+        assert(s.control_text(0, AMY_PARAM_FM_ENVELOPE, s.control_base(0, AMY_PARAM_FM_ENVELOPE)) == "175%");
+    }
+
+    // Save/load round-trip and reset of wide ms ADSR + Wave + Sustain.
+    {
+        LabProject settings{};
+        lab_project_init(&settings);
+        settings.tracks[0].patch = 0;
+        auto project = track_project_blank(settings);
+        auto session = std::make_unique<PolyphonicSession>(instrument::make_amy());
+        assert(session->prepare() && session->install_tracks(settings, std::move(project)));
+        auto& s = *session;
+        assert(s.set_parameter(0, AMY_PARAM_ATTACK, 420));
+        assert(s.set_parameter(0, AMY_PARAM_DECAY, 25000));
+        assert(s.set_parameter(0, AMY_PARAM_SUSTAIN, 80));
+        assert(s.set_parameter(0, AMY_PARAM_RELEASE, 1500));
+        assert(s.set_parameter(0, AMY_PARAM_WAVE, 0)); // Pulse + Saw
+        const auto path = folder / "resolved-env.0tr";
+        assert(!track_file_save(path, s.seq.project, *s.tracks, true));
+        LabProject reopened{};
+        TrackProject loaded;
+        assert(!track_file_load(path, reopened, loaded));
+        assert(lab_amy_edit(&reopened, 0, AMY_PARAM_ATTACK) == 420);
+        assert(lab_amy_edit(&reopened, 0, AMY_PARAM_DECAY) == 25000);
+        assert(lab_amy_edit(&reopened, 0, AMY_PARAM_RELEASE) == 1500);
+        assert(reopened.synth_base[0][AMY_PARAM_SUSTAIN] == 81);
+        assert(reopened.synth_base[0][AMY_PARAM_WAVE] == 1);
+        assert(s.reset_parameters(0, std::vector<int>{AMY_PARAM_ATTACK, AMY_PARAM_DECAY, AMY_PARAM_SUSTAIN, AMY_PARAM_RELEASE, AMY_PARAM_WAVE}));
+        assert(int(s.control_base(0, AMY_PARAM_ATTACK)) == 30);
+        assert(int(s.control_base(0, AMY_PARAM_DECAY)) == 1355);
+        assert(int(s.control_base(0, AMY_PARAM_SUSTAIN)) == 35);
+        assert(int(s.control_base(0, AMY_PARAM_RELEASE)) == 232);
+        assert(s.control_text(0, AMY_PARAM_WAVE, s.control_base(0, AMY_PARAM_WAVE)) == "Saw");
+    }
+    std::printf("AMY resolved ADSR ms, Op EG Time %%, and Juno Wave checks passed\n");
+}
+
 int main(int argc, char** argv) {
     assert(argc == 2 || argc == 4);
     compare_sounds(argc == 4 ? argv[2] : nullptr);
     commands(argv[1]);
     native_panels(argv[1]);
     amy_all_258_presets(argv[1]);
+    amy_resolved_envelopes_and_wave(argv[1]);
     if (argc == 4) example(argv[1], argv[3]);
 }

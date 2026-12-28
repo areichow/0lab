@@ -99,7 +99,7 @@ typedef struct {
     LabTrack tracks[LAB_TRACKS];
     uint8_t synth_base[LAB_TRACKS][AMY_LEGACY_PARAMS];
     /* Zero means ROM. Otherwise: descriptor steps above minimum, plus one. */
-    uint32_t synth_edits[LAB_TRACKS][AMY_EDIT_PARAMS];
+    uint32_t synth_edits[LAB_TRACKS][AMY_PARAMS];
     uint8_t base[LAB_KIT_BANKS][DRUM_CONTROLS]; /* Zero means factory; otherwise value + 1. */
     LabControlBank synth_controls[LAB_TRACKS], drum_controls[LAB_KIT_BANKS];
     LabPattern patterns[LAB_PATTERNS];

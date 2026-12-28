@@ -301,7 +301,7 @@ bool PolyphonicSession::restore_performance(const PerformanceState& snapshot, st
                     settings.base[lab_kit_bank(&track)]);
             } else if (track.engine != ENGINE_AMY || amy_patch_family(track.patch) == amy_patch_family(saved.patch)) {
                 std::copy_n(snapshot.settings.synth_base[from], AMY_LEGACY_PARAMS, settings.synth_base[i]);
-                std::copy_n(snapshot.settings.synth_edits[from], AMY_EDIT_PARAMS, settings.synth_edits[i]);
+                std::copy_n(snapshot.settings.synth_edits[from], AMY_PARAMS, settings.synth_edits[i]);
             }
             for (auto& control : part.plugin_controls) {
                 const auto match = std::find_if(state.controls.begin(), state.controls.end(),

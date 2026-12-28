@@ -422,8 +422,13 @@ void PolyphonicSession::parameters(int t, int step) {
         if (state.level != level) engine_->level(t, level);
         state.level = level;
         for (int i = 1; i < AMY_LEGACY_PARAMS; ++i) {
-            const int value = i == AMY_PARAM_PAN && values[i] < 0 ? track.pan + 50 : values[i];
-            if (!amy_parameter_available(track.patch, i) || value == synth_applied_[t][i]) continue;
+            if (!amy_parameter_available(track.patch, i)) continue;
+            const int value = amy_parameter_wide(i)
+                ? (independent && track_override(t, i) ? int(track_overrides_[t].values[i])
+                    : independent && step >= 0 && cursor.has_automation[i] ? int(cursor.automation[i])
+                    : lab_amy_edit(&seq.project, t, i))
+                : (i == AMY_PARAM_PAN && values[i] < 0 ? track.pan + 50 : values[i]);
+            if (value == synth_applied_[t][i]) continue;
             engine_->parameter(t, i, value);
             synth_applied_[t][i] = value;
         }
@@ -533,9 +538,8 @@ bool PolyphonicSession::set_parameter(int t, int index, int value) {
         if (p.tracks[t].level != value) lab_level(&seq, t, value);
         return true;
     }
-    if (p.tracks[t].engine == ENGINE_AMY && index >= AMY_LEGACY_PARAMS) {
-        if (!tracks) return false;
-        auto& stored = p.synth_edits[t][index - AMY_LEGACY_PARAMS];
+    if (p.tracks[t].engine == ENGINE_AMY && amy_parameter_wide(index)) {
+        auto& stored = p.synth_edits[t][index];
         const auto encoded = uint32_t(value - control.minimum + 1);
         if (stored != encoded) { stored = encoded; ++seq.revision; }
         return true;
@@ -569,11 +573,13 @@ void PolyphonicSession::reset_parameters(int t, int index) {
     parameters_[t].step = -2;
     if (tracks) track_overrides_[t].set.reset(index);
     if (p.tracks[t].kind == TRACK_DRUM) p.base[lab_kit_bank(&p.tracks[t])][index] = 0;
-    else if (tracks && index >= AMY_LEGACY_PARAMS) p.synth_edits[t][index - AMY_LEGACY_PARAMS] = 0;
+    else if (p.tracks[t].engine == ENGINE_AMY && amy_parameter_wide(index)) p.synth_edits[t][index] = 0;
     else if (tracks) p.synth_base[t][index] = 0;
     else {
-        if (std::none_of(std::begin(p.synth_base[t]), std::end(p.synth_base[t]), [](auto value) { return value; })) return;
+        if (std::none_of(std::begin(p.synth_base[t]), std::end(p.synth_base[t]), [](auto value) { return value; }) &&
+            std::none_of(std::begin(p.synth_edits[t]), std::end(p.synth_edits[t]), [](auto value) { return value; })) return;
         std::fill_n(p.synth_base[t], AMY_LEGACY_PARAMS, 0);
+        std::fill_n(p.synth_edits[t], AMY_PARAMS, 0);
     }
     ++seq.revision;
 }
@@ -594,8 +600,8 @@ bool PolyphonicSession::restore_native_base(const LabProject& saved, TrackId own
         const auto control = descriptor(t).parameters[index].native_control;
         if (control == MIX_NATIVE_LEVEL) lab_level(&seq, t, old.level);
         else if (control == MIX_NATIVE_PAN) track.pan = old.pan;
-        else if (track.engine == ENGINE_AMY && index >= AMY_LEGACY_PARAMS)
-            seq.project.synth_edits[t][index - AMY_LEGACY_PARAMS] = saved.synth_edits[source][index - AMY_LEGACY_PARAMS];
+        else if (track.engine == ENGINE_AMY && amy_parameter_wide(index))
+            seq.project.synth_edits[t][index] = saved.synth_edits[source][index];
         else bases[index] = values[index];
         track_overrides_[t].set.reset(index);
     }
@@ -732,8 +738,8 @@ bool PolyphonicSession::reset_parameters(int t, const std::vector<int>& indices)
             changed |= track.pan != param.initial - 50;
             track.pan = param.initial - 50;
         } else {
-            if (track.engine == ENGINE_AMY && index >= AMY_LEGACY_PARAMS) {
-                auto& edit = p.synth_edits[t][index - AMY_LEGACY_PARAMS];
+            if (track.engine == ENGINE_AMY && amy_parameter_wide(index)) {
+                auto& edit = p.synth_edits[t][index];
                 changed |= std::exchange(edit, 0) != 0;
             } else changed |= std::exchange(bases[index], 0) != 0;
         }
@@ -1665,9 +1671,15 @@ float PolyphonicSession::control_base(int t, int index) const {
     }
     if (const auto* param = plugin_parameter(t, index))
         return tracks->parts[t].plugin_controls[index].base.value_or(param->initial);
-    if (seq.project.tracks[t].engine == ENGINE_AMY && index >= AMY_LEGACY_PARAMS) {
-        const int edited = lab_amy_edit(&seq.project, t, index);
-        if (edited == AMY_UNSET_EDIT) return amy_driver_rom_value(t, index);
+    if (seq.project.tracks[t].engine == ENGINE_AMY) {
+        if (amy_parameter_wide(index)) {
+            const int edited = lab_amy_edit(&seq.project, t, index);
+            return edited == AMY_UNSET_EDIT ? amy_driver_rom_value(t, index) : edited;
+        }
+        if (index != AMY_PARAM_LEVEL && index != AMY_PARAM_PAN &&
+            seq.project.synth_base[t][index] == 0 &&
+            (index == AMY_PARAM_SUSTAIN || index == AMY_PARAM_WAVE || index == AMY_PARAM_FM_FEEDBACK))
+            return amy_driver_rom_value(t, index);
     }
     return lab_parameter_base(&seq.project, t, index);
 }
@@ -1685,6 +1697,11 @@ float PolyphonicSession::control_normal(int t, int index, float value) const {
     if (const auto* param = address >= track_fx_base ? lv2_fx_parameter(t, address) : plugin_parameter(t, index))
         return fraction(param->minimum, param->maximum, param->logarithmic);
     const auto& param = descriptor(t).parameters[index];
+    if (seq.project.tracks[t].engine == ENGINE_AMY && param.unit &&
+        std::string_view(param.unit) == "ms" && param.minimum == 0 && param.maximum > 0) {
+        const float clamped = std::clamp(value, 0.f, float(param.maximum));
+        return std::log1p(clamped / 10.f) / std::log1p(float(param.maximum) / 10.f);
+    }
     return fraction(param.minimum, param.maximum, false);
 }
 float PolyphonicSession::control_adjust(int t, int index, float value, int steps) const {
@@ -1700,7 +1717,7 @@ float PolyphonicSession::control_adjust(int t, int index, float value, int steps
     const auto& d = descriptor(t).parameters[index];
     if (seq.project.tracks[t].engine == ENGINE_AMY) {
         if (d.choices) steps = (steps > 0) - (steps < 0);
-        if (index >= AMY_LEGACY_PARAMS)
+        if (amy_parameter_wide(index))
             return lab_clamp(int(std::round(value)) + steps, d.minimum, d.maximum);
     }
     return lab_clamp(int(value) + steps, d.minimum, d.maximum);
@@ -1711,10 +1728,17 @@ float PolyphonicSession::engine_control_adjust(int t, int index, float value, in
     if (!coarse) return control_adjust(t, index, value, direction);
     if (const auto* port = plugin_parameter(t, index)) {
         if (port->semitones) return port->clamp(value + 12 * direction);
-    } else if (!is_plugin(t) && unsigned(index) < descriptor(t).parameter_count &&
-               std::string_view(descriptor(t).parameters[index].unit) == "st") {
-        const int precision = seq.project.tracks[t].engine == ENGINE_AMY ? amy_parameter_precision(index) : 1;
-        return control_adjust(t, index, value, 12 * direction * precision);
+    } else if (!is_plugin(t) && unsigned(index) < descriptor(t).parameter_count) {
+        const auto unit = std::string_view(descriptor(t).parameters[index].unit);
+        if (unit == "st") {
+            const int precision = seq.project.tracks[t].engine == ENGINE_AMY ? amy_parameter_precision(index) : 1;
+            return control_adjust(t, index, value, 12 * direction * precision);
+        }
+        if (seq.project.tracks[t].engine == ENGINE_AMY && unit == "ms") {
+            const int ref = int(std::round(value)) + (direction > 0 ? 0 : -1);
+            const int step = ref < 200 ? 10 : ref < 2000 ? 50 : ref < 10000 ? 250 : 1000;
+            return control_adjust(t, index, value, step * direction);
+        }
     }
     return control_adjust(t, index, value, 10 * direction);
 }
@@ -2284,7 +2308,7 @@ bool PolyphonicSession::change_track_type_audio(int slot, bool discard) {
     const uint8_t cc[] = {1, 7, 10, 74};
     std::copy_n(cc, LAB_MIDI_CCS, t.send_cc);
     std::fill_n(settings->synth_base[slot], AMY_LEGACY_PARAMS, 0);
-    std::fill_n(settings->synth_edits[slot], AMY_EDIT_PARAMS, 0);
+    std::fill_n(settings->synth_edits[slot], AMY_PARAMS, 0);
     settings->synth_controls[slot] = {};
     if (!changed.assign(t.id, {TrackType::Audio, {}}, discard)) return false;
     changed.parts[slot].pcm_active = false;
@@ -2375,7 +2399,7 @@ bool PolyphonicSession::build_track_replacement(LabProject& settings, TrackProje
     t.kind = descriptor->kind;
     t.patch = patch < 0 ? (engine == ENGINE_AMY ? lab_default_patch(0) : descriptor->patches[0].id) : patch;
     std::fill_n(settings.synth_base[slot], AMY_LEGACY_PARAMS, 0);
-    std::fill_n(settings.synth_edits[slot], AMY_EDIT_PARAMS, 0);
+    std::fill_n(settings.synth_edits[slot], AMY_PARAMS, 0);
     settings.synth_controls[slot] = {};
     if (engine == ENGINE_AMY) t.voices = 1;
     if (engine == ENGINE_MIDI) {

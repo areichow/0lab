@@ -478,7 +478,7 @@ void TrackViewModel::mixed_example() {
         const uint8_t cc[] = {1, 7, 10, 74};
         std::copy_n(cc, LAB_MIDI_CCS, track.send_cc);
         std::fill_n(settings.synth_base[slot], AMY_LEGACY_PARAMS, 0);
-        std::fill_n(settings.synth_edits[slot], AMY_EDIT_PARAMS, 0);
+        std::fill_n(settings.synth_edits[slot], AMY_PARAMS, 0);
         settings.synth_controls[slot] = {};
         return true;
     };

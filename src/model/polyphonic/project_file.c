@@ -36,13 +36,21 @@ static bool read_kit(FILE *f, uint8_t *base, const InstrumentDescriptor *d, uint
             end_row(text, used)) {
             int parameter = instrument_parameter(d, key, voice);
             if (parameter < 0 || (d->engine == ENGINE_AMY && parameter >= AMY_LEGACY_PARAMS) ||
-                value < 0 || value > d->parameters[parameter].maximum || base[parameter]) return false;
+                value < 0) return false;
+            if (d->engine == ENGINE_AMY && amy_parameter_wide(parameter)) {
+                /* Legacy % ROM attack/decay/release base values fall back to resolved ROM ms. */
+                continue;
+            }
+            if (d->engine == ENGINE_AMY && parameter == AMY_PARAM_FM_ENVELOPE &&
+                value >= 10 && value < d->parameters[parameter].minimum)
+                value = d->parameters[parameter].minimum;
+            if (value > d->parameters[parameter].maximum || base[parameter]) return false;
             base[parameter] = value + 1;
         } else if (edits && sscanf(text, "edit %31s %7d%n", key, &value, &used) == 2 && end_row(text, used)) {
             int parameter = instrument_parameter(d, key, 0);
-            if (parameter < AMY_LEGACY_PARAMS || edits[parameter - AMY_LEGACY_PARAMS] ||
+            if (parameter < 0 || !amy_parameter_wide(parameter) || edits[parameter] ||
                 value < d->parameters[parameter].minimum || value > d->parameters[parameter].maximum) return false;
-            edits[parameter - AMY_LEGACY_PARAMS] = value - d->parameters[parameter].minimum + 1;
+            edits[parameter] = value - d->parameters[parameter].minimum + 1;
         } else return false;
     }
     return false;
@@ -185,10 +193,11 @@ static void write_controls(FILE *f, const char *group, int track, const Instrume
     fprintf(f, "%s %c %s\n", group, track_symbol(track), d->id);
     const unsigned base_count = d->engine == ENGINE_AMY ? AMY_LEGACY_PARAMS : d->parameter_count;
     for (unsigned i = 0; base && i < base_count; ++i)
-        if (base[i]) fprintf(f, "base %s %d %d\n", d->parameters[i].id, d->parameters[i].voice, base[i] - 1);
-    for (int i = AMY_LEGACY_PARAMS; edits && i < AMY_PARAMS; ++i)
-        if (edits[i - AMY_LEGACY_PARAMS])
-            fprintf(f, "edit %s %d\n", d->parameters[i].id, (int)edits[i - AMY_LEGACY_PARAMS] - 1 + d->parameters[i].minimum);
+        if (base[i] && !(d->engine == ENGINE_AMY && amy_parameter_wide((int)i)))
+            fprintf(f, "base %s %d %d\n", d->parameters[i].id, d->parameters[i].voice, base[i] - 1);
+    for (int i = 0; edits && i < AMY_PARAMS; ++i)
+        if (amy_parameter_wide(i) && edits[i])
+            fprintf(f, "edit %s %d\n", d->parameters[i].id, (int)edits[i] - 1 + d->parameters[i].minimum);
     fputs("endkit\n", f);
 }
 

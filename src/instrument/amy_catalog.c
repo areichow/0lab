@@ -93,7 +93,7 @@ static const InstrumentPatch patches[AMY_PATCH_COUNT] = {
 };
 static const unsigned patch_count = sizeof patches / sizeof *patches;
 
-static const char *const waves[] = {"ROM blend", "Pulse", "Saw"};
+static const char *const waves[] = {"Pulse + Saw", "Pulse", "Saw", "Off"};
 
 static const char *const ranges[] = {"16'", "8'", "4'"};
 static const char *const hpfs[] = {"Bass Boost", "Flat", "Low Cut", "Strong Cut"};
@@ -133,13 +133,13 @@ static const InstrumentParameter parameters[] = {
     {"level", "Level", "%", 0, 100, 100, NULL, 0, true, MIX_NATIVE_LEVEL},
     {"cutoff", "Cutoff offset", "st", 0, 96, 48, NULL, 0, true, AMY_PARAM_CUTOFF},
     {"resonance", "Resonance", "% ROM", 15, 125, 50, NULL, 0, true, AMY_PARAM_RESONANCE},
-    {"attack", "Attack", "% ROM", 10, 125, 50, NULL, 0, true, AMY_PARAM_ATTACK},
-    {"decay", "Decay", "% ROM", 10, 125, 50, NULL, 0, true, AMY_PARAM_DECAY},
+    {"attack", "Attack", "ms", 0, 10000, 0, NULL, 0, true, AMY_PARAM_ATTACK},
+    {"decay", "Decay", "ms", 0, 150000, 0, NULL, 0, true, AMY_PARAM_DECAY},
     {"sustain", "Sustain", "%", 0, 100, 50, NULL, 0, true, AMY_PARAM_SUSTAIN},
-    {"release", "Release", "% ROM", 10, 125, 50, NULL, 0, true, AMY_PARAM_RELEASE},
-    {"wave", "Wave", "", 0, 2, 0, waves, 0, true, AMY_PARAM_WAVE},
+    {"release", "Release", "ms", 0, 30000, 0, NULL, 0, true, AMY_PARAM_RELEASE},
+    {"wave", "Wave", "", 0, 3, 0, waves, 0, true, AMY_PARAM_WAVE},
     {"fm_feedback", "Feedback", "%", 0, 50, 16, NULL, 0, true, AMY_PARAM_FM_FEEDBACK},
-    {"fm_envelope", "Op EG Time", "% ROM", 10, 125, 50, NULL, 0, true, AMY_PARAM_FM_ENVELOPE},
+    {"fm_envelope", "Op EG Time", "%", 20, 250, 100, NULL, 0, true, AMY_PARAM_FM_ENVELOPE},
     {"pan", "Pan", "", 0, 100, 50, NULL, 0, true, MIX_NATIVE_PAN},
 
     ENUM("juno_range", "Range", ranges, 1, true),

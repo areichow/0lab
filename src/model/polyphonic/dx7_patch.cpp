@@ -162,7 +162,7 @@ Dx7Base dx7_base(const Dx7Voice& voice) {
     const auto* g = voice.data() + yamaha_globals;
     base[AMY_DX_ALGORITHM] = (g[8] & 31) + 1;
     base[AMY_PARAM_FM_FEEDBACK] = feedback(g[9] & 7);
-    base[AMY_PARAM_FM_ENVELOPE] = 50;
+    base[AMY_PARAM_FM_ENVELOPE] = 100;
     base[AMY_DX_SHAPE] = shape(g[16]);
     base[AMY_DX_RATE] = lfo_speed(level(g[11]));
     base[AMY_DX_DELAY] = lfo_delay(level(g[12]));

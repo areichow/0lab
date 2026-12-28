@@ -561,7 +561,7 @@ int lab_parameter_base(const LabProject *p, int track, int parameter)
     const InstrumentDescriptor *d = lab_descriptor(p, track);
     if (parameter == lab_mix_level_index(d)) return p->tracks[track].level;
     if (parameter == lab_mix_pan_index(d)) return p->tracks[track].pan + 50;
-    if (d->engine == ENGINE_AMY && parameter >= AMY_LEGACY_PARAMS) {
+    if (d->engine == ENGINE_AMY && amy_parameter_wide(parameter)) {
         const int edited = lab_amy_edit(p, track, parameter);
         return edited == AMY_UNSET_EDIT ? lab_parameter_default(p, track, parameter) : edited;
     }
@@ -571,7 +571,7 @@ int lab_parameter_base(const LabProject *p, int track, int parameter)
 
 int lab_amy_edit(const LabProject *p, int track, int parameter)
 {
-    const uint32_t encoded = p->synth_edits[track][parameter - AMY_LEGACY_PARAMS];
+    const uint32_t encoded = p->synth_edits[track][parameter];
     return encoded ? (int)(encoded - 1) + amy_descriptor()->parameters[parameter].minimum : AMY_UNSET_EDIT;
 }
 
@@ -748,13 +748,14 @@ bool lab_project_valid(const LabProject *p)
             if (p->synth_base[t][AMY_PARAM_LEVEL] || p->synth_base[t][AMY_PARAM_PAN]) return false;
             for (int i = 1; i < AMY_LEGACY_PARAMS; ++i) {
                 const int value = p->synth_base[t][i] - 1;
-                if (value >= 0 && (!amy_parameter_available(track->patch, i) ||
+                if (value >= 0 && (amy_parameter_wide(i) || !amy_parameter_available(track->patch, i) ||
                     value < d->parameters[i].minimum || value > d->parameters[i].maximum)) return false;
             }
         }
-        for (int i = AMY_LEGACY_PARAMS; i < AMY_PARAMS; ++i) {
-            const uint32_t raw = p->synth_edits[t][i - AMY_LEGACY_PARAMS];
-            if (raw && (track->engine != ENGINE_AMY || !amy_parameter_available(track->patch, i) ||
+        for (int i = 0; i < AMY_PARAMS; ++i) {
+            const uint32_t raw = p->synth_edits[t][i];
+            if (raw && (track->engine != ENGINE_AMY || !amy_parameter_wide(i) ||
+                !amy_parameter_available(track->patch, i) ||
                 raw > (uint32_t)(d->parameters[i].maximum - d->parameters[i].minimum + 1))) return false;
         }
     }

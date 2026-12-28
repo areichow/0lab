@@ -423,6 +423,13 @@ static void read_rom_display(int track)
         display[AMY_PARAM_FM_FEEDBACK] = MAX(0, MIN(50, (int)lroundf(finite_or(r->feedback, 0.16f) * 100)));
     } else if (family == AMY_FAMILY_JUNO || family == AMY_FAMILY_AMYBOARD) {
         const int oscs = family == AMY_FAMILY_AMYBOARD ? 2 : 4;
+        display[AMY_PARAM_ATTACK] = milliseconds(r->head_eg.time[0]);
+        display[AMY_PARAM_DECAY] = milliseconds(r->head_eg.time[1]);
+        display[AMY_PARAM_SUSTAIN] = MAX(0, MIN(100, (int)lroundf(finite_or(r->head_eg.value[1], 0.5f) * 100)));
+        display[AMY_PARAM_RELEASE] = milliseconds(r->head_eg.time[2]);
+        const bool pulse_on = r->dco_gain[0] > 0.0f;
+        const bool saw_on = r->dco_gain[1] > 0.0f;
+        display[AMY_PARAM_WAVE] = pulse_on && saw_on ? 0 : pulse_on ? 1 : saw_on ? 2 : 3;
         display[AMY_JUNO_RANGE] = 1 + lroundf(r->pitch[0]);
         for (int i = 0; i < oscs; ++i) display[AMY_JUNO_PULSE + i] = lroundf(r->dco_gain[i] * 100);
         display[AMY_JUNO_WIDTH] = lroundf(r->width * 100);
@@ -438,7 +445,8 @@ static void read_rom_display(int track)
         display[AMY_JUNO_AMP_MODE] = r->amp_eg == 0;
         display[AMY_JUNO_GAIN] = lroundf(r->gain * 100);
     }
-    for (int i = AMY_LEGACY_PARAMS; i < AMY_PARAMS; ++i) {
+    for (int i = 0; i < AMY_PARAMS; ++i) {
+        if (!amy_parameter_wide(i)) continue;
         const InstrumentParameter *p = &amy_descriptor()->parameters[i];
         display[i] = MAX(p->minimum, MIN(p->maximum, display[i]));
     }
@@ -529,8 +537,10 @@ bool amy_driver_patch(int track, int id, int count)
     read_rom_display(track);
     dirty[track] = 0;
     for (int p = 0; p < AMY_PARAMS; ++p) {
-        smooth[track][p] = p == AMY_PARAM_FM_FEEDBACK && family == AMY_FAMILY_DX7 ?
-            rom_display[track][AMY_PARAM_FM_FEEDBACK] : amy_parameter_default(id, p);
+        const bool rom_backed = (p == AMY_PARAM_FM_FEEDBACK && family == AMY_FAMILY_DX7) ||
+            ((p == AMY_PARAM_SUSTAIN || p == AMY_PARAM_WAVE) &&
+             (family == AMY_FAMILY_JUNO || family == AMY_FAMILY_AMYBOARD));
+        smooth[track][p] = rom_backed ? rom_display[track][p] : amy_parameter_default(id, p);
         target[track][p] = -1;
         edits[track][p] = AMY_UNSET_EDIT;
     }
@@ -571,7 +581,14 @@ void amy_driver_level(int track, int level)
 void amy_driver_parameter(int track, int parameter, int value)
 {
     if (!allocated[track] || !amy_parameter_available(patch[track], parameter)) return;
-    if (parameter < AMY_LEGACY_PARAMS) {
+    if (parameter == AMY_PARAM_WAVE) {
+        if (target[track][parameter] == value) return;
+        target[track][parameter] = value;
+        smooth[track][parameter] = value < 0 ? rom_display[track][AMY_PARAM_WAVE] : value;
+        dirty[track] |= DIRTY_JUNO;
+        return;
+    }
+    if (!amy_parameter_wide(parameter)) {
         target[track][parameter] = value;
         return;
     }
@@ -619,7 +636,8 @@ static void apply_juno(int track, const VoiceDefaults *r)
 {
     struct synthinfo *head = synth[r->base];
     const int *e = edits[track];
-    const int wave = smooth[track][AMY_PARAM_WAVE];
+    const bool wave_edited = target[track][AMY_PARAM_WAVE] >= 0;
+    const int wave = wave_edited ? (int)smooth[track][AMY_PARAM_WAVE] : -1;
     const int range = e[AMY_JUNO_RANGE];
     const bool amyboard = amy_patch_family(patch[track]) == AMY_FAMILY_AMYBOARD;
     const int oscs = amyboard ? 2 : 4;
@@ -628,8 +646,11 @@ static void apply_juno(int track, const VoiceDefaults *r)
         struct synthinfo *dco = synth[r->base + 2 + i];
         const int gain_setting = e[AMY_JUNO_PULSE + i];
         float gain = edited(gain_setting, r->dco_gain[i], 100);
-        if (i < 2 && wave) gain = wave == i + 1 ? edited(gain_setting, 1, 100) : 0;
-        dco->amp_coefs[COEF_CONST] = gain == 0 && (gain_setting != AMY_UNSET_EDIT || (i < 2 && wave)) ? -1 : gain;
+        if (i < 2 && wave_edited) {
+            const bool enabled = wave == 0 || wave == i + 1;
+            gain = enabled ? edited(gain_setting, r->dco_gain[i] > 0.0f ? r->dco_gain[i] : 1.0f, 100) : 0;
+        }
+        dco->amp_coefs[COEF_CONST] = gain == 0 && (gain_setting != AMY_UNSET_EDIT || (i < 2 && wave_edited)) ? -1 : gain;
         if (i < pitched) {
             dco->logfreq_coefs[COEF_CONST] = range == AMY_UNSET_EDIT ? r->pitch[i] : range - 1 - (i == 2);
             dco->logfreq_coefs[COEF_MOD0] = edited(e[AMY_JUNO_PITCH_LFO], r->pitch_lfo[i], 120);
@@ -641,6 +662,9 @@ static void apply_juno(int track, const VoiceDefaults *r)
     juno_cutoff(head, r, e[AMY_JUNO_KEY_FOLLOW], smooth[track][AMY_PARAM_CUTOFF]);
     head->filter_logfreq_coefs[COEF_EG0] = edited(e[AMY_JUNO_FILTER_ENV], r->filter_eg, 10);
     head->filter_logfreq_coefs[COEF_MOD0] = edited(e[AMY_JUNO_FILTER_LFO], r->filter_lfo, 10);
+    head->breakpoint_times[0][0] = e[AMY_PARAM_ATTACK] == AMY_UNSET_EDIT ? r->head_eg.time[0] : samples(e[AMY_PARAM_ATTACK]);
+    head->breakpoint_times[0][1] = e[AMY_PARAM_DECAY] == AMY_UNSET_EDIT ? r->head_eg.time[1] : samples(e[AMY_PARAM_DECAY]);
+    head->breakpoint_times[0][2] = e[AMY_PARAM_RELEASE] == AMY_UNSET_EDIT ? r->head_eg.time[2] : samples(e[AMY_PARAM_RELEASE]);
     const float gain = edited(e[AMY_JUNO_GAIN], r->gain, 100);
     head->amp_coefs[COEF_CONST] = e[AMY_JUNO_GAIN] == 0 ? -1 : gain;
     const bool gate = e[AMY_JUNO_AMP_MODE] == 1;
@@ -675,7 +699,7 @@ static void apply_operator(int track, struct synthinfo *osc, const OperatorRom *
     osc->dx7_scale = dx7_scale_pack(fields);
 
     EnvelopeRom eg = r->eg;
-    const float trim = smooth[track][AMY_PARAM_FM_ENVELOPE] / 50;
+    const float trim = smooth[track][AMY_PARAM_FM_ENVELOPE] / 100.0f;
     if (e[AMY_OP_L0] != AMY_UNSET_EDIT) eg.value[0] = gain_from_level(e[AMY_OP_L0], 1);
     for (int seg = 0; seg < 4; ++seg) {
         const int t = e[AMY_OP_T1 + 2 * seg], l = e[AMY_OP_L1 + 2 * seg];
@@ -755,8 +779,8 @@ static void apply_parameter(int track, int parameter, float value)
         pan_target[track] = value;
         return;
     }
-    if (parameter == AMY_PARAM_WAVE || parameter == AMY_PARAM_FM_ENVELOPE) {
-        dirty[track] |= parameter == AMY_PARAM_WAVE ? DIRTY_JUNO : DIRTY_DX_OPS;
+    if (parameter == AMY_PARAM_FM_ENVELOPE) {
+        dirty[track] |= DIRTY_DX_OPS;
         return;
     }
     for (int i = 0; i < voice_count[track]; ++i) {
@@ -769,16 +793,8 @@ static void apply_parameter(int track, int parameter, float value)
             case AMY_PARAM_RESONANCE:
                 head->resonance = r->resonance * (value / 50);
                 break;
-            case AMY_PARAM_ATTACK:
-            case AMY_PARAM_DECAY:
-            case AMY_PARAM_RELEASE: {
-                int stage = parameter == AMY_PARAM_RELEASE ? 2 : parameter - AMY_PARAM_ATTACK;
-                head->breakpoint_times[0][stage] = r->head_eg.time[stage] * (value / 50);
-                break;
-            }
             case AMY_PARAM_SUSTAIN:
-                head->breakpoint_values[0][1] = value <= 50 ? r->head_eg.value[1] * (value / 50) :
-                    r->head_eg.value[1] + (1 - r->head_eg.value[1]) * ((value - 50) / 50);
+                head->breakpoint_values[0][1] = value / 100.0f;
                 break;
             case AMY_PARAM_FM_FEEDBACK:
                 head->feedback = value / 100;
@@ -820,10 +836,11 @@ const int16_t *amy_driver_render(void)
         if (!allocated[t]) continue;
         const AmyFamily family = amy_patch_family(patch[t]);
         for (int p = 0; p < AMY_LEGACY_PARAMS; ++p) {
-            if (!amy_parameter_available(patch[t], p)) continue;
+            if (amy_parameter_wide(p) || p == AMY_PARAM_WAVE || !amy_parameter_available(patch[t], p)) continue;
             const bool fm = p == AMY_PARAM_FM_FEEDBACK;
-            const float factory = fm && family == AMY_FAMILY_DX7 ?
-                rom_display[t][AMY_PARAM_FM_FEEDBACK] : amy_parameter_default(patch[t], p);
+            const bool rom_backed = (fm && family == AMY_FAMILY_DX7) ||
+                (p == AMY_PARAM_SUSTAIN && (family == AMY_FAMILY_JUNO || family == AMY_FAMILY_AMYBOARD));
+            const float factory = rom_backed ? rom_display[t][p] : amy_parameter_default(patch[t], p);
             const float goal = target[t][p] < 0 ? factory : target[t][p];
             float *current = &smooth[t][p];
             if (*current == goal) continue;

@@ -25,6 +25,12 @@ enum AmyOperatorField {
     AMY_OP_RIGHT_CURVE, AMY_OP_PARAMS
 };
 enum { AMY_EDIT_PARAMS = AMY_PARAMS - AMY_LEGACY_PARAMS, AMY_UNSET_EDIT = INT_MIN, AMY_PATCH_COUNT = 258 };
+static inline bool amy_parameter_wide(int parameter) {
+    return parameter >= AMY_LEGACY_PARAMS ||
+           parameter == AMY_PARAM_ATTACK ||
+           parameter == AMY_PARAM_DECAY ||
+           parameter == AMY_PARAM_RELEASE;
+}
 typedef enum {
     AMY_FAMILY_JUNO = 0,
     AMY_FAMILY_DX7 = 1,

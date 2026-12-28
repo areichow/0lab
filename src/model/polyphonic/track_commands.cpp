@@ -321,7 +321,7 @@ bool TrackClipboard::copy(PolyphonicSession& session, int slot, ClipboardKind ki
         }
         const auto& settings = session.seq.project;
         std::copy_n(settings.synth_base[slot], AMY_LEGACY_PARAMS, next.synth_base_.begin());
-        std::copy_n(settings.synth_edits[slot], AMY_EDIT_PARAMS, next.synth_edits_.begin());
+        std::copy_n(settings.synth_edits[slot], AMY_PARAMS, next.synth_edits_.begin());
         next.synth_controls_ = settings.synth_controls[slot];
         if (next.track_.kind == TRACK_DRUM) {
             for (int k = 0; k < DRUM_KITS; ++k) {

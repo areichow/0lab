@@ -91,7 +91,7 @@ std::optional<PolyphonicSession::PatchCapture> PolyphonicSession::capture_patch(
         // Preserve unset Base values so a factory patch still uses its exact ROM defaults.
         for (unsigned i = 0; i < desc.parameter_count; ++i) {
             if (!control_available(t, i) || !sound_control(desc.parameters[i])) continue;
-            const bool edited = track.engine == ENGINE_AMY && i >= AMY_LEGACY_PARAMS ?
+            const bool edited = track.engine == ENGINE_AMY && amy_parameter_wide(i) ?
                 lab_amy_edit(&seq.project, t, i) != AMY_UNSET_EDIT : bytes[i] != 0;
             if (edited) p.base.emplace(patch_parameter(desc.parameters[i]), control_base(t, i));
         }
@@ -161,8 +161,8 @@ bool PolyphonicSession::recall_native_patch(TrackId owner, const PatchPreset& pr
     auto* bytes = track.kind == TRACK_DRUM ? settings.base[lab_kit_bank(&track)] : settings.synth_base[t];
     for (unsigned i = 0; i < desc.parameter_count; ++i) {
         if (!sound_control(desc.parameters[i])) continue;
-        if (track.engine == ENGINE_AMY && i >= AMY_LEGACY_PARAMS)
-            settings.synth_edits[t][i - AMY_LEGACY_PARAMS] = 0;
+        if (track.engine == ENGINE_AMY && amy_parameter_wide(i))
+            settings.synth_edits[t][i] = 0;
         else bytes[i] = 0;
         track_overrides_[t].set.reset(i);
     }
