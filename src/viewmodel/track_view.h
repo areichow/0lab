@@ -351,6 +351,33 @@ struct PatchManagerView {
     int focus = -1, first = 0, total = 0;
 };
 
+struct I2cDevicesView {
+    struct Row {
+        std::string id;
+        std::string port;
+        std::string kind;
+        std::string status;
+        std::string detail;
+        bool connected = false;
+        bool selected = false;
+        bool is_encoder = true;
+        uint8_t step = 2;
+    };
+    static constexpr int kVisibleRows = 7;
+    std::array<Row, kVisibleRows> rows;
+    int row_count = 0;
+    int total_rows = 0;
+    int focus = 0;
+    int first = 0;
+    bool visible = false;
+    bool enabled = false;
+    bool grove_powered = false;
+    bool hub_detected = false;
+    uint8_t hub_address = 0;
+    std::string bus;
+    std::string notice;
+};
+
 struct LearnManagerView {
     struct Row {
         int channel = 1;
@@ -358,8 +385,13 @@ struct LearnManagerView {
         int shared_count = 1;
         bool explicit_channel = false;
         bool global_macro = false;
+        bool is_i2c = false;
+        bool is_midi_out = false;
         bool learning = false;
         bool selected = false;
+        std::string scope_badge;
+        std::string ch_text;
+        std::string ctl_text;
         std::string source;
         std::string target;
         std::string depth_text;
@@ -367,18 +399,19 @@ struct LearnManagerView {
         float depth = 1.0f;
         float offset = 0.0f;
     };
-    static constexpr int kVisibleRows = 6;
+    static constexpr int kVisibleRows = 7;
     std::array<Row, kVisibleRows> rows;
     int row_count = 0;
     int total_rows = 0;
     int total_all = 0;
     int focus = 0;
     int first = 0;
-    int channel_filter = 0; // 0 = ALL, 1..16 = CH 1..16
-    int edit_field = 0;     // 0 = DEPTH, 1 = OFFS, 2 = CC#, 3 = CH, 4 = SRC, 5 = SCP
+    int channel_filter = 0; // 0 = ALL, 1..16 = CH 1..16, 17 = I2C, 18 = OUT
+    int edit_field = 0;     // 0 = DEPTH, 1 = OFFS, 2 = CC/DIAL, 3 = CH/UNIT, 4 = SRC/DST, 5 = SCP/DIAL
     bool filter_focus = false;
     bool learn_all_channels = false;
     bool visible = false;
+    std::string source_prefix = "SRC:";
     std::string selected_source;
     std::string formula;
     std::string notice;
@@ -507,6 +540,7 @@ struct TrackView {
     FxRackView fx;
     RoutingView routing;
     LearnManagerView learn_manager;
+    I2cDevicesView i2c_devices;
     PatchManagerView patch_manager;
     SetupView setup;
     MidiMonitorView midi_monitor;

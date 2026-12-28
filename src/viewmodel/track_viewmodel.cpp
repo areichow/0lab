@@ -829,7 +829,7 @@ void TrackViewModel::action(std::string_view key, bool shift) {
     const bool monitor_take = midi_monitor_.visible && key == "take";
     if (key == "help") { toggle_help(); return; }
     if (help_.visible) return;
-    if (!monitor_take && browsing() && !((browser_ == Browser::LearnManager || browser_ == Browser::PatchManager) && (key == "undo" || key == "redo" || key == "save"))) {
+    if (!monitor_take && browsing() && !((browser_ == Browser::LearnManager || browser_ == Browser::I2cDevices || browser_ == Browser::PatchManager) && (key == "undo" || key == "redo" || key == "save"))) {
         browser_action(key, false);
         return;
     }
@@ -1499,8 +1499,11 @@ void TrackViewModel::refresh() {
             const int cindex = cslot >= 0 ? s.control_index(cslot, pending_conflict.address) : -1;
             conflict_eff_channel = pending_conflict.channel ? pending_conflict.channel :
                 (cslot >= 0 ? s.seq.project.tracks[cslot].channel : 1);
-            conflict_target = "CH" + std::to_string(conflict_eff_channel) + " CC" +
-                std::to_string(pending_conflict.cc) + " -> " +
+            const std::string src_desc = pending_conflict.source_kind == CcRouteSource::I2cEncoder
+                ? ("8ENC " + (pending_conflict.source[0] ? std::string(pending_conflict.source.data()) : std::string("ANY")) +
+                   " D" + std::to_string(pending_conflict.cc + 1))
+                : ("CH" + std::to_string(conflict_eff_channel) + " CC" + std::to_string(pending_conflict.cc));
+            conflict_target = src_desc + " -> " +
                 (cslot >= 0 ? std::string(s.seq.project.tracks[cslot].name) : "Track") + " / " +
                 (cindex >= 0 ? s.control_name(cslot, cindex) : "Control");
         }
@@ -1518,7 +1521,8 @@ void TrackViewModel::refresh() {
             auto_chooser_->pattern != part.selected)) auto_chooser_.reset();
     });
     if (has_conflict && !confirming()) {
-        ask("CC already assigned", conflict_target, "", [this] {
+        ask(pending_conflict.source_kind == CcRouteSource::I2cEncoder ? "8ENC dial already assigned" : "CC already assigned",
+            conflict_target, "", [this] {
             const bool replace = dialog_.field == 1;
             app_.with_polyphonic([this, replace](auto& s) {
                 s.resolve_learn_conflict(replace);
@@ -1576,6 +1580,7 @@ void TrackViewModel::setup_view(TrackView& v, const PolyphonicSession& session) 
     if (session.tracks) {
         for (int i = 0; i < session.seq.project.track_count; ++i)
             total_cc_routes += int(session.tracks->parts[session.seq.project.order[i]].cc_routes.count);
+        total_cc_routes += int(session.tracks->i2c_midi_routes.count);
     }
     const auto compact_name = [](const std::string& val, const char* fallback) -> std::string {
         if (val.empty()) return fallback;
@@ -1602,14 +1607,28 @@ void TrackViewModel::setup_view(TrackView& v, const PolyphonicSession& session) 
                  draft.midi_out != saved.midi_out};
     s.rows[6] = {"DEST", compact_name(draft.destination, "Auto"), !draft.destination.empty(),
                  draft.destination != saved.destination};
-    s.rows[7] = {"8ENC", draft.encoder ? "On" : "Off", draft.encoder,
+    std::string i2c_summary = "Off";
+    if (draft.encoder) {
+        if (!ext.i2c_encoders.empty() || !ext.i2c_cardkbs.empty()) {
+            i2c_summary = ext.i2c_hub_detected ? "HUB " : "";
+            if (!ext.i2c_encoders.empty())
+                i2c_summary += std::to_string(ext.i2c_encoders.size()) + "x8E";
+            if (!ext.i2c_cardkbs.empty())
+                i2c_summary += (!ext.i2c_encoders.empty() ? "+KB" : "CardKB");
+        } else if (ext.i2c_hub_detected) {
+            i2c_summary = "HUB (empty)";
+        } else {
+            i2c_summary = "Wait";
+        }
+    }
+    s.rows[7] = {"I2C DEV", i2c_summary, draft.encoder,
                  draft.encoder != saved.encoder};
     s.rows[8] = {"I2C BUS", compact_name(draft.encoder_bus, "/dev/i2c-1"), !draft.encoder_bus.empty(),
                  draft.encoder_bus != saved.encoder_bus};
     s.rows[9] = {"LRN CH", draft.midi_learn_all_channels ? "All Ch" : "Track Ch",
                  draft.midi_learn_all_channels,
                  draft.midi_learn_all_channels != saved.midi_learn_all_channels};
-    s.rows[10] = {"CC MAP", "Manager (" + std::to_string(total_cc_routes) + ")", total_cc_routes > 0, false};
+    s.rows[10] = {"MAP MGR", "Ctrl+M (" + std::to_string(total_cc_routes) + ")", total_cc_routes > 0, false};
 
     s.rows[SetupView::kMidiLog] = {"MIDI LOG", "Enter to open"};
     s.rows[SetupView::kAbout] = {"ABOUT", "Enter to open"};
@@ -1642,7 +1661,8 @@ void TrackViewModel::setup_view(TrackView& v, const PolyphonicSession& session) 
     else if (ext.input) s.diag_midi = "IN(" + std::to_string(ext.midi_ports.size()) + ")";
     else if (ext.output) s.diag_midi = "OUT(" + std::to_string(ext.midi_ports.size()) + ")";
     else s.diag_midi = std::to_string(ext.midi_ports.size()) + " PORTS";
-    s.diag_encoder = ext.encoder ? "LINKED" : (draft.encoder ? "WAIT" : "OFF");
+    s.diag_encoder = ext.encoder ? (ext.i2c_hub_detected ? "HUB+OK" : "LINKED")
+                                 : (ext.i2c_hub_detected ? "HUB" : (draft.encoder ? "WAIT" : "OFF"));
     s.cpu_cores = device_status_.cpu_core_percent;
 }
 
@@ -1714,6 +1734,12 @@ TrackView TrackViewModel::snapshot() {
     if (browser_ == Browser::LearnManager) {
         app_.inspect_polyphonic(populate_master_meter);
         learn_manager_view(v);
+        if (confirming()) dialog_view(v);
+        return v;
+    }
+    if (browser_ == Browser::I2cDevices) {
+        app_.inspect_polyphonic(populate_master_meter);
+        i2c_devices_view(v);
         if (confirming()) dialog_view(v);
         return v;
     }

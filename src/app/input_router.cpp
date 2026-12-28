@@ -396,6 +396,10 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
             if (!event.repeat) emit(InputAction::MidiLog);
             return;
         }
+        if (key == 'm' && !event.alt && !event.shift) {
+            if (!event.repeat) emit(InputAction::MapManager);
+            return;
+        }
         if (!event.repeat && context.seq_grid && !context.overlay && !go_active_ &&
             !shift_active() && !event.alt && alt_mode_ == AltMode::Off) {
             if (key == backspace) { emit(InputAction::ClearOptions); return; }
@@ -403,8 +407,8 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
                 emit(InputAction::PitchPage, key == '3' ? 12 : -12);
                 return;
             }
-            if (scope_ == Scope::None && !context.drums && (key == 'b' || key == 'm')) {
-                emit(InputAction::Zoom, key == 'b' ? -1 : 1);
+            if (scope_ == Scope::None && !context.drums && (key == 'j' || key == 'k')) {
+                emit(InputAction::Zoom, key == 'j' ? -1 : 1);
                 return;
             }
         }

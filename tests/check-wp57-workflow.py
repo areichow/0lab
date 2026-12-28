@@ -147,14 +147,14 @@ def exercise(root: Path, binary: str):
                 assert z025x == shot("zoom-025x-clamped"), "0.25x zoom out should clamp cleanly"
                 assert z025x != z05x and z05x != z1x, "Zoom out levels must render distinct grids"
 
-                # Zoom In via Ctrl+M: 0.25x -> 0.5x -> 1x -> 2x -> 4x (and bounded at 4x).
-                trial.keys("ctrl+m", "ctrl+m", "ctrl+m")
+                # Zoom In via Ctrl+K: 0.25x -> 0.5x -> 1x -> 2x -> 4x (and bounded at 4x).
+                trial.keys("ctrl+k", "ctrl+k", "ctrl+k")
                 time.sleep(0.08)
                 z2x = shot("zoom-2x")
-                trial.keys("ctrl+m")
+                trial.keys("ctrl+k")
                 time.sleep(0.08)
                 z4x = shot("zoom-4x")
-                trial.keys("ctrl+m")  # Already at max 4x
+                trial.keys("ctrl+k")  # Already at max 4x
                 time.sleep(0.08)
                 assert z4x == shot("zoom-4x-clamped"), "4x zoom in should clamp cleanly"
                 assert z2x != z1x and z4x != z2x, "Zoom in levels must render distinct grids"
@@ -166,8 +166,8 @@ def exercise(root: Path, binary: str):
                 z4x_b2 = shot("zoom-4x-bar2")
                 assert z4x_b2 != z4x, "Stepping across bar boundary at 4x must update viewport"
                 trial.keys("ctrl+3", "ctrl+9", "3", "3", "3", "3", "z", "z", "z", "z")
-                # Step zoom back to 1x via Ctrl+B twice, then verify 8:TLS Reset Zoom (row 2).
-                trial.keys("ctrl+b", "ctrl+b", "ctrl+b")  # -> 0.5x
+                # Step zoom back to 1x via Ctrl+J, then verify 8:TLS Reset Zoom (row 2).
+                trial.keys("ctrl+j", "ctrl+j", "ctrl+j")  # -> 0.5x
                 trial.keys("8", "x", "x", "return")       # -> Zoom 1x (Default)
                 time.sleep(0.08)
                 assert shot("zoom-1x-restored") == z1x, "Zoom reset and anchoring must restore exact 1x view"

@@ -186,7 +186,8 @@ std::pair<std::string, std::string> TrackViewModel::detect_help_context() const 
     if (browser_ == Browser::Fx) return {"mod_overlays", "FX SLOT BROWSER"};
     if (midi_monitor_.visible) return {"midi_log", "MIDI LOG"};
     if (browser_ == Browser::PatchManager) return {"patch_manager", "PATCH MANAGER"};
-    if (browser_ == Browser::LearnManager) return {"learn_manager", "LEARN MANAGER"};
+    if (browser_ == Browser::LearnManager) return {"learn_manager", "MAP MANAGER"};
+    if (browser_ == Browser::I2cDevices) return {"i2c_devices", "I2C DEVICES"};
     if (browser_ == Browser::EngBrowser) return {"eng_browser", "ENG BROWSER"};
     if (page_ == Screen::TimeDrawer) return {"time_drawer", "TIME DRAWER"};
     if (page_ == Screen::Play) return {"play_screen", play_focus_ != PlayFocus::Keys ? "PLAY CONTROLS" : "PLAY KEYBOARD"};

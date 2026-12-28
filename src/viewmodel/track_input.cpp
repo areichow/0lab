@@ -23,9 +23,9 @@ app::InputContext TrackViewModel::input_context() {
             dialog_.action == PatternAction::Clear,
             bool(help || plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_ ||
                  tools_chooser_ || scale_picker_ || browser_ == Browser::EngBrowser ||
-                 browser_ == Browser::LearnManager || browser_ == Browser::PatchManager || file_picker_ || midi_import_),
+                 browser_ == Browser::LearnManager || browser_ == Browser::I2cDevices || browser_ == Browser::PatchManager || file_picker_ || midi_import_),
             !help && page_ == Screen::Files, !help && !about_open_ && !midi_monitor_.visible && app_.wav_audition().active(),
-            !help && browser_ == Browser::LearnManager, !help && !midi_monitor_.visible && browser_ == Browser::PatchManager,
+            !help && (browser_ == Browser::LearnManager || browser_ == Browser::I2cDevices), !help && !midi_monitor_.visible && browser_ == Browser::PatchManager,
             !help && midi_monitor_.visible, !dialog_.base_values.empty(), about_open_};
 }
 
@@ -694,7 +694,8 @@ bool TrackViewModel::setup_input(app::InputCommand command) {
             return false;
         case InputAction::Edit:
             if (command.value == '\n') {
-                if (setup_row_ == SetupView::kMidiLog) midi_monitor_.visible = true;
+                if (setup_row_ == 7) open_i2c_devices();
+                else if (setup_row_ == SetupView::kMidiLog) midi_monitor_.visible = true;
                 else if (setup_row_ == SetupView::kAbout) about_open_ = true;
                 else adjust_row(1);
                 return true;
@@ -1855,9 +1856,23 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
         file_notice_ = "Audition stopped";
         return;
     }
-    if (!monitor_performance && (patch_manager_input(command) || learn_manager_input(command) || eng_browser_input(command) || fx_input(command))) return;
+    if (command.action == InputAction::MapManager && !confirming() && !naming()) {
+        if (browser_ == Browser::LearnManager) {
+            browser_ = Browser::None;
+            learn_manager_.notice.clear();
+        } else {
+            help_.visible = false;
+            midi_monitor_.visible = false;
+            tools_chooser_.reset();
+            auto_chooser_.reset();
+            scale_picker_.reset();
+            open_learn_manager();
+        }
+        return;
+    }
+    if (!monitor_performance && (patch_manager_input(command) || learn_manager_input(command) || i2c_devices_input(command) || eng_browser_input(command) || fx_input(command))) return;
     const bool browser_project_shortcut = command.action == InputAction::Project &&
-        ((browser_ == Browser::LearnManager && command.value == 's') ||
+        (((browser_ == Browser::LearnManager || browser_ == Browser::I2cDevices) && command.value == 's') ||
          (browser_ == Browser::PatchManager && command.value == 'o'));
     if (command.action == InputAction::PageStep && !confirming() && !naming()) {
         if (browser_ == Browser::NativeVoice) {

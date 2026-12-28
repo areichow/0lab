@@ -139,7 +139,7 @@
 - `Z / C` - Move step cursor left / right
 - `Enter` - Add note with gate, then advance
 - `K B N M` - Edit the cyan value on this pitch
-- `Ctrl+B/M` - Zoom piano roll out / in
+- `Ctrl+J/K` - Zoom piano roll out / in
 - `Ctrl+3/9` - Page pitch by an octave
 - `Fn+L/M` - Page pitch up / down by 1 octave
 - `Fn+K/N` - Jump to current bar start / end
@@ -577,19 +577,34 @@
 - `Ctrl+Z/Y` - Undo / redo patch recall
 - `Esc` - Close Patch Manager
 
-### MIDI Learn Manager
+### Map Manager (Ctrl+M)
 <!-- id: learn_manager -->
 
-- `F / X` - Select CC assignment row
+- `Ctrl+M` - Toggle full-screen Map Manager globally
+- `F / X` - Select MIDI CC, 8ENC, or MIDI OUT row
+- `Z / C` - Move field or filter (`ALL / CH1-16 / I2C / OUT`)
 - `K B N M` - Edit Depth, Offset, CC#, Ch, Src, Scp
-- `Tab` - Toggle channel filter vs table
-- `4 CHN` - Cycle channel filter (ALL / CH 1-16)
-- `5 LRN` - Arm MIDI Learn for new CC binding
-- `6 DEL` - Delete highlighted CC assignment
-- `7 SCP` - Toggle Global vs Track-local scope
+- `Tab` - Toggle filter strip vs table (`Enter` toggles Track/All Ch)
+- `4 FLT` - Cycle source filter (`ALL / CH1-16 / I2C / OUT`)
+- `5 LRN` - Arm MIDI CC or 8Encoder Learn for row
+- `6 DEL` - Delete highlighted mapping (undoable)
+- `7 +OUT` - Add 8Encoder -> outgoing MIDI CC route
 - `8 FLD` - Cycle editable field on row
-- `Ctrl+Z/Y` - Undo / redo assignment changes
-- `Esc` - Close Learn Manager
+- `Ctrl+Z/Y` - Undo / redo mapping changes
+- `Esc` - Close Map Manager
+
+### I2C Devices (SETUP -> I2C DEV)
+<!-- id: i2c_devices -->
+
+- `F / X` - Select detected PaHUB, 8Encoder, or CardKB
+- `Z / C / Enter` - Cycle 8Encoder step (`Fine 1 / Std 2 / Fast 4`)
+- `4 I2C` - Toggle I2C polling & Grove 5V/mux power
+- `5 BUS` - Cycle Linux I2C bus (`/dev/i2c-1` etc.)
+- `6 SCN` - Rescan I2C bus, PaHUB2.1 & downstream units
+- `7 STP` - Cycle selected 8Encoder step sensitivity
+- `8 MAP` - Open Map Manager filtered to I2C routes
+- `Dial Click` - Toggle Fine (+/-1) on that 8Encoder dial
+- `Esc` - Return to SETUP
 
 ### MIDI LOG (Ctrl+L)
 <!-- id: midi_log -->

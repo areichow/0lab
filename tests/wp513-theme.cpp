@@ -161,13 +161,16 @@ void test_parser_validation_and_edge_cases(const std::string& dark_example) {
     assert(spaced_res.block_present && spaced_res.valid);
     assert(spaced_res.colors.bg == 0x123456);
 
-    // Themes saved before the Files scrollbar role was introduced still resolve.
+    // Themes saved before filesScrollbar / tool / toolDim roles were introduced still resolve.
     std::string older_theme = dark_example;
-    const auto scrollbar = older_theme.find("filesScrollbar=");
-    assert(scrollbar != std::string::npos);
-    older_theme.erase(scrollbar, older_theme.find('\n', scrollbar) - scrollbar + 1);
+    for (const char* opt : {"filesScrollbar=", "tool=", "toolDim="}) {
+        const auto pos_opt = older_theme.find(opt);
+        assert(pos_opt != std::string::npos);
+        older_theme.erase(pos_opt, older_theme.find('\n', pos_opt) - pos_opt + 1);
+    }
     const auto older = model::parse_theme_block(older_theme);
     assert(older.valid && older.colors == model::default_theme_colors());
+    assert(older.colors.tool == 0x60A5FA && older.colors.tool_dim == 0x1E3A5F);
 
     // Partial block (missing 1 key).
     std::string partial = dark_example;

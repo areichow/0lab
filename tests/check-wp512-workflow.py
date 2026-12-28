@@ -152,12 +152,12 @@ def exercise(root: Path, binary: str):
                 # Edit DEPTH (-0.20 via 'n', 'n') and OFFS (+0.20 via 'c', 'k', 'k') on row 0!
                 keys("n", "n", "c", "k", "k")
                 time.sleep(0.1)
-                # Toggle Learn channel scope to All channels (7 SCP -> persists to ~/.0lab.conf!).
-                keys("7")
+                # Toggle Learn channel scope to All channels via filter bar (Tab -> Enter -> Tab -> persists to ~/.0lab.conf!).
+                keys("tab", "return", "tab")
                 time.sleep(0.15)
                 assert "midi_learn_all_channels=yes" in conf.read_text(), conf.read_text()
                 ROUTING["screenshot"](trial, "learn-manager-shaped")
-                # Test 6 DEL unassign + Ctrl+Z single-step undo right inside Learn Manager!
+                # Test 6 DEL unassign + Ctrl+Z single-step undo right inside Map Manager!
                 keys("6")
                 time.sleep(0.1)
                 assert len(parse_routes(save())) == 1
@@ -167,7 +167,12 @@ def exercise(root: Path, binary: str):
                 assert len(routes) == 2
                 # Verify depth=0.80, offset=0.20 persisted!
                 assert any(abs(r[4] - 0.80) < 0.02 and abs(r[5] - 0.20) < 0.02 for r in routes), routes
-                # Esc returns to ENG [E].
+                # Ctrl+M closes Map Manager globally and returns to ENG [E].
+                keys("ctrl+m")
+                time.sleep(0.1)
+                # Global Ctrl+M re-opens Map Manager and Esc closes it.
+                keys("ctrl+m")
+                time.sleep(0.1)
                 keys("escape")
                 time.sleep(0.1)
 

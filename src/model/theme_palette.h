@@ -38,6 +38,8 @@ struct ThemeColors {
     uint32_t yellow_dim = 0x423813;
     uint32_t red = 0xEF4444;
     uint32_t red_dim = 0x4A1B1F;
+    uint32_t tool = 0x60A5FA;
+    uint32_t tool_dim = 0x1E3A5F;
     uint32_t black_key = 0x131822;
     uint32_t white = 0xFFFFFF;
 
@@ -75,7 +77,7 @@ struct ThemeKeyDescriptor {
     uint32_t ThemeColors::* member;
 };
 
-constexpr std::size_t kThemeKeyCount = 42;
+constexpr std::size_t kThemeKeyCount = 44;
 
 const std::array<ThemeKeyDescriptor, kThemeKeyCount>& theme_key_descriptors();
 

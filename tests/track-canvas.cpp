@@ -953,29 +953,44 @@ void wp512_learn_manager() {
     TrackView view;
     view.screen = Screen::RouteFx;
     view.track_label = "T-01 Bass";
-    view.context = "MIDI CC ASSIGNMENTS";
+    view.context = "MAP MANAGER";
     view.property = "DEPTH";
-    view.pager = "1/2";
+    view.pager = "1/3";
     view.input_overlay = true;
     auto& lm = view.learn_manager;
     lm.visible = true;
-    lm.total_all = 2;
-    lm.total_rows = 2;
-    lm.row_count = 2;
+    lm.total_all = 3;
+    lm.total_rows = 3;
+    lm.row_count = 3;
     lm.focus = 0;
     lm.edit_field = 0;
     lm.learn_all_channels = true;
+    lm.source_prefix = "SRC:";
     lm.selected_source = "KnobBox:0";
     lm.formula = "clamp(+0.25++0.50*x)";
-    lm.rows[0] = {10, 20, 2, true, true, false, true, "KnobBox:0", "T01 Cutoff", "+0.50", "+0.25", 0.50f, 0.25f};
-    lm.rows[1] = {1, 74, 1, false, false, false, false, "", "T01 S1 Drive", "-1.00", "+1.00", -1.00f, 1.00f};
+    auto make_row = [](int ch, int cc, int shared, bool exp_ch, bool glb, bool i2c, bool out, bool sel,
+                       std::string badge, std::string ch_txt, std::string ctl_txt, std::string src,
+                       std::string tgt, std::string d_txt, std::string o_txt, float d, float o) {
+        viewmodel::LearnManagerView::Row r;
+        r.channel = ch; r.cc = cc; r.shared_count = shared; r.explicit_channel = exp_ch;
+        r.global_macro = glb; r.is_i2c = i2c; r.is_midi_out = out; r.selected = sel;
+        r.scope_badge = std::move(badge); r.ch_text = std::move(ch_txt); r.ctl_text = std::move(ctl_txt);
+        r.source = std::move(src); r.target = std::move(tgt); r.depth_text = std::move(d_txt);
+        r.offset_text = std::move(o_txt); r.depth = d; r.offset = o;
+        return r;
+    };
+    lm.rows[0] = make_row(10, 20, 2, true, true, false, false, true, "GLB", "10", "CC20*", "KnobBox:0", "T01 Cutoff", "+0.50", "+0.25", 0.50f, 0.25f);
+    lm.rows[1] = make_row(1, 0, 1, false, false, true, false, false, "TRK", "H0", "D1", "pahub0:ch0", "T01 S1 Drive", "-1.00", "+1.00", -1.00f, 1.00f);
+    lm.rows[2] = make_row(3, 74, 1, false, false, true, true, false, "OUT", "H0", "D1", "Default OUT", "OUT C03 CC74", "+1.00", "+0.00", 1.00f, 0.00f);
 
     Framebuffer mgr;
     screen::draw_tracks(mgr, view, model::default_theme_colors());
-    assert(mgr.says("CH: ALL (2)") && mgr.says("LRN: ALL CH"));
-    assert(mgr.says("GLB") && mgr.says("TRK") && mgr.says("CC20*") && mgr.says("CC74"));
+    assert(mgr.says("MAP MGR") && mgr.says("ALL (3)") && mgr.says("LRN: ALL CH"));
+    assert(mgr.says("GLB") && mgr.says("TRK") && mgr.says("OUT") && mgr.says("CC20*") && mgr.says("D1"));
     assert(mgr.says("SRC:KnobBox:0") && mgr.says("+0.50") && mgr.says("+0.25"));
-    assert(mgr.says("4 CHN") && mgr.says("5 LRN") && mgr.says("6 DEL") && mgr.says("7 SCP") && mgr.says("8 FLD"));
+    assert(mgr.says("FLT") && mgr.says("LRN") && mgr.says("DEL") && mgr.says("+OUT") && mgr.says("FLD"));
+    // Full-screen Cobalt tool bar starts at y=19 with tool accent border (#60A5FA).
+    assert(mgr.at(4, 19) == 0x60a5fau);
 
     // Learn collision modal overlay renders cleanly with Add to Global vs Replace options.
     view.modal.kind = ModalKind::LearnConflict;
@@ -990,6 +1005,27 @@ void wp512_learn_manager() {
     screen::draw_tracks(modal_fb, view, model::default_theme_colors());
     assert(modal_fb.says("> Add to Global macro") && modal_fb.says("  Replace existing (1)"));
     assert(modal_fb.says("ESC  CANCEL") && modal_fb.says("OK  DO IT"));
+
+    // WP 5.20 I2C Devices full-screen Cobalt tool panel.
+    TrackView i2c_view;
+    i2c_view.screen = Screen::Setup;
+    i2c_view.input_overlay = true;
+    i2c_view.i2c_devices.visible = true;
+    i2c_view.i2c_devices.enabled = true;
+    i2c_view.i2c_devices.bus = "/dev/i2c-1";
+    i2c_view.i2c_devices.grove_powered = true;
+    i2c_view.i2c_devices.hub_detected = true;
+    i2c_view.i2c_devices.hub_address = 0x70;
+    i2c_view.i2c_devices.total_rows = 2;
+    i2c_view.i2c_devices.row_count = 2;
+    i2c_view.i2c_devices.rows[0] = {"pahub0:ch0", "H0", "8ENC", "OK", "Std(2) 2rt", true, true, true, 2};
+    i2c_view.i2c_devices.rows[1] = {"pahub0:ch1", "H1", "CKB", "OK", "CardKB ready", true, false, false, 0};
+    Framebuffer i2c_fb;
+    screen::draw_tracks(i2c_fb, i2c_view, model::default_theme_colors());
+    assert(i2c_fb.says("I2C DEVICES") && i2c_fb.says("PaHUB 0x70") && i2c_fb.says("5V:ON"));
+    assert(i2c_fb.says("8ENC") && i2c_fb.says("CKB") && i2c_fb.says("Std(2) 2rt"));
+    assert(i2c_fb.says("I2C") && i2c_fb.says("BUS") && i2c_fb.says("SCN") && i2c_fb.says("STP") && i2c_fb.says("MAP"));
+    assert(i2c_fb.at(4, 19) == 0x60a5fau);
 }
 
 static void midi_log() {
@@ -1072,7 +1108,7 @@ static void wp515_help_overlay() {
     view.help.page_back = false;
     view.help.page_forward = true;
     view.help.rows[0] = {"", "SEQ [Q] POLY PIANO ROLL", true, false, false};
-    view.help.rows[1] = {"Ctrl+B/M", "Zoom piano roll out / in", false, false, false};
+    view.help.rows[1] = {"Ctrl+J/K", "Zoom piano roll out / in", false, false, false};
     view.help.rows[2] = {"Fn+K/N", "Jump to current bar start / end", false, false, false};
 
     {
@@ -1081,7 +1117,7 @@ static void wp515_help_overlay() {
         screen::draw_tracks(fb, view, theme);
         assert(fb.says("HELP") && fb.says("SEQ [Q] POLY PIANO ROLL") && fb.says("PG 1/2"));
         assert(fb.says("TOC") && fb.says("BODY"));
-        assert(fb.says("Ctrl+B/M") && fb.says("Zoom piano roll out / in"));
+        assert(fb.says("Ctrl+J/K") && fb.says("Zoom piano roll out / in"));
         assert(fb.says("TAB TOC") && fb.says("F/X SCR") && fb.says("Z/C SEC") && fb.says("3/9 PG") && fb.says("ESC CLS"));
         // Verify panel fill and scrollbar thumb are drawn with theme colors.
         assert(fb.at(2, 20) == theme.cyan);

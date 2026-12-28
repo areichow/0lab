@@ -59,7 +59,7 @@ public:
     TrackView snapshot();
     void refresh();
 private:
-    enum class Browser { None, Add, EngBrowser, NativeVoice, Fx, Macro, LearnManager, PatchManager };
+    enum class Browser { None, Add, EngBrowser, NativeVoice, Fx, Macro, LearnManager, I2cDevices, PatchManager };
     enum class Prompt { None, Bar, PlayVelocity, Open, Save, RenameFile, DuplicateFile, Pattern, Duplicate, RenamePattern, PadName, RenameTrack, RenameSection, Synth, Drum, Pcm, Midi, Audio, Sample, Patch };
     bool install(LabProject&, model::TrackProject, std::string name, bool clean,
                  ProgressPresenter startup_progress = {});
@@ -304,9 +304,12 @@ private:
     };
     bool routing_input(app::InputCommand);
     void routing_view(TrackView&, const model::PolyphonicSession&, int) const;
-    void open_learn_manager();
+    void open_learn_manager(int initial_filter = 0);
     bool learn_manager_input(app::InputCommand);
     void learn_manager_view(TrackView&) const;
+    void open_i2c_devices();
+    bool i2c_devices_input(app::InputCommand);
+    void i2c_devices_view(TrackView&) const;
     void show_routing(bool pads);
     bool midi_monitor_input(app::InputCommand);
     void update_midi_monitor();
@@ -351,14 +354,20 @@ private:
     bool routing_pads_ = false, routing_cc_ = false, routing_out_ = false;
     std::string routing_notice_;
     struct LearnManagerState {
-        int channel_filter = 0; // 0 = ALL, 1..16 = CH 1..16
+        int channel_filter = 0; // 0 = ALL, 1..16 = CH 1..16, 17 = I2C, 18 = OUT
         int row = 0;
-        int edit_field = 0; // 0 = DEPTH, 1 = OFFS, 2 = CC#, 3 = CH, 4 = SRC, 5 = SCP
+        int edit_field = 0; // 0 = DEPTH, 1 = OFFS, 2 = CC/DIAL, 3 = CH/UNIT, 4 = SRC/DST, 5 = SCP/DIAL
         bool filter_focus = false;
         model::TrackId focus_track = 0;
         int focus_address = -1;
+        uint32_t focus_i2c_midi_id = 0;
         std::string notice;
     } learn_manager_;
+    struct I2cDevicesState {
+        int row = 0;
+        std::string focus_id;
+        std::string notice;
+    } i2c_devices_;
     int fx_page_ = 0, fx_slot_ = 0, fx_parameter_ = 0, fx_destination_ = -1;
     bool fx_parameter_focus_ = false;
     FxTarget fx_target_;

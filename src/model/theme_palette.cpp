@@ -90,6 +90,8 @@ const std::array<ThemeKeyDescriptor, kThemeKeyCount>& theme_key_descriptors() {
         {"yellowDim", &ThemeColors::yellow_dim},
         {"red", &ThemeColors::red},
         {"redDim", &ThemeColors::red_dim},
+        {"tool", &ThemeColors::tool},
+        {"toolDim", &ThemeColors::tool_dim},
         {"blackKey", &ThemeColors::black_key},
         {"white", &ThemeColors::white},
         {"splashWaveInk", &ThemeColors::splash_wave_ink},
@@ -149,6 +151,8 @@ ThemeColors legacy_light_theme_colors() {
     c.yellow_dim = 0xFEF3C7;
     c.red = 0xD03050;
     c.red_dim = 0xFFE4E6;
+    c.tool = 0x2563EB;
+    c.tool_dim = 0xDBEAFE;
     c.black_key = 0xE2E8F0;
     c.white = 0xFFFFFF;
     c.splash_wave_ink = 0x000000;
@@ -318,7 +322,8 @@ ThemeParseResult parse_theme_block(std::string_view text) {
         std::size_t missing_count = 0;
         const char* first_missing = nullptr;
         for (std::size_t i = 0; i < kThemeKeyCount; ++i) {
-            if (!seen[i] && keys[i].member != &ThemeColors::files_scrollbar) {
+            if (!seen[i] && keys[i].member != &ThemeColors::files_scrollbar &&
+                keys[i].member != &ThemeColors::tool && keys[i].member != &ThemeColors::tool_dim) {
                 if (!first_missing) first_missing = keys[i].name;
                 ++missing_count;
             }

@@ -18,7 +18,7 @@ using model::Screen;
 struct Palette {
     IGfxColor bg, panel, card, cellOff, border, borderStrong, text, muted;
     IGfxColor peach, peachDim, cyan, cyanDim, mint, mintDim, purple, purpleDim;
-    IGfxColor yellow, yellowDim, red, redDim, blackKey, white, filesScrollbar;
+    IGfxColor yellow, yellowDim, red, redDim, tool, toolDim, blackKey, white, filesScrollbar;
 };
 
 constexpr Palette make_palette(const model::ThemeColors& t) {
@@ -28,6 +28,7 @@ constexpr Palette make_palette(const model::ThemeColors& t) {
         IGfxColor(t.peach), IGfxColor(t.peach_dim), IGfxColor(t.cyan), IGfxColor(t.cyan_dim),
         IGfxColor(t.mint), IGfxColor(t.mint_dim), IGfxColor(t.purple), IGfxColor(t.purple_dim),
         IGfxColor(t.yellow), IGfxColor(t.yellow_dim), IGfxColor(t.red), IGfxColor(t.red_dim),
+        IGfxColor(t.tool), IGfxColor(t.tool_dim),
         IGfxColor(t.black_key), IGfxColor(t.white), IGfxColor(t.files_scrollbar)
     };
 }
@@ -498,7 +499,9 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
     } else if (v.patch_manager.visible) {
         keys = v.patch_manager.keys;
     } else if (v.learn_manager.visible) {
-        keys = {"4 CHN", "5 LRN", "6 DEL", "7 SCP", "8 FLD"};
+        keys = {"FLT", "LRN", "DEL", "+OUT", "FLD"};
+    } else if (v.i2c_devices.visible) {
+        keys = {"I2C", "BUS", "SCN", "STP", "MAP"};
     } else if (v.eng_browser.visible) {
         if (v.eng_browser.details_expanded)
             keys = {"F/X SCR", "TAB COL", "SPC PLY", "OK SEL", "ESC BCK"};
@@ -586,7 +589,7 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
         const bool mixer_active = v.mixer.visible && top == Layer::Normal &&
             ((i == 2 && v.mixer.pan_focus) || (i == 4 && v.mixer.recording_wav));
         const bool active = ((keys[i] == "7 FLW" || keys[i] == "FOLLOW") && v.follow) || mixer_active ||
-            (v.learn_manager.visible && i == 3 && v.learn_manager.learn_all_channels) ||
+            (v.i2c_devices.visible && i == 0 && v.i2c_devices.enabled) ||
             (play && ((i == 2 && v.keyboard.latch) || (i == 4 && !v.keyboard.meters)));
         c.box(x, 156, 55, 12, active ? p.cyanDim : fill, active ? p.cyan : border);
         c.label(x, 157, 55, keys[i], active ? p.cyan : text, GfxFont::kDinaCompact, Align::Center);
@@ -1689,90 +1692,151 @@ void patch_manager_screen(const Canvas& c, const PatchManagerView& view) {
 void learn_manager_screen(const Canvas& c, const TrackView& v) {
     const auto& p = c.p;
     const auto& lm = v.learn_manager;
-    const auto focus_bdr = focus_outline(p.cyan);
+    const auto focus_bdr = focus_outline(p.tool);
 
-    // Top bar (y=35..47, 12px high): channel filter left + global learn channel scope right.
-    const std::string filter_label = lm.channel_filter == 0
-        ? "CH: ALL (" + std::to_string(lm.total_all) + ")"
-        : "CH: " + std::string(lm.channel_filter < 10 ? "0" : "") + std::to_string(lm.channel_filter) +
-          " (" + std::to_string(lm.total_rows) + "/" + std::to_string(lm.total_all) + ")";
-    c.box(4, 35, 186, 12, lm.filter_focus ? p.cyanDim : p.card, lm.filter_focus ? focus_bdr : p.border);
-    c.label(8, 36, 124, filter_label, lm.filter_focus ? p.cyan : p.text);
-    c.label(134, 36, 52, "TAB:FLT", p.muted, GfxFont::kDinaCompact, Align::Right);
+    // Full-screen top bar (y=19..31, 13px high): title + filter left + learn scope right.
+    std::string filter_label;
+    if (lm.channel_filter == 0)
+        filter_label = "ALL (" + std::to_string(lm.total_all) + ")";
+    else if (lm.channel_filter == 17)
+        filter_label = "I2C (" + std::to_string(lm.total_rows) + "/" + std::to_string(lm.total_all) + ")";
+    else if (lm.channel_filter == 18)
+        filter_label = "OUT (" + std::to_string(lm.total_rows) + "/" + std::to_string(lm.total_all) + ")";
+    else
+        filter_label = "CH" + std::string(lm.channel_filter < 10 ? "0" : "") + std::to_string(lm.channel_filter) +
+            " (" + std::to_string(lm.total_rows) + "/" + std::to_string(lm.total_all) + ")";
 
-    const std::string scope_label = lm.learn_all_channels ? "LRN: ALL CH" : "LRN: TRACK CH";
-    c.box(194, 35, 122, 12, lm.learn_all_channels ? p.mintDim : p.card,
-          lm.learn_all_channels ? p.mint : p.border);
-    c.label(196, 36, 118, scope_label, lm.learn_all_channels ? p.mint : p.muted,
+    c.box(4, 19, 194, 12, lm.filter_focus ? p.toolDim : p.card, lm.filter_focus ? focus_bdr : p.tool);
+    c.label(8, 20, 68, "MAP MGR", p.tool, GfxFont::kDinaBold);
+    c.label(78, 20, 74, filter_label, lm.filter_focus ? p.text : p.muted);
+    c.label(154, 20, 40, "TAB:F", p.muted, GfxFont::kDinaCompact, Align::Right);
+
+    const std::string scope_label = lm.learn_all_channels ? "LRN: ALL CH" : "LRN: TRK CH";
+    c.box(202, 19, 114, 12, lm.learn_all_channels ? p.toolDim : p.card,
+          lm.learn_all_channels ? p.tool : p.border);
+    c.label(204, 20, 110, scope_label, lm.learn_all_channels ? p.tool : p.muted,
             GfxFont::kDinaCompact, Align::Center);
 
-    // Column headers (y=49..58, compact 6x10 font = 6px/char).
-    c.label(6, 49, 20, "SCP", lm.edit_field == 5 ? p.cyan : p.muted);
-    c.label(27, 49, 18, "CH", lm.edit_field == 3 ? p.cyan : p.muted);
-    c.label(49, 49, 36, "CC", lm.edit_field == 2 ? p.cyan : p.muted);
-    c.label(88, 49, 127, "TARGET", p.muted);
-    c.label(217, 49, 46, "DEPTH", lm.edit_field == 0 ? p.cyan : p.muted, GfxFont::kDinaCompact, Align::Right);
-    c.label(266, 49, 46, "OFFS", lm.edit_field == 1 ? p.cyan : p.muted, GfxFont::kDinaCompact, Align::Right);
+    // Column headers (y=33..42).
+    c.label(6, 33, 20, "SCP", lm.edit_field == 5 ? p.tool : p.muted);
+    c.label(27, 33, 22, "SRC", lm.edit_field == 3 ? p.tool : p.muted);
+    c.label(51, 33, 34, "CTL", lm.edit_field == 2 ? p.tool : p.muted);
+    c.label(88, 33, 127, "TARGET", p.muted);
+    c.label(217, 33, 46, "DEPTH", lm.edit_field == 0 ? p.tool : p.muted, GfxFont::kDinaCompact, Align::Right);
+    c.label(266, 33, 46, "OFFS", lm.edit_field == 1 ? p.tool : p.muted, GfxFont::kDinaCompact, Align::Right);
 
     if (lm.row_count == 0) {
-        c.box(4, 60, 312, 82, p.panel, p.border);
+        c.box(4, 44, 312, 97, p.panel, p.border);
         const std::string empty = lm.channel_filter == 0
-            ? "No MIDI CC assignments"
-            : "No mappings on CH " + std::to_string(lm.channel_filter);
-        c.label(10, 74, 300, empty, p.text, GfxFont::kDinaCompact, Align::Center);
-        c.label(10, 92, 300, "Use ENG 6:LRN or ROUTE/FX 5:LRN to learn CCs", p.muted, GfxFont::kDinaCompact, Align::Center);
-        c.label(10, 108, 300, "4:CHN filter  7:SCP toggle Track/All learn", p.muted, GfxFont::kDinaCompact, Align::Center);
+            ? "No MIDI CC or 8ENC mappings"
+            : lm.channel_filter == 17 ? "No 8ENC mappings"
+            : lm.channel_filter == 18 ? "No 8ENC -> MIDI OUT mappings"
+            : ("No mappings on CH " + std::to_string(lm.channel_filter));
+        c.label(10, 62, 300, empty, p.text, GfxFont::kDinaCompact, Align::Center);
+        c.label(10, 80, 300, "ENG/FX LRN binds MIDI CC or 8ENC dials", p.muted, GfxFont::kDinaCompact, Align::Center);
+        c.label(10, 96, 300, "Press +OUT to add an 8ENC -> MIDI CC out route", p.tool, GfxFont::kDinaCompact, Align::Center);
+        c.label(10, 112, 300, "FLT cycles filter   Ctrl+M closes Map Manager", p.muted, GfxFont::kDinaCompact, Align::Center);
     } else {
         for (int i = 0; i < lm.row_count; ++i) {
             const auto& row = lm.rows[i];
-            const int y = 60 + i * 14;
+            const int y = 44 + i * 14;
             const bool sel = row.selected;
             const auto row_fill = sel ? (row.learning ? p.peachDim : p.card) : p.bg;
             const auto row_bdr = sel ? (row.learning ? p.peach : lm.filter_focus ? p.borderStrong : focus_bdr) : p.border;
             c.box(4, y, 312, 13, row_fill, row_bdr);
 
             const bool scp_active = sel && !lm.filter_focus && lm.edit_field == 5;
-            const auto scp_ink = scp_active ? p.yellow : (row.global_macro ? p.mint : p.cyan);
-            if (scp_active) c.box(5, y + 1, 20, 11, p.cyanDim, p.cyan);
-            c.label(6, y + 2, 18, row.global_macro ? "GLB" : "TRK", scp_ink);
+            const auto scp_ink = scp_active ? p.yellow : (row.is_midi_out ? p.purple : row.global_macro ? p.mint : p.tool);
+            if (scp_active) c.box(5, y + 1, 20, 11, p.toolDim, p.tool);
+            c.label(6, y + 2, 18, row.scope_badge, scp_ink);
 
             const bool ch_active = sel && !lm.filter_focus && lm.edit_field == 3;
-            const std::string ch_txt = (row.channel < 10 ? "0" : "") + std::to_string(row.channel) +
-                (row.explicit_channel ? "" : "t");
-            if (ch_active) c.box(26, y + 1, 20, 11, p.cyanDim, p.cyan);
-            c.label(27, y + 2, 18, ch_txt, ch_active ? p.yellow : (row.explicit_channel ? p.purple : p.muted));
+            if (ch_active) c.box(26, y + 1, 24, 11, p.toolDim, p.tool);
+            const auto ch_ink = ch_active ? p.yellow : (row.is_i2c ? p.tool : row.explicit_channel ? p.purple : p.muted);
+            c.label(27, y + 2, 22, row.ch_text, ch_ink);
 
-            const std::string cc_txt = row.learning ? "LEARN"
-                : ("CC" + std::to_string(row.cc) + (row.shared_count > 1 ? "*" : ""));
-            const bool cc_active = sel && !lm.filter_focus && lm.edit_field == 2;
-            const auto cc_ink = row.learning ? p.peach : cc_active ? p.yellow : (row.shared_count > 1 ? p.mint : p.cyan);
-            if (cc_active) c.box(48, y + 1, 38, 11, p.cyanDim, p.cyan);
-            c.label(49, y + 2, 36, cc_txt, cc_ink);
+            const bool ctl_active = sel && !lm.filter_focus && lm.edit_field == 2;
+            const auto ctl_ink = row.learning ? p.peach : ctl_active ? p.yellow
+                : (row.shared_count > 1 ? p.mint : row.is_midi_out ? p.purple : p.tool);
+            if (ctl_active) c.box(50, y + 1, 36, 11, p.toolDim, p.tool);
+            c.label(51, y + 2, 34, row.ctl_text, ctl_ink);
 
             c.label(88, y + 2, 127, row.target, sel ? p.text : p.muted);
 
             const bool d_active = sel && !lm.filter_focus && lm.edit_field == 0;
             const bool o_active = sel && !lm.filter_focus && lm.edit_field == 1;
-            if (d_active) c.box(217, y + 1, 46, 11, p.cyanDim, p.cyan);
-            if (o_active) c.box(266, y + 1, 46, 11, p.cyanDim, p.cyan);
-            c.label(218, y + 2, 44, row.depth_text, d_active ? p.cyan : (row.depth < 0.0f ? p.peach : p.text),
+            if (d_active) c.box(217, y + 1, 46, 11, p.toolDim, p.tool);
+            if (o_active) c.box(266, y + 1, 46, 11, p.toolDim, p.tool);
+            c.label(218, y + 2, 44, row.depth_text, d_active ? p.tool : (row.depth < 0.0f ? p.peach : p.text),
                     GfxFont::kDinaCompact, Align::Right);
-            c.label(267, y + 2, 44, row.offset_text, o_active ? p.cyan : (std::abs(row.offset) > 0.005f ? p.yellow : p.text),
+            c.label(267, y + 2, 44, row.offset_text, o_active ? p.tool : (std::abs(row.offset) > 0.005f ? p.yellow : p.text),
                     GfxFont::kDinaCompact, Align::Right);
         }
     }
 
-    // Bottom inline source/formula/notice strip (y=144..153, compact 6x10 font = 6px/char).
-    scrollbar(c, 317, 60, 82, LearnManagerView::kVisibleRows, lm.first, lm.total_rows, p.cyan);
+    scrollbar(c, 317, 44, 97, LearnManagerView::kVisibleRows, lm.first, lm.total_rows, p.tool);
     if (!lm.notice.empty()) {
         c.label(6, 144, 308, lm.notice, p.peach);
     } else if (lm.row_count > 0) {
         const bool src_active = !lm.filter_focus && lm.edit_field == 4;
-        if (src_active) c.box(4, 143, 180, 11, p.cyanDim, p.cyan);
-        c.label(6, 144, 176, "SRC:" + lm.selected_source, src_active ? p.yellow : p.cyan);
+        if (src_active) c.box(4, 143, 180, 11, p.toolDim, p.tool);
+        c.label(6, 144, 176, lm.source_prefix + lm.selected_source, src_active ? p.yellow : p.tool);
         c.label(186, 144, 128, lm.formula, p.muted, GfxFont::kDinaCompact, Align::Right);
     } else {
-        c.label(6, 144, 308, "Esc returns", p.muted);
+        c.label(6, 144, 308, "Esc or Ctrl+M returns", p.muted);
+    }
+}
+
+void i2c_devices_screen(const Canvas& c, const TrackView& v) {
+    const auto& p = c.p;
+    const auto& idv = v.i2c_devices;
+    const auto focus_bdr = focus_outline(p.tool);
+
+    // Top bar (y=19..31): title, bus, Grove power, PaHUB2.1 status.
+    c.box(4, 19, 312, 12, p.panel, p.tool);
+    c.label(8, 20, 82, "I2C DEVICES", p.tool, GfxFont::kDinaBold);
+    c.label(92, 20, 68, idv.bus, idv.enabled ? p.text : p.muted);
+    const std::string grove_txt = idv.enabled ? (idv.grove_powered ? "5V:ON" : "5V:--") : "OFF";
+    c.label(162, 20, 42, grove_txt, idv.grove_powered ? p.mint : p.muted);
+    char hub_buf[24]{};
+    if (idv.hub_detected) std::snprintf(hub_buf, sizeof(hub_buf), "PaHUB 0x%02X", idv.hub_address);
+    else std::snprintf(hub_buf, sizeof(hub_buf), "DIRECT");
+    c.label(210, 20, 102, hub_buf, idv.hub_detected ? p.tool : p.muted, GfxFont::kDinaCompact, Align::Right);
+
+    // Column headers (y=33..42).
+    c.label(6, 33, 28, "PORT", p.muted);
+    c.label(36, 33, 34, "TYPE", p.muted);
+    c.label(72, 33, 46, "ID", p.muted);
+    c.label(122, 33, 36, "STAT", p.muted);
+    c.label(162, 33, 150, "STEP / ROUTES / LIVE", p.muted);
+
+    if (idv.row_count == 0) {
+        c.box(4, 44, 312, 97, p.panel, p.border);
+        const std::string msg = idv.enabled
+            ? (idv.hub_detected ? "PaHUB detected - no 8ENC or CardKB found" : "Waiting for 8ENC or CardKB on " + idv.bus)
+            : "I2C disabled (press I2C to enable)";
+        c.label(10, 66, 300, msg, p.text, GfxFont::kDinaCompact, Align::Center);
+        c.label(10, 86, 300, "Plug Unit 8Encoder (0x41) or CardKB (0x5F)", p.muted, GfxFont::kDinaCompact, Align::Center);
+        c.label(10, 102, 300, "directly or via PaHUB2.1 (0x70-0x77), then SCN", p.tool, GfxFont::kDinaCompact, Align::Center);
+    } else {
+        for (int i = 0; i < idv.row_count; ++i) {
+            const auto& row = idv.rows[i];
+            const int y = 44 + i * 14;
+            const bool sel = row.selected;
+            c.box(4, y, 312, 13, sel ? p.toolDim : p.bg, sel ? focus_bdr : p.border);
+            c.label(6, y + 2, 28, row.port, sel ? p.tool : p.text);
+            c.label(36, y + 2, 34, row.kind, row.is_encoder ? p.tool : p.purple);
+            c.label(72, y + 2, 46, row.id, p.muted);
+            c.label(122, y + 2, 36, row.status, row.connected ? p.mint : p.peach);
+            c.label(162, y + 2, 150, row.detail, sel ? p.text : p.muted);
+        }
+    }
+
+    scrollbar(c, 317, 44, 97, I2cDevicesView::kVisibleRows, idv.first, idv.total_rows, p.tool);
+    if (!idv.notice.empty()) {
+        c.label(6, 144, 308, idv.notice, p.peach);
+    } else {
+        c.label(6, 144, 308, "STP/Enter: step  Push dial: Fine  MAP: routes", p.muted);
     }
 }
 
@@ -1820,8 +1884,8 @@ void help_screen(const Canvas& c, const HelpView& v) {
 
 void midi_monitor_screen(const Canvas& c, const MidiMonitorView& v) {
     const auto& p = c.p;
-    c.box(2, 34, 316, 119, p.panel, p.cyan);
-    c.label(8, 36, 76, "MIDI LOG", p.cyan, GfxFont::kDinaBold);
+    c.box(2, 34, 316, 119, p.panel, p.tool);
+    c.label(8, 36, 76, "MIDI LOG", p.tool, GfxFont::kDinaBold);
     cpu_readout(c, 87, 35, v.cpu_cores);
     c.label(204, 36, 108, "DROPPED " + std::to_string(v.dropped), v.dropped ? p.yellow : p.muted,
             GfxFont::kDinaCompact, Align::Right);
@@ -1831,12 +1895,12 @@ void midi_monitor_screen(const Canvas& c, const MidiMonitorView& v) {
     for (int i = 0; i < 3; ++i) {
         const int x = filter_x[i], width = filter_x[i + 1] - x - 2;
         const bool focus = i == v.focus;
-        c.box(x, 50, width, 12, focus ? p.cyanDim : p.card, focus ? focus_outline(p.cyan) : p.border);
+        c.box(x, 50, width, 12, focus ? p.toolDim : p.card, focus ? focus_outline(p.tool) : p.border);
         c.label(x + 3, 51, width - 6, names[i], p.muted);
         const int offset = int(names[i].size() + 1) * c.gfx.textWidth("M");
         c.label(x + 3 + offset, 51, width - 6 - offset, v.filters[i], p.text);
     }
-    c.gfx.drawRect(4, 64, 312, 87, v.focus < 0 ? focus_outline(p.cyan) : p.border);
+    c.gfx.drawRect(4, 64, 312, 87, v.focus < 0 ? focus_outline(p.tool) : p.border);
     constexpr const char* columns[]{"TIME", "I/O", "PORT", "SRC", "CH", "TYPE", "DATA"};
     constexpr int column_x[]{8, 57, 81, 161, 185, 205, 244, 315};
     for (size_t col = 0; col < std::size(columns); ++col)
@@ -1848,14 +1912,14 @@ void midi_monitor_screen(const Canvas& c, const MidiMonitorView& v) {
         for (size_t col = 0; col < v.rows[row].size(); ++col)
             c.label(column_x[col], y + 1, column_x[col + 1] - column_x[col] - 1, v.rows[row][col], p.text);
     }
-    if (v.options.empty()) scrollbar(c, 316, 77, 72, MidiMonitorView::page_size, v.first, v.total, p.cyan);
+    if (v.options.empty()) scrollbar(c, 316, 77, 72, MidiMonitorView::page_size, v.first, v.total, p.tool);
     if (!v.options.empty()) {
-        c.box(6, 63, 308, 88, p.panel, p.cyan);
-        scrollbar(c, 312, 77, 72, 6, v.first_option, int(v.options.size()), p.cyan);
-        c.label(10, 65, 270, v.menu_title, p.cyan, GfxFont::kDinaBold);
+        c.box(6, 63, 308, 88, p.panel, p.tool);
+        scrollbar(c, 312, 77, 72, 6, v.first_option, int(v.options.size()), p.tool);
+        c.label(10, 65, 270, v.menu_title, p.tool, GfxFont::kDinaBold);
         for (int i = 0; i < 6 && i + v.first_option < int(v.options.size()); ++i) {
             const int option = i + v.first_option, y = 77 + i * 12;
-            if (option == v.option) c.box(8, y, 304, 12, p.cyanDim, focus_outline(p.cyan));
+            if (option == v.option) c.box(8, y, 304, 12, p.toolDim, focus_outline(p.tool));
             c.label(12, y + 1, 300, v.options[option], p.text);
         }
     }
@@ -2017,9 +2081,10 @@ void draw_tracks(IGfx& gfx, const TrackView& v, const model::ThemeColors& colors
         c.label(0, 155, 320, "Esc Close", c.p.muted, GfxFont::kDinaCompact, Align::Center);
         return;
     }
-    if (v.screen != Screen::Setup) context(c, v, top, ribbon);
+    if (v.screen != Screen::Setup && !v.learn_manager.visible && !v.i2c_devices.visible) context(c, v, top, ribbon);
     if (v.patch_manager.visible) patch_manager_screen(c, v.patch_manager);
     else if (v.learn_manager.visible) learn_manager_screen(c, v);
+    else if (v.i2c_devices.visible) i2c_devices_screen(c, v);
     else if (v.body_ready && v.screen == Screen::Seq) {
         if (v.type == model::TrackType::Audio) {
             c.box(12, 54, 296, 62, c.p.card, c.p.yellow);

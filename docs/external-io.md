@@ -56,9 +56,11 @@ sh tests/probe-zero-io.sh
 
 - Connect USB MIDI controllers (`CH345` etc.) or USB audio interfaces via USB-A or USB-C1 hub. Choose the raw ALSA MIDI endpoint in **SETUP `[U]`** or **`ROUTE / FX [R]` Pg 3**. Unplugging an external audio interface falls back to local speakers safely.
 
-### C. Grove Unit 8Encoder (`I2C1`, Address `0x41`)
+### C. Grove I2C: PaHUB2.1 (`0x70..0x77`), Unit 8Encoder (`0x41`) & CardKB (`0x5F`)
 
-- Enable **I2C1** and external 5 V Grove power on the Zero, attach Unit 8Encoder at `0x41`, and enable Grove in **SETUP `[U]`**. Encoders `1–8` mirror the active track's 8-Macro bank (shown on **`ROUTE / FX [R]` Pg 2** and **`Alt` `[🎛 PERF]`**) and stay synchronized with MIDI CC and UI edits.
+- On CardputerZero, enabling I2C in **SETUP `[U]`** → **`I2C DEV`** (default `/dev/i2c-1`) automatically enables Grove 5 V power (`/sys/class/leds/grove_5v_out/brightness`) and the I2C1 mux (`/sys/class/leds/grove_fun/brightness`).
+- **Plug-and-play topology discovery:** 0lab scans `/dev/i2c-1` for direct Unit 8Encoder (`0x41`), direct M5Stack CardKB (`0x5F`), and M5Stack PaHUB2.1 I2C hubs (`0x70..0x77`, channels `0–5`) with downstream 8Encoders and CardKBs. Inspect live topology and configure per-unit step sensitivity (`Fine ±1` / `Std ±2` / `Fast ±4`) in **SETUP `[U]` → `I2C DEV` (`↵ OK`)**.
+- **Explicit 1..N routing (`Ctrl+M` Map Manager):** 8Encoder dials use explicit mappings only (unmapped dials stay dim and do nothing; `Alt` `[🎛 PERF]` `M1–M8` remain independent). Arm Learn (`5 LRN` / `6 LRN`) on any `0lab` or hosted LV2/FX parameter and turn an 8Encoder dial to bind it with full `1..N` fan-out, Add/Replace collision handling, `DEPTH`, `OFFS`, and Track/Global scope. Press **`7 +OUT`** in **`Ctrl+M` Map Manager** to bind any 8Encoder dial to `1..N` outgoing MIDI CC destinations (channel `1–16`, CC `0–119`, port, depth/offset) simultaneously with internal targets. Clicking a dial's push button toggles per-dial Fine (`±1`) mode.
 
 Official hardware references: [Cardputer Zero usage](https://docs.m5stack.com/en/compute/cardputerzero/usage) and [ADB](https://docs.m5stack.com/en/compute/cardputerzero/adb).
 
