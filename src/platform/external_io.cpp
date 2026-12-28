@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "external_io.h"
+#include "i2c_encoder.h"
 #include "audio_thread_priority.h"
 #include "pattern.h"
 #include "polyphonic/dx7_patch.h"
@@ -430,85 +431,40 @@ private:
     bool used_ = false;
 };
 
-bool encoder_probe_byte(int fd, uint8_t reg, uint8_t& out) {
-    if (::write(fd, &reg, 1) != 1) return false;
-    std::this_thread::sleep_for(2ms);
-    if (::read(fd, &out, 1) != 1) return false;
-    std::this_thread::sleep_for(2ms);
-    return true;
-}
-
-class EncoderPoller {
+class LinuxI2cTransport final : public I2cTransport {
 public:
-    void reset() {
-        phase_ = Phase::Select;
-        channel_ = 0;
-        seeded_ = false;
-        std::memset(raw_, 0, sizeof(raw_));
-        previous_.fill(0);
-        colors_.fill({});
-        next_colors_.fill({});
-    }
+    explicit LinuxI2cTransport(int fd) : fd_(fd) {}
 
-    bool step(int fd, model::Pattern& pattern,
-              std::chrono::steady_clock::time_point now,
-              std::chrono::steady_clock::time_point& wake) {
-        if (phase_ == Phase::Select) {
-            const uint8_t reg = static_cast<uint8_t>(channel_ * 4);
-            if (::write(fd, &reg, 1) != 1) return false;
-            phase_ = Phase::Read;
-            wake = now + 2ms;
-            return true;
-        }
-        if (phase_ == Phase::Read) {
-            if (::read(fd, raw_ + channel_ * 4, 4) != 4) return false;
-            if (channel_ + 1 < 8) {
-                ++channel_;
-                phase_ = Phase::Select;
-                wake = now + 2ms;
-                return true;
-            }
-            next_colors_ = colors_;
-            pattern.with_polyphonic([&](model::PolyphonicSession& session) {
-                session.encoder_frame(raw_, previous_, seeded_);
-                next_colors_.fill({24, 48, 72});
-            });
-            channel_ = 0;
-            if (!seeded_ || next_colors_ != colors_) {
-                phase_ = Phase::Led;
-                wake = now + 5ms;
-            } else {
-                phase_ = Phase::Select;
-                wake = now + 20ms;
-            }
-            return true;
-        }
-        while (channel_ < 8 && seeded_ && colors_[channel_] == next_colors_[channel_]) ++channel_;
-        if (channel_ < 8) {
-            const auto& rgb = next_colors_[channel_];
-            const uint8_t data[] = {static_cast<uint8_t>(0x70 + channel_ * 3), rgb[0], rgb[1], rgb[2]};
-            if (::write(fd, data, sizeof(data)) != ssize_t(sizeof(data))) return false;
-            colors_[channel_] = rgb;
-            ++channel_;
-            wake = now + 6ms;
-            return true;
-        }
-        seeded_ = true;
-        channel_ = 0;
-        phase_ = Phase::Select;
-        wake = now + 20ms;
+    bool select_slave(uint8_t address) override {
+        if (fd_ < 0) return false;
+        if (slave_ == address) return true;
+        if (ioctl(fd_, I2C_SLAVE, address) != 0) return false;
+        slave_ = address;
         return true;
     }
 
+    bool write_bytes(const uint8_t* data, size_t len) override {
+        return fd_ >= 0 && ::write(fd_, data, len) == ssize_t(len);
+    }
+
+    bool read_bytes(uint8_t* data, size_t len) override {
+        return fd_ >= 0 && ::read(fd_, data, len) == ssize_t(len);
+    }
+
+    void sleep_ms(int ms) override {
+        std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+    }
+
+    void reset(int fd) {
+        fd_ = fd;
+        slave_ = -1;
+    }
+
 private:
-    enum class Phase { Select, Read, Led };
-    Phase phase_ = Phase::Select;
-    int channel_ = 0;
-    bool seeded_ = false;
-    uint8_t raw_[32]{};
-    std::array<int32_t, 8> previous_{};
-    std::array<std::array<uint8_t, 3>, 8> colors_{}, next_colors_{};
+    int fd_ = -1;
+    int slave_ = -1;
 };
+
 class GroveI2cControl {
 public:
     ~GroveI2cControl() { release(); }
@@ -521,13 +477,18 @@ public:
         bool changed = false;
         changed |= ensure(power_path(), owned_power_);
         changed |= ensure(mux_path(), owned_mux_);
+        int p = 0, m = 0;
+        powered_ = read_state(power_path(), p) && p > 0 && read_state(mux_path(), m) && m > 0;
         return changed;
     }
 
     void release() {
         restore(mux_path(), owned_mux_);
         restore(power_path(), owned_power_);
+        powered_ = false;
     }
+
+    bool powered() const { return powered_; }
 
 private:
     static std::string base_dir() {
@@ -574,6 +535,7 @@ private:
 
     bool owned_power_ = false;
     bool owned_mux_ = false;
+    bool powered_ = false;
 };
 }
 
@@ -598,7 +560,8 @@ void ExternalIo::run() {
     unsigned rescan_revision = 0;
     auto scan = std::chrono::steady_clock::time_point{};
     auto encoder_wake = scan;
-    EncoderPoller encoder_poller;
+    I2cEncoderBankPoller encoder_poller;
+    LinuxI2cTransport encoder_bus(-1);
     bool polyphonic = false;
     Dx7Input primary_dx7;
     MidiMonitorInput primary_monitor;
@@ -714,14 +677,16 @@ void ExternalIo::run() {
             polyphonic = active_polyphonic;
             groove.shutdown();
             encoder.close();
-            encoder_poller.reset();
+            encoder_bus.reset(-1);
+            encoder_poller.clear();
             scan = {};
         }
         if (changed) {
             settings = std::move(next);
             disconnect();
             encoder.close();
-            encoder_poller.reset();
+            encoder_bus.reset(-1);
+            encoder_poller.clear();
             const bool want_grove = settings.encoder && settings.encoder_bus == "/dev/i2c-1";
             scan = grove.sync(want_grove) ? std::chrono::steady_clock::now() + 250ms
                                           : std::chrono::steady_clock::time_point{};
@@ -748,28 +713,55 @@ void ExternalIo::run() {
                     scan = now + 250ms;
                 } else {
                     encoder.value = ::open(settings.encoder_bus.c_str(), O_RDWR | O_CLOEXEC);
+                    encoder_bus.reset(encoder.value);
                     if (encoder.value >= 0) {
-                        uint8_t fw = 0, addr = 0;
-                        if (ioctl(encoder.value, I2C_SLAVE, 0x41) != 0 ||
-                            !encoder_probe_byte(encoder.value, 0xfe, fw) ||
-                            !encoder_probe_byte(encoder.value, 0xff, addr) || !fw || fw == 255 || addr != 0x41)
+                        const auto found = discover_i2c_encoders(encoder_bus);
+                        state.i2c_hub_detected = found.hub_detected;
+                        state.i2c_hub_address = found.hub_address;
+                        if (found.units.empty() && found.cardkbs.empty()) {
                             encoder.close();
-                        else {
-                            encoder_poller.reset();
+                            encoder_bus.reset(-1);
+                            encoder_poller.clear();
+                        } else {
+                            encoder_poller.configure(found);
                             encoder_wake = now + 5ms;
-                            std::fprintf(stderr, "8Encoder connected: %s (fw=%u)\n", settings.encoder_bus.c_str(), fw);
+                            for (const auto& u : found.units)
+                                std::fprintf(stderr, "8Encoder connected: %s %s (fw=%u)\n",
+                                             settings.encoder_bus.c_str(), u.id.c_str(), u.firmware);
+                            for (const auto& kb : found.cardkbs)
+                                std::fprintf(stderr, "CardKB connected: %s %s\n",
+                                             settings.encoder_bus.c_str(), kb.id.c_str());
                         }
                     }
                     scan = now + 1s;
                 }
             } else {
+                if (!settings.encoder) {
+                    state.i2c_hub_detected = false;
+                    state.i2c_hub_address = 0;
+                }
                 scan = now + 1s;
             }
         }
-        if (encoder.value >= 0 && now >= encoder_wake) {
-            if (!encoder_poller.step(encoder.value, pattern_, now, encoder_wake)) {
-                encoder_poller.reset();
+        if (encoder.value >= 0 && !encoder_poller.empty() && now >= encoder_wake) {
+            const auto on_frame = [this](I2cEncoderUnit& unit,
+                                         const uint8_t (&raw)[kEncoderDials * 4],
+                                         std::array<int32_t, kEncoderDials>& previous,
+                                         bool seeded,
+                                         const std::array<int32_t, kEncoderDials>& /*deltas*/,
+                                         const std::array<bool, kEncoderDials>& /*clicks*/,
+                                         I2cEncoderBankPoller::Colors& next_colors) {
+                pattern_.with_polyphonic([&](model::PolyphonicSession& session) {
+                    session.encoder_frame(raw, previous, seeded);
+                    for (int i = 0; i < kEncoderDials; ++i)
+                        next_colors[i] = unit.fine[i] ? std::array<uint8_t, 3>{48, 48, 72}
+                                                      : std::array<uint8_t, 3>{24, 48, 72};
+                });
+            };
+            if (!encoder_poller.step(encoder_bus, now, encoder_wake, on_frame)) {
+                encoder_poller.clear();
                 encoder.close();
+                encoder_bus.reset(-1);
             }
         }
         if (polyphonic) {
@@ -779,7 +771,14 @@ void ExternalIo::run() {
         state.input = input.value >= 0 || std::any_of(extra_inputs.begin(), extra_inputs.end(),
             [](const ExtraInput& item) { return item.fd.value >= 0; });
         state.output = !state.groove_outputs.empty();
-        state.encoder = encoder.value >= 0;
+        state.grove_powered = grove.powered();
+        state.encoder = encoder.value >= 0 && !encoder_poller.empty();
+        state.i2c_encoders = encoder_poller.snapshot();
+        state.i2c_cardkbs = encoder_poller.cardkb_snapshot();
+        if (encoder_poller.hub_detected()) {
+            state.i2c_hub_detected = true;
+            state.i2c_hub_address = encoder_poller.hub_address();
+        }
         {
             std::lock_guard lock(mutex_);
             status_ = state;

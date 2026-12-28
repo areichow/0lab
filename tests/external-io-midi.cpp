@@ -3,6 +3,7 @@
 // insertion, vector reallocation, removal, missed try_midi_output() snapshots under
 // lock contention, and actual PTY disconnect/reconnect.
 #include "external_io.h"
+#include "i2c_encoder.h"
 #include "pattern.h"
 #include "polyphonic/session.h"
 
@@ -475,6 +476,156 @@ int main() {
         fs::remove_all(fake_leds);
     }
 
-    std::cout << "ExternalIo descriptor ownership, missed-snapshot preservation, reallocation, removal, primary/dedicated PTY reconnect and Grove I2C1 power/mux passed\n";
+    // Verify PaHUB2.1 (0x70) auto-discovery, multi-unit polling, <=4-byte read invariant,
+    // dial button Fine toggle, and 0x00 hub channel isolation.
+    {
+        struct FakeEncoder {
+            uint8_t fw = 1;
+            std::array<int32_t, 8> counters{};
+            std::array<uint8_t, 8> buttons{1, 1, 1, 1, 1, 1, 1, 1};
+            std::array<std::array<uint8_t, 3>, 8> leds{};
+            uint8_t reg = 0;
+        };
+        struct FakeI2c final : platform::I2cTransport {
+            bool has_hub = true;
+            uint8_t hub_addr = 0x70;
+            uint8_t hub_mask = 0;
+            uint8_t slave = 0;
+            std::array<bool, 6> present{true, false, true, false, false, false}; // P0 and P2
+            std::array<FakeEncoder, 6> units{};
+            int cardkb_ch = 4; // CardKB on P4 at 0x5F
+            uint8_t cardkb_pending_key = 0;
+            size_t max_read = 0;
+            int idle_isolations = 0;
+
+            FakeEncoder* active_unit() {
+                if (slave != 0x41) return nullptr;
+                for (int ch = 0; ch < 6; ++ch)
+                    if ((hub_mask & (1u << ch)) && present[ch]) return &units[ch];
+                return nullptr;
+            }
+            bool select_slave(uint8_t addr) override { slave = addr; return true; }
+            bool write_bytes(const uint8_t* data, size_t len) override {
+                if (has_hub && slave == hub_addr && len == 1) {
+                    hub_mask = data[0];
+                    if (hub_mask == 0) ++idle_isolations;
+                    return true;
+                }
+                auto* u = active_unit();
+                if (!u || len == 0) return false;
+                if (len == 1) { u->reg = data[0]; return true; }
+                if (len == 4 && data[0] >= 0x70 && data[0] < 0x88 && ((data[0] - 0x70) % 3) == 0) {
+                    const int idx = (data[0] - 0x70) / 3;
+                    u->leds[idx] = {data[1], data[2], data[3]};
+                    return true;
+                }
+                return false;
+            }
+            bool read_bytes(uint8_t* data, size_t len) override {
+                max_read = std::max(max_read, len);
+                assert(len <= 4); // Hardware invariant: Unit 8Encoder fw=01 wedges >4-byte reads!
+                if (has_hub && slave == hub_addr && len == 1) {
+                    data[0] = hub_mask;
+                    return true;
+                }
+                if (slave == 0x5F && len == 1 && (hub_mask & (1u << cardkb_ch))) {
+                    data[0] = cardkb_pending_key;
+                    cardkb_pending_key = 0;
+                    return true;
+                }
+                auto* u = active_unit();
+                if (!u) return false;
+                if (len == 1) {
+                    if (u->reg == 0xFE) { data[0] = u->fw; return true; }
+                    if (u->reg == 0xFF) { data[0] = 0x41; return true; }
+                    if (u->reg >= 0x50 && u->reg < 0x58) { data[0] = u->buttons[u->reg - 0x50]; return true; }
+                    return false;
+                }
+                if (len == 4 && u->reg < 0x20 && (u->reg % 4) == 0) {
+                    const uint32_t v = static_cast<uint32_t>(u->counters[u->reg / 4]);
+                    data[0] = v & 0xFF;
+                    data[1] = (v >> 8) & 0xFF;
+                    data[2] = (v >> 16) & 0xFF;
+                    data[3] = (v >> 24) & 0xFF;
+                    return true;
+                }
+                return false;
+            }
+            void sleep_ms(int) override {}
+        } bus;
+
+        const auto discovered = platform::discover_i2c_encoders(bus);
+        assert(discovered.hub_detected && discovered.hub_address == 0x70);
+        assert(discovered.units.size() == 2);
+        assert(discovered.units[0].id == "p0@41" && discovered.units[0].label == "P0" && discovered.units[0].hub_channel == 0);
+        assert(discovered.units[1].id == "p2@41" && discovered.units[1].label == "P2" && discovered.units[1].hub_channel == 2);
+        assert(discovered.cardkbs.size() == 1);
+        assert(discovered.cardkbs[0].id == "p4@5f" && discovered.cardkbs[0].label == "P4" && discovered.cardkbs[0].hub_channel == 4);
+        assert(bus.hub_mask == 0); // Isolated after discovery!
+
+        platform::I2cEncoderBankPoller poller;
+        poller.configure(discovered);
+        auto now = platform::I2cEncoderBankPoller::Clock::now();
+        auto wake = now;
+        int frames_p0 = 0, frames_p2 = 0;
+        int32_t observed_delta_p0_d3 = 0;
+        bool observed_fine_click_p2_d1 = false;
+        const auto cb = [&](platform::I2cEncoderUnit& unit,
+                            const uint8_t (&raw)[32],
+                            std::array<int32_t, 8>& prev,
+                            bool seeded,
+                            const std::array<int32_t, 8>& deltas,
+                            const std::array<bool, 8>& clicks,
+                            platform::I2cEncoderBankPoller::Colors& next_colors) {
+            for (int i = 0; i < 8; ++i) {
+                const uint8_t* p = raw + i * 4;
+                prev[i] = static_cast<int32_t>(uint32_t(p[0]) | (uint32_t(p[1]) << 8) |
+                                               (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24));
+                next_colors[i] = unit.fine[i] ? std::array<uint8_t, 3>{48, 48, 72}
+                                              : std::array<uint8_t, 3>{24, 48, 72};
+            }
+            if (unit.id == "p0@41") {
+                ++frames_p0;
+                if (seeded) observed_delta_p0_d3 += deltas[3];
+            } else if (unit.id == "p2@41") {
+                ++frames_p2;
+                if (seeded && clicks[1]) observed_fine_click_p2_d1 = true;
+            }
+        };
+
+        // Run first full cycle (seed both units + write initial LEDs + isolate hub)
+        for (int step = 0; step < 120 && (frames_p0 < 1 || frames_p2 < 1 || bus.hub_mask != 0); ++step) {
+            assert(poller.step(bus, now, wake, cb));
+            now = wake;
+        }
+        assert(frames_p0 == 1 && frames_p2 == 1 && bus.hub_mask == 0);
+        assert((bus.units[0].leds[0] == std::array<uint8_t, 3>{24, 48, 72}));
+        assert((bus.units[2].leds[7] == std::array<uint8_t, 3>{24, 48, 72}));
+
+        // Twist P0 dial 3 by +4, press P2 dial 1 button (active-low -> 0), and press 'a' on P4 CardKB
+        bus.units[0].counters[3] = 4;
+        bus.units[2].buttons[1] = 0;
+        bus.cardkb_pending_key = 'a';
+        uint8_t observed_kb_key = 0;
+        const auto kb_cb = [&](platform::I2cCardKbUnit& kb, uint8_t key) {
+            if (kb.id == "p4@5f") observed_kb_key = key;
+        };
+        for (int step = 0; step < 200; ++step) {
+            assert(poller.step(bus, now, wake, cb, kb_cb));
+            now = wake;
+        }
+        assert(observed_delta_p0_d3 == 4);
+        assert(observed_fine_click_p2_d1);
+        assert(observed_kb_key == 'a');
+        const auto snap = poller.snapshot();
+        assert(snap[0].last_dial == 3 && !snap[0].fine[3]);
+        assert(snap[1].fine[1] && snap[1].last_dial == 1 && snap[1].last_fine);
+        const auto kb_snap = poller.cardkb_snapshot();
+        assert(kb_snap.size() == 1 && kb_snap[0].last_key == 'a');
+        assert((bus.units[2].leds[1] == std::array<uint8_t, 3>{48, 48, 72}));
+        assert(bus.max_read == 4);
+    }
+
+    std::cout << "ExternalIo descriptor ownership, missed-snapshot preservation, reallocation, removal, primary/dedicated PTY reconnect, Grove I2C1 power/mux and PaHUB2.1 multi-8Encoder passed\n";
     return 0;
 }
