@@ -306,7 +306,7 @@ void TrackViewModel::property(int key) {
                     lane_ = std::clamp(lane_ + delta, 0, int(d.voice_count) - 1);
                     note->pitch = cursor_pitch_ = d.voices[lane_].note;
                 } else {
-                    const int change = part.voice == VoiceMode::Mono ? delta * (coarse ? 12 : 1) : amount;
+                    const int change = delta * (coarse ? 12 : 1);
                     note->pitch = cursor_pitch_ = std::clamp(int(note->pitch) + change, 0, 127);
                 }
                 break;

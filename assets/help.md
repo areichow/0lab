@@ -166,7 +166,7 @@
 - Pitch sets note or lane. B/M move one.
 - Chance is trigger probability per pass.
 - Chance: K/N change 10%, M/B 1% (0-100%).
-- Poly pitch: K adds 10 semitones, N removes 10.
+- Poly pitch: K up an octave, N down one.
 - Micro timing delays by ticks. K/N: 10, M/B: 1.
 
 ### SEQ [Q] Mono Acid

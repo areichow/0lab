@@ -185,8 +185,16 @@ def exercise(root: Path, binary: str):
                 keys("tab", "return", "x", "return", "k")
                 assert "note 6000 24000 60 110" in save()
                 keys("n", "6", "k")
-                assert "note 6000 24000 70 100" in save()
-                keys("n", "c", "return")
+                # Coarse pitch moves only the focused chord tone, even after it changes rows.
+                original = "note 6000 24000 60 100"
+                assert save() == baseline.replace(original, "note 6000 24000 72 100")
+                keys("n")
+                assert save() == baseline, "K then N must restore the original poly pitch"
+                keys("n")
+                assert save() == baseline.replace(original, "note 6000 24000 48 100")
+                keys("k", "m")
+                assert save() == baseline.replace(original, "note 6000 24000 61 100")
+                keys("b", "c", "return")
                 seq_before = shot("bar-dialog")
                 keys("5", "return")
                 assert shot("invalid-bar") == seq_before, "Bar 5 is outside this four-bar pattern"
