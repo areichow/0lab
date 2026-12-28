@@ -581,6 +581,15 @@ bool TrackProject::valid(const LabProject& settings) const {
             if (a.mode == SectionMode::Chain && part.chain.empty()) return false;
         }
     }
+    if (i2c_midi_routes.count > i2c_midi_routes_max || i2c_unit_prefs.count > i2c_unit_prefs_max) return false;
+    {
+        std::set<uint32_t> route_ids;
+        for (const auto& r : i2c_midi_routes)
+            if (!valid_i2c_midi_route(r) || r.id >= next_i2c_midi_route || !route_ids.insert(r.id).second) return false;
+        std::set<std::string> units;
+        for (const auto& p : i2c_unit_prefs)
+            if (!valid_i2c_unit_pref(p) || !units.insert(p.unit.data()).second) return false;
+    }
     return true;
 }
 void track_cc_migrate(LabProject& settings, TrackProject& project) {

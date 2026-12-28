@@ -295,12 +295,35 @@ public:
     void change_bank(int track, int delta);
     void encoder_frame(const uint8_t (&counters)[LAB_ENCODERS * 4],
                        std::array<int32_t, LAB_ENCODERS>& previous, bool seeded);
+    void i2c_encoder_frame(const char* unit_id,
+                           const std::array<int32_t, LAB_ENCODERS>& deltas,
+                           const std::array<bool, LAB_ENCODERS>& fine,
+                           const std::array<bool, LAB_ENCODERS>& clicks,
+                           std::array<std::array<uint8_t, 3>, LAB_ENCODERS>& led_colors,
+                           int& last_dial_out, int& last_value_out);
+    uint8_t i2c_unit_step(const char* unit_id) const;
+    bool set_i2c_unit_step(const char* unit_id, uint8_t step);
+    const std::string& last_i2c_unit() const { return last_i2c_unit_; }
+    int last_i2c_dial() const { return last_i2c_dial_; }
+    int i2c_dial_value(const char* unit_id, int dial) const;
+    uint32_t add_i2c_midi_route(const char* unit_id, int dial, const char* port, int channel, int cc);
+    bool remove_i2c_midi_route(uint32_t id);
+    bool set_i2c_midi_route_shape(uint32_t id, float depth, float offset);
+    bool set_i2c_midi_route_target(uint32_t id, const char* port, int channel, int cc);
+    bool set_i2c_midi_route_source(uint32_t id, const char* unit_id, int dial);
+    void learn_i2c_midi_route(uint32_t id);
+    bool learning_i2c_midi_route(uint32_t id) const { return learn_i2c_midi_route_ != 0 && learn_i2c_midi_route_ == id; }
+    uint32_t learning_i2c_midi_route_id() const { return learn_i2c_midi_route_; }
+    void cancel_i2c_midi_learn();
+    void set_default_midi_output(const char* port);
+    const char* default_midi_output() const { return default_midi_out_.data(); }
     void select_encoder_track(int track) { encoder_track_ = seq.project.tracks[track].id; }
     struct LearnConflict {
         TrackId track = 0;
         int address = -1, cc = 0, channel = 0, others = 0;
         bool cross_track = false;
         std::array<char, LAB_MIDI_PORT> source{};
+        CcRouteSource source_kind = CcRouteSource::MidiCc;
     };
     void set_learn_all_channels(bool all) { learn_all_channels_ = all; }
     bool learn_all_channels() const { return learn_all_channels_; }
@@ -311,10 +334,12 @@ public:
     bool set_route_shape_address(int track, int address, float depth, float offset);
     bool clear_cc_address(int track, int address);
     bool reassign_route_address(int track, int address, int cc, int channel, bool replace_others,
-                                const char* source = nullptr, std::optional<CcRouteScope> scope = std::nullopt);
+                                const char* source = nullptr, std::optional<CcRouteScope> scope = std::nullopt,
+                                std::optional<CcRouteSource> source_kind = std::nullopt);
     bool set_route_scope_address(int track, int address, CcRouteScope scope);
     int route_collision_count(int track, int address, int cc, int channel, const char* source = "",
-                              bool* cross_track = nullptr) const;
+                              bool* cross_track = nullptr,
+                              CcRouteSource source_kind = CcRouteSource::MidiCc) const;
     bool learn_conflict(LearnConflict&) const;
     bool resolve_learn_conflict(bool replace);
     void cancel_learn_conflict();
@@ -432,14 +457,20 @@ private:
     void refresh_midi_monitor(int track);
     static void midi_cc(void*, int channel, int cc, int value);
     uint32_t apply_midi_cc(int channel, int cc, int value, uint32_t excluded_tracks);
+    bool apply_route_value(int track, const CcRoute& route, int value);
     bool apply_track_routes(int track, int channel, int cc, int value);
     void assign_learned_route(int track, int index, int cc, int channel);
+    void assign_learned_i2c_route(int track, int index, const char* unit_id, int dial);
     bool commit_route(int track, int address, int cc, int channel, bool replace_others,
-                      const char* source, CcRouteScope scope, bool promote_colliding);
+                      const char* source, CcRouteScope scope, bool promote_colliding,
+                      CcRouteSource source_kind = CcRouteSource::MidiCc);
     size_t route_collisions(int track, int address, int cc, int channel, const char* source,
-                            bool* cross_track = nullptr) const;
-    size_t remove_collisions(int track, int address, int cc, int channel, const char* source);
-    void promote_collisions_global(int track, int address, int cc, int channel, const char* source);
+                            bool* cross_track = nullptr,
+                            CcRouteSource source_kind = CcRouteSource::MidiCc) const;
+    size_t remove_collisions(int track, int address, int cc, int channel, const char* source,
+                             CcRouteSource source_kind = CcRouteSource::MidiCc);
+    void promote_collisions_global(int track, int address, int cc, int channel, const char* source,
+                                   CcRouteSource source_kind = CcRouteSource::MidiCc);
     LabControlBank& editable_bank(int track);
     void clear_live();
     static void track_output(void*, LabSound, int, int, int);
@@ -493,7 +524,21 @@ private:
     int live_pattern_ = -1, learn_address_ = -1;
     bool learn_from_eng_ = false, learn_all_channels_ = false, learn_assigned_ = false;
     LearnConflict learn_conflict_;
-    uint32_t encoder_track_ = 1, learn_track_ = 0;
+    uint32_t encoder_track_ = 1, learn_track_ = 0, learn_i2c_midi_route_ = 0;
+    struct I2cDialBank {
+        std::string unit;
+        std::array<float, LAB_ENCODERS> values{64, 64, 64, 64, 64, 64, 64, 64};
+        std::array<bool, LAB_ENCODERS> initialized{};
+    };
+    struct I2cMidiDedup {
+        uint32_t id = 0;
+        int last_cc_value = -1;
+    };
+    std::vector<I2cDialBank> i2c_dials_;
+    std::vector<I2cMidiDedup> i2c_midi_dedup_;
+    std::string last_i2c_unit_;
+    int last_i2c_dial_ = -1;
+    std::array<char, LAB_MIDI_PORT> default_midi_out_{};
     const char* parameter_status_ = "";
     std::array<int, LAB_KIT_BANKS> tempo_{};
     std::array<uint64_t, LAB_TRACKS> activity_until_{};

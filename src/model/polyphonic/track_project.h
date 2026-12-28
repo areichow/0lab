@@ -12,6 +12,7 @@
 #include <array>
 #include <bitset>
 #include <cmath>
+#include <cstring>
 #include <deque>
 #include <optional>
 #include <string>
@@ -211,17 +212,31 @@ constexpr int cc_routes_max = 64;
 constexpr float cc_depth_limit = 2.0f;
 constexpr float cc_offset_limit = 1.0f;
 enum class CcRouteScope : uint8_t { Track = 0, Global = 1 };
+enum class CcRouteSource : uint8_t { MidiCc = 0, I2cEncoder = 1 };
+inline bool valid_i2c_unit_id(const char* s) {
+    if (!s) return false;
+    for (size_t i = 0; i < LAB_MIDI_PORT; ++i) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        if (!c) return true;
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+              c == '@' || c == '_' || c == '-' || c == '.' || c == ':'))
+            return false;
+    }
+    return false;
+}
 struct CcRoute {
     uint16_t address = 0;  // Engine control index, or track_fx_parameter() for an FX parameter.
-    uint8_t cc = 0;        // MIDI CC 0-119 except the reserved CC64.
-    uint8_t channel = 0;   // Zero follows the track receive channel. Otherwise 1-16.
+    uint8_t cc = 0;        // MIDI CC 0-119 (except 64) for MidiCc; dial 0-7 for I2cEncoder.
+    uint8_t channel = 0;   // MidiCc: 0 follows track receive ch, else 1-16. I2cEncoder: 0.
     CcRouteScope scope = CcRouteScope::Track; // Track (single-track 1..N) or Global (multi-track 1..N).
+    CcRouteSource source_kind = CcRouteSource::MidiCc;
     float depth = 1.0f;    // [-2, 2]
     float offset = 0.0f;   // [-1, 1]
-    std::array<char, LAB_MIDI_PORT> source{}; // Empty matches any MIDI input port; otherwise specific port ID.
+    std::array<char, LAB_MIDI_PORT> source{}; // MidiCc: port ID or "". I2cEncoder: unit ID ("dir@41", "p0@41") or "".
     bool operator==(const CcRoute& rhs) const {
         return address == rhs.address && cc == rhs.cc && channel == rhs.channel &&
-               scope == rhs.scope && depth == rhs.depth && offset == rhs.offset &&
+               scope == rhs.scope && source_kind == rhs.source_kind &&
+               depth == rhs.depth && offset == rhs.offset &&
                source == rhs.source;
     }
     // target_norm = clamp(offset + depth * (cc / 127), 0, 1)
@@ -232,12 +247,111 @@ struct CcRoute {
     bool plain() const { return depth == 1.0f && offset == 0.0f; }
 };
 inline bool valid_cc_route(const CcRoute& r) {
-    return r.cc < 120 && r.cc != 64 && r.channel <= 16 && r.scope <= CcRouteScope::Global &&
+    if (r.scope > CcRouteScope::Global || r.source_kind > CcRouteSource::I2cEncoder ||
+        !std::isfinite(r.depth) || !std::isfinite(r.offset) ||
+        r.depth < -cc_depth_limit || r.depth > cc_depth_limit ||
+        r.offset < -cc_offset_limit || r.offset > cc_offset_limit)
+        return false;
+    if (r.source_kind == CcRouteSource::I2cEncoder)
+        return r.cc < 8 && r.channel == 0 && valid_i2c_unit_id(r.source.data());
+    return r.cc < 120 && r.cc != 64 && r.channel <= 16 && lab_port_valid(r.source.data());
+}
+constexpr int i2c_midi_routes_max = 64;
+constexpr int i2c_unit_prefs_max = 16;
+struct I2cMidiRoute {
+    uint32_t id = 0;
+    std::array<char, LAB_MIDI_PORT> unit{}; // "dir@41", "p0@41".."p5@41", or "" (any 8ENC)
+    uint8_t dial = 0;      // 0..7 (D1..D8)
+    uint8_t cc = 74;       // Outgoing MIDI CC 0..119
+    uint8_t channel = 1;   // Outgoing MIDI channel 1..16
+    float depth = 1.0f;    // [-2, 2]
+    float offset = 0.0f;   // [-1, 1]
+    std::array<char, LAB_MIDI_PORT> port{}; // Empty = SETUP default MIDI OUT; otherwise ALSA port
+    bool operator==(const I2cMidiRoute& rhs) const {
+        return id == rhs.id && unit == rhs.unit && dial == rhs.dial && cc == rhs.cc &&
+               channel == rhs.channel && depth == rhs.depth && offset == rhs.offset && port == rhs.port;
+    }
+    float amount(int value) const {
+        const double norm = double(offset) + double(depth) * (double(value) / 127.0);
+        return float(norm < 0.0 ? 0.0 : norm > 1.0 ? 1.0 : norm);
+    }
+    int midi_value(int value) const {
+        return int(std::lround(amount(value) * 127.0f));
+    }
+};
+inline bool valid_i2c_midi_route(const I2cMidiRoute& r) {
+    return r.id != 0 && valid_i2c_unit_id(r.unit.data()) && r.dial < 8 &&
+           r.cc < 120 && r.channel >= 1 && r.channel <= 16 &&
            std::isfinite(r.depth) && std::isfinite(r.offset) &&
            r.depth >= -cc_depth_limit && r.depth <= cc_depth_limit &&
            r.offset >= -cc_offset_limit && r.offset <= cc_offset_limit &&
-           lab_port_valid(r.source.data());
+           lab_port_valid(r.port.data());
 }
+struct I2cMidiRouteList {
+    std::array<I2cMidiRoute, i2c_midi_routes_max> items{};
+    uint8_t count = 0;
+    const I2cMidiRoute* begin() const { return items.data(); }
+    const I2cMidiRoute* end() const { return items.data() + count; }
+    I2cMidiRoute* begin() { return items.data(); }
+    I2cMidiRoute* end() { return items.data() + count; }
+    const I2cMidiRoute* find(uint32_t id) const {
+        for (const auto& r : *this) if (r.id == id) return &r;
+        return nullptr;
+    }
+    I2cMidiRoute* find(uint32_t id) { return const_cast<I2cMidiRoute*>(std::as_const(*this).find(id)); }
+    bool add(const I2cMidiRoute& route) {
+        if (count >= items.size()) return false;
+        items[count++] = route;
+        return true;
+    }
+    bool remove(uint32_t id) {
+        const auto kept = std::remove_if(begin(), end(), [&](const I2cMidiRoute& r) { return r.id == id; });
+        const size_t removed = end() - kept;
+        count -= uint8_t(removed);
+        std::fill(end(), end() + removed, I2cMidiRoute{});
+        return removed != 0;
+    }
+    bool operator==(const I2cMidiRouteList& rhs) const {
+        return count == rhs.count && std::equal(begin(), end(), rhs.begin());
+    }
+    bool operator!=(const I2cMidiRouteList& rhs) const { return !(*this == rhs); }
+};
+struct I2cUnitPref {
+    std::array<char, LAB_MIDI_PORT> unit{};
+    uint8_t step = 2; // 1 = Fine, 2 = Std, 4 = Fast
+    bool operator==(const I2cUnitPref& rhs) const { return unit == rhs.unit && step == rhs.step; }
+};
+inline bool valid_i2c_unit_pref(const I2cUnitPref& p) {
+    return p.unit[0] != 0 && valid_i2c_unit_id(p.unit.data()) && (p.step == 1 || p.step == 2 || p.step == 4);
+}
+struct I2cUnitPrefList {
+    std::array<I2cUnitPref, i2c_unit_prefs_max> items{};
+    uint8_t count = 0;
+    const I2cUnitPref* begin() const { return items.data(); }
+    const I2cUnitPref* end() const { return items.data() + count; }
+    I2cUnitPref* begin() { return items.data(); }
+    I2cUnitPref* end() { return items.data() + count; }
+    const I2cUnitPref* find(const char* unit) const {
+        if (!unit || !unit[0]) return nullptr;
+        for (const auto& p : *this) if (std::strcmp(p.unit.data(), unit) == 0) return &p;
+        return nullptr;
+    }
+    I2cUnitPref* find(const char* unit) { return const_cast<I2cUnitPref*>(std::as_const(*this).find(unit)); }
+    bool set(const char* unit, uint8_t step) {
+        if (!unit || !unit[0] || !valid_i2c_unit_id(unit) || (step != 1 && step != 2 && step != 4)) return false;
+        if (auto* existing = find(unit)) { existing->step = step; return true; }
+        if (count >= items.size()) return false;
+        I2cUnitPref p{};
+        std::strncpy(p.unit.data(), unit, p.unit.size() - 1);
+        p.step = step;
+        items[count++] = p;
+        return true;
+    }
+    bool operator==(const I2cUnitPrefList& rhs) const {
+        return count == rhs.count && std::equal(begin(), end(), rhs.begin());
+    }
+    bool operator!=(const I2cUnitPrefList& rhs) const { return !(*this == rhs); }
+};
 struct CcRouteList {
     std::array<CcRoute, cc_routes_max> items{};
     uint8_t count = 0;
@@ -339,6 +453,9 @@ struct TrackProject {
     KeyboardSettings keyboard;
     int master_level = 0;
     InputQuantize input_quantize = InputQuantize::Off;
+    uint32_t next_i2c_midi_route = 1;
+    I2cMidiRouteList i2c_midi_routes;
+    I2cUnitPrefList i2c_unit_prefs;
     std::array<TrackPart, LAB_TRACKS> parts;
     std::vector<SongSection> sections;
     TrackPart* find(TrackId);

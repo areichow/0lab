@@ -6,6 +6,7 @@
 #include "i2c_encoder.h"
 #include "pattern.h"
 #include "polyphonic/session.h"
+#include "polyphonic/track_file.h"
 
 #include <algorithm>
 #include <array>
@@ -624,6 +625,94 @@ int main() {
         assert(kb_snap.size() == 1 && kb_snap[0].last_key == 'a');
         assert((bus.units[2].leds[1] == std::array<uint8_t, 3>{48, 48, 72}));
         assert(bus.max_read == 4);
+    }
+
+    // WP 5.20 Stage 2: 8ENC Learn (1..N internal fan-out, Add/Replace, depth/offset, Fine step),
+    // 8ENC -> 1..N outgoing MIDI CC with deduplication, explicit-only unmapped dials, and .0tr v22 round-trip.
+    {
+        using namespace model;
+        LabProject settings{};
+        lab_project_init(&settings);
+        auto project = track_project_blank(settings);
+        auto session = std::make_unique<PolyphonicSession>(instrument::make_amy());
+        assert(session->prepare() && session->install_tracks(settings, std::move(project)));
+        auto& s = *session;
+        s.set_default_midi_output("/dev/pts/99");
+
+        const int cutoff = AMY_PARAM_CUTOFF;
+        const int reso = AMY_PARAM_RESONANCE;
+        const float initial_cutoff = s.control_base(0, cutoff);
+        std::array<std::array<uint8_t, 3>, 8> leds{};
+        std::array<bool, 8> fine{}, clicks{};
+        int last_d = -1, last_v = 0;
+
+        // 1. Turning an unmapped dial must NOT mutate track parameters (explicit routes only).
+        s.i2c_encoder_frame("p0@41", {5, 0, 0, 0, 0, 0, 0, 0}, fine, clicks, leds, last_d, last_v);
+        assert(s.control_value(0, cutoff) == initial_cutoff);
+        assert(s.last_i2c_unit() == "p0@41" && s.last_i2c_dial() == 0);
+        assert((leds[0] == std::array<uint8_t, 3>{4, 6, 10})); // Unmapped dim slate
+
+        // 2. Learn dial 0 onto Track 0 Cutoff, then twist dial 0 -> updates Cutoff and lights cobalt LED.
+        s.learn_cc(0, cutoff);
+        assert(s.learning_cc(0, cutoff));
+        s.i2c_encoder_frame("p0@41", {1, 0, 0, 0, 0, 0, 0, 0}, fine, clicks, leds, last_d, last_v);
+        assert(!s.learning_cc(0, cutoff));
+        CcRoute learned{};
+        assert(s.control_route(0, cutoff, learned));
+        assert(learned.source_kind == CcRouteSource::I2cEncoder && learned.cc == 0);
+        assert(std::string(learned.source.data()) == "p0@41");
+        assert((leds[0] == std::array<uint8_t, 3>{18, 44, 72})); // Internal cobalt
+
+        // Twist dial 0 up by +5 clicks (default step=2 -> +10 dial units) and verify Cutoff rises.
+        const float before_twist = s.control_value(0, cutoff);
+        s.i2c_encoder_frame("p0@41", {5, 0, 0, 0, 0, 0, 0, 0}, fine, clicks, leds, last_d, last_v);
+        assert(s.control_value(0, cutoff) > before_twist);
+
+        // 3. Learn same dial 0 onto Track 0 Resonance -> triggers collision -> Add fan-out + inverted depth.
+        s.learn_cc(0, reso);
+        s.i2c_encoder_frame("p0@41", {1, 0, 0, 0, 0, 0, 0, 0}, fine, clicks, leds, last_d, last_v);
+        PolyphonicSession::LearnConflict conflict{};
+        assert(s.learn_conflict(conflict));
+        assert(conflict.source_kind == CcRouteSource::I2cEncoder && conflict.cc == 0 && conflict.others == 1);
+        assert(s.resolve_learn_conflict(false)); // Add (keep fan-out)
+        assert(s.set_route_shape(0, reso, -1.0f, 1.0f)); // Inverted: high dial -> low reso
+        assert(s.route_collision_count(0, cutoff, 0, 0, "p0@41", nullptr, CcRouteSource::I2cEncoder) == 1);
+
+        // 4. Add 2 outgoing MIDI CC routes on dial 0 (normal CC 74 Ch 3 + inverted CC 71 Ch 4) -> mixed LED.
+        const uint32_t m1 = s.add_i2c_midi_route("p0@41", 0, "", 3, 74);
+        const uint32_t m2 = s.add_i2c_midi_route("p0@41", 0, "/dev/pts/98", 4, 71);
+        assert(m1 > 0 && m2 > m1);
+        assert(s.set_i2c_midi_route_shape(m2, -1.0f, 1.0f));
+        assert(s.set_i2c_unit_step("p0@41", 4)); // Fast step = 4
+
+        // Turn dial 0 with Fine=true -> uses step 1 instead of 4, emits 2 MIDI CC packets, mixed LED!
+        fine[0] = true;
+        const int prev_v = s.i2c_dial_value("p0@41", 0);
+        s.i2c_encoder_frame("p0@41", {2, 0, 0, 0, 0, 0, 0, 0}, fine, clicks, leds, last_d, last_v);
+        assert(s.i2c_dial_value("p0@41", 0) == std::min(127, prev_v + 2));
+        assert((leds[0] == std::array<uint8_t, 3>{88, 64, 24})); // Mixed + Fine tint
+        GrooveMidiPacket pkt{};
+        int sent_74 = -1, sent_71 = -1;
+        while (s.pop_midi_output(100000, pkt)) {
+            if (pkt.bytes[0] == 0xB2 && pkt.bytes[1] == 74) sent_74 = pkt.bytes[2];
+            if (pkt.bytes[0] == 0xB3 && pkt.bytes[1] == 71) sent_71 = pkt.bytes[2];
+        }
+        assert(sent_74 == s.i2c_dial_value("p0@41", 0));
+        assert(sent_71 == 127 - sent_74);
+
+        // 5. .0tr v22 save/load round-trip preserves I2cEncoder CcRoutes, I2cMidiRoutes, and I2cUnitPrefs.
+        const auto save_path = std::filesystem::temp_directory_path() / ("0lab-wp520-" + std::to_string(::getpid()) + ".0tr");
+        assert(!track_file_save(save_path, s.seq.project, *s.tracks, true));
+        LabProject reopened_settings{};
+        TrackProject reopened_tracks;
+        assert(!track_file_load(save_path, reopened_settings, reopened_tracks));
+        std::filesystem::remove(save_path);
+        const auto* r_cut = reopened_tracks.parts[0].cc_routes.find(cutoff);
+        assert(r_cut && r_cut->source_kind == CcRouteSource::I2cEncoder && r_cut->cc == 0 &&
+               std::string(r_cut->source.data()) == "p0@41");
+        assert(reopened_tracks.i2c_midi_routes.count == 2);
+        assert(reopened_tracks.i2c_midi_routes.find(m2) && reopened_tracks.i2c_midi_routes.find(m2)->depth == -1.0f);
+        assert(reopened_tracks.i2c_unit_prefs.find("p0@41") && reopened_tracks.i2c_unit_prefs.find("p0@41")->step == 4);
     }
 
     std::cout << "ExternalIo descriptor ownership, missed-snapshot preservation, reallocation, removal, primary/dedicated PTY reconnect, Grove I2C1 power/mux and PaHUB2.1 multi-8Encoder passed\n";

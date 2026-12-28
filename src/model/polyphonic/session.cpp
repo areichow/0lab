@@ -885,9 +885,10 @@ void PolyphonicSession::learn_cc(int t, int parameter, bool from_eng) {
     learn_track_ = cancel ? 0 : seq.project.tracks[t].id;
     learn_address_ = control_address(t, parameter);
     learn_from_eng_ = from_eng;
+    learn_i2c_midi_route_ = 0;
     learn_conflict_ = {};
-    parameter_status_ = cancel ? "MIDI learn cancelled" :
-        tracks && learn_all_channels_ ? "Move a CC on any channel" : "Move a CC on the track channel";
+    parameter_status_ = cancel ? "Learn cancelled" :
+        tracks && learn_all_channels_ ? "Move CC (any ch) or 8ENC dial" : "Move CC or 8ENC dial";
 }
 
 void PolyphonicSession::leave_eng(TrackId owner) {
@@ -1054,10 +1055,14 @@ bool cc_source_matches(const char* route_source, const char* incoming) {
 }
 
 int PolyphonicSession::route_collision_count(int t, int address, int cc, int channel, const char* source,
-                                             bool* cross_track) const {
-    if (!tracks || unsigned(t) >= LAB_TRACKS || !seq.project.tracks[t].id || address < 0 ||
-        !lab_cc_allowed(cc) || channel < 0 || channel > 16) return 0;
-    return int(route_collisions(t, address, cc, channel, source ? source : "", cross_track));
+                                             bool* cross_track, CcRouteSource source_kind) const {
+    if (!tracks || unsigned(t) >= LAB_TRACKS || !seq.project.tracks[t].id || address < 0) return 0;
+    if (source_kind == CcRouteSource::I2cEncoder) {
+        if (cc < 0 || cc >= LAB_ENCODERS) return 0;
+        return int(route_collisions(t, address, cc, 0, source ? source : "", cross_track, source_kind));
+    }
+    if (!lab_cc_allowed(cc) || channel < 0 || channel > 16) return 0;
+    return int(route_collisions(t, address, cc, channel, source ? source : "", cross_track, source_kind));
 }
 
 bool PolyphonicSession::set_route_scope_address(int t, int address, CcRouteScope scope) {
@@ -1068,9 +1073,9 @@ bool PolyphonicSession::set_route_scope_address(int t, int address, CcRouteScope
     if (route->scope == scope) return true;
     if (scope == CcRouteScope::Track) {
         bool cross = false;
-        route_collisions(t, address, route->cc, route->channel, route->source.data(), &cross);
+        route_collisions(t, address, route->cc, route->channel, route->source.data(), &cross, route->source_kind);
         if (cross) {
-            parameter_status_ = "Multi-track CC must stay Global";
+            parameter_status_ = "Multi-track route must stay Global";
             return false;
         }
     }
@@ -1080,37 +1085,47 @@ bool PolyphonicSession::set_route_scope_address(int t, int address, CcRouteScope
 }
 
 bool PolyphonicSession::reassign_route_address(int t, int address, int cc, int channel, bool replace_others,
-                                               const char* source, std::optional<CcRouteScope> scope) {
-    if (!tracks || unsigned(t) >= LAB_TRACKS || !seq.project.tracks[t].id || address < 0 ||
-        !lab_cc_allowed(cc) || channel < 0 || channel > 16) return false;
+                                               const char* source, std::optional<CcRouteScope> scope,
+                                               std::optional<CcRouteSource> source_kind) {
+    if (!tracks || unsigned(t) >= LAB_TRACKS || !seq.project.tracks[t].id || address < 0) return false;
     const auto* existing = tracks->parts[t].cc_routes.find(address);
     if (!existing) return false;
+    const CcRouteSource kind = source_kind.value_or(existing->source_kind);
     const char* next_source = source ? source : existing->source.data();
-    if (std::strlen(next_source) >= LAB_MIDI_PORT || !lab_port_valid(next_source)) return false;
+    if (kind == CcRouteSource::I2cEncoder) {
+        if (cc < 0 || cc >= LAB_ENCODERS || std::strlen(next_source) >= LAB_MIDI_PORT || !valid_i2c_unit_id(next_source))
+            return false;
+        channel = 0;
+    } else {
+        if (!lab_cc_allowed(cc) || channel < 0 || channel > 16 ||
+            std::strlen(next_source) >= LAB_MIDI_PORT || !lab_port_valid(next_source))
+            return false;
+    }
     const CcRouteScope target_scope = scope.value_or(existing->scope);
     if (target_scope > CcRouteScope::Global) return false;
     bool cross = false;
-    route_collisions(t, address, cc, channel, next_source, &cross);
+    route_collisions(t, address, cc, channel, next_source, &cross, kind);
     if (!replace_others && cross && target_scope == CcRouteScope::Track) {
         parameter_status_ = "TRK macro: same track only (set GLB)";
         return false;
     }
     if (!commit_route(t, address, cc, channel, replace_others, next_source, target_scope,
-                      !replace_others && target_scope == CcRouteScope::Global)) return false;
+                      !replace_others && target_scope == CcRouteScope::Global, kind)) return false;
     if (learning_address(t, address)) cancel_learn(t);
     return true;
 }
 
 size_t PolyphonicSession::route_collisions(int t, int address, int cc, int channel, const char* source,
-                                           bool* cross_track) const {
+                                           bool* cross_track, CcRouteSource source_kind) const {
     const int effective = channel ? channel : seq.project.tracks[t].channel;
     size_t count = 0;
     bool cross = false;
     for (int u = 0; u < LAB_TRACKS; ++u) {
         if (!seq.project.tracks[u].id) continue;
         for (const auto& route : tracks->parts[u].cc_routes) {
-            if (route.cc == cc && route_channel(u, route) == effective &&
-                cc_sources_overlap(route.source.data(), source) && !(u == t && route.address == address)) {
+            if (route.source_kind != source_kind || route.cc != cc || (u == t && route.address == address)) continue;
+            if (source_kind == CcRouteSource::MidiCc && route_channel(u, route) != effective) continue;
+            if (cc_sources_overlap(route.source.data(), source)) {
                 ++count;
                 if (u != t) cross = true;
             }
@@ -1120,45 +1135,49 @@ size_t PolyphonicSession::route_collisions(int t, int address, int cc, int chann
     return count;
 }
 
-size_t PolyphonicSession::remove_collisions(int t, int address, int cc, int channel, const char* source) {
+size_t PolyphonicSession::remove_collisions(int t, int address, int cc, int channel, const char* source,
+                                            CcRouteSource source_kind) {
     const int effective = channel ? channel : seq.project.tracks[t].channel;
     size_t removed = 0;
     for (int u = 0; u < LAB_TRACKS; ++u) {
         if (!seq.project.tracks[u].id) continue;
         removed += tracks->parts[u].cc_routes.remove_if([&](const CcRoute& route) {
-            return route.cc == cc && route_channel(u, route) == effective &&
-                   cc_sources_overlap(route.source.data(), source) && !(u == t && route.address == address);
+            if (route.source_kind != source_kind || route.cc != cc || (u == t && route.address == address)) return false;
+            if (source_kind == CcRouteSource::MidiCc && route_channel(u, route) != effective) return false;
+            return cc_sources_overlap(route.source.data(), source);
         });
     }
     return removed;
 }
 
-void PolyphonicSession::promote_collisions_global(int t, int address, int cc, int channel, const char* source) {
+void PolyphonicSession::promote_collisions_global(int t, int address, int cc, int channel, const char* source,
+                                                  CcRouteSource source_kind) {
     const int effective = channel ? channel : seq.project.tracks[t].channel;
     for (int u = 0; u < LAB_TRACKS; ++u) {
         if (!seq.project.tracks[u].id) continue;
         for (auto& route : tracks->parts[u].cc_routes) {
-            if (route.cc == cc && route_channel(u, route) == effective &&
-                cc_sources_overlap(route.source.data(), source) && !(u == t && route.address == address)) {
-                route.scope = CcRouteScope::Global;
-            }
+            if (route.source_kind != source_kind || route.cc != cc || (u == t && route.address == address)) continue;
+            if (source_kind == CcRouteSource::MidiCc && route_channel(u, route) != effective) continue;
+            if (cc_sources_overlap(route.source.data(), source)) route.scope = CcRouteScope::Global;
         }
     }
 }
 
 bool PolyphonicSession::commit_route(int t, int address, int cc, int channel, bool replace_others,
-                                     const char* source, CcRouteScope scope, bool promote_colliding) {
+                                     const char* source, CcRouteScope scope, bool promote_colliding,
+                                     CcRouteSource source_kind) {
     auto& list = tracks->parts[t].cc_routes;
     const auto before = list.find(address) ? std::optional<CcRoute>(*list.find(address)) : std::nullopt;
     CcRoute route = before.value_or(CcRoute{});
     route.address = uint16_t(address);
     route.cc = uint8_t(cc);
-    route.channel = uint8_t(channel);
+    route.channel = uint8_t(source_kind == CcRouteSource::I2cEncoder ? 0 : channel);
     route.scope = scope;
+    route.source_kind = source_kind;
     route.source.fill(0);
     if (source && source[0]) std::strncpy(route.source.data(), source, route.source.size() - 1);
-    const size_t removed = replace_others ? remove_collisions(t, address, cc, channel, route.source.data()) : 0;
-    if (promote_colliding) promote_collisions_global(t, address, cc, channel, route.source.data());
+    const size_t removed = replace_others ? remove_collisions(t, address, cc, route.channel, route.source.data(), source_kind) : 0;
+    if (promote_colliding) promote_collisions_global(t, address, cc, route.channel, route.source.data(), source_kind);
     if (before && *before == route) {
         if (removed || promote_colliding) ++seq.revision;
         return true;
@@ -1175,19 +1194,50 @@ void PolyphonicSession::assign_learned_route(int t, int index, int cc, int chann
     const auto* existing = tracks->parts[t].cc_routes.find(address);
     const bool dedicated_input = midi_input_dedicated_;
     if (dedicated_input) source = midi_input_port_;
-    else if (existing) source = existing->source;
+    else if (existing && existing->source_kind == CcRouteSource::MidiCc) source = existing->source;
     bool cross_track = false;
-    if (const size_t others = route_collisions(t, address, cc, stored, source.data(), &cross_track)) {
-        learn_conflict_ = {seq.project.tracks[t].id, address, cc, stored, int(others), cross_track, source};
+    if (const size_t others = route_collisions(t, address, cc, stored, source.data(), &cross_track, CcRouteSource::MidiCc)) {
+        learn_conflict_ = {seq.project.tracks[t].id, address, cc, stored, int(others), cross_track, source, CcRouteSource::MidiCc};
         parameter_status_ = cross_track ? "CC in use on other track" : "CC in use: Replace or Add";
         return;
     }
     learn_track_ = 0;
     learn_conflict_ = {};
     const CcRouteScope scope = existing ? existing->scope : CcRouteScope::Track;
-    const bool ok = commit_route(t, address, cc, stored, false, source.data(), scope, false);
-    parameter_status_ = ok ? "MIDI CC assigned" : "MIDI CC list full";
+    const bool ok = commit_route(t, address, cc, stored, false, source.data(), scope, false, CcRouteSource::MidiCc);
+    parameter_status_ = ok ? "MIDI CC assigned" : "Map list full";
     if (ok) learn_assigned_ = true;
+}
+
+void PolyphonicSession::assign_learned_i2c_route(int t, int index, const char* unit_id, int dial) {
+    if (!tracks || !unit_id || dial < 0 || dial >= LAB_ENCODERS) return;
+    const int address = control_address(t, index);
+    std::array<char, LAB_MIDI_PORT> source{};
+    std::strncpy(source.data(), unit_id, source.size() - 1);
+    const auto* existing = tracks->parts[t].cc_routes.find(address);
+    bool cross_track = false;
+    if (const size_t others = route_collisions(t, address, dial, 0, source.data(), &cross_track, CcRouteSource::I2cEncoder)) {
+        learn_conflict_ = {seq.project.tracks[t].id, address, dial, 0, int(others), cross_track, source, CcRouteSource::I2cEncoder};
+        parameter_status_ = cross_track ? "8ENC dial in use on other track" : "8ENC dial in use: Replace or Add";
+        return;
+    }
+    learn_track_ = 0;
+    learn_conflict_ = {};
+    const CcRouteScope scope = existing ? existing->scope : CcRouteScope::Track;
+    const bool ok = commit_route(t, address, dial, 0, false, source.data(), scope, false, CcRouteSource::I2cEncoder);
+    if (ok) {
+        // Seed virtual dial from target so turning does not jump.
+        auto it = std::find_if(i2c_dials_.begin(), i2c_dials_.end(),
+            [&](const I2cDialBank& b) { return b.unit == unit_id; });
+        if (it == i2c_dials_.end()) {
+            i2c_dials_.push_back(I2cDialBank{unit_id});
+            it = std::prev(i2c_dials_.end());
+        }
+        it->values[dial] = std::clamp(control_normal(t, index, control_value(t, index)) * 127.0f, 0.0f, 127.0f);
+        it->initialized[dial] = true;
+        learn_assigned_ = true;
+    }
+    parameter_status_ = ok ? "8ENC dial assigned" : "Map list full";
 }
 
 bool PolyphonicSession::learn_conflict(LearnConflict& out) const {
@@ -1196,7 +1246,7 @@ bool PolyphonicSession::learn_conflict(LearnConflict& out) const {
     if (t < 0) return false;
     out = c;
     bool cross = false;
-    out.others = int(route_collisions(t, c.address, c.cc, c.channel, c.source.data(), &cross));
+    out.others = int(route_collisions(t, c.address, c.cc, c.channel, c.source.data(), &cross, c.source_kind));
     out.cross_track = cross;
     return true;
 }
@@ -1214,11 +1264,13 @@ bool PolyphonicSession::resolve_learn_conflict(bool replace) {
     const CcRouteScope scope = replace ? CcRouteScope::Track
         : c.cross_track ? CcRouteScope::Global : CcRouteScope::Track;
     const bool ok = commit_route(t, c.address, c.cc, c.channel, replace, c.source.data(), scope,
-                                 !replace && c.cross_track);
-    parameter_status_ = !ok ? "MIDI CC list full"
-        : replace ? "MIDI CC replaced"
+                                 !replace && c.cross_track, c.source_kind);
+    const char* what = c.source_kind == CcRouteSource::I2cEncoder ? "8ENC dial" : "MIDI CC";
+    parameter_status_ = !ok ? "Map list full"
+        : replace ? (c.source_kind == CcRouteSource::I2cEncoder ? "8ENC dial replaced" : "MIDI CC replaced")
         : c.cross_track ? "Added to Global macro" : "Added to Track macro";
-    history.describe(replace ? "Replace MIDI CC" : c.cross_track ? "Add Global MIDI CC" : "Add Track MIDI CC");
+    history.describe(replace ? (std::string("Replace ") + what)
+        : c.cross_track ? (std::string("Add Global ") + what) : (std::string("Add Track ") + what));
     return ok;
 }
 
@@ -1226,7 +1278,28 @@ void PolyphonicSession::cancel_learn_conflict() {
     if (!learn_conflict_.track) return;
     learn_conflict_ = {};
     learn_track_ = 0;
-    parameter_status_ = "MIDI learn cancelled";
+    parameter_status_ = "Learn cancelled";
+}
+
+bool PolyphonicSession::apply_route_value(int t, const CcRoute& route, int value) {
+    const int index = control_index(t, route.address);
+    if (index < 0 || !control_available(t, index)) return false;
+    const float amount = route.amount(value);
+    if (const auto* fx = internal_fx_parameter(t, route.address)) {
+        const float native = fx->logarithmic && fx->minimum > 0
+            ? fx->minimum * std::pow(fx->maximum / fx->minimum, amount)
+            : fx->minimum + amount * (fx->maximum - fx->minimum);
+        set_control(t, index, fx->clamp(native));
+    } else if (const auto* parameter = route.address >= track_fx_base
+        ? lv2_fx_parameter(t, route.address) : plugin_parameter(t, index)) {
+        set_control(t, index, parameter->from_normal(amount));
+    } else {
+        const auto& d = descriptor(t).parameters[index];
+        set_control(t, index, route.plain()
+            ? d.minimum + (value * (d.maximum - d.minimum) + 63) / 127
+            : d.minimum + int(std::lround(amount * (d.maximum - d.minimum))));
+    }
+    return true;
 }
 
 bool PolyphonicSession::apply_track_routes(int t, int channel, int cc, int value) {
@@ -1237,28 +1310,259 @@ bool PolyphonicSession::apply_track_routes(int t, int channel, int cc, int value
         !std::strcmp(track.output, midi_input_port_.data())) return false;
     bool matched = false;
     for (const auto& route : list) {
-        if (route.cc != cc || route_channel(t, route) != channel ||
+        if (route.source_kind != CcRouteSource::MidiCc || route.cc != cc || route_channel(t, route) != channel ||
             !cc_source_matches(route.source.data(), midi_input_port_.data())) continue;
-        const int index = control_index(t, route.address);
-        if (index < 0 || !control_available(t, index)) continue;
-        matched = true;
-        const float amount = route.amount(value);
-        if (const auto* fx = internal_fx_parameter(t, route.address)) {
-            const float native = fx->logarithmic && fx->minimum > 0
-                ? fx->minimum * std::pow(fx->maximum / fx->minimum, amount)
-                : fx->minimum + amount * (fx->maximum - fx->minimum);
-            set_control(t, index, fx->clamp(native));
-        } else if (const auto* parameter = route.address >= track_fx_base
-            ? lv2_fx_parameter(t, route.address) : plugin_parameter(t, index)) {
-            set_control(t, index, parameter->from_normal(amount));
-        } else {
-            const auto& d = descriptor(t).parameters[index];
-            set_control(t, index, route.plain()
-                ? d.minimum + (value * (d.maximum - d.minimum) + 63) / 127
-                : d.minimum + int(std::lround(amount * (d.maximum - d.minimum))));
-        }
+        matched |= apply_route_value(t, route, value);
     }
     return matched;
+}
+
+uint8_t PolyphonicSession::i2c_unit_step(const char* unit_id) const {
+    if (!tracks || !unit_id || !unit_id[0]) return 2;
+    if (const auto* p = tracks->i2c_unit_prefs.find(unit_id)) return p->step;
+    return 2;
+}
+
+bool PolyphonicSession::set_i2c_unit_step(const char* unit_id, uint8_t step) {
+    if (!tracks || !unit_id || !unit_id[0]) return false;
+    if (step != 1 && step != 2 && step != 4) return false;
+    if (i2c_unit_step(unit_id) == step) return true;
+    if (!tracks->i2c_unit_prefs.set(unit_id, step)) return false;
+    ++seq.revision;
+    return true;
+}
+
+int PolyphonicSession::i2c_dial_value(const char* unit_id, int dial) const {
+    if (!unit_id || dial < 0 || dial >= LAB_ENCODERS) return 64;
+    for (const auto& b : i2c_dials_)
+        if (b.unit == unit_id) return int(std::lround(b.values[dial]));
+    return 64;
+}
+
+void PolyphonicSession::set_default_midi_output(const char* port) {
+    default_midi_out_.fill(0);
+    if (port && port[0]) std::strncpy(default_midi_out_.data(), port, default_midi_out_.size() - 1);
+}
+
+uint32_t PolyphonicSession::add_i2c_midi_route(const char* unit_id, int dial, const char* port, int channel, int cc) {
+    if (!tracks || dial < 0 || dial >= LAB_ENCODERS || channel < 1 || channel > 16 || cc < 0 || cc >= 120) return 0;
+    if (unit_id && !valid_i2c_unit_id(unit_id)) return 0;
+    if (port && !lab_port_valid(port)) return 0;
+    I2cMidiRoute route{};
+    route.id = tracks->next_i2c_midi_route;
+    if (unit_id && unit_id[0]) std::strncpy(route.unit.data(), unit_id, route.unit.size() - 1);
+    route.dial = uint8_t(dial);
+    route.cc = uint8_t(cc);
+    route.channel = uint8_t(channel);
+    if (port && port[0]) std::strncpy(route.port.data(), port, route.port.size() - 1);
+    if (!tracks->i2c_midi_routes.add(route)) return 0;
+    ++tracks->next_i2c_midi_route;
+    ++seq.revision;
+    return route.id;
+}
+
+bool PolyphonicSession::remove_i2c_midi_route(uint32_t id) {
+    if (!tracks || !id) return false;
+    if (!tracks->i2c_midi_routes.remove(id)) return false;
+    if (learn_i2c_midi_route_ == id) learn_i2c_midi_route_ = 0;
+    i2c_midi_dedup_.erase(std::remove_if(i2c_midi_dedup_.begin(), i2c_midi_dedup_.end(),
+        [id](const I2cMidiDedup& d) { return d.id == id; }), i2c_midi_dedup_.end());
+    ++seq.revision;
+    return true;
+}
+
+bool PolyphonicSession::set_i2c_midi_route_shape(uint32_t id, float depth, float offset) {
+    if (!tracks || !std::isfinite(depth) || !std::isfinite(offset)) return false;
+    auto* r = tracks->i2c_midi_routes.find(id);
+    if (!r) return false;
+    depth = std::clamp(depth, -cc_depth_limit, cc_depth_limit);
+    offset = std::clamp(offset, -cc_offset_limit, cc_offset_limit);
+    if (r->depth == depth && r->offset == offset) return true;
+    r->depth = depth;
+    r->offset = offset;
+    ++seq.revision;
+    return true;
+}
+
+bool PolyphonicSession::set_i2c_midi_route_target(uint32_t id, const char* port, int channel, int cc) {
+    if (!tracks || channel < 1 || channel > 16 || cc < 0 || cc >= 120) return false;
+    if (port && !lab_port_valid(port)) return false;
+    auto* r = tracks->i2c_midi_routes.find(id);
+    if (!r) return false;
+    std::array<char, LAB_MIDI_PORT> next_port{};
+    if (port && port[0]) std::strncpy(next_port.data(), port, next_port.size() - 1);
+    if (r->port == next_port && r->channel == channel && r->cc == cc) return true;
+    r->port = next_port;
+    r->channel = uint8_t(channel);
+    r->cc = uint8_t(cc);
+    ++seq.revision;
+    return true;
+}
+
+bool PolyphonicSession::set_i2c_midi_route_source(uint32_t id, const char* unit_id, int dial) {
+    if (!tracks || dial < 0 || dial >= LAB_ENCODERS) return false;
+    if (unit_id && !valid_i2c_unit_id(unit_id)) return false;
+    auto* r = tracks->i2c_midi_routes.find(id);
+    if (!r) return false;
+    std::array<char, LAB_MIDI_PORT> next_unit{};
+    if (unit_id && unit_id[0]) std::strncpy(next_unit.data(), unit_id, next_unit.size() - 1);
+    if (r->unit == next_unit && r->dial == dial) return true;
+    r->unit = next_unit;
+    r->dial = uint8_t(dial);
+    if (learn_i2c_midi_route_ == id) learn_i2c_midi_route_ = 0;
+    ++seq.revision;
+    return true;
+}
+
+void PolyphonicSession::learn_i2c_midi_route(uint32_t id) {
+    if (!tracks || !tracks->i2c_midi_routes.find(id)) return;
+    const bool cancel = learn_i2c_midi_route_ == id;
+    learn_i2c_midi_route_ = cancel ? 0 : id;
+    learn_track_ = 0;
+    learn_conflict_ = {};
+    parameter_status_ = cancel ? "Learn cancelled" : "Turn an 8ENC dial";
+}
+
+void PolyphonicSession::cancel_i2c_midi_learn() {
+    if (!learn_i2c_midi_route_) return;
+    learn_i2c_midi_route_ = 0;
+    parameter_status_ = "Learn cancelled";
+}
+
+void PolyphonicSession::i2c_encoder_frame(const char* unit_id,
+                                          const std::array<int32_t, LAB_ENCODERS>& deltas,
+                                          const std::array<bool, LAB_ENCODERS>& fine,
+                                          const std::array<bool, LAB_ENCODERS>& /*clicks*/,
+                                          std::array<std::array<uint8_t, 3>, LAB_ENCODERS>& led_colors,
+                                          int& last_dial_out, int& last_value_out) {
+    const std::string unit = unit_id ? unit_id : "";
+    auto bank_it = std::find_if(i2c_dials_.begin(), i2c_dials_.end(),
+        [&](const I2cDialBank& b) { return b.unit == unit; });
+    if (bank_it == i2c_dials_.end()) {
+        i2c_dials_.push_back(I2cDialBank{unit});
+        bank_it = std::prev(i2c_dials_.end());
+    }
+    auto& bank = *bank_it;
+
+    int first_moved = -1;
+    for (int d = 0; d < LAB_ENCODERS; ++d) {
+        if (deltas[d] != 0) {
+            if (first_moved < 0) first_moved = d;
+            last_i2c_unit_ = unit;
+            last_i2c_dial_ = d;
+            last_dial_out = d;
+        }
+    }
+
+    if (tracks && first_moved >= 0 && !sample_pending()) {
+        if (learn_i2c_midi_route_ != 0) {
+            if (set_i2c_midi_route_source(learn_i2c_midi_route_, unit.c_str(), first_moved)) {
+                parameter_status_ = "8ENC dial assigned";
+                learn_assigned_ = true;
+            }
+            first_moved = -2; // Consumed by Learn.
+        } else if (learn_track_ != 0) {
+            const int learned = lab_track_find(&seq.project, learn_track_);
+            if (learned >= 0 && !(learn_conflict_.track && learn_conflict_.track == learn_track_)) {
+                const int idx = control_index(learned, learn_address_);
+                if (control_available(learned, idx, true))
+                    assign_learned_i2c_route(learned, idx, unit.c_str(), first_moved);
+                else learn_track_ = 0;
+            }
+            first_moved = -2; // Consumed by Learn.
+        }
+    }
+
+    if (tracks && first_moved >= 0) {
+        const float base_step = float(i2c_unit_step(unit.c_str()));
+        bool touched_internal = false;
+        for (int d = 0; d < LAB_ENCODERS; ++d) {
+            if (deltas[d] == 0) continue;
+            // Count matching internal & outgoing MIDI routes for this dial (explicit routes only).
+            int internal_count = 0, sole_t = -1, sole_idx = -1;
+            for (int t = 0; t < LAB_TRACKS; ++t) {
+                if (!seq.project.tracks[t].id) continue;
+                for (const auto& r : tracks->parts[t].cc_routes) {
+                    if (r.source_kind != CcRouteSource::I2cEncoder || r.cc != d ||
+                        !cc_source_matches(r.source.data(), unit.c_str())) continue;
+                    ++internal_count;
+                    sole_t = t;
+                    sole_idx = control_index(t, r.address);
+                }
+            }
+            int out_count = 0;
+            for (const auto& r : tracks->i2c_midi_routes)
+                if (r.dial == d && cc_source_matches(r.unit.data(), unit.c_str())) ++out_count;
+
+            const float step = fine[d] ? 1.0f : base_step;
+            if (!bank.initialized[d]) {
+                if (internal_count == 1 && out_count == 0 && sole_t >= 0 && sole_idx >= 0 &&
+                    control_available(sole_t, sole_idx))
+                    bank.values[d] = std::clamp(control_normal(sole_t, sole_idx, control_value(sole_t, sole_idx)) * 127.0f, 0.0f, 127.0f);
+                else bank.values[d] = 64.0f;
+                bank.initialized[d] = true;
+            }
+            bank.values[d] = std::clamp(bank.values[d] + float(std::clamp(deltas[d], -32, 32)) * step, 0.0f, 127.0f);
+            const int dial_val = int(std::lround(bank.values[d]));
+            last_value_out = dial_val;
+
+            if (internal_count == 0 && out_count == 0) continue; // Explicit routes only!
+            if (internal_count > 0) {
+                if (!touched_internal) { prepare_realtime(); touched_internal = true; }
+                for (int t = 0; t < LAB_TRACKS; ++t) {
+                    if (!seq.project.tracks[t].id) continue;
+                    for (const auto& r : tracks->parts[t].cc_routes) {
+                        if (r.source_kind != CcRouteSource::I2cEncoder || r.cc != d ||
+                            !cc_source_matches(r.source.data(), unit.c_str())) continue;
+                        apply_route_value(t, r, dial_val);
+                    }
+                }
+            }
+            if (out_count > 0) {
+                for (const auto& r : tracks->i2c_midi_routes) {
+                    if (r.dial != d || !cc_source_matches(r.unit.data(), unit.c_str())) continue;
+                    const char* dest = r.port[0] ? r.port.data() : default_midi_out_.data();
+                    if (!dest || !dest[0]) continue;
+                    const int cc_val = std::clamp(r.midi_value(dial_val), 0, 127);
+                    auto dit = std::find_if(i2c_midi_dedup_.begin(), i2c_midi_dedup_.end(),
+                        [&](const I2cMidiDedup& item) { return item.id == r.id; });
+                    if (dit == i2c_midi_dedup_.end()) {
+                        i2c_midi_dedup_.push_back({r.id, -1});
+                        dit = std::prev(i2c_midi_dedup_.end());
+                    }
+                    if (dit->last_cc_value == cc_val) continue;
+                    dit->last_cc_value = cc_val;
+                    midi_output(dest, 0, frame_, uint8_t(0xB0 | ((r.channel - 1) & 0x0F)), r.cc, uint8_t(cc_val));
+                }
+            }
+        }
+        if (touched_internal) prepare_realtime();
+    } else if (last_dial_out >= 0 && last_dial_out < LAB_ENCODERS) {
+        last_value_out = int(std::lround(bank.values[last_dial_out]));
+    }
+
+    // Update RGB LEDs to reflect mapping status & Fine mode at modest brightness.
+    for (int d = 0; d < LAB_ENCODERS; ++d) {
+        int n_int = 0, n_out = 0;
+        if (tracks) {
+            for (int t = 0; t < LAB_TRACKS; ++t) {
+                if (!seq.project.tracks[t].id) continue;
+                for (const auto& r : tracks->parts[t].cc_routes)
+                    if (r.source_kind == CcRouteSource::I2cEncoder && r.cc == d &&
+                        cc_source_matches(r.source.data(), unit.c_str())) ++n_int;
+            }
+            for (const auto& r : tracks->i2c_midi_routes)
+                if (r.dial == d && cc_source_matches(r.unit.data(), unit.c_str())) ++n_out;
+        }
+        if (n_int > 0 && n_out > 0)
+            led_colors[d] = fine[d] ? std::array<uint8_t, 3>{88, 64, 24} : std::array<uint8_t, 3>{60, 40, 12};
+        else if (n_int > 0)
+            led_colors[d] = fine[d] ? std::array<uint8_t, 3>{44, 72, 96} : std::array<uint8_t, 3>{18, 44, 72};
+        else if (n_out > 0)
+            led_colors[d] = fine[d] ? std::array<uint8_t, 3>{72, 36, 96} : std::array<uint8_t, 3>{44, 16, 68};
+        else
+            led_colors[d] = fine[d] ? std::array<uint8_t, 3>{18, 18, 24} : std::array<uint8_t, 3>{4, 6, 10};
+    }
 }
 
 bool PolyphonicSession::install_settings(const LabProject& project) {

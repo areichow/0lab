@@ -15,6 +15,7 @@
 namespace model {
 namespace {
 constexpr char header[] = "ZEROACID TRACKS 16\n";
+constexpr char i2c_header[] = "ZEROACID TRACKS 22\n";
 constexpr char pcm_header[] = "ZEROACID TRACKS 21\n";
 constexpr char probability_header[] = "ZEROACID TRACKS 20\n";
 constexpr char audio_header[] = "ZEROACID TRACKS 19\n";
@@ -113,28 +114,31 @@ bool read_plugin(Reader& r, TrackPart& part, size_t& combined_assets) {
     return read_state(r, part.plugin_state, properties, assets, combined_assets);
 }
 
-bool read_routes(Reader& r, TrackPart& part) {
+bool read_routes(Reader& r, TrackPart& part, bool i2c_field) {
     unsigned count;
     if (!r.row("cc_routes") || !r.fields(count) || count > unsigned(cc_routes_max)) return false;
     for (unsigned i = 0; i < count; ++i) {
-        unsigned address, cc, channel, scope;
+        unsigned address, cc, channel, scope, source_kind = 0;
         std::string source;
         CcRoute route;
-        if (!r.row("cc_route") || !r.fields(address, cc, channel, scope, route.depth, route.offset, std::quoted(source)) ||
-            address >= unsigned(track_parameters_max) || cc > 255 || channel > 255 ||
-            scope > unsigned(CcRouteScope::Global) ||
+        const bool ok = i2c_field
+            ? (r.row("cc_route") && r.fields(address, cc, channel, scope, route.depth, route.offset, std::quoted(source), source_kind))
+            : (r.row("cc_route") && r.fields(address, cc, channel, scope, route.depth, route.offset, std::quoted(source)));
+        if (!ok || address >= unsigned(track_parameters_max) || cc > 255 || channel > 255 ||
+            scope > unsigned(CcRouteScope::Global) || source_kind > unsigned(CcRouteSource::I2cEncoder) ||
             source.size() >= route.source.size() || source.find('\0') != source.npos) return false;
         route.address = uint16_t(address);
         route.cc = uint8_t(cc);
         route.channel = uint8_t(channel);
         route.scope = static_cast<CcRouteScope>(scope);
+        route.source_kind = static_cast<CcRouteSource>(source_kind);
         std::copy(source.begin(), source.end(), route.source.begin());
         if (!valid_cc_route(route) || part.cc_routes.find(route.address) || !part.cc_routes.set(route)) return false;
     }
     return true;
 }
 
-bool read_fx(Reader& r, TrackPart& part, size_t& asset_bytes, bool macro_cc, bool routes) {
+bool read_fx(Reader& r, TrackPart& part, size_t& asset_bytes, bool macro_cc, bool routes, bool i2c_field) {
     for (auto& fx : part.fx_slots) {
         unsigned kind, id, count, properties, assets;
         if (!r.row("fx") || !r.read(kind, id, std::quoted(fx.lv2_uri), fx.bypassed, count, properties, assets) ||
@@ -154,12 +158,12 @@ bool read_fx(Reader& r, TrackPart& part, size_t& asset_bytes, bool macro_cc, boo
             slot >= instrument::kTrackFxSlots || param >= track_engine_parameters_max) return false;
         macro = {static_cast<MacroBinding::Source>(source), uint8_t(slot), uint16_t(param)};
     }
-    return !routes || read_routes(r, part);
+    return !routes || read_routes(r, part, i2c_field);
 }
 
 bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool legacy, bool expressive,
                 bool fx, bool macro_cc, bool drum_out, bool transpose_field, bool keyboard_field, bool master_field,
-                bool input_quantize_field, bool routes_field, bool dx7_field, bool ties_field, bool audio_field, bool probability_field) {
+                bool input_quantize_field, bool routes_field, bool dx7_field, bool ties_field, bool audio_field, bool probability_field, bool i2c_field) {
     Reader r(file);
     int song, loop;
     if (!r.row("timeline") || !r.fields(p.next_pattern, song, loop) || song < 0 || song > 1 || loop < 0 || loop > 1) return false;
@@ -231,7 +235,7 @@ bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool le
             if (legacy) for (int cc = 0; cc < LAB_MIDI_CCS; ++cc)
                 part.plugin_controls.push_back({"legacy_cc_" + std::to_string(cc), {}, 0});
         }
-        if (fx && !read_fx(r, part, asset_bytes, macro_cc, routes_field)) return false;
+        if (fx && !read_fx(r, part, asset_bytes, macro_cc, routes_field, i2c_field)) return false;
         for (int i = 0; i < patterns; ++i) {
             TrackPattern pattern;
             int notes, points;
@@ -303,10 +307,39 @@ bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool le
         }
         p.sections.push_back(std::move(section));
     }
+    if (i2c_field) {
+        unsigned rcount = 0, ucount = 0;
+        if (!r.row("i2c_midi_routes") || !r.fields(p.next_i2c_midi_route, rcount) ||
+            rcount > unsigned(i2c_midi_routes_max)) return false;
+        for (unsigned i = 0; i < rcount; ++i) {
+            I2cMidiRoute route;
+            std::string unit, port;
+            unsigned dial, cc, channel;
+            if (!r.row("i2c_midi_route") ||
+                !r.fields(route.id, std::quoted(unit), dial, cc, channel, route.depth, route.offset, std::quoted(port)) ||
+                dial > 255 || cc > 255 || channel > 255 ||
+                unit.size() >= route.unit.size() || unit.find('\0') != unit.npos ||
+                port.size() >= route.port.size() || port.find('\0') != port.npos) return false;
+            route.dial = uint8_t(dial);
+            route.cc = uint8_t(cc);
+            route.channel = uint8_t(channel);
+            std::copy(unit.begin(), unit.end(), route.unit.begin());
+            std::copy(port.begin(), port.end(), route.port.begin());
+            if (!valid_i2c_midi_route(route) || !p.i2c_midi_routes.add(route)) return false;
+        }
+        if (!r.row("i2c_units") || !r.fields(ucount) || ucount > unsigned(i2c_unit_prefs_max)) return false;
+        for (unsigned i = 0; i < ucount; ++i) {
+            std::string unit;
+            unsigned step;
+            if (!r.row("i2c_unit") || !r.fields(std::quoted(unit), step) ||
+                unit.size() >= LAB_MIDI_PORT || unit.find('\0') != unit.npos ||
+                !p.i2c_unit_prefs.set(unit.c_str(), uint8_t(step))) return false;
+        }
+    }
     return r.row("end") && r.fields() && std::fgetc(file) == EOF && !std::ferror(file);
 }
 
-bool write_parts(FILE* file, const LabProject& settings, const TrackProject& p, bool dx7_field, bool ties_field, bool audio_field, bool probability_field) {
+bool write_parts(FILE* file, const LabProject& settings, const TrackProject& p, bool dx7_field, bool ties_field, bool audio_field, bool probability_field, bool i2c_field) {
     std::ostringstream out;
     out.imbue(std::locale::classic());
     out << std::setprecision(std::numeric_limits<float>::max_digits10);
@@ -373,10 +406,13 @@ bool write_parts(FILE* file, const LabProject& settings, const TrackProject& p, 
         for (const auto& macro : part.macros)
             out << "macro " << int(macro.source) << ' ' << int(macro.slot) << ' ' << macro.param << '\n';
         out << "cc_routes " << int(part.cc_routes.count) << '\n';
-        for (const auto& route : part.cc_routes)
+        for (const auto& route : part.cc_routes) {
             out << "cc_route " << route.address << ' ' << int(route.cc) << ' ' << int(route.channel) << ' '
                 << int(route.scope) << ' ' << route.depth << ' ' << route.offset << ' '
-                << std::quoted(route.source.data()) << '\n';
+                << std::quoted(route.source.data());
+            if (i2c_field) out << ' ' << int(route.source_kind);
+            out << '\n';
+        }
         for (const auto& pattern : part.patterns) {
             out << "pattern " << pattern.id << ' ' << pattern.steps << ' ' << pattern.notes.size() << ' '
                 << pattern.points.size() << ' ' << std::quoted(pattern.name) << '\n';
@@ -404,6 +440,16 @@ bool write_parts(FILE* file, const LabProject& settings, const TrackProject& p, 
         out << "section " << s.steps << ' ' << s.repeats << ' ' << s.assignments.size() << ' ' << std::quoted(s.name) << '\n';
         for (auto a : s.assignments) out << "assign " << a.track << ' ' << int(a.mode) << ' ' << a.pattern << '\n';
     }
+    if (i2c_field) {
+        out << "i2c_midi_routes " << p.next_i2c_midi_route << ' ' << int(p.i2c_midi_routes.count) << '\n';
+        for (const auto& r : p.i2c_midi_routes)
+            out << "i2c_midi_route " << r.id << ' ' << std::quoted(r.unit.data()) << ' ' << int(r.dial) << ' '
+                << int(r.cc) << ' ' << int(r.channel) << ' ' << r.depth << ' ' << r.offset << ' '
+                << std::quoted(r.port.data()) << '\n';
+        out << "i2c_units " << int(p.i2c_unit_prefs.count) << '\n';
+        for (const auto& u : p.i2c_unit_prefs)
+            out << "i2c_unit " << std::quoted(u.unit.data()) << ' ' << int(u.step) << '\n';
+    }
     out << "end\n";
     return flush();
 }
@@ -419,7 +465,8 @@ const char* track_file_load(const std::filesystem::path& path, LabProject& setti
     TrackProject timeline;
     if (!std::fgets(first, sizeof first, file.get())) return "Empty track project";
     const bool legacy = !std::strcmp(first, legacy_header);
-    const bool pcm_field = !std::strcmp(first, pcm_header);
+    const bool i2c_field = !std::strcmp(first, i2c_header);
+    const bool pcm_field = i2c_field || !std::strcmp(first, pcm_header);
     const bool probability_field = pcm_field || !std::strcmp(first, probability_header);
     const bool audio_field = probability_field || !std::strcmp(first, audio_header);
     const bool ties_field = audio_field || !std::strcmp(first, ties_header);
@@ -433,7 +480,7 @@ const char* track_file_load(const std::filesystem::path& path, LabProject& setti
     const bool macro_cc = drum_out || !std::strcmp(first, macro_header);
     const bool fx = macro_cc || !std::strcmp(first, fx_header);
     const bool expressive = fx || !std::strcmp(first, expressive_header);
-    if (!legacy && !expressive && std::strcmp(first, lv2_header)) return "Expected a v6 through v21 track project";
+    if (!legacy && !expressive && std::strcmp(first, lv2_header)) return "Expected a v6 through v22 track project";
     if (!lab_read_track_settings(file.get(), &candidate)) return "Invalid track settings";
     if (pcm_field) {
         std::ifstream assets(path, std::ios::binary);
@@ -446,7 +493,7 @@ const char* track_file_load(const std::filesystem::path& path, LabProject& setti
         if (!assets || std::fseek(file.get(), long(assets.tellg()), SEEK_SET)) return "Cannot read Sample Drums kit";
     }
     if (!read_parts(file.get(), candidate, timeline, legacy, expressive, fx, macro_cc, drum_out, transpose_field,
-                    keyboard_field, master_field, input_quantize_field, routes_field, dx7_field, ties_field, audio_field, probability_field) ||
+                    keyboard_field, master_field, input_quantize_field, routes_field, dx7_field, ties_field, audio_field, probability_field, i2c_field) ||
         (track_cc_migrate(candidate, timeline), !timeline.valid(candidate))) return "Invalid track project";
     timeline.prepare();
     if (!lab_project_copy(&settings, &candidate)) return "Out of memory";
@@ -461,7 +508,13 @@ const char* track_file_save(const std::filesystem::path& path, const LabProject&
     const int fd = mkstemp(temp.data());
     if (fd < 0) return "Cannot create track save";
     FILE* file = fdopen(fd, "w");
-    const bool pcm_field = std::any_of(p.parts.begin(), p.parts.end(), [](const auto& part) { return bool(part.pcm); }) ||
+    const bool i2c_field = p.i2c_midi_routes.count > 0 || p.i2c_unit_prefs.count > 0 ||
+        std::any_of(p.parts.begin(), p.parts.end(), [](const auto& part) {
+            return std::any_of(part.cc_routes.begin(), part.cc_routes.end(), [](const auto& route) {
+                return route.source_kind == CcRouteSource::I2cEncoder;
+            });
+        });
+    const bool pcm_field = i2c_field || std::any_of(p.parts.begin(), p.parts.end(), [](const auto& part) { return bool(part.pcm); }) ||
         std::any_of(std::begin(settings.tracks), std::end(settings.tracks), [](auto& t) { return t.engine == ENGINE_PCM; });
     const bool probability_field = pcm_field || std::any_of(p.parts.begin(), p.parts.end(), [](const auto& part) {
         return std::any_of(part.patterns.begin(), part.patterns.end(), [](const auto& pattern) {
@@ -477,7 +530,7 @@ const char* track_file_save(const std::filesystem::path& path, const LabProject&
             return pattern.continued_from || pattern.continues_to;
         });
     });
-    const char* ver_header = pcm_field ? pcm_header : probability_field ? probability_header : audio_field ? audio_header : ties_field ? ties_header : dx7_field ? dx7_header : header;
+    const char* ver_header = i2c_field ? i2c_header : pcm_field ? pcm_header : probability_field ? probability_header : audio_field ? audio_header : ties_field ? ties_header : dx7_field ? dx7_header : header;
     bool ok = file && std::fputs(ver_header, file) >= 0 &&
         lab_write_track_settings(file, &settings);
     static thread_local std::string asset_problem;
@@ -499,7 +552,7 @@ const char* track_file_save(const std::filesystem::path& path, const LabProject&
         if (ok) ok = write_pcm(file, kit, portable);
     }
     ok = ok &&
-        write_parts(file, settings, p, dx7_field || ties_field || audio_field, ties_field || audio_field, audio_field, probability_field) &&
+        write_parts(file, settings, p, dx7_field || ties_field || audio_field, ties_field || audio_field, audio_field, probability_field, i2c_field) &&
         !std::fflush(file) && !fsync(fd);
     if (file ? std::fclose(file) : close(fd)) ok = false;
     const char* error = nullptr;

@@ -233,25 +233,37 @@ class GrooveOutputs {
 public:
     explicit GrooveOutputs(model::Pattern& pattern) : pattern_(pattern) {}
 
-    void tick(const std::vector<Port>& ports, ExternalStatus& status) {
-        std::array<std::array<char, LAB_MIDI_PORT>, LAB_TRACKS + 1> active{};
+    void tick(const std::vector<Port>& ports, ExternalStatus& status, const std::string& default_dest) {
+        std::vector<std::string> active;
+        active.reserve(LAB_TRACKS + 8);
         std::array<model::GrooveMidiPacket, 128> packets;
         unsigned count = 0, overflows = overflows_;
         const auto frame = pattern_.midi.audible_frame();
+        const std::string resolved_default = !default_dest.empty() ? default_dest
+            : (!ports.empty() ? ports.front().id : std::string{});
         if (!pattern_.try_midi_output([&](auto& session) {
+            session.set_default_midi_output(resolved_default.c_str());
             const auto& p = session.seq.project;
-            for (int t = 0; t < LAB_TRACKS; ++t)
-                std::strncpy(active[t].data(), session.midi_destination(t), LAB_MIDI_PORT - 1);
-            if (p.sync_mode) std::copy_n(p.sync_output, LAB_MIDI_PORT, active.back().begin());
+            for (int t = 0; t < LAB_TRACKS; ++t) {
+                const char* d = session.midi_destination(t);
+                if (d && d[0]) active.emplace_back(d);
+            }
+            if (p.sync_mode && p.sync_output[0]) active.emplace_back(p.sync_output);
+            if (session.tracks) {
+                for (const auto& r : session.tracks->i2c_midi_routes) {
+                    const std::string dst = r.port[0] ? std::string(r.port.data()) : resolved_default;
+                    if (!dst.empty()) active.push_back(dst);
+                }
+            }
             overflows = session.midi_output_overflows();
             while (count < packets.size() && session.pop_midi_output(frame, packets[count])) ++count;
         })) return;
         const auto now = Clock::now();
         for (auto& [name, route] : routes_) route.wanted = false;
         for (const auto& name : active) {
-            if (!name[0]) continue;
+            if (name.empty()) continue;
             used_ = true;
-            auto& route = routes_[name.data()];
+            auto& route = routes_[name];
             route.wanted = true;
             route.expires = now + 150ms;
         }
@@ -748,14 +760,18 @@ void ExternalIo::run() {
                                          const uint8_t (&raw)[kEncoderDials * 4],
                                          std::array<int32_t, kEncoderDials>& previous,
                                          bool seeded,
-                                         const std::array<int32_t, kEncoderDials>& /*deltas*/,
-                                         const std::array<bool, kEncoderDials>& /*clicks*/,
+                                         const std::array<int32_t, kEncoderDials>& deltas,
+                                         const std::array<bool, kEncoderDials>& clicks,
                                          I2cEncoderBankPoller::Colors& next_colors) {
+                for (int i = 0; i < kEncoderDials; ++i) {
+                    const uint8_t* p = raw + i * 4;
+                    previous[i] = static_cast<int32_t>(uint32_t(p[0]) | (uint32_t(p[1]) << 8) |
+                                                       (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24));
+                }
                 pattern_.with_polyphonic([&](model::PolyphonicSession& session) {
-                    session.encoder_frame(raw, previous, seeded);
-                    for (int i = 0; i < kEncoderDials; ++i)
-                        next_colors[i] = unit.fine[i] ? std::array<uint8_t, 3>{48, 48, 72}
-                                                      : std::array<uint8_t, 3>{24, 48, 72};
+                    const std::array<int32_t, kEncoderDials> effective_deltas = seeded ? deltas : std::array<int32_t, kEncoderDials>{};
+                    session.i2c_encoder_frame(unit.id.c_str(), effective_deltas, unit.fine, clicks, next_colors,
+                                              unit.last_dial, unit.last_value);
                 });
             };
             if (!encoder_poller.step(encoder_bus, now, encoder_wake, on_frame)) {
@@ -765,7 +781,7 @@ void ExternalIo::run() {
             }
         }
         if (polyphonic) {
-            groove.tick(ports, state);
+            groove.tick(ports, state, settings.destination);
             sync_extra_inputs(rescan);
         } else state.groove_outputs.clear();
         state.input = input.value >= 0 || std::any_of(extra_inputs.begin(), extra_inputs.end(),
