@@ -45,46 +45,6 @@ LIGHT = {
     "purple": (0x93, 0x33, 0xEA, 255),
 }
 
-# 5x7 pixel-art glyphs matching the 0lab wordmark (slashed 0, serif l, lowercase a, b)
-WORDMARK_GLYPHS = {
-    "0": [
-        "01110",
-        "10011",
-        "10101",
-        "10101",
-        "11001",
-        "10001",
-        "01110",
-    ],
-    "l": [
-        "01100",
-        "00100",
-        "00100",
-        "00100",
-        "00100",
-        "00100",
-        "01110",
-    ],
-    "a": [
-        "00000",
-        "00000",
-        "01110",
-        "00001",
-        "01111",
-        "10001",
-        "01111",
-    ],
-    "b": [
-        "10000",
-        "10000",
-        "11110",
-        "10001",
-        "10001",
-        "10001",
-        "11110",
-    ],
-}
-
 STRIPE_A = 0.84
 STRIPE_B = 0.44
 
@@ -167,18 +127,16 @@ def draw_flask(img: Image.Image, x0: int, y0: int, size_w: int, size_h: int, pal
 
 
 def draw_wordmark(img: Image.Image, x0: int, y0: int, cell: int, pal: dict[str, tuple[int, int, int, int]]) -> None:
+    source = (ROOT / "src/view/screens/splash_canvas.cpp").read_text(encoding="utf-8")
+    rows = re.findall(r'^    "([.#]+)",$', source, re.MULTILINE)
+    if len(rows) != 14 or any(len(row) != 41 for row in rows):
+        raise ValueError("Expected the 41×14 Greybeard splash wordmark")
     draw = ImageDraw.Draw(img)
-    cx = x0
-    for ch in "0lab":
-        glyph = WORDMARK_GLYPHS[ch]
-        for gy, row in enumerate(glyph):
-            for gx, bit in enumerate(row):
-                if bit == "1":
-                    draw.rectangle(
-                        [cx + gx * cell, y0 + gy * cell, cx + (gx + 1) * cell - 1, y0 + (gy + 1) * cell - 1],
-                        fill=pal["text"],
-                    )
-        cx += 6 * cell + cell
+    for gy, row in enumerate(rows):
+        for gx, bit in enumerate(row):
+            if bit == "#":
+                x, y = x0 + gx * cell, y0 + gy * cell
+                draw.rectangle([x, y, x + cell - 1, y + cell - 1], fill=pal["text"])
 
 
 def make_icon() -> None:
@@ -196,7 +154,7 @@ def make_splash(name: str, pal: dict[str, tuple[int, int, int, int]], version: s
     draw.rectangle([0, 138, 319, 169], fill=pal["panel"])
     draw.line([(0, 138), (319, 138)], fill=pal["border"], width=1)
     draw_flask(img, 20, 18, 88, 102, pal)
-    draw_wordmark(img, 126, 26, 6, pal)
+    draw_wordmark(img, 133, 26, 3, pal)
     font = ImageFont.load_default()
     draw.text((126, 76), "POCKET MUSIC LABORATORY", fill=pal["text"], font=font)
     draw.text((126, 94), f"v{version.lstrip('v')}", fill=pal["muted"], font=font)

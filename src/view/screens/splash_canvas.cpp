@@ -3,7 +3,6 @@
 #include "display.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <string_view>
 
@@ -23,12 +22,35 @@ constexpr SplashPalette make_splash_palette(const model::ThemeColors& t) {
     };
 }
 
-constexpr std::array<std::array<const char*, 7>, 4> kWordmarkGlyphs{{
-    {{"01110", "10011", "10101", "10101", "11001", "10001", "01110"}}, // '0'
-    {{"01100", "00100", "00100", "00100", "00100", "00100", "01110"}}, // 'l'
-    {{"00000", "00000", "01110", "00001", "01111", "10001", "01111"}}, // 'a'
-    {{"10000", "10000", "11110", "10001", "10001", "10001", "11110"}}, // 'b'
-}};
+// Greybeard-22px.ttf, "0lab" at 22 px, monochrome and cropped to the ink.
+// tools/generate-0lab-assets.py reads these same rows for the splash previews.
+constexpr std::string_view kWordmark[] = {
+    "............####.................##......",
+    "..####........##.................##......",
+    ".##..##.......##.................##......",
+    "##....##......##.................##......",
+    "##....##......##.......######....##.###..",
+    "##...###......##.......##...##...###..##.",
+    "##..#.##......##............##...##....##",
+    "##.#..##......##............##...##....##",
+    "###...##......##........######...##....##",
+    "##....##......##.......##...##...##....##",
+    "##....##......##......##....##...##....##",
+    "##....##......##......##....##...##....##",
+    ".##..##.......##......##...###...###..##.",
+    "..####......######.....####.##...##.###..",
+};
+
+void draw_wordmark(IGfx& gfx, int x, int y, IGfxColor color) {
+    constexpr int scale = 3;
+    for (const auto row : kWordmark) {
+        for (size_t col = 0; col < row.size(); ++col) {
+            if (row[col] == '#')
+                gfx.fillRect(x + int(col) * scale, y, scale, scale, color);
+        }
+        y += scale;
+    }
+}
 
 constexpr float kStripeA = 0.84f;
 constexpr float kStripeB = 0.44f;
@@ -112,20 +134,7 @@ void draw_splash(IGfx& gfx, const SplashState& state, const model::ThemeColors& 
     gfx.clear(p.bg);
     draw_flask(gfx, 20, 18, 88, 102, p);
 
-    // Pixel-art "0lab" wordmark on the right.
-    constexpr int kCell = 6;
-    int cx = 126;
-    const int wy = 26;
-    for (const auto& glyph : kWordmarkGlyphs) {
-        for (int gy = 0; gy < 7; ++gy) {
-            for (int gx = 0; gx < 5; ++gx) {
-                if (glyph[gy][gx] == '1') {
-                    gfx.fillRect(cx + gx * kCell, wy + gy * kCell, kCell, kCell, p.text);
-                }
-            }
-        }
-        cx += 6 * kCell;
-    }
+    draw_wordmark(gfx, 133, 26, p.text);
 
     draw_clipped_text(gfx, 126, 76, width - 134, "POCKET MUSIC LABORATORY", p.text);
     draw_clipped_text(gfx, 126, 94, width - 134, state.version, p.muted);
