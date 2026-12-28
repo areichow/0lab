@@ -7,7 +7,7 @@
 class IGfx;
 
 #ifndef APP_VERSION
-#define APP_VERSION "0.3.7"
+#define APP_VERSION "0.3.8"
 #endif
 
 namespace screen {
