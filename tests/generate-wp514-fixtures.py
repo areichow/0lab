@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Stage an isolated MIDI Monitor project and its owner acceptance instructions."""
+"""Stage an isolated MIDI Log project and its owner acceptance instructions."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -68,7 +68,7 @@ choose the USB output with Z/C. It sends on channel 4. If necessary,
 choose the controller in SETUP [U] under SOURCE.
 
 Press Space to start playback, then Ctrl+L to open MIDI LOG. Test opening
-from other screens and via SETUP [U], 4 LOG, or MIDI MON and Enter. Send notes, CC, and
+from other screens and via SETUP [U], 4 LOG, or MIDI LOG and Enter. Send notes, CC, and
 clock from USB. Check IN/EXT input, completed OUT/INT output, and internal
 Sequencer note and Auto dispatches. The fixture sends MIDI CC 74 over OUT
 and plays two stored cutoff points on track 1.

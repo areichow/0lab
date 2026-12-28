@@ -237,7 +237,7 @@ def exercise(binary, root, theme="default"):
             trial.keys("escape", "tab")
             # MIDI LOG (Ctrl+L)
             trial.keys("ctrl+l")
-            check_context("midi_monitor", close_with_help=True, mask_cpu=(87, 35, 203, 49))
+            check_context("midi_log", close_with_help=True, mask_cpu=(87, 35, 203, 49))
             trial.keys("escape")
             # Tools Chooser overlay on SEQ (6)
             trial.keys("q", "6")

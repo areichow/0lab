@@ -436,16 +436,23 @@
 ### PLAY [L] Live Keyboard
 <!-- id: play_screen -->
 
-- `Keys` - Play scale notes or 8 drum pads
-- `3 / 9` - Shift keyboard octave down / up
-- `1 / 2` - Switch active track while playing
-- `Tab` - Toggle keyboard vs softkey controls
-- `4 SCL` - Open Scale & Root picker overlay
-- `5 ROT` - Cycle root note directly
-- `6 LCH` - Toggle note latch (hold notes)
-- `7 STP` - Step-record into active pattern
-- `8 MTR` - Toggle live level meters
-- `Esc` - Close PLAY drawer to prior screen
+- `Keys` - Play notes or drum pads
+- `3 / 9` - Melodic octave down / up
+- `1 / 2` - Change the active track
+- `Tab` - Switch between keys and settings
+- `Z / C` - Select root/scale or VEL
+- `Enter` - Open the focused setting
+- `Picker` - Z/C column, F/X row
+- `VEL` - Type 1-127. Tab goes here on drums
+- `Enter / Esc` - Apply or cancel the edit
+- `4 SCALE` - Cycle scales (melodic only)
+- `5 ROOT` - Cycle roots (melodic only)
+- `6 HOLD` - Toggle note latch
+- `7 VELOCITY` - Cycle velocity presets
+- 16, 32, 48, 64, 80, 95, 112, 127, repeat
+- `8 MACROS` - Show or hide macro meters
+- Drum names stay above grey key letters
+- `Esc` - Return to the previous screen
 
 ---
 
@@ -550,7 +557,7 @@
 - `K B N M` - Change focused setting value
 - `Diag` - Live Battery, Audio, MIDI, 8Enc, CPU%
 - `Asterisk` - Orange * marks unsaved config edits
-- `4 LOG` - Open real-time MIDI LOG monitor
+- `4 LOG` - Open the MIDI Log
 - `5 AUDIO` - Test or restart audio device
 - `6 SCN` - Rescan external MIDI & 8Encoder
 - `7 SAVE` - Persist ~/.0lab.conf settings
@@ -585,7 +592,7 @@
 - `Esc` - Close Learn Manager
 
 ### MIDI LOG (Ctrl+L)
-<!-- id: midi_monitor -->
+<!-- id: midi_log -->
 
 - `Tab` - Toggle event rows vs filter strip
 - `F / X` - Scroll rows or open filter menu

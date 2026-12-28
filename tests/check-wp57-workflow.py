@@ -244,7 +244,7 @@ def exercise(root: Path, binary: str):
                 trial.wait(lambda: "Groovebox MIDI output opened" in trial.log.read_text(), "PTY MIDI output")
                 trial.keys("l")
                 time.sleep(0.1)
-                # Open Scale Picker via Tab -> Enter on 4 SCL, cancel with Esc.
+                # Open Scale Picker via Tab -> Enter on 4 SCALE, cancel with Esc.
                 trial.keys("tab", "return")
                 time.sleep(0.08)
                 sp_col1 = shot("scale-picker-scale-col")
@@ -284,10 +284,34 @@ def exercise(root: Path, binary: str):
                 event("a", 1)
                 wire(0x83, 50, 0)
 
-                # Preserve direct 4 SCL and 5 ROT softkeys: 4 -> Phrygian (5), 5 -> D# (3).
+                # Check the transmitted velocity, including wrap and typed values between presets.
+                def strike(expected):
+                    event("a", 0)
+                    wire(0x93, 50, expected)
+                    event("a", 1)
+                    wire(0x83, 50, 0)
+
+                for velocity in (112, 127, 16, 32, 48, 64, 80, 95):
+                    trial.keys("7")
+                    strike(velocity)
+                trial.keys("tab", "c", "return", "4", "2", "escape")
+                strike(95)
+                trial.keys("return", "0", "return", "1", "2", "8", "return", "4", "2", "return")
+                strike(42)
+                trial.keys("7")
+                strike(48)
+                trial.keys("return", "1", "return")
+                strike(1)
+                trial.keys("return", "1", "2", "7", "return")
+                strike(127)
+                trial.keys("z", "return", "x", "return")
+                assert "\nkeyboard 2 5 3\n" in save(), "Z must return to the scale/root picker"
+                trial.keys("return", "f", "return", "tab")
+
+                # Preserve direct 4 SCALE and 5 ROOT softkeys: 4 -> Phrygian (5), 5 -> D# (3).
                 trial.keys("4", "5")
                 time.sleep(0.08)
-                assert "\nkeyboard 3 5 3\n" in save(), "4 SCL and 5 ROT softkeys must keep cycling scale/root"
+                assert "\nkeyboard 3 5 3\n" in save(), "4 SCALE and 5 ROOT softkeys must keep cycling scale/root"
 
                 trial.keys("ctrl+q")
     finally:

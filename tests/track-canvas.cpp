@@ -487,7 +487,7 @@ static void play_keys() {
     play.keys[model::musical_key('r')].gap = true;
     play.levels[0] = .5f;
     play.latch = true;
-    play.focus = 5;
+    play.focus = viewmodel::PlayFocus::ScaleRoot;
     Framebuffer frame;
     screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(2, 34) == cyan && frame.at(317, 152) == cyan);
@@ -495,9 +495,15 @@ static void play_keys() {
     assert(frame.at(6 + 7 * 39, 53) == border);
     assert(frame.at(6 + 3 * 31, 77) == panel && frame.at(6 + 9 * 31, 77) == border);
     assert(frame.at(6 + 2 * 31, 114) == peach && frame.at(6 + 8 * 31 + 28, 148) == border);
-    assert(frame.at(43, 37) == cyan_focus && frame.at(78, 156) == cyan_focus && frame.at(135, 156) == cyan);
+    assert(frame.at(43, 37) == cyan_focus && frame.at(142, 37) == border);
+    assert(frame.at(78, 156) == cyan && frame.at(135, 156) == cyan);
+    for (auto label : {"SCALE", "ROOT", "HOLD", "VELOCITY", "MACROS"}) assert(frame.says(label));
     assert(frame.at(4, 75) == border);
-    play.focus = -1;
+    play.focus = viewmodel::PlayFocus::Velocity;
+    screen::draw_tracks(frame, view, model::default_theme_colors());
+    assert(frame.at(43, 37) == border && frame.at(142, 37) == cyan_focus);
+    assert(frame.says("VEL 127"));
+    play.focus = viewmodel::PlayFocus::Keys;
     screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(43, 37) == border && frame.at(4, 75) == cyan_focus);
     play.scale = "Minor";
@@ -511,8 +517,15 @@ static void play_keys() {
     play.keys[model::musical_key('a')] = {"Closed Hat", true, true};
     screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(6, 53) == panel);
-    assert(frame.at(6, 146) == peach && frame.at(6 + 7 * 39 + 34, 111) == border);
-    assert(frame.at(314, 77) == panel);
+    assert(frame.at(5, 146) == peach && frame.at(5 + 7 * 39 + 36, 111) == border);
+    assert(frame.at(314, 77) == border && frame.at(315, 77) == cyan_focus);
+    assert(!frame.says("SCALE") && !frame.says("ROOT"));
+    assert(frame.says("HOLD") && frame.says("VELOCITY") && frame.says("MACROS"));
+    assert(frame.says("Closed") && frame.says("Hat") && frame.says("A"));
+    const auto pads = frame.pixels;
+    play.meters = true;
+    screen::draw_tracks(frame, view, model::default_theme_colors());
+    assert(std::equal(pads.begin() + 75 * 320, pads.begin() + 151 * 320, frame.pixels.begin() + 75 * 320));
 }
 
 static void tracks_overview_and_start_cues() {

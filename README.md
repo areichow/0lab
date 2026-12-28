@@ -1,6 +1,6 @@
 # 0lab
 
-0lab is a pocket music laboratory and keyboard-operated groovebox for CardputerZero, with a Linux desktop simulator. It combines a multitrack sequencer, instruments, effects, MIDI routing, and stereo WAV recording in a 320×170 interface. The current test build is **0.3.5**. [Implementation and verification status](docs/v2-implementation-plan.md)
+0lab is a pocket music laboratory and keyboard-operated groovebox for CardputerZero, with a Linux desktop simulator. It combines a multitrack sequencer, instruments, effects, MIDI routing, and stereo WAV recording in a 320×170 interface. The current test build is **0.3.6**. [Implementation and verification status](docs/v2-implementation-plan.md)
 
 ## What you can do
 
@@ -8,8 +8,8 @@
 - **Build sounds.** Use AMY Juno and DX-7 instruments, Schwung and built-in drum kits, installed LV2 instruments, external MIDI, and streamed WAV Audio tracks across up to 32 tracks. AMY shares a pool of 128 voices and 1024 oscillators rendered across multiple CPU cores on CardputerZero. New AMY tracks default to six voices. Audio tracks stream mono or stereo PCM/float WAVs off-callback per pattern with editable start, stop, loop bounds, 1/2/4/8-bar loop snap, automatic BPM detection, real-time varispeed (`RPCH`) or pitch-preserving `WSOLA` tempo sync, offline `SignalsmithStretch` rendering to `recordings/`, and semitone pitch/varispeed via TRACKS transpose. Each audio track has four insert slots for built-in effects or installed LV2 effects. AUTO edits parameter and MIDI CC automation. ROUTE/FX also handles macros, multi-destination Track/Global MIDI Learn assignments, MIDI routing, and Grove 8Encoder bindings.
 - **Manage presets.** Press `Ctrl+P` to browse your AMY, drum and LV2 patch libraries by engine or save the active track's sound. Saved patches also appear in the ENG browser under User and, for LV2, under the instrument's presets. DX-7 tracks can import Yamaha single voices and banks from files or MIDI and export `.syx` files.
 - **Build a Sample Drums kit.** In TRACKS choose **4 ADD → Sample Drums**, or choose **Drums → Sample Drums** in ENG. Choose **CR-78** or **DR-110** from Factory in Ctrl+P, or press Enter on a pad’s WAV card to assign your own sample. Each pad has two independent LFOs. On **LFO**, set **Dest**, **Wave**, **Depth** and **Freq** in the left and right columns. For a moving hat, try a slow pan sweep on one and a faster pitch wobble on the other. On a pad’s **TIME** page press Enter on **Name** to rename its lane. Leave it blank to use the sample filename without the extension. Set **Choke group** to 1–16 so a hit cuts off the other pads in that group. Ctrl+P saves whole kits. Select a User preset and press **8 EXPORT** to create a ZIP in `exports/NAME.0lab`. Send that single file. In **FILES → 8 ALL**, press Enter on it to install the kit in **Sample Drums → User**. [Pad controls](docs/0lab-navigation-map.html#pcm-keys) · [ENG layout](docs/0lab-screen-layouts.html#pcm-eng)
-- **Play and record.** Press `L` for the cyan PLAY keyboard or drum pads, and `Tab` then `Enter` on the scale/root strip for the two-column Scale Picker. Melodic PLAY captures held-note lengths in DUB and TAKE. The project remembers the keyboard key, scale, and octave. Shift opens the step-entry keyboard, Alt opens performance controls, and `W` opens the tempo, metronome, and count-in panel.
-- **Manage projects and audio.** FILES opens and saves `.0tr` projects, reads legacy `.ztrack` files, loads templates, and auditions WAV recordings. Import MIDI as new patterns from the MIDI tab or ALL. One Track starts with a new MIDI track, and you can choose an existing track as the destination for the new pattern. Record the stereo master with `Ctrl+R`. SETUP manages audio, MIDI, and the configurable display theme (`Default` built-in dark or `User` `[theme]` block in `~/.0lab.conf`, including a ready-to-uncomment Legacy Light example — see [Theming](docs/THEMING.md)). Open MIDI LOG with `Ctrl+L` or through SETUP to watch and filter MIDI input, output, and sequencer automation during playback.
+- **Play and record.** Press `L` for the cyan PLAY keyboard or drum pads. Press `7` to cycle velocity presets or use `Tab`, `C`, `Enter` to type any velocity from 1 to 127. On drums, `Tab` focuses VEL directly. On melodic tracks, `Tab` then `Enter` opens the scale and root picker. Drum pads show their names above the grey key letters with macros on or off. Melodic PLAY captures held-note lengths in DUB and TAKE. The project remembers the keyboard key, scale, and octave. Shift opens the step-entry keyboard, Alt opens performance controls, and `W` opens the tempo, metronome, and count-in panel.
+- **Manage projects and audio.** FILES opens and saves `.0tr` projects, reads legacy `.ztrack` files, loads templates, and auditions WAV recordings. Import MIDI as new patterns from the MIDI tab or ALL. One Track starts with a new MIDI track, and you can choose an existing track as the destination for the new pattern. Record the stereo master with `Ctrl+R`. SETUP manages audio, MIDI, and the configurable display theme (`Default` built-in dark or `User` `[theme]` block in `~/.0lab.conf`, including a ready-to-uncomment Legacy Light example — see [Theming](docs/THEMING.md)). Open the MIDI Log with `Ctrl+L` or through SETUP to watch and filter MIDI input, output, and sequencer automation during playback.
 
 In a scrolling list, **Page Up / Page Down** move by one screen and **Home / End** jump to the first or last item. On Zero use **Fn+L / Fn+M** and **Fn+K / Fn+N**. A one-pixel bar shows the visible portion of each list.
 
@@ -45,14 +45,16 @@ Upcoming Phase 5 work includes online patch sync, pending owner approval, follow
 | ![Song arrangement with two sections and track assignments](screenshot/song.png) | ![Mixer with track and master strips](screenshot/mixer.png)                                                     |
 | **Patch Manager**                                                                | **TIME & TRANSPORT**                                                                                            |
 | ![Patch Manager](screenshot/patch-manager.png)                                   | ![Time and Transport popover with tempo, swing, metronome and count-in controls](screenshot/time-transport.png) |
-| **PLAY keyboard**                                                                | **MIDI Log**                                                                                                    |
-| ![Cyan PLAY popover with a chromatic keyboard](screenshot/play-keys.png)         | ![MIDI Log](screenshot/midi-monitor.png)                                                                        |
+| **PLAY keyboard** | **Velocity entry** |
+| ![PLAY keyboard](screenshot/play-keys.png) | ![Enter a velocity from 1 to 127](screenshot/play-velocity-entry.png) |
+| **Drum pads with macros** | **Drum pads without macros** |
+| ![Drum names above grey key letters](screenshot/play-pads.png) | ![The same drum labels with macros hidden](screenshot/play-pads-no-macros.png) |
+| **MIDI LOG in SETUP** | **MIDI Log** |
+| ![MIDI LOG selected in SETUP](screenshot/setup-midi-log.png) | ![MIDI Log](screenshot/midi-log.png) |
 | **FILES MIDI tab** | **Audio Track ENG** |
 | ![MIDI file list](screenshot/files-midi.png) | ![Audio track ENG with WAV path, start/stop and loop bounds](screenshot/eng-audio.png) |
 | **SETUP** | **About** |
-| ![SETUP settings and diagnostics](screenshot/setup.png) | ![About 0lab](screenshot/about.png) |
-
-Press **U**, select **ABOUT** at the end of SETUP and press **Enter** to see the installed version and [project address](https://github.com/areichow/0lab). **Esc** closes the panel. **Space** toggles playback, **0** controls overdub and take recording, and **Ctrl+R** starts or stops master recording while About is open.
+| ![SETUP devices and diagnostics](screenshot/setup.png) | ![About 0lab](screenshot/about.png) |
 
 Browse the [screenshot gallery](screenshot) for the other screens!
 

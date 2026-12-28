@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Check MIDI Monitor filters, pause/clear, and playback through the existing SDL/PTY driver."""
+"""Check MIDI Log filters, pause/clear, and playback through the existing SDL/PTY driver."""
 from io import BytesIO
 import os
 from pathlib import Path
@@ -54,7 +54,7 @@ def exercise(binary, root):
             def change(*keys):
                 trial.keys(*keys)
 
-            with trial.launch("midi-monitor"):
+            with trial.launch("midi-log"):
                 trial.wait(lambda: "0lab boot: SEQ [Q]" in trial.log.read_text(), "SEQ boot")
                 change("ctrl+shift+o", *"monitor", "return")
                 trial.wait(lambda: "Tracks Opened MONITOR" in trial.log.read_text(), "open fixture")
@@ -80,7 +80,7 @@ def exercise(binary, root):
                 nav(0x4000004e)  # Page Down
                 assert grid("octave-return") == start
 
-                # ABOUT follows MIDI MON. Its body stays open while the live header changes.
+                # ABOUT follows MIDI LOG. Its body stays open while the live header changes.
                 change("u")
                 nav(0x4000004d)  # End
                 focused = shot("about-row")
@@ -184,4 +184,4 @@ if __name__ == "__main__":
     binary = str(Path(sys.argv[1]).resolve())
     with tempfile.TemporaryDirectory(prefix="0lab-wp514-") as directory:
         exercise(binary, Path(directory))
-    print("WP 5.14 MIDI Monitor workflow passed in Default.")
+    print("WP 5.14 MIDI Log workflow passed in Default.")

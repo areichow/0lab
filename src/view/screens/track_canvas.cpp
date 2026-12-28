@@ -127,7 +127,7 @@ constexpr Keys base_keys[] = {
     {"4 PRM","5 WRT","6 RSM","7 FLW","8 CC"},
     {"4 PLG","5 VCE","6 RTE","7 SMP","8 RTE"},
     {"","","","",""},
-    {"4 SCL","5 ROT","6 HLD","7 VEL","8 MCR"},
+    {"SCALE","ROOT","HOLD","VELOCITY","MACROS"},
     {"4 +ADD","5 DUP","6 MUT","7 SLO","8 ORD"},
     {"4 MUT","5 SLO","6 PAN","7 ALL","8 WAV"},
     {"4 +SCT","5 ASN","6 MOD","7 LOP","8 WAV"},
@@ -588,8 +588,7 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
         const bool active = ((keys[i] == "7 FLW" || keys[i] == "FOLLOW") && v.follow) || mixer_active ||
             (v.learn_manager.visible && i == 3 && v.learn_manager.learn_all_channels) ||
             (play && ((i == 2 && v.keyboard.latch) || (i == 4 && !v.keyboard.meters)));
-        const bool focused = play && i + 4 == v.keyboard.focus;
-        c.box(x, 156, 55, 12, active ? p.cyanDim : fill, focused ? focus_outline(p.cyan) : active ? p.cyan : border);
+        c.box(x, 156, 55, 12, active ? p.cyanDim : fill, active ? p.cyan : border);
         c.label(x, 157, 55, keys[i], active ? p.cyan : text, GfxFont::kDinaCompact, Align::Center);
     }
     c.box(306, 156, 13, 12, p.card, p.border);
@@ -599,13 +598,16 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
 
 void play_panel(const Canvas& c, const PlayView& play) {
     const auto& p = c.p;
-    const bool focused = play.focus >= 0;
+    const bool scale_focus = play.focus == PlayFocus::ScaleRoot;
+    const bool velocity_focus = play.focus == PlayFocus::Velocity;
     c.box(2, 34, 316, 119, p.panel, p.cyan);
     c.label(8, 39, 34, "PLAY", p.cyan, GfxFont::kDinaBold);
-    c.box(43, 37, 145, 12, focused ? p.cyanDim : p.card, focused ? focus_outline(p.cyan) : p.border);
     const auto scale = play.drums ? play.scale : play.root + " " + play.scale;
-    c.label(47, 38, 96, scale, focused ? p.cyan : p.text);
-    c.label(143, 38, 42, "VEL " + std::to_string(play.velocity), p.text, GfxFont::kDinaCompact);
+    c.box(43, 37, 96, 12, scale_focus ? p.cyanDim : p.card, scale_focus ? focus_outline(p.cyan) : p.border);
+    c.label(47, 38, 90, scale, scale_focus ? p.cyan : p.text);
+    c.box(142, 37, 48, 12, velocity_focus ? p.cyanDim : p.card, velocity_focus ? focus_outline(p.cyan) : p.border);
+    c.label(142, 38, 48, "VEL " + std::to_string(play.velocity), velocity_focus ? p.cyan : p.text,
+            GfxFont::kDinaCompact, Align::Center);
     if (!play.drums) {
         auto chord = play.chord;
         if (chord.size() > 12) chord = chord.substr(0, chord.rfind(' ', 10)) + " +";
@@ -627,16 +629,16 @@ void play_panel(const Canvas& c, const PlayView& play) {
         c.label(8, 58, 304, play.chord, p.peach, GfxFont::kDinaBold);
     }
 
-    c.gfx.drawRect(4, 75, 312, 76, focused ? p.border : focus_outline(p.cyan));
+    c.gfx.drawRect(4, 75, 312, 76, play.focus == PlayFocus::Keys ? focus_outline(p.cyan) : p.border);
     for (int i = 0; i < int(model::musical_keys.size()); ++i) {
         const auto key = model::musical_keys[i];
         if (play.drums && key.lane() < 0) continue;
         const auto& card = play.keys[i];
         if (card.gap && !card.active) continue;
         const bool lower = !key.upper;
-        const int x = 6 + key.column * (play.drums ? 39 : 31);
+        const int x = play.drums ? 5 + key.column * 39 : 6 + key.column * 31;
         const int y = lower ? 114 : 77;
-        const int w = play.drums ? 35 : 29, h = 35;
+        const int w = play.drums ? 37 : 29, h = 35;
         const auto active = lower ? p.peach : p.cyan;
         c.box(x, y, w, h, card.active ? (lower ? p.peachDim : p.cyanDim) :
               card.root ? p.mintDim : card.available ? p.card : p.bg,
@@ -646,25 +648,21 @@ void play_panel(const Canvas& c, const PlayView& play) {
             if (!card.available && !card.active) continue;
             c.label(x, y + 5, w, card.label, card.active ? active : card.root ? p.mint : p.text,
                     GfxFont::kDinaBold, Align::Center);
-            c.label(x, y + 22, w, std::string_view(&letter, 1), p.muted, GfxFont::kDinaCompact, Align::Center);
-            continue;
-        }
-        c.label(x, y + 5, w, std::string_view(&letter, 1), card.active ? active :
-                card.available && !card.muted ? p.text : p.muted, GfxFont::kDinaBold, Align::Center);
-        if (!card.available && !card.active) {
-            c.label(x, y + 22, w, "-", p.muted, GfxFont::kDinaCompact, Align::Center);
-        } else if (play.drums && !play.meters) {
-            const std::string_view name = card.label;
-            const auto space = name.find(' ');
-            const auto split = space == name.npos && name.size() > 6 ? (name.size() + 1) / 2 : space;
-            const auto ink = card.muted ? p.red : p.text;
-            c.label(x, y + 17, w, name.substr(0, split), ink, GfxFont::kDinaCompact, Align::Center);
-            if (split != name.npos)
-                c.label(x, y + 25, w, name.substr(split + (space != name.npos)), ink, GfxFont::kDinaCompact, Align::Center);
         } else {
-            c.label(x, y + 22, w, std::to_string(key.lane() + 1), card.muted ? p.red : p.muted,
-                    GfxFont::kDinaCompact, Align::Center);
+            const bool assigned = card.available || card.active;
+            const auto name = assigned ? std::string_view(card.label) : std::string_view("-");
+            const auto ink = card.muted ? p.red : assigned ? p.text : p.muted;
+            if (name.size() <= 6) {
+                c.label(x, y + 5, w, name, ink, GfxFont::kDinaCompact, Align::Center);
+            } else {
+                const auto space = name.find(' ');
+                const bool wrap = space <= 6 && name.size() - space - 1 <= 6;
+                const auto split = wrap ? space : (name.size() + 1) / 2;
+                c.label(x, y + 1, w, name.substr(0, split), ink, GfxFont::kDinaCompact, Align::Center);
+                c.label(x, y + 11, w, name.substr(split + wrap), ink, GfxFont::kDinaCompact, Align::Center);
+            }
         }
+        c.label(x, y + 22, w, std::string_view(&letter, 1), p.muted, GfxFont::kDinaCompact, Align::Center);
     }
 }
 

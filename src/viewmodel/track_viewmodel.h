@@ -60,7 +60,7 @@ public:
     void refresh();
 private:
     enum class Browser { None, Add, EngBrowser, NativeVoice, Fx, Macro, LearnManager, PatchManager };
-    enum class Prompt { None, Bar, Open, Save, RenameFile, DuplicateFile, Pattern, Duplicate, RenamePattern, PadName, RenameTrack, RenameSection, Synth, Drum, Pcm, Midi, Audio, Sample, Patch };
+    enum class Prompt { None, Bar, PlayVelocity, Open, Save, RenameFile, DuplicateFile, Pattern, Duplicate, RenamePattern, PadName, RenameTrack, RenameSection, Synth, Drum, Pcm, Midi, Audio, Sample, Patch };
     bool install(LabProject&, model::TrackProject, std::string name, bool clean,
                  ProgressPresenter startup_progress = {});
     void example(bool dense, bool blank = false, bool mc101 = false, bool sparse_long = false,
@@ -433,8 +433,8 @@ private:
     int pattern_bank_ = -1;
     SeqFocus seq_focus_ = SeqFocus::Grid;
     int velocity_ = 95, length_ = LAB_STEP;
-    int play_control_ = 4;
-    bool play_latch_ = false, play_controls_ = false, play_meters_ = true;
+    PlayFocus play_focus_ = PlayFocus::Keys;
+    bool play_latch_ = false, play_meters_ = true;
     PolyZoom poly_zoom_ = PolyZoom::Normal;
     struct ScalePicker {
         int column = 1; // 0 = root (left), 1 = scale (right)

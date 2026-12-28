@@ -222,6 +222,8 @@ struct ScalePickerView {
     int scale_first = 0;
 };
 
+enum class PlayFocus { Keys, ScaleRoot, Velocity };
+
 struct PlayView {
     struct Key {
         std::string label;
@@ -230,7 +232,8 @@ struct PlayView {
     std::array<Key, model::musical_keys.size()> keys;
     std::array<float, LAB_ENCODERS> levels{};
     std::string scale, root, chord;
-    int velocity = 95, focus = -1, octave = 3;
+    int velocity = 95, octave = 3;
+    PlayFocus focus = PlayFocus::Keys;
     bool drums = false, latch = false, meters = true;
     ScalePickerView picker;
 };
@@ -308,8 +311,8 @@ struct SetupView {
         bool active = false;
         bool modified = false;
     };
-    static constexpr int kMidiMonitor = 11;
-    static constexpr int kAbout = kMidiMonitor + 1;
+    static constexpr int kMidiLog = 11;
+    static constexpr int kAbout = kMidiLog + 1;
     static constexpr int kRowCount = kAbout + 1;
     static constexpr int kVisibleRows = 11;
     std::array<Row, kRowCount> rows;

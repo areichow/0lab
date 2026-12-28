@@ -16,7 +16,7 @@ void TrackViewModel::play_view(TrackView& view, const PolyphonicSession& s, int 
     play.velocity = musical_velocity();
     play.latch = play_latch_;
     play.meters = play_meters_;
-    play.focus = play_controls_ ? std::max(play_control_, play.drums ? 6 : 4) : -1;
+    play.focus = play_focus_;
     play.scale = play.drums ? descriptor.name : play_scales[int(keyboard.scale)].name;
     play.root = pitch_names[keyboard.root];
     play.octave = keyboard.octave;

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Drive PLAY through SDL and check PCM, MIDI, and saved notes."""
 import argparse
+from io import BytesIO
 import os
 from pathlib import Path
 import pty
@@ -10,6 +11,8 @@ import struct
 import tempfile
 import time
 import tty
+
+from PIL import Image
 
 TESTS = Path(__file__).resolve().parent
 ROUTING = runpy.run_path(str(TESTS / "check-external-midi.py"))
@@ -75,11 +78,23 @@ def play(trial, midi, port, lv2_index):
         assert chromatic == shot("silent-gaps")
         sound("a")
         keys("2")
-        kit = shot("kit")
+        def kit_view(label):
+            # The live master meter in the header can still decay after the previous note.
+            with Image.open(BytesIO(shot(label))) as frame:
+                return frame.crop((0, 34, 320, 170))
+
+        kit = kit_view("kit")
         keys("e", "u", "i", "o", "p", "l")
-        assert kit == shot("absent-pads")
+        assert kit == kit_view("absent-pads")
         keys("8")
-        shot("full-pad-labels")
+        no_macros = kit_view("kit-no-macros")
+        pads = (4, 41, 316, 117)
+        assert kit.crop(pads) == no_macros.crop(pads)
+        keys("tab", "z", "return", "3", "2", "return", "tab")
+        velocity = (142, 3, 190, 15)
+        assert kit_view("kit-velocity").crop(velocity) != no_macros.crop(velocity)
+        keys("tab", "return", "9", "5", "return", "tab")
+        assert kit_view("kit-velocity-restored") == no_macros
         sound("a")
         keys("8", "2")
         trial.wait(lambda: "Groovebox MIDI output opened" in trial.log.read_text(), "PTY output")

@@ -302,6 +302,8 @@ void TrackViewModel::select(const LabProject& p, int slot) {
     routing_cc_ = routing_out_ = false;
     routing_notice_.clear();
     if (p.tracks[slot].kind != TRACK_DRUM) routing_pads_ = false;
+    if (p.tracks[slot].kind == TRACK_DRUM && play_focus_ == PlayFocus::ScaleRoot)
+        play_focus_ = PlayFocus::Velocity;
     selected_ = p.tracks[slot].id;
     engine_focus_ = {};
     plugin_group_.clear();
@@ -401,7 +403,7 @@ bool TrackViewModel::install(LabProject& settings, TrackProject p, std::string n
     page_ = Screen::Seq;
     previous_screen_ = Screen::Tracks;
     overdub_ = second_pane_ = false;
-    play_controls_ = false;
+    play_focus_ = PlayFocus::Keys;
     app_.with_polyphonic([this](auto& s) { s.set_dub(false); s.set_dub_length(length_); });
     pattern_bank_ = -1;
     seq_focus_ = SeqFocus::Grid;
@@ -617,10 +619,22 @@ void TrackViewModel::name_key(int key) {
     if (key == LV_KEY_RIGHT) { if (text_cursor_ < typed_.size()) ++text_cursor_; return; }
     if (key == '\b') { if (text_cursor_) typed_.erase(--text_cursor_, 1); return; }
     if (key == LV_KEY_DEL) { if (text_cursor_ < typed_.size()) typed_.erase(text_cursor_, 1); return; }
-    if (prompt_ == Prompt::Bar) {
+    if (prompt_ == Prompt::Bar || prompt_ == Prompt::PlayVelocity) {
         if (key == '\n') {
-            int bar = 0;
-            for (char digit : typed_) bar = bar * 10 + digit - '0';
+            int value = 0;
+            for (char digit : typed_) value = value * 10 + digit - '0';
+            if (prompt_ == Prompt::PlayVelocity) {
+                if (value < 1 || value > 127) {
+                    typed_.clear();
+                    text_cursor_ = 0;
+                    return;
+                }
+                velocity_ = value;
+                accent_ = false;
+                prompt_ = Prompt::None;
+                return;
+            }
+            const int bar = value;
             app_.inspect_polyphonic([&](const auto& s) {
                 const auto* part = s.tracks ? s.tracks->find(selected_) : nullptr;
                 const auto* pattern = part ? part->find(part->selected) : nullptr;
@@ -1597,7 +1611,7 @@ void TrackViewModel::setup_view(TrackView& v, const PolyphonicSession& session) 
                  draft.midi_learn_all_channels != saved.midi_learn_all_channels};
     s.rows[10] = {"CC MAP", "Manager (" + std::to_string(total_cc_routes) + ")", total_cc_routes > 0, false};
 
-    s.rows[SetupView::kMidiMonitor] = {"MIDI MON", "Enter to open"};
+    s.rows[SetupView::kMidiLog] = {"MIDI LOG", "Enter to open"};
     s.rows[SetupView::kAbout] = {"ABOUT", "Enter to open"};
 
     if (device_status_.battery_present && device_status_.battery_percent >= 0) {
@@ -1828,6 +1842,7 @@ TrackView TrackViewModel::snapshot() {
         if (naming()) {
             v.modal.kind = ModalKind::Text;
             v.modal.title = prompt_ == Prompt::Bar ? "Go to bar (1-" + std::to_string((pattern.steps + 15) / 16) + ")" :
+                prompt_ == Prompt::PlayVelocity ? "PLAY velocity (1-127)" :
                 prompt_ == Prompt::PadName ? "Lane name (12 chars)" :
                 prompt_ == Prompt::Sample ? "Sample file path" :
                 prompt_ == Prompt::RenameSection ? "Rename section" :
@@ -1840,6 +1855,7 @@ TrackView TrackViewModel::snapshot() {
             v.modal.target.insert(caret, 1, '_');
             v.modal.target = v.modal.target.substr(caret > 38 ? caret - 38 : 0, 40);
             if (prompt_ == Prompt::Bar) v.modal.hint = "Enter jumps to the first step";
+            if (prompt_ == Prompt::PlayVelocity) v.modal.hint = "Enter sets velocity   Esc cancels";
             if (prompt_ == Prompt::PadName) v.modal.hint = "Blank uses sample name";
             if (prompt_ == Prompt::Sample) v.modal.hint = status_;
             if (prompt_ == Prompt::Open || prompt_ == Prompt::Save || prompt_ == Prompt::RenameFile || prompt_ == Prompt::DuplicateFile)

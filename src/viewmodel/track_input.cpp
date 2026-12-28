@@ -176,9 +176,9 @@ void TrackViewModel::steer(int key) {
         return;
     }
     if (page_ == Screen::Play) {
-        if (play_controls_ && (key == 'z' || key == 'c')) {
-            const int first = seq_view_mode() == SeqViewMode::Drum ? 6 : 4;
-            play_control_ = std::clamp(play_control_ + (key == 'z' ? -1 : 1), first, 8);
+        if (play_focus_ != PlayFocus::Keys) {
+            if (key == 'z' && seq_view_mode() != SeqViewMode::Drum) play_focus_ = PlayFocus::ScaleRoot;
+            if (key == 'c') play_focus_ = PlayFocus::Velocity;
         }
         return;
     }
@@ -694,7 +694,7 @@ bool TrackViewModel::setup_input(app::InputCommand command) {
             return false;
         case InputAction::Edit:
             if (command.value == '\n') {
-                if (setup_row_ == SetupView::kMidiMonitor) midi_monitor_.visible = true;
+                if (setup_row_ == SetupView::kMidiLog) midi_monitor_.visible = true;
                 else if (setup_row_ == SetupView::kAbout) about_open_ = true;
                 else adjust_row(1);
                 return true;
@@ -1452,7 +1452,6 @@ bool TrackViewModel::song_input(app::InputCommand command) {
 
 void TrackViewModel::play_softkey(int key) {
     if (key <= 5 && seq_view_mode() == SeqViewMode::Drum) return;
-    play_control_ = key;
     switch (key) {
         case 4:
         case 5:
@@ -1469,7 +1468,7 @@ void TrackViewModel::play_softkey(int key) {
             else play_latch_ = true;
             break;
         case 7: {
-            constexpr int velocities[]{64, 80, 95, 112, 127};
+            constexpr int velocities[]{16, 32, 48, 64, 80, 95, 112, 127};
             const auto next = std::upper_bound(std::begin(velocities), std::end(velocities), musical_velocity());
             velocity_ = next == std::end(velocities) ? velocities[0] : *next;
             accent_ = false;
@@ -1493,11 +1492,7 @@ void TrackViewModel::change_octave(int delta) {
 void TrackViewModel::music_softkey(int key) {
     if (key == 6) music('n', true);
     else if (key == 7) music('c', true);
-    else {
-        const int control = play_control_;
-        play_softkey(key == 8 ? 7 : key);
-        play_control_ = control;
-    }
+    else play_softkey(key == 8 ? 7 : key);
 }
 
 void TrackViewModel::open_scale_picker() {
@@ -1505,8 +1500,7 @@ void TrackViewModel::open_scale_picker() {
     app_.inspect_polyphonic([&](const auto& s) {
         if (!s.tracks) return;
         const auto& keyboard = s.tracks->keyboard;
-        const int col = play_control_ == 5 ? 0 : 1;
-        scale_picker_ = ScalePicker{col, keyboard.root, int(keyboard.scale)};
+        scale_picker_ = ScalePicker{1, keyboard.root, int(keyboard.scale)};
     });
 }
 
@@ -1691,16 +1685,15 @@ void TrackViewModel::tools_chooser_input(int key) {
 }
 
 void TrackViewModel::music(int key, bool shifted) {
-    if (page_ == Screen::Play && play_controls_ && !shifted) {
+    if (page_ == Screen::Play && play_focus_ != PlayFocus::Keys && !shifted) {
         if (key == 'z' || key == 'c') { steer(key); return; }
         if (key == '\n') {
-            const bool drums = seq_view_mode() == SeqViewMode::Drum;
-            const int focused = std::max(play_control_, drums ? 6 : 4);
-            if (!drums && (focused == 4 || focused == 5)) {
-                open_scale_picker();
-                return;
+            if (play_focus_ == PlayFocus::ScaleRoot) open_scale_picker();
+            else {
+                prompt_ = Prompt::PlayVelocity;
+                typed_.clear();
+                text_cursor_ = 0;
             }
-            play_softkey(focused);
             return;
         }
     }
@@ -1752,7 +1745,7 @@ void TrackViewModel::input(app::InputCommand command) {
     dispatch_input(command);
     if (was_play && page_ != Screen::Play) {
         release_play_keys(false);
-        play_controls_ = false;
+        play_focus_ = PlayFocus::Keys;
         scale_picker_.reset();
     }
     if (eng_owner && (body_screen() != Screen::Eng || selected_ != eng_owner))
@@ -2012,7 +2005,10 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
         case InputAction::Pane:
             if (page_ == Screen::TimeDrawer) time_field_ = (time_field_ + 3) % 9;
             else if (page_ == Screen::Seq) seq_focus_ = seq_focus_ == SeqFocus::Grid ? SeqFocus::Parameter : SeqFocus::Grid;
-            else if (page_ == Screen::Play) play_controls_ = !play_controls_;
+            else if (page_ == Screen::Play) {
+                if (play_focus_ != PlayFocus::Keys) play_focus_ = PlayFocus::Keys;
+                else play_focus_ = seq_view_mode() == SeqViewMode::Drum ? PlayFocus::Velocity : PlayFocus::ScaleRoot;
+            }
             else if (page_ != Screen::RouteFx) second_pane_ = !second_pane_;
             break;
         case InputAction::Dub:

@@ -610,22 +610,23 @@
         trackName: 'T-03 JUNO-Z', trackColor: 'cyan',
         pagerBase: 'OCT', pagerCur: 4, pagerMax: 8,
         props: ['C CHR', 'VEL:95'],
-        softkeys: ['4 SCL', '5 ROT', '6 HLD', '7 VEL', '8 MCR'],
+        softkeys: ['SCALE', 'ROOT', 'HOLD', 'VELOCITY', 'MACROS'],
         desc: 'Cyan live keyboard and 16-pad popover. In Chromatic the upper row holds sharps and its gaps move with the root. Scales use all 19 keys, ascending from A–L to Q–P. Esc restores the underlying screen and focus.',
-        regions: 'The current screen keeps its header and context. The popover starts below them with a cyan PLAY label, then key, scale, velocity, sounding notes and octave. Eight live macro meters sit above the two rows of keys. Melodic keys show pitch above the physical letter. Key, scale and octave are saved with the project.',
+        regions: 'Root and scale share a box beside VEL. On drums the kit name replaces root and scale, and buttons 4 and 5 are blank. The two key rows show pitches or pad names above grey keyboard letters whether the macro meters are visible or hidden.',
         controls: [
-          '<strong>Q–P &amp; A–L (Bare)</strong>: Play notes / 16 drum pads immediately on press.',
-          '<strong>Tab + ↵ OK (on 4 SCL / 5 ROT)</strong>: Open two-column Scale Picker (Left: 12 roots C..B, Right: 14 scales; Z/C switches column, F/X selects, ↵ OK applies, Esc cancels without mutating).',
+          '<strong>Q–P &amp; A–L</strong>: Play melodic notes. A–K and Q–I trigger the available drum pads.',
+          '<strong>Tab</strong> switches between keys and settings. Z/C selects root/scale or VEL. Drum tracks focus VEL directly.',
+          '<strong>Enter</strong> opens the scale picker (Z/C switches columns, F/X selects) or the velocity dialog (type 1–127). Enter applies and Esc cancels.',
           '<strong>&lt;3 / 9&gt;</strong>: Octave −/+. <strong>0 (REC)</strong>: Tap for DUB or hold for TAKE. Melodic note gates follow time held.',
           '<strong>Esc</strong>: Close PLAY and return to the same screen.'
         ],
         softkeyHelp: [
           ['<3 / 9>', 'Shift melodic octave − / +. Drum PLAY has no pages. Mint keys mark the root pitch class.'],
-          ['4 SCL', 'Cycle Chromatic, the seven diatonic modes, major and minor pentatonic and blues, harmonic minor, and ascending melodic minor'],
-          ['5 ROT', 'Cycle the root (C–B). Chromatic starts natural roots on A and sharp roots on Q.'],
-          ['6 HLD', 'Toggle Chord / Note Latch Hold'],
-          ['7 VEL', 'Adjust fixed velocity / accent'],
-          ['8 MCR', 'Toggle 8-Macro strip vs Full Pad Labels']
+          ['4 SCALE', 'Cycle melodic scales.'],
+          ['5 ROOT', 'Cycle the root from C to B.'],
+          ['6 HOLD', 'Toggle note latch.'],
+          ['7 VELOCITY', 'Cycle 16, 32, 48, 64, 80, 95, 112 and 127.'],
+          ['8 MACROS', 'Show or hide the eight macro meters.']
         ]
       },
       {
@@ -710,9 +711,9 @@
           '<strong>FILES [O]</strong>: <strong>Tab</strong> switches focus, <strong>Z / C</strong> switches tabs, and <strong>F / X</strong> selects a file. <strong>Enter</strong> opens, auditions or imports. <strong>Backspace</strong> deletes user files with confirmation. <strong>Esc</strong> closes a dialog, stops audition or returns.',
           '<strong>MIDI</strong>: The import dialog offers One Track, Multiple Tracks and Full Import. One Track starts with a new External MIDI track. Choose the source tracks to merge and use Z/C to choose an existing destination if needed. Existing destinations get new patterns. In Multiple Tracks scroll the source list and choose a destination or Skip on each row. Full Import uses project order and adds External MIDI tracks for the remaining source tracks. F/X selects mapping rows and Z/C changes their values. Enter reviews tempo, meter and omitted data before import. Ctrl+Z/Y undoes or redoes the import.',
           '<strong>ALL</strong>: Show the current path above the scrollable directory and file list. Begin in home or the last browsed directory this session. Include <code>.</code> and <code>..</code>. Arrows move selection, Enter opens a directory or handles a supported file, and Esc restores FILES focus. Unsupported files show a toast.',
-          '<strong>SETUP [U]</strong>: <strong>F / X</strong> selects setting row (scrolls to LRN CH, CC MAP, MIDI MON &amp; ABOUT); <strong>Z / C</strong> or <strong>B / M / K / N</strong> edits; <strong>Tab</strong> or <strong>↵ OK</strong> on CC MAP opens Learn Assignment Manager; <strong>THEME</strong> changes Default/User on its row. The unnumbered ribbon maps to <strong>4 LOG · 5 AUDIO · 6 SCN MIDI · 7 SAVE / Ctrl+S · 8 RESET</strong>; <strong>Esc</strong> returns.',
+          '<strong>SETUP [U]</strong>: <strong>F / X</strong> selects setting row (scrolls to LRN CH, CC MAP, MIDI LOG &amp; ABOUT); <strong>Z / C</strong> or <strong>B / M / K / N</strong> edits; <strong>Tab</strong> or <strong>↵ OK</strong> on CC MAP opens Learn Assignment Manager; <strong>THEME</strong> changes Default/User on its row. The unnumbered ribbon maps to <strong>4 LOG · 5 AUDIO · 6 SCN MIDI · 7 SAVE / Ctrl+S · 8 RESET</strong>; <strong>Esc</strong> returns.',
           '<strong>ABOUT</strong>: Press <strong>Enter</strong> on the final SETUP row to display the startup artwork, version and project URL. The transport header stays visible. Space toggles playback, tap or hold 0 for DUB or TAKE, and Ctrl+R controls master recording. Esc closes the panel and returns to ABOUT.',
-          '<strong>MIDI LOG</strong>: <strong>Ctrl+L</strong> or <strong>Enter</strong> on MIDI MON opens the cyan popover over the current screen. From Row 3 it shows the title, boxed live CPU% readout with fixed-width per-core values and dropped counter, a single Endpoint/Source/Channel filter strip with muted labels and primary-text values, and a six-row event list with Time, Direction, Port, Source, Channel, Type and Data. The ribbon shows the colored play/pause glyph, CLEAR, RESET, Type and Direction without key numbers, with availability colors on the page arrows. Tab switches focus. In the list, F/X scrolls and 3/9 pages. On the strip, Z/C moves focus, F/X changes values, and Enter opens the filter menu. Endpoint and Channel support multiple selections. Esc closes the menu or popover, and long Esc requests app quit.'
+          '<strong>MIDI LOG</strong>: <strong>Ctrl+L</strong> or <strong>Enter</strong> on MIDI LOG opens the cyan popover over the current screen. From Row 3 it shows the title, boxed live CPU% readout with fixed-width per-core values and dropped counter, a single Endpoint/Source/Channel filter strip with muted labels and primary-text values, and a six-row event list with Time, Direction, Port, Source, Channel, Type and Data. The ribbon shows the colored play/pause glyph, CLEAR, RESET, Type and Direction without key numbers, with availability colors on the page arrows. Tab switches focus. In the list, F/X scrolls and 3/9 pages. On the strip, Z/C moves focus, F/X changes values, and Enter opens the filter menu. Endpoint and Channel support multiple selections. Esc closes the menu or popover, and long Esc requests app quit.'
         ],
         softkeyHelp: [
           ['O / U', 'Open Files or Setup directly. Both page arrows are dim.'],
@@ -1408,9 +1409,10 @@
     function drawPlay(ctx, p, octave) {
       rRect(ctx, 2, 34, 316, 119, p.panel, true, p.cyan);
       txt(ctx, 'PLAY', 8, 39, p.cyan, 8, true);
-      rRect(ctx, 43, 37, 145, 12, p.card, true, p.border);
+      rRect(ctx, 43, 37, 96, 12, p.card, true, p.border);
+      rRect(ctx, 142, 37, 48, 12, p.card, true, p.border);
       txt(ctx, 'C Chromatic', 47, 39, p.text, 7);
-      txt(ctx, 'VEL 95', 145, 39, p.text, 7);
+      txt(ctx, 'VEL 95', 166, 39, p.text, 7, false, 'center');
       txt(ctx, `C${octave} G${octave}`, 192, 39, p.peach, 7);
       rRect(ctx, 260, 37, 54, 12, p.card, true, p.borderStrong);
       txt(ctx, `OCT ${octave}`, 287, 39, p.text, 7, true, 'center');
@@ -1723,11 +1725,11 @@
         { k: '1', sub: 'T−' },
         { k: '2', sub: 'T+' },
         { k: '3', sub: '<3' },
-        { k: '4', sub: scr.softkeys[0].slice(2) },
-        { k: '5', sub: scr.softkeys[1].slice(2) },
-        { k: '6', sub: scr.softkeys[2].slice(2) },
-        { k: '7', sub: scr.softkeys[3].slice(2) },
-        { k: '8', sub: scr.softkeys[4].slice(2) },
+        { k: '4', sub: scr.softkeys[0].replace(/^\d /, '') },
+        { k: '5', sub: scr.softkeys[1].replace(/^\d /, '') },
+        { k: '6', sub: scr.softkeys[2].replace(/^\d /, '') },
+        { k: '7', sub: scr.softkeys[3].replace(/^\d /, '') },
+        { k: '8', sub: scr.softkeys[4].replace(/^\d /, '') },
         { k: '9', sub: '9>' },
         { k: '0', sub: '●' },
         { k: '⌫', sub: 'CLR' }

@@ -109,7 +109,7 @@ Walkthrough:
 1. Context detection: Press Fn+H on SEQ Poly, switch tracks with 2 to test
    SEQ Mono and SEQ Drum, press P (PAT Bank) and Tab (PAT Chain), A (AUTO),
    E on Juno / DX-7 / Drum / LV2 / MIDI, R (FX Slots, 9 -> Macros, 9 -> MIDI),
-   L (PLAY) and 4 SCL (Scale Picker), T (TRACKS), I (MIXER), S (SONG),
+   L (PLAY) and Tab, Enter (Scale Picker), T (TRACKS), I (MIXER), S (SONG),
    W (TIME), O (FILES), U (SETUP), 4 ENG (ENG Browser), Ctrl+P (Patch Manager),
    6 MAP (Learn Manager), and Ctrl+L (MIDI LOG). Verify Fn+H jumps directly
    to the matching topic each time.

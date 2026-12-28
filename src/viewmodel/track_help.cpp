@@ -184,12 +184,12 @@ std::pair<std::string, std::string> TrackViewModel::detect_help_context() const 
     if (plugin_category_ || native_category_) return {"mod_overlays", "CATEGORY CHOOSER"};
     if (fx_destination_ >= 0 || browser_ == Browser::Macro) return {"mod_overlays", "MACRO TARGET CHOOSER"};
     if (browser_ == Browser::Fx) return {"mod_overlays", "FX SLOT BROWSER"};
-    if (midi_monitor_.visible) return {"midi_monitor", "MIDI LOG"};
+    if (midi_monitor_.visible) return {"midi_log", "MIDI LOG"};
     if (browser_ == Browser::PatchManager) return {"patch_manager", "PATCH MANAGER"};
     if (browser_ == Browser::LearnManager) return {"learn_manager", "LEARN MANAGER"};
     if (browser_ == Browser::EngBrowser) return {"eng_browser", "ENG BROWSER"};
     if (page_ == Screen::TimeDrawer) return {"time_drawer", "TIME DRAWER"};
-    if (page_ == Screen::Play) return {"play_screen", play_controls_ ? "PLAY CONTROLS" : "PLAY KEYBOARD"};
+    if (page_ == Screen::Play) return {"play_screen", play_focus_ != PlayFocus::Keys ? "PLAY CONTROLS" : "PLAY KEYBOARD"};
     switch (page_) {
         case Screen::Seq: {
             SeqViewMode mode = SeqViewMode::Poly;
