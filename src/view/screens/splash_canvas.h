@@ -7,7 +7,7 @@
 class IGfx;
 
 #ifndef APP_VERSION
-#define APP_VERSION "0.3.4"
+#define APP_VERSION "0.3.5"
 #endif
 
 namespace screen {
@@ -18,6 +18,7 @@ struct SplashState {
     std::string version = "v" APP_VERSION;
 };
 
+void draw_about(IGfx& gfx, const model::ThemeColors& colors);
 void draw_splash(IGfx& gfx, const SplashState& state, const model::ThemeColors& colors);
 void draw_splash(IGfx& gfx, const SplashState& state, bool dark);
 

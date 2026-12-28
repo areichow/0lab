@@ -58,6 +58,9 @@ struct InputContext {
     bool seq_grid = false, pattern_tools = false, clear_dialog = false, control_chooser = false;
     bool files = false, wav_audition = false, learn_manager = false, patch_manager = false, midi_monitor = false;
     bool scroll_dialog = false;
+    bool about = false;
+
+    bool transport_overlay() const { return midi_monitor || about; }
 };
 
 class InputRouter {

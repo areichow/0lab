@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "track_canvas.h"
+#include "splash_canvas.h"
 #include "display.h"
 #include "track_view.h"
 
@@ -2013,6 +2014,11 @@ void draw_tracks(IGfx& gfx, const TrackView& v, const model::ThemeColors& colors
     const int ribbon = v.screen <= Screen::Play ? int(v.screen) : -1;
     gfx.clear(c.p.bg);
     header(c, v, top, ribbon);
+    if (v.setup.about && v.modal.kind == ModalKind::None) {
+        screen::draw_about(gfx, colors);
+        c.label(0, 155, 320, "Esc Close", c.p.muted, GfxFont::kDinaCompact, Align::Center);
+        return;
+    }
     if (v.screen != Screen::Setup) context(c, v, top, ribbon);
     if (v.patch_manager.visible) patch_manager_screen(c, v.patch_manager);
     else if (v.learn_manager.visible) learn_manager_screen(c, v);

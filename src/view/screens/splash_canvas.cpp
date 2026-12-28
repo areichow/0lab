@@ -124,7 +124,26 @@ void draw_clipped_text(IGfx& gfx, int x, int y, int max_width, std::string_view 
     gfx.drawText(x, y, text);
 }
 
+void draw_identity(IGfx& gfx, int x, int y, int width, std::string_view version, const SplashPalette& p) {
+    draw_flask(gfx, x, y, 88, 102, p);
+    draw_wordmark(gfx, x + 113, y + 8, p.text);
+    draw_clipped_text(gfx, x + 106, y + 58, width - 106, "POCKET MUSIC LABORATORY", p.text);
+    draw_clipped_text(gfx, x + 106, y + 76, width - 106, version, p.muted);
+}
+
 } // namespace
+
+void draw_about(IGfx& gfx, const model::ThemeColors& colors) {
+    const auto p = make_splash_palette(colors);
+    constexpr char url[] = "https://github.com/areichow/0lab";
+    const int width = gfx.width();
+    gfx.fillRect(10, 21, width - 20, 130, p.bg);
+    gfx.drawRect(10, 21, width - 20, 130, p.cyan);
+    draw_identity(gfx, 34, 28, width - 50, "v" APP_VERSION, p);
+    gfx.setFont(GfxFont::kDinaCompact);
+    gfx.setTextColor(p.cyan);
+    gfx.drawText((width - gfx.textWidth(url)) / 2, 134, url);
+}
 
 void draw_splash(IGfx& gfx, const SplashState& state, const model::ThemeColors& colors) {
     const SplashPalette p = make_splash_palette(colors);
@@ -132,12 +151,7 @@ void draw_splash(IGfx& gfx, const SplashState& state, const model::ThemeColors& 
     const int height = gfx.height();
 
     gfx.clear(p.bg);
-    draw_flask(gfx, 20, 18, 88, 102, p);
-
-    draw_wordmark(gfx, 133, 26, p.text);
-
-    draw_clipped_text(gfx, 126, 76, width - 134, "POCKET MUSIC LABORATORY", p.text);
-    draw_clipped_text(gfx, 126, 94, width - 134, state.version, p.muted);
+    draw_identity(gfx, 20, 18, width - 28, state.version, p);
 
     // Bottom status bar with truthful progress.
     const int panel_y = height - 32;

@@ -1,6 +1,6 @@
 # 0lab
 
-0lab is a pocket music laboratory and keyboard-operated groovebox for CardputerZero, with a Linux desktop simulator. It combines a multitrack sequencer, instruments, effects, MIDI routing, and stereo WAV recording in a 320×170 interface. The current test build is **0.3.4**. [Implementation and verification status](docs/v2-implementation-plan.md)
+0lab is a pocket music laboratory and keyboard-operated groovebox for CardputerZero, with a Linux desktop simulator. It combines a multitrack sequencer, instruments, effects, MIDI routing, and stereo WAV recording in a 320×170 interface. The current test build is **0.3.5**. [Implementation and verification status](docs/v2-implementation-plan.md)
 
 ## What you can do
 
@@ -49,6 +49,10 @@ Upcoming Phase 5 work includes online patch sync, pending owner approval, follow
 | ![Cyan PLAY popover with a chromatic keyboard](screenshot/play-keys.png)         | ![MIDI Log](screenshot/midi-monitor.png)                                                                        |
 | **FILES MIDI tab** | **Audio Track ENG** |
 | ![MIDI file list](screenshot/files-midi.png) | ![Audio track ENG with WAV path, start/stop and loop bounds](screenshot/eng-audio.png) |
+| **SETUP** | **About** |
+| ![SETUP settings and diagnostics](screenshot/setup.png) | ![About 0lab](screenshot/about.png) |
+
+Press **U**, select **ABOUT** at the end of SETUP and press **Enter** to see the installed version and [project address](https://github.com/areichow/0lab). **Esc** closes the panel. **Space** toggles playback, **0** controls overdub and take recording, and **Ctrl+R** starts or stops master recording while About is open.
 
 Browse the [screenshot gallery](screenshot) for the other screens!
 

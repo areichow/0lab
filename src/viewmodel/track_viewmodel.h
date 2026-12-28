@@ -554,6 +554,7 @@ private:
         bool visible = false, paused = false, filter_focus = false;
     } midi_monitor_;
     int setup_row_ = 0;
+    bool about_open_ = false;
     bool setup_draft_loaded_ = false;
     model::ExternalSettings setup_draft_{};
     std::optional<SetupNotice> setup_notice_;

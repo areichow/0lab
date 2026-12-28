@@ -308,12 +308,15 @@ struct SetupView {
         bool active = false;
         bool modified = false;
     };
-    static constexpr int kRowCount = 12;
+    static constexpr int kMidiMonitor = 11;
+    static constexpr int kAbout = kMidiMonitor + 1;
+    static constexpr int kRowCount = kAbout + 1;
     static constexpr int kVisibleRows = 11;
     std::array<Row, kRowCount> rows;
     int focus = 0;
     int first = 0;
     bool dirty = false;
+    bool about = false;
     bool visible = false;
     std::string diag_battery;
     std::string diag_cpu;

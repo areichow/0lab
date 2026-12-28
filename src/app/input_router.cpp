@@ -264,7 +264,7 @@ void InputRouter::tick(uint32_t now, InputContext context) {
         emit(InputAction::QuitRequested);
     }
     if (rec_down_ms_ && !rec_fired_ && !context.confirming && !context.naming &&
-        (!context.overlay || context.midi_monitor) && now - *rec_down_ms_ >= take_ms) {
+        (!context.overlay || context.transport_overlay()) && now - *rec_down_ms_ >= take_ms) {
         rec_fired_ = true;
         emit(InputAction::Take);
     }
@@ -338,7 +338,7 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
         if (rec_down_ms_ && token == rec_token_) {
             tick(event.timestamp_ms, context);
             rec_down_ms_.reset();
-            if (!rec_fired_ && !context.confirming && !context.naming && (!context.overlay || context.midi_monitor)) emit(InputAction::Dub);
+            if (!rec_fired_ && !context.confirming && !context.naming && (!context.overlay || context.transport_overlay())) emit(InputAction::Dub);
         }
         return;
     }
@@ -423,7 +423,7 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
     }
     const bool shifted_music = shift_down_ && !shift_suppressed_until_release_;
     const int place = index(screens, key);
-    if (context.midi_monitor && key == '0') {
+    if (context.transport_overlay() && key == '0') {
         if (!event.repeat && !rec_down_ms_) {
             rec_down_ms_ = event.timestamp_ms;
             rec_token_ = token;

@@ -14,7 +14,7 @@ using app::Scope;
 app::InputContext TrackViewModel::input_context() {
     const bool help = help_.visible;
     return {confirming(), naming(),
-            midi_monitor_.visible || browsing() || help || fx_destination_ >= 0 || plugin_category_ || native_category_ ||
+            about_open_ || midi_monitor_.visible || browsing() || help || fx_destination_ >= 0 || plugin_category_ || native_category_ ||
             auto_chooser_ || tracks_add_choice_ || tools_chooser_ || scale_picker_ || file_picker_ || midi_import_,
             !help && page_ == Screen::Play,
             seq_view_mode() == SeqViewMode::Drum, !help && page_ == Screen::TimeDrawer,
@@ -24,9 +24,9 @@ app::InputContext TrackViewModel::input_context() {
             bool(help || plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_ ||
                  tools_chooser_ || scale_picker_ || browser_ == Browser::EngBrowser ||
                  browser_ == Browser::LearnManager || browser_ == Browser::PatchManager || file_picker_ || midi_import_),
-            !help && page_ == Screen::Files, !help && !midi_monitor_.visible && app_.wav_audition().active(),
+            !help && page_ == Screen::Files, !help && !about_open_ && !midi_monitor_.visible && app_.wav_audition().active(),
             !help && browser_ == Browser::LearnManager, !help && !midi_monitor_.visible && browser_ == Browser::PatchManager,
-            !help && midi_monitor_.visible, !dialog_.base_values.empty()};
+            !help && midi_monitor_.visible, !dialog_.base_values.empty(), about_open_};
 }
 
 void TrackViewModel::show(Screen screen) {
@@ -694,7 +694,8 @@ bool TrackViewModel::setup_input(app::InputCommand command) {
             return false;
         case InputAction::Edit:
             if (command.value == '\n') {
-                if (setup_row_ == SetupView::kRowCount - 1) midi_monitor_.visible = true;
+                if (setup_row_ == SetupView::kMidiMonitor) midi_monitor_.visible = true;
+                else if (setup_row_ == SetupView::kAbout) about_open_ = true;
                 else adjust_row(1);
                 return true;
             }
@@ -1763,6 +1764,30 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
         if (!dialog_.base_values.empty())
             dialog_.base_offset = command.page_target(dialog_.base_offset, int(dialog_.base_values.size()) - 3, 3);
         return;
+    }
+    if (about_open_ && !confirming()) {
+        switch (command.action) {
+            case InputAction::Unwind:
+                about_open_ = false;
+                return;
+            case InputAction::Project:
+                if (command.value != 'r' && command.value != 'z' && command.value != 'y') return;
+                break;
+            case InputAction::Transport:
+            case InputAction::Dub:
+            case InputAction::Take:
+            case InputAction::Reset:
+            case InputAction::Panic:
+            case InputAction::QuitRequested:
+            case InputAction::NoteUp:
+                break;
+            case InputAction::TrackMute:
+            case InputAction::PadMute:
+                if (command.mute_phase != app::MutePhase::Finish && command.mute_phase != app::MutePhase::Restore)
+                    return;
+                break;
+            default: return;
+        }
     }
     if (help_input(command)) return;
     if (midi_monitor_input(command)) return;

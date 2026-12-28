@@ -555,6 +555,9 @@
 - `6 SCN` - Rescan external MIDI & 8Encoder
 - `7 SAVE` - Persist ~/.0lab.conf settings
 - `8 RST` - Revert unsaved draft edits
+- `Enter` on ABOUT (last row) - Version & URL
+- `Esc` - Close About and keep row focus
+- Space, 0 and Ctrl+R work in About
 
 ### Patch Manager (Ctrl+P)
 <!-- id: patch_manager -->

@@ -1551,6 +1551,7 @@ bool TrackViewModel::setup_dirty() const {
 void TrackViewModel::setup_view(TrackView& v, const PolyphonicSession& session) const {
     auto& s = v.setup;
     s.visible = true;
+    s.about = about_open_;
     s.focus = std::clamp(setup_row_, 0, SetupView::kRowCount - 1);
     s.first = std::clamp(s.focus - (SetupView::kVisibleRows - 1), 0, SetupView::kRowCount - SetupView::kVisibleRows);
     s.dirty = setup_dirty();
@@ -1596,7 +1597,8 @@ void TrackViewModel::setup_view(TrackView& v, const PolyphonicSession& session) 
                  draft.midi_learn_all_channels != saved.midi_learn_all_channels};
     s.rows[10] = {"CC MAP", "Manager (" + std::to_string(total_cc_routes) + ")", total_cc_routes > 0, false};
 
-    s.rows[11] = {"MIDI MON", "Enter to open", false, false};
+    s.rows[SetupView::kMidiMonitor] = {"MIDI MON", "Enter to open"};
+    s.rows[SetupView::kAbout] = {"ABOUT", "Enter to open"};
 
     if (device_status_.battery_present && device_status_.battery_percent >= 0) {
         s.diag_battery = std::to_string(device_status_.battery_percent) + "%" +
@@ -1652,7 +1654,7 @@ TrackView TrackViewModel::snapshot() {
     v.recording_master = app_.recording_master();
     if (!help_.visible && body_screen() == Screen::Files) files_view(v);
     if (!help_.visible && !confirming()) file_overlay_view(v.file_overlay);
-    v.input_overlay = browsing() || help_.visible || fx_destination_ >= 0 || plugin_category_ || native_category_ ||
+    v.input_overlay = about_open_ || browsing() || help_.visible || fx_destination_ >= 0 || plugin_category_ || native_category_ ||
         auto_chooser_ || tracks_add_choice_ || tools_chooser_ || scale_picker_ || file_picker_ || midi_import_;
     v.time_drawer = page_ == Screen::TimeDrawer;
     v.play_drawer = page_ == Screen::Play;

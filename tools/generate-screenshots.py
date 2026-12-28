@@ -80,6 +80,8 @@ def capture_gallery(trial, screenshot):
         shot("midi-import", "return", "return")
         keys("escape")
         shot("setup", "u")
+        shot("about", *(["x"] * 12), "return")
+        keys("escape")
         shot("seq-poly", "g", "2", "q")
         shot("seq-parameters", "tab", "return")
         shot("seq-bar", "escape", "c", "return")

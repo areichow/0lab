@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "track_canvas.h"
+#include "splash_canvas.h"
 #include "track_view.h"
 #include "sequence_labels.h"
 #include "display.h"
@@ -1134,6 +1135,13 @@ static void wp516_files() {
     assert(top.at(198, 20) == base.cyan && top.at(198, 151) != base.cyan);
     assert(bottom.at(198, 20) != base.cyan && bottom.at(198, 151) == base.cyan);
     assert(bottom.at(199, 151) != base.cyan);
+
+    setup.setup.about = true;
+    setup.playing = true;
+    screen::draw_tracks(fb, setup, base);
+    assert(fb.says("POCKET MUSIC LABORATORY") && fb.says("v" APP_VERSION));
+    assert(fb.says("https://github.com/areichow/0lab") && fb.says("Esc Close"));
+    assert(!fb.says("DIAGNOSTICS") && fb.says("SETUP"));
 
     view.file_overlay.title = "MIDI IMPORT";
     view.file_overlay.notice = "Track 1 Bass: Overlapping same-pitch notes at step 1007";

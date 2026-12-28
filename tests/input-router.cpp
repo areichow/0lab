@@ -65,6 +65,17 @@ int main() {
     }
     {
         Fixture f;
+        f.context.overlay = f.context.about = true;
+        f.key(' '); f.expect(A::Transport);
+        f.key('0', 10); f.key('0', 95, true); f.expect(A::Dub);
+        f.key('0', 110); f.tick(600); f.expect(A::Take);
+        f.key('0', 620, true); f.idle();
+        f.key('r', 630, false, false, false, true); f.expect(A::Project, 'r');
+        f.key('5'); f.idle();
+        f.key(kKeyEscape, 700); f.key(kKeyEscape, 740, true); f.expect(A::Unwind);
+    }
+    {
+        Fixture f;
         for (bool overlay : {false, true}) {
             f.context.overlay = overlay;
             f.key(kKeyHome); assert(f.expect(A::PageStep, -1).page_target(9, 32, 6) == 0);

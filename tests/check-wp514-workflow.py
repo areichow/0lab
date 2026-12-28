@@ -80,7 +80,23 @@ def exercise(binary, root):
                 nav(0x4000004e)  # Page Down
                 assert grid("octave-return") == start
 
-                change("u", *(["x"] * 11), "return", "5")
+                # ABOUT follows MIDI MON. Its body stays open while the live header changes.
+                change("u")
+                nav(0x4000004d)  # End
+                focused = shot("about-row")
+                change("return")
+                about = shot("about")
+                panel = (10, 21, 310, 151)
+                assert about.crop(panel).tobytes() != focused.crop(panel).tobytes()
+                change("f", "5", "space", "0")
+                playing = shot("about-playing")
+                assert playing.crop(panel).tobytes() == about.crop(panel).tobytes()
+                for indicator in ((227, 4, 235, 14), (166, 3, 204, 15)):  # Play and DUB
+                    assert playing.crop(indicator).tobytes() != about.crop(indicator).tobytes()
+                change("0", "space", "escape")
+                settings = (4, 20, 198, 151)
+                assert shot("about-closed").crop(settings).tobytes() == focused.crop(settings).tobytes()
+                change("f", "return", "5")
                 empty = shot("empty")
                 assert empty.getpixel((0, 0)) == (23, 29, 39)
                 assert not rows(empty)
