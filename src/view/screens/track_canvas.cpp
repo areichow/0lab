@@ -501,8 +501,10 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
     } else if (v.learn_manager.visible) {
         if (v.learn_manager.led_picker.visible)
             keys = {"AUTO", "PANE", "", "CANCEL", "APPLY"};
+        else if (v.learn_manager.source_picker.visible)
+            keys = {"", "COL", "", "CANCEL", "SELECT"};
         else
-            keys = {"FLT", "LRN", "DEL", "+OUT", "FLD"};
+            keys = {"FILTER", "LEARN", "DELETE", "ADD", "FIELD"};
     } else if (v.i2c_devices.visible) {
         keys = {"I2C", "BUS", "SCN", "STP", "MAP"};
     } else if (v.eng_browser.visible) {
@@ -1737,8 +1739,8 @@ void learn_manager_screen(const Canvas& c, const TrackView& v) {
             : ("No mappings on CH " + std::to_string(lm.channel_filter));
         c.label(10, 62, 300, empty, p.text, GfxFont::kDinaCompact, Align::Center);
         c.label(10, 80, 300, "ENG/FX LRN binds MIDI CC or 8ENC dials", p.muted, GfxFont::kDinaCompact, Align::Center);
-        c.label(10, 96, 300, "Press +OUT to add an 8ENC -> MIDI CC out route", p.tool, GfxFont::kDinaCompact, Align::Center);
-        c.label(10, 112, 300, "FLT cycles filter   Ctrl+M closes Map Manager", p.muted, GfxFont::kDinaCompact, Align::Center);
+        c.label(10, 96, 300, "Press ADD to add an 8ENC -> MIDI CC out route", p.tool, GfxFont::kDinaCompact, Align::Center);
+        c.label(10, 112, 300, "FILTER cycles filter   Ctrl+M closes Map Manager", p.muted, GfxFont::kDinaCompact, Align::Center);
     } else {
         for (int i = 0; i < lm.row_count; ++i) {
             const auto& row = lm.rows[i];
@@ -1795,13 +1797,14 @@ void learn_manager_screen(const Canvas& c, const TrackView& v) {
         c.gfx.drawRect(121, 145, 7, 7, p.border);
         c.label(131, 144, 75, "LED:" + lm.selected_led_name, led_active ? p.yellow : p.text);
 
-        c.label(210, 144, 104, led_active ? "OK:Pick B/M:Set" : lm.formula,
-                led_active ? p.tool : p.muted, GfxFont::kDinaCompact, Align::Right);
+        c.label(210, 144, 104, (led_active || src_active || lm.edit_field == 3) ? "OK:Pick B/M:Set" : lm.formula,
+                (led_active || src_active || lm.edit_field == 3) ? p.tool : p.muted, GfxFont::kDinaCompact, Align::Right);
     } else if (lm.row_count > 0) {
         const bool src_active = !lm.filter_focus && lm.edit_field == 4;
         if (src_active) c.box(4, 143, 180, 11, p.toolDim, p.tool);
         c.label(6, 144, 176, lm.source_prefix + lm.selected_source, src_active ? p.yellow : p.tool);
-        c.label(186, 144, 128, lm.formula, p.muted, GfxFont::kDinaCompact, Align::Right);
+        c.label(186, 144, 128, (src_active || lm.edit_field == 3) ? "OK:Pick  B/M:Set" : lm.formula,
+                (src_active || lm.edit_field == 3) ? p.tool : p.muted, GfxFont::kDinaCompact, Align::Right);
     } else {
         c.label(6, 144, 308, "Esc or Ctrl+M returns", p.muted);
     }
@@ -1861,6 +1864,42 @@ void learn_manager_screen(const Canvas& c, const TrackView& v) {
         }
 
         c.label(18, 137, 284, "F/X sel  Z/C/K/N adj  Tab pane  OK apply  Esc cancel",
+                p.muted, GfxFont::kDinaCompact, Align::Center);
+    } else if (lm.source_picker.visible) {
+        const auto& sp = lm.source_picker;
+        c.box(12, 22, 296, 128, p.panel, p.tool);
+        c.label(18, 24, 112, sp.title, p.tool, GfxFont::kDinaBold);
+        c.label(132, 25, 114, sp.target_label, p.text);
+        c.label(248, 25, 54, "Z/C:COL", p.muted, GfxFont::kDinaCompact, Align::Right);
+
+        // Left column: Bus / Category list.
+        c.box(18, 38, 86, 96, p.bg, !sp.right_focus ? focus_bdr : p.border);
+        c.label(22, 40, 78, "BUS", !sp.right_focus ? p.tool : p.muted, GfxFont::kDinaBold);
+        for (int i = 0; i < sp.cat_count; ++i) {
+            const auto& cat = sp.categories[i];
+            const int y = 53 + i * 13;
+            if (cat.selected)
+                c.box(20, y, 81, 12, !sp.right_focus ? p.toolDim : p.card, !sp.right_focus ? p.tool : p.borderStrong);
+            c.label(23, y + 1, 56, cat.name, cat.selected ? (!sp.right_focus ? p.yellow : p.text) : p.text);
+            c.label(79, y + 1, 19, std::to_string(cat.count), p.muted, GfxFont::kDinaCompact, Align::Right);
+        }
+        scrollbar(c, 102, 53, 78, SourcePickerView::kVisibleCategories, sp.cat_first, sp.cat_total, p.tool);
+
+        // Right column: Devices in selected category.
+        c.box(108, 38, 194, 96, p.bg, sp.right_focus ? focus_bdr : p.border);
+        c.label(112, 40, 184, "DEVICES", sp.right_focus ? p.tool : p.muted, GfxFont::kDinaBold);
+        for (int i = 0; i < sp.item_count; ++i) {
+            const auto& it = sp.items[i];
+            const int y = 53 + i * 13;
+            if (it.selected)
+                c.box(110, y, 188, 12, sp.right_focus ? p.toolDim : p.card, sp.right_focus ? p.tool : p.borderStrong);
+            c.label(113, y + 1, 146, it.label, it.selected ? (sp.right_focus ? p.yellow : p.text) : p.text);
+            const auto st_ink = it.status == "LINK" ? p.mint : it.status == "MISS" ? p.peach : p.muted;
+            c.label(260, y + 1, 35, it.status, st_ink, GfxFont::kDinaCompact, Align::Right);
+        }
+        scrollbar(c, 300, 53, 78, SourcePickerView::kVisibleItems, sp.item_first, sp.item_total, p.tool);
+
+        c.label(18, 137, 284, "F/X sel  Z/C/Tab col  OK pick  Esc cancel",
                 p.muted, GfxFont::kDinaCompact, Align::Center);
     }
 }

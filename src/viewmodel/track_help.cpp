@@ -295,8 +295,16 @@ bool TrackViewModel::help_input(app::InputCommand command) {
     switch (command.action) {
         case InputAction::Panic:
         case InputAction::QuitRequested:
+        case InputAction::MidiLog:
+        case InputAction::MapManager:
             help_.visible = false;
             return false;
+        case InputAction::Project:
+            if (command.value == 'p' || command.value == 's') {
+                help_.visible = false;
+                return false;
+            }
+            return true;
         case InputAction::Reset:
         case InputAction::NoteUp:
             return false;

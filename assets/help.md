@@ -596,23 +596,26 @@
 - `F / X` - Select MIDI CC, 8ENC, or MIDI OUT row
 - `Z / C` - Move field (SCP/SRC/CTL/PORT/LED/D/O)
 - `K B N M` - Edit focused field (coarse / fine)
+- `Enter (SRC)` - Open 2-column I2C / MIDI Source Picker
 - `Tab` - Toggle filter bar vs table
 - `Enter (bar)` - Toggle Track Ch / All Ch Learn scope
-- `4 FLT` - Cycle filter: ALL / CH1-16 / I2C / OUT
-- `5 LRN` - Arm MIDI CC or 8ENC Learn on row
-- `6 DEL / BS` - Delete mapping (undoable via Ctrl+Z)
-- `7 +OUT` - Add 8ENC -> outgoing MIDI CC route
-- `8 FLD` - Cycle editable field on selected row
-- `Ctrl+Z/Y` - Undo / redo any mapping or color edit
+- `4 FILTER` - Cycle filter: ALL / CH1-16 / I2C / OUT
+- `5 LEARN` - Arm MIDI CC or 8ENC Learn on row
+- `6 DELETE / BS` - Delete mapping (undoable via Ctrl+Z)
+- `7 ADD` - Add 8ENC -> outgoing MIDI CC route
+- `8 FIELD` - Cycle editable field on selected row
+- `Ctrl+Z/Y` - Undo / redo any mapping edit (live too)
+- `P Q..U / G` - Jump directly to screen or GO leader
 - `Esc / Ctrl+M` - Close Map Manager
 
 #### MAPPING SYSTEM & 8ENCODER ROUTING
 - 8ENC dials use explicit routes only; unmapped dials stay off and do nothing.
-- Arm 6 LRN (ENG) or 5 LRN (FX/Map) and turn a dial to bind 1..N internal targets.
+- Arm 6 LRN (ENG) or 5 LEARN (FX/Map) and turn a dial to bind 1..N internal targets.
 - Reusing a CC or dial prompts Add (fan-out) or Replace; Track or Global scope.
-- Use 7 +OUT to send deduplicated MIDI CC (Ch 1-16, CC 0-119) to 1..N ports.
+- Use 7 ADD to send deduplicated MIDI CC (Ch 1-16, CC 0-119) to 1..N ports.
 - An 8ENC dial can drive internal 0lab/LV2/FX targets and MIDI OUT simultaneously.
-- Edit SRC/UNIT (DIR, P0..P5, or ANY) to move mappings across PaHUB/direct units.
+- Enter on SRC/I2C/DST opens the 2-column Source Picker (remembers last pick).
+- Re-learning or moving an 8ENC mapping carries its custom LED color forward.
 - Dial push-button toggles per-dial Fine (+/-1) step; routes save in .0tr v22.
 
 #### LED COLOR PICKER (ENTER ON LED)

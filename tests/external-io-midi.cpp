@@ -766,6 +766,50 @@ int main() {
             if (e.status == 0x03 && std::string(e.port.data()) == "p1@5f" && e.first == 'a') ++saw_kb;
         });
         assert(saw_dial == 1 && saw_btn == 1 && saw_kb == 1);
+
+        // 7. LED color carries forward on re-learn & re-source, and routing Undo/Redo works both stopped & playing.
+        {
+            auto& ls = *logged_session;
+            const uint32_t red = pack_i2c_led_rgb(255, 32, 32);
+            ls.history.reset(ls, true);
+            // Set custom Red on p0@41 dial 0 -> collect history.
+            assert(ls.set_i2c_dial_color("p0@41", 0, red));
+            ls.history.describe_routing("Set 8ENC LED color");
+            ls.prepare_realtime(true);
+            assert(ls.i2c_dial_color("p0@41", 0) == red);
+
+            // Re-learn Cutoff from p0@41 dial 0 to p5@41 dial 3 -> Red must carry forward to (p5@41, 3)!
+            ls.learn_cc(0, cutoff);
+            ls.i2c_encoder_frame("p5@41", {0, 0, 0, 1, 0, 0, 0, 0}, fine, clicks, leds, last_d, last_v);
+            ls.prepare_realtime(true);
+            CcRoute moved{};
+            assert(ls.control_route(0, cutoff, moved));
+            assert(moved.source_kind == CcRouteSource::I2cEncoder && moved.cc == 3 &&
+                   std::string(moved.source.data()) == "p5@41");
+            assert(ls.i2c_dial_color("p5@41", 3) == red);
+
+            // Start transport and verify Undo/Redo of routing & color edits works live while playing!
+            ls.toggle_transport();
+            assert(ls.playing());
+            std::string msg;
+            assert(ls.history.is_routing_only(false));
+            assert(ls.history.restore(ls, false, msg)); // Undo re-learn live!
+            CcRoute undone{};
+            assert(ls.control_route(0, cutoff, undone));
+            assert(undone.cc == 0 && std::string(undone.source.data()) == "p0@41");
+            assert(ls.i2c_dial_color("p0@41", 0) == red);
+            assert(ls.i2c_dial_color("p5@41", 3) == kI2cLedAuto);
+
+            assert(ls.history.is_routing_only(false));
+            assert(ls.history.restore(ls, false, msg)); // Undo LED color live!
+            assert(ls.i2c_dial_color("p0@41", 0) == custom_rgb);
+
+            assert(ls.history.is_routing_only(true));
+            assert(ls.history.restore(ls, true, msg)); // Redo LED color live!
+            assert(ls.i2c_dial_color("p0@41", 0) == red);
+            ls.toggle_transport();
+            assert(!ls.playing());
+        }
     }
 
     std::cout << "ExternalIo descriptor ownership, missed-snapshot preservation, reallocation, removal, primary/dedicated PTY reconnect, Grove I2C1 power/mux and PaHUB2.1 multi-8Encoder passed\n";

@@ -435,11 +435,24 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
         }
         return;
     }
+    if (go_active_ && !event.ctrl && !event.alt && !shifted_music) {
+        if (!event.repeat) leader_key(key, event.timestamp_ms);
+        return;
+    }
     if (context.overlay) {
         if (list_navigation()) return;
-        if (context.patch_manager && !shifted_music && !event.alt && !event.repeat && place >= 0) {
-            sink_({InputAction::Screen, 0, 0, places[place]});
-            return;
+        if ((context.patch_manager || context.utility_popover) && !shifted_music && !event.alt && !event.repeat) {
+            if (place >= 0) {
+                sink_({InputAction::Screen, 0, 0, places[place]});
+                return;
+            }
+            if (key == 'g') {
+                emit(InputAction::Unwind);
+                go_active_ = true;
+                go_places_ = false;
+                go_buffer_.clear();
+                return;
+            }
         }
         if (key == kKeyUp) { emit(InputAction::Steer, 'f'); return; }
         if (key == kKeyDown) { emit(InputAction::Steer, 'x'); return; }

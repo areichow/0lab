@@ -988,7 +988,7 @@ void wp512_learn_manager() {
     assert(mgr.says("MAP MGR") && mgr.says("ALL (3)") && mgr.says("LRN: ALL CH"));
     assert(mgr.says("GLB") && mgr.says("TRK") && mgr.says("OUT") && mgr.says("CC20*") && mgr.says("D1"));
     assert(mgr.says("SRC:KnobBox:0") && mgr.says("+0.50") && mgr.says("+0.25"));
-    assert(mgr.says("FLT") && mgr.says("LRN") && mgr.says("DEL") && mgr.says("+OUT") && mgr.says("FLD"));
+    assert(mgr.says("FILTER") && mgr.says("LEARN") && mgr.says("DELETE") && mgr.says("ADD") && mgr.says("FIELD"));
     // Full-screen Cobalt tool bar starts at y=19 with tool accent border (#60A5FA).
     assert(mgr.at(4, 19) == 0x60a5fau);
 
@@ -1019,6 +1019,26 @@ void wp512_learn_manager() {
     assert(picker_fb.says("AUTO") && picker_fb.says("PANE") && picker_fb.says("CANCEL") && picker_fb.says("APPLY"));
     assert(picker_fb.at(160, 60) == 0xff40b0u); // Live RGB swatch fill
     lm.led_picker.visible = false;
+
+    // 2-column hierarchical Source Picker overlay renders cleanly.
+    lm.source_picker.visible = true;
+    lm.source_picker.right_focus = true;
+    lm.source_picker.title = "SELECT SOURCE";
+    lm.source_picker.target_label = "T01 Cutoff";
+    lm.source_picker.cat_count = 2;
+    lm.source_picker.cat_total = 2;
+    lm.source_picker.categories[0] = {"I2C", 2, true};
+    lm.source_picker.categories[1] = {"MIDI IN", 1, false};
+    lm.source_picker.item_count = 2;
+    lm.source_picker.item_total = 2;
+    lm.source_picker.items[0] = {"ANY 8ENC", "ALL", true, false};
+    lm.source_picker.items[1] = {"PaHUB Ch0 p0@41", "LINK", true, true};
+    Framebuffer src_fb;
+    screen::draw_tracks(src_fb, view, model::default_theme_colors());
+    assert(src_fb.says("SELECT SOURCE") && src_fb.says("BUS") && src_fb.says("DEVICES"));
+    assert(src_fb.says("PaHUB Ch0 p0@41") && src_fb.says("LINK"));
+    assert(src_fb.says("COL") && src_fb.says("CANCEL") && src_fb.says("SELECT"));
+    lm.source_picker.visible = false;
 
     // Learn collision modal overlay renders cleanly with Add to Global vs Replace options.
     view.modal.kind = ModalKind::LearnConflict;

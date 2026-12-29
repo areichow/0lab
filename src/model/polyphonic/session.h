@@ -308,6 +308,7 @@ public:
     bool set_i2c_dial_color(const char* unit_id, int dial, uint32_t color);
     void set_i2c_led_preview(const char* unit_id, int dial, uint32_t color);
     void clear_i2c_led_preview();
+    void carry_i2c_dial_color(const char* old_unit, int old_dial, const char* new_unit, int new_dial);
     const std::string& last_i2c_unit() const { return last_i2c_unit_; }
     int last_i2c_dial() const { return last_i2c_dial_; }
     int i2c_dial_value(const char* unit_id, int dial) const;

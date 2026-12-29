@@ -15,6 +15,7 @@ public:
     void reset(const PolyphonicSession&, bool clean);
     void collect(const PolyphonicSession&);
     void describe(std::string label, std::string gesture = {});
+    void describe_routing(std::string label, std::string gesture = {});
     void describe_pad(TrackId track, int lane);
     void describe_midi_import();
     void describe_native_base(TrackId owner, std::vector<int> controls, std::string label, std::string gesture = {});
@@ -24,6 +25,7 @@ public:
     void save_state(const PolyphonicSession&);
     void save_fx_state(const PolyphonicSession&, int track, int first, int end);
     std::shared_ptr<const PerformanceState> performance_target(bool redo) const;
+    bool is_routing_only(bool redo) const;
     std::unique_ptr<PreparedFxRecall> prepare_restore_fx(const PolyphonicSession&, bool redo, std::string&) const;
     bool restore(PolyphonicSession&, bool redo, std::string& message, PreparedFxRecall* prepared = nullptr);
     bool dirty() const;
@@ -36,11 +38,13 @@ private:
     NativeEdit pending_native_;
     TrackId pending_pcm_ = 0;
     bool pending_midi_import_ = false;
+    bool pending_routing_only_ = false;
     PerformanceEdit pending_performance_;
     struct Entry {
         NativeEdit native;
         TrackId pcm_owner = 0;
         bool midi_import = false;
+        bool routing_only = false;
         PerformanceEdit performance;
         LabProject settings;
         TrackProject project;

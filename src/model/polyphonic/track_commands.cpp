@@ -70,6 +70,7 @@ void TrackHistory::reset(const PolyphonicSession& session, bool clean) {
     pending_native_ = {};
     pending_pcm_ = 0;
     pending_midi_import_ = false;
+    pending_routing_only_ = false;
     pending_performance_ = {};
     cursor_ = bytes_ = 0;
     pending_.clear();
@@ -90,9 +91,15 @@ void TrackHistory::describe(std::string label, std::string gesture) {
     pending_native_ = {};
     pending_pcm_ = 0;
     pending_midi_import_ = false;
+    pending_routing_only_ = false;
     pending_performance_ = {};
     pending_ = std::move(label);
     gesture_ = std::move(gesture);
+}
+
+void TrackHistory::describe_routing(std::string label, std::string gesture) {
+    describe(std::move(label), std::move(gesture));
+    pending_routing_only_ = true;
 }
 
 void TrackHistory::describe_pad(TrackId owner, int lane) {
@@ -134,6 +141,7 @@ void TrackHistory::collect(const PolyphonicSession& session) {
         entries_.back().native = std::move(pending_native_);
         entries_.back().pcm_owner = pending_pcm_;
         entries_.back().midi_import = pending_midi_import_;
+        entries_.back().routing_only = pending_routing_only_;
         entries_.back().performance = std::move(pending_performance_);
         const auto& e = entries_.back();
         entries_.back().bytes += e.native.controls.capacity() * sizeof(int) +
@@ -148,6 +156,7 @@ void TrackHistory::collect(const PolyphonicSession& session) {
     pending_native_ = {};
     pending_pcm_ = 0;
     pending_midi_import_ = false;
+    pending_routing_only_ = false;
     pending_performance_ = {};
     pending_.clear();
     gesture_.clear();
@@ -218,6 +227,12 @@ std::shared_ptr<const PerformanceState> TrackHistory::performance_target(bool re
     return cursor_ > 0 ? entries_[cursor_].performance.before : nullptr;
 }
 
+bool TrackHistory::is_routing_only(bool redo) const {
+    if (label(redo).empty()) return false;
+    const auto& edit = entries_[redo ? cursor_ + 1 : cursor_];
+    return edit.routing_only;
+}
+
 std::unique_ptr<PreparedFxRecall> TrackHistory::prepare_restore_fx(const PolyphonicSession& session, bool redo,
                                                                  std::string& error) const {
     if (auto state = performance_target(redo))
@@ -245,6 +260,16 @@ bool TrackHistory::restore(PolyphonicSession& session, bool redo, std::string& m
     const auto& performance = redo ? edit.performance.after : edit.performance.before;
     if (performance) {
         if (!session.restore_performance(*performance, message, prepared)) return false;
+    } else if (edit.routing_only && session.tracks) {
+        // Routing/I2C/LED-only history entries restore instantaneously without disturbing transport or FX.
+        for (int slot = 0; slot < LAB_TRACKS; ++slot)
+            session.tracks->parts[slot].cc_routes = entry.project.parts[slot].cc_routes;
+        session.tracks->i2c_midi_routes = entry.project.i2c_midi_routes;
+        session.tracks->i2c_unit_prefs = entry.project.i2c_unit_prefs;
+        session.tracks->next_i2c_midi_route =
+            std::max(entry.project.next_i2c_midi_route, session.tracks->next_i2c_midi_route);
+        session.clear_i2c_led_preview();
+        ++session.seq.revision;
     } else if (session.playing()) {
         if (edit.pcm_owner) {
             auto* part = session.tracks->find(edit.pcm_owner);
@@ -268,6 +293,7 @@ bool TrackHistory::restore(PolyphonicSession& session, bool redo, std::string& m
         auto project = entry.project;
         settings.next_track = std::max(settings.next_track, session.seq.project.next_track);
         project.next_pattern = std::max(project.next_pattern, session.tracks->next_pattern);
+        project.next_i2c_midi_route = std::max(project.next_i2c_midi_route, session.tracks->next_i2c_midi_route);
         if (!session.install_tracks(settings, std::move(project), true, -1, true)) {
             message = "Unable to prepare history state";
             return false;

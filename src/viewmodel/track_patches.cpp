@@ -105,6 +105,13 @@ void TrackViewModel::select_patch_engine() {
 
 void TrackViewModel::open_patch_manager() {
     if (browser_ == Browser::PatchManager) { browser_ = Browser::None; return; }
+    help_.visible = false;
+    midi_monitor_.visible = false;
+    if (led_picker_.visible) {
+        led_picker_.visible = false;
+        app_.with_polyphonic([](auto& s) { s.clear_i2c_led_preview(); });
+    }
+    source_picker_.visible = false;
     patches_ = {};
     app_.inspect_polyphonic([&](const auto& s) {
         const int slot = lab_track_find(&s.seq.project, selected_);

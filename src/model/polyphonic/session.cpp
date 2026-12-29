@@ -706,6 +706,7 @@ bool PolyphonicSession::restore_live_project(const LabProject& saved, TrackProje
     settings = saved;
     settings.next_track = std::max(next_track, settings.next_track);
     project.next_pattern = std::max(project.next_pattern, tracks->next_pattern);
+    project.next_i2c_midi_route = std::max(project.next_i2c_midi_route, tracks->next_i2c_midi_route);
     std::swap(project, *tracks);
     for (int slot = 0; slot < LAB_TRACKS; ++slot) {
         if (settings.tracks[slot].engine == ENGINE_MIDI) refresh_midi_monitor(slot);
@@ -780,7 +781,7 @@ void PolyphonicSession::prepare_realtime(bool defer_retire) {
         }
         if (learn_assigned_) {
             learn_assigned_ = false;
-            history.describe("Learn MIDI CC");
+            history.describe_routing("Learn MIDI CC");
         }
         if (sample_pending() && !sample_external_ && !playing() && sample_stage_) {
             const auto state = sample_stage_->poll();
@@ -1183,6 +1184,8 @@ bool PolyphonicSession::commit_route(int t, int address, int cc, int channel, bo
         return true;
     }
     if (!list.set(route)) return false;
+    if (before && before->source_kind == CcRouteSource::I2cEncoder && source_kind == CcRouteSource::I2cEncoder)
+        carry_i2c_dial_color(before->source.data(), before->cc, route.source.data(), route.cc);
     ++seq.revision;
     return true;
 }
@@ -1269,7 +1272,7 @@ bool PolyphonicSession::resolve_learn_conflict(bool replace) {
     parameter_status_ = !ok ? "Map list full"
         : replace ? (c.source_kind == CcRouteSource::I2cEncoder ? "8ENC dial replaced" : "MIDI CC replaced")
         : c.cross_track ? "Added to Global macro" : "Added to Track macro";
-    history.describe(replace ? (std::string("Replace ") + what)
+    history.describe_routing(replace ? (std::string("Replace ") + what)
         : c.cross_track ? (std::string("Add Global ") + what) : (std::string("Add Track ") + what));
     return ok;
 }
@@ -1407,8 +1410,11 @@ bool PolyphonicSession::set_i2c_midi_route_source(uint32_t id, const char* unit_
     std::array<char, LAB_MIDI_PORT> next_unit{};
     if (unit_id && unit_id[0]) std::strncpy(next_unit.data(), unit_id, next_unit.size() - 1);
     if (r->unit == next_unit && r->dial == dial) return true;
+    const auto old_unit = r->unit;
+    const int old_dial = r->dial;
     r->unit = next_unit;
     r->dial = uint8_t(dial);
+    carry_i2c_dial_color(old_unit.data(), old_dial, r->unit.data(), r->dial);
     if (learn_i2c_midi_route_ == id) learn_i2c_midi_route_ = 0;
     ++seq.revision;
     return true;
@@ -1471,6 +1477,39 @@ void PolyphonicSession::set_i2c_led_preview(const char* unit_id, int dial, uint3
 
 void PolyphonicSession::clear_i2c_led_preview() {
     i2c_led_preview_ = {};
+}
+
+void PolyphonicSession::carry_i2c_dial_color(const char* old_unit, int old_dial,
+                                             const char* new_unit, int new_dial) {
+    if (!tracks || old_dial < 0 || old_dial >= LAB_ENCODERS || new_dial < 0 || new_dial >= LAB_ENCODERS) return;
+    const std::string ou = old_unit ? old_unit : "";
+    const std::string nu = new_unit ? new_unit : "";
+    if (ou == nu && old_dial == new_dial) return;
+    const uint32_t old_color = i2c_dial_color(ou.c_str(), old_dial);
+    if (!i2c_led_is_custom(old_color)) return;
+    const auto* dst_pref = tracks->i2c_unit_prefs.find(nu.c_str());
+    const uint32_t dst_color = dst_pref ? dst_pref->dial_colors[new_dial] : kI2cLedAuto;
+    if (dst_color == kI2cLedAuto)
+        tracks->i2c_unit_prefs.set_color(nu.c_str(), new_dial, old_color);
+    bool old_still_used = false;
+    for (int t = 0; t < LAB_TRACKS && !old_still_used; ++t) {
+        if (!seq.project.tracks[t].id) continue;
+        for (const auto& r : tracks->parts[t].cc_routes) {
+            if (r.source_kind == CcRouteSource::I2cEncoder && r.cc == old_dial &&
+                std::string(r.source.data()) == ou) {
+                old_still_used = true;
+                break;
+            }
+        }
+    }
+    for (const auto& r : tracks->i2c_midi_routes) {
+        if (r.dial == old_dial && std::string(r.unit.data()) == ou) {
+            old_still_used = true;
+            break;
+        }
+    }
+    if (!old_still_used)
+        tracks->i2c_unit_prefs.set_color(ou.c_str(), old_dial, kI2cLedAuto);
 }
 
 void PolyphonicSession::i2c_encoder_frame(const char* unit_id,

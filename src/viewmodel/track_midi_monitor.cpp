@@ -150,7 +150,17 @@ bool TrackViewModel::midi_monitor_input(app::InputCommand command) {
     };
     if (command.action == InputAction::MidiLog) {
         if (monitor.visible) close();
-        else monitor.visible = true;
+        else {
+            help_.visible = false;
+            if (led_picker_.visible) {
+                led_picker_.visible = false;
+                app_.with_polyphonic([](auto& s) { s.clear_i2c_led_preview(); });
+            }
+            source_picker_.visible = false;
+            if (browser_ == Browser::LearnManager || browser_ == Browser::I2cDevices || browser_ == Browser::PatchManager)
+                browser_ = Browser::None;
+            monitor.visible = true;
+        }
         return true;
     }
     if (!monitor.visible || confirming() || naming()) return false;
@@ -216,6 +226,10 @@ bool TrackViewModel::midi_monitor_input(app::InputCommand command) {
             }
             return true;
         case InputAction::Project:
+            if (command.value == 'p' || command.value == 's') {
+                if (command.value == 'p') close();
+                return false;
+            }
             if (monitor.menu < 0 && (command.value == 'z' || command.value == 'y')) {
                 const bool redo = command.value == 'y';
                 auto& from = redo ? monitor.redo : monitor.undo;
@@ -319,6 +333,8 @@ bool TrackViewModel::midi_monitor_input(app::InputCommand command) {
             return true;
         case InputAction::Panic:
         case InputAction::QuitRequested:
+        case InputAction::MapManager:
+        case InputAction::Screen:
             close();
             return false;
         case InputAction::Transport:

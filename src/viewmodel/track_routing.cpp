@@ -642,6 +642,7 @@ void TrackViewModel::open_learn_manager(int initial_filter) {
     learn_manager_.focus_i2c_midi_id = 0;
     learn_manager_.notice.clear();
     led_picker_.visible = false;
+    source_picker_.visible = false;
     browser_ = Browser::LearnManager;
 }
 
@@ -650,11 +651,13 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
     const auto action = command.action;
     const int key = command.value;
     if (action == InputAction::Reset || action == InputAction::Panic ||
-        action == InputAction::QuitRequested || action == InputAction::System) {
+        action == InputAction::QuitRequested || action == InputAction::System ||
+        action == InputAction::Screen) {
         if (led_picker_.visible) {
             led_picker_.visible = false;
             app_.with_polyphonic([](auto& s) { s.clear_i2c_led_preview(); });
         }
+        source_picker_.visible = false;
         browser_ = Browser::None;
         learn_manager_.notice.clear();
         return false;
@@ -705,7 +708,7 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
                 s.clear_i2c_led_preview();
                 const auto rev = s.seq.revision;
                 if (s.set_i2c_dial_color(lp.unit.c_str(), lp.dial, chosen) && s.seq.revision != rev)
-                    s.history.describe("Set 8ENC LED color");
+                    s.history.describe_routing("Set 8ENC LED color");
             });
             lm.notice = "LED D" + std::to_string(lp.dial + 1) + ": " + format_i2c_led_name(chosen);
             status_ = lm.notice;
@@ -751,6 +754,122 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
                 const int delta = key == 'k' ? 16 : key == 'n' ? -16 : key == 'm' ? 1 : -1;
                 adjust_rgb(delta);
             }
+            return true;
+        }
+        return true;
+    }
+    if (source_picker_.visible) {
+        auto& sp = source_picker_;
+        const auto cur_items = [&]() -> const std::vector<SourcePickerState::Item>& {
+            static const std::vector<SourcePickerState::Item> empty;
+            if (sp.categories.empty()) return empty;
+            sp.category = std::clamp(sp.category, 0, int(sp.categories.size()) - 1);
+            return sp.categories[sp.category].items;
+        };
+        const auto select_cat = [&](int next) {
+            if (sp.categories.empty()) return;
+            const int prev = sp.category;
+            sp.category = std::clamp(next, 0, int(sp.categories.size()) - 1);
+            if (sp.category != prev) sp.item = 0;
+        };
+        const auto select_item = [&](int next) {
+            const auto& items = cur_items();
+            if (items.empty()) { sp.item = 0; return; }
+            sp.item = std::clamp(next, 0, int(items.size()) - 1);
+        };
+        const auto apply_choice = [&] {
+            const auto& items = cur_items();
+            if (items.empty()) { sp.visible = false; return; }
+            const auto chosen = items[std::clamp(sp.item, 0, int(items.size()) - 1)];
+            sp.visible = false;
+            if (sp.mode == SourcePickerState::Mode::RouteSource) {
+                sp.has_last_route = true;
+                sp.last_route_kind = chosen.kind;
+                sp.last_route_id = chosen.id;
+                app_.with_polyphonic([&](auto& s) {
+                    if (!s.tracks) return;
+                    const auto* route = s.tracks->parts[sp.slot].cc_routes.find(sp.address);
+                    if (!route) return;
+                    const int next_cc = chosen.kind == CcRouteSource::I2cEncoder
+                        ? (route->source_kind == CcRouteSource::I2cEncoder ? int(route->cc) : 0)
+                        : (route->source_kind == CcRouteSource::MidiCc ? int(route->cc) : 74);
+                    const int next_ch = chosen.kind == CcRouteSource::I2cEncoder ? 0 : int(route->channel);
+                    const auto rev = s.seq.revision;
+                    if (s.reassign_route_address(sp.slot, sp.address, next_cc, next_ch, false,
+                                                 chosen.id.c_str(), route->scope, chosen.kind)) {
+                        if (s.seq.revision != rev) s.history.describe_routing("Change route source");
+                        lm.notice = "Source: " + chosen.label;
+                    } else if (s.reassign_route_address(sp.slot, sp.address, next_cc, next_ch, false,
+                                                        chosen.id.c_str(), CcRouteScope::Global, chosen.kind)) {
+                        if (s.seq.revision != rev) s.history.describe_routing("Change route source");
+                        lm.notice = "Source: " + chosen.label + " (GLB)";
+                    } else {
+                        lm.notice = s.parameter_status();
+                    }
+                    status_ = lm.notice;
+                });
+            } else if (sp.mode == SourcePickerState::Mode::MidiOutDest) {
+                sp.has_last_out_port = true;
+                sp.last_out_port = chosen.id;
+                app_.with_polyphonic([&](auto& s) {
+                    if (!s.tracks) return;
+                    const auto* r = s.tracks->i2c_midi_routes.find(sp.i2c_midi_id);
+                    if (!r) return;
+                    const auto rev = s.seq.revision;
+                    if (s.set_i2c_midi_route_target(r->id, chosen.id.c_str(), r->channel, r->cc) && s.seq.revision != rev)
+                        s.history.describe_routing("Edit MIDI out port");
+                    lm.notice = "DST: " + chosen.label;
+                    status_ = lm.notice;
+                });
+            } else if (sp.mode == SourcePickerState::Mode::I2cOutUnit) {
+                sp.has_last_out_unit = true;
+                sp.last_out_unit = chosen.id;
+                app_.with_polyphonic([&](auto& s) {
+                    if (!s.tracks) return;
+                    const auto* r = s.tracks->i2c_midi_routes.find(sp.i2c_midi_id);
+                    if (!r) return;
+                    const auto rev = s.seq.revision;
+                    if (s.set_i2c_midi_route_source(r->id, chosen.id.c_str(), r->dial) && s.seq.revision != rev)
+                        s.history.describe_routing("Edit MIDI out unit");
+                    lm.notice = "8ENC: " + chosen.label;
+                    status_ = lm.notice;
+                });
+            }
+        };
+
+        if (action == InputAction::Unwind) { sp.visible = false; lm.notice = "Source unchanged"; return true; }
+        if (action == InputAction::Pane) {
+            if (sp.categories.size() > 1) sp.right_focus = !sp.right_focus;
+            return true;
+        }
+        if (action == InputAction::Softkey) {
+            if (key == 5 && sp.categories.size() > 1) sp.right_focus = !sp.right_focus;
+            else if (key == 7) { sp.visible = false; lm.notice = "Source unchanged"; }
+            else if (key == 8) apply_choice();
+            return true;
+        }
+        if (action == InputAction::PageStep) {
+            if (!sp.right_focus)
+                select_cat(command.page_target(sp.category, int(sp.categories.size()) - 1, SourcePickerView::kVisibleCategories));
+            else
+                select_item(command.page_target(sp.item, int(cur_items().size()) - 1, SourcePickerView::kVisibleItems));
+            return true;
+        }
+        if (action == InputAction::Steer) {
+            if (key == '\n') { apply_choice(); return true; }
+            if (key == 'z') { if (sp.categories.size() > 1) sp.right_focus = false; return true; }
+            if (key == 'c') { sp.right_focus = true; return true; }
+            if (key == 'f' || key == 'x') {
+                const int delta = key == 'f' ? -1 : 1;
+                if (!sp.right_focus) select_cat(sp.category + delta);
+                else select_item(sp.item + delta);
+            }
+            return true;
+        }
+        if (action == InputAction::Property) {
+            const int delta = (key == 'm' || key == 'k') ? 1 : -1;
+            if (!sp.right_focus) select_cat(sp.category + delta);
+            else select_item(sp.item + delta);
             return true;
         }
         return true;
@@ -853,13 +972,13 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
             if (e.is_midi_out) {
                 ok = s.remove_i2c_midi_route(e.i2c_midi_id);
                 if (ok) {
-                    s.history.describe("Remove 8ENC MIDI out");
+                    s.history.describe_routing("Remove 8ENC MIDI out");
                     lm.notice = "MIDI OUT route removed (Ctrl+Z undo)";
                 }
             } else {
                 ok = s.clear_cc_address(e.slot, e.address);
                 if (ok) {
-                    s.history.describe(e.is_i2c ? "Unassign 8ENC dial" : "Unassign MIDI CC");
+                    s.history.describe_routing(e.is_i2c ? "Unassign 8ENC dial" : "Unassign MIDI CC");
                     lm.notice = e.is_i2c ? "8ENC route removed (Ctrl+Z undo)" : "CC route removed (Ctrl+Z undo)";
                 }
             }
@@ -894,13 +1013,13 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
                 status_ = lm.notice;
                 return;
             }
-            s.history.describe("Add 8ENC MIDI out");
+            s.history.describe_routing("Add 8ENC MIDI out");
             if (lm.channel_filter >= 1 && lm.channel_filter <= 16) lm.channel_filter = 18;
             lm.filter_focus = false;
             lm.focus_track = 0;
             lm.focus_address = -1;
             lm.focus_i2c_midi_id = id;
-            lm.notice = "Added 8ENC -> MIDI OUT (5:LRN dial)";
+            lm.notice = "Added 8ENC -> MIDI OUT (5:LEARN dial)";
             status_ = lm.notice;
         };
 
@@ -990,6 +1109,95 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
                     lm.notice.clear();
                     return;
                 }
+                if (!entries.empty() &&
+                    ((!entries[lm.row].is_midi_out && (lm.edit_field == 3 || lm.edit_field == 4)) ||
+                     (entries[lm.row].is_midi_out && (lm.edit_field == 4 || lm.edit_field == 5)))) {
+                    const auto& e = entries[lm.row];
+                    auto& sp = source_picker_;
+                    sp.categories.clear();
+                    sp.slot = e.slot;
+                    sp.address = e.address;
+                    sp.i2c_midi_id = e.i2c_midi_id;
+                    sp.target_label = e.target;
+
+                    const auto build_i2c_cat = [&] {
+                        SourcePickerState::Category cat{"I2C", {}};
+                        cat.items.push_back({CcRouteSource::I2cEncoder, "", "ANY 8ENC", "ALL", true});
+                        std::vector<std::string> seen{""};
+                        for (const auto& u : ext_status.i2c_encoders) {
+                            seen.push_back(u.id);
+                            const std::string topo = u.hub_channel >= 0
+                                ? ("PaHUB Ch" + std::to_string(u.hub_channel) + " " + u.id)
+                                : ("Direct " + u.id);
+                            cat.items.push_back({CcRouteSource::I2cEncoder, u.id, topo, "LINK", true});
+                        }
+                        for (const auto& u : collect_i2c_unit_choices(s, ext_status)) {
+                            if (std::find(seen.begin(), seen.end(), u) != seen.end()) continue;
+                            seen.push_back(u);
+                            cat.items.push_back({CcRouteSource::I2cEncoder, u, u, "MISS", false});
+                        }
+                        return cat;
+                    };
+                    const auto build_midi_cat = [&](const char* cat_name, const char* any_lbl, const std::string& saved_port, const std::string& cur_port) {
+                        SourcePickerState::Category cat{cat_name, {}};
+                        cat.items.push_back({CcRouteSource::MidiCc, "", any_lbl, "ALL", true});
+                        std::vector<std::string> seen{""};
+                        const auto push_port = [&](const std::string& p, const char* st, bool conn) {
+                            if (p.empty() || p.size() >= LAB_MIDI_PORT || !lab_port_valid(p.c_str()) ||
+                                std::find(seen.begin(), seen.end(), p) != seen.end()) return;
+                            seen.push_back(p);
+                            cat.items.push_back({CcRouteSource::MidiCc, p, p, st, conn});
+                        };
+                        for (const auto& p : ext_status.midi_ports) push_port(p, "LINK", true);
+                        push_port(ext_status.input_name, "LINK", true);
+                        push_port(saved_port, "SAVED", false);
+                        push_port(cur_port, "MISS", false);
+                        return cat;
+                    };
+
+                    CcRouteSource want_kind = e.is_i2c ? CcRouteSource::I2cEncoder : CcRouteSource::MidiCc;
+                    std::string want_id = e.is_midi_out ? (lm.edit_field == 4 ? e.source : e.i2c_unit) : e.source;
+
+                    if (!e.is_midi_out) {
+                        sp.mode = SourcePickerState::Mode::RouteSource;
+                        sp.categories.push_back(build_i2c_cat());
+                        sp.categories.push_back(build_midi_cat("MIDI IN", "ANY MIDI port", ext_settings.source, e.is_i2c ? "" : e.source));
+                        SourcePickerState::Category any_cat{"ANY", {}};
+                        any_cat.items.push_back({CcRouteSource::I2cEncoder, "", "ANY 8ENC (I2C)", "ALL", true});
+                        any_cat.items.push_back({CcRouteSource::MidiCc, "", "ANY MIDI port", "ALL", true});
+                        sp.categories.push_back(std::move(any_cat));
+                        if (sp.has_last_route) { want_kind = sp.last_route_kind; want_id = sp.last_route_id; }
+                    } else if (lm.edit_field == 4) {
+                        sp.mode = SourcePickerState::Mode::MidiOutDest;
+                        sp.categories.push_back(build_midi_cat("MIDI OUT", "Default MIDI OUT", ext_settings.destination, e.source));
+                        want_kind = CcRouteSource::MidiCc;
+                        if (sp.has_last_out_port) want_id = sp.last_out_port;
+                    } else {
+                        sp.mode = SourcePickerState::Mode::I2cOutUnit;
+                        sp.categories.push_back(build_i2c_cat());
+                        want_kind = CcRouteSource::I2cEncoder;
+                        if (sp.has_last_out_unit) want_id = sp.last_out_unit;
+                    }
+
+                    sp.category = 0;
+                    sp.item = 0;
+                    bool found = false;
+                    for (int ci = 0; ci < int(sp.categories.size()) && !found; ++ci) {
+                        for (int ii = 0; ii < int(sp.categories[ci].items.size()); ++ii) {
+                            const auto& it = sp.categories[ci].items[ii];
+                            if (it.kind == want_kind && it.id == want_id) {
+                                sp.category = ci;
+                                sp.item = ii;
+                                found = true;
+                                break;
+                            }
+                        }
+                    }
+                    sp.right_focus = true;
+                    sp.visible = true;
+                    lm.notice.clear();
+                    return;
+                }
                 if (!entries.empty() && !entries[lm.row].is_midi_out && lm.edit_field == 2 && entries[lm.row].shared > 1) {
                     const auto& e = entries[lm.row];
                     const auto* route = s.tracks->parts[e.slot].cc_routes.find(e.address);
@@ -1043,7 +1251,7 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
                 const uint32_t next_c = kI2cLedPresets[idx].color;
                 const auto rev = s.seq.revision;
                 if (s.set_i2c_dial_color(e.i2c_unit.c_str(), e.i2c_dial, next_c) && s.seq.revision != rev) {
-                    s.history.describe("Set 8ENC LED color", "i2c-led/" + e.i2c_unit + "/" + std::to_string(e.i2c_dial));
+                    s.history.describe_routing("Set 8ENC LED color", "i2c-led/" + e.i2c_unit + "/" + std::to_string(e.i2c_dial));
                     lm.notice = "LED D" + std::to_string(e.i2c_dial + 1) + ": " + kI2cLedPresets[idx].name + " (OK=RGB)";
                     status_ = lm.notice;
                 }
@@ -1058,7 +1266,7 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
                     const float next_o = lm.edit_field == 1 ? r->offset + delta : r->offset;
                     const auto rev = s.seq.revision;
                     if (s.set_i2c_midi_route_shape(r->id, next_d, next_o) && s.seq.revision != rev) {
-                        s.history.describe(lm.edit_field == 0 ? "Edit MIDI out depth" : "Edit MIDI out offset",
+                        s.history.describe_routing(lm.edit_field == 0 ? "Edit MIDI out depth" : "Edit MIDI out offset",
                             "i2c-out-shape/" + std::to_string(r->id) + "/" + std::to_string(lm.edit_field));
                         lm.notice.clear();
                     }
@@ -1067,14 +1275,14 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
                     const int next_cc = step_allowed_cc(r->cc, step, true);
                     const auto rev = s.seq.revision;
                     if (s.set_i2c_midi_route_target(r->id, r->port.data(), r->channel, next_cc) && s.seq.revision != rev) {
-                        s.history.describe("Edit MIDI out CC", "i2c-out-cc/" + std::to_string(r->id));
+                        s.history.describe_routing("Edit MIDI out CC", "i2c-out-cc/" + std::to_string(r->id));
                         lm.notice = "OUT CC" + std::to_string(next_cc);
                     }
                 } else if (lm.edit_field == 3) {
                     const int next_ch = wrap(int(r->channel) - 1 + dir, 16) + 1;
                     const auto rev = s.seq.revision;
                     if (s.set_i2c_midi_route_target(r->id, r->port.data(), next_ch, r->cc) && s.seq.revision != rev) {
-                        s.history.describe("Edit MIDI out channel", "i2c-out-ch/" + std::to_string(r->id));
+                        s.history.describe_routing("Edit MIDI out channel", "i2c-out-ch/" + std::to_string(r->id));
                         lm.notice = "OUT CH" + std::to_string(next_ch);
                     }
                 } else if (lm.edit_field == 4) {
@@ -1093,7 +1301,7 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
                     const std::string& next_p = ports[wrap(cur_i + dir, int(ports.size()))];
                     const auto rev = s.seq.revision;
                     if (s.set_i2c_midi_route_target(r->id, next_p.c_str(), r->channel, r->cc) && s.seq.revision != rev) {
-                        s.history.describe("Edit MIDI out port", "i2c-out-port/" + std::to_string(r->id));
+                        s.history.describe_routing("Edit MIDI out port", "i2c-out-port/" + std::to_string(r->id));
                         lm.notice = next_p.empty() ? "DST: Default MIDI OUT" : ("DST: " + next_p);
                     }
                 } else if (lm.edit_field == 5) {
@@ -1106,14 +1314,14 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
                         const std::string& next_u = units[wrap(cur_i + dir, int(units.size()))];
                         const auto rev = s.seq.revision;
                         if (s.set_i2c_midi_route_source(r->id, next_u.c_str(), r->dial) && s.seq.revision != rev) {
-                            s.history.describe("Edit MIDI out unit", "i2c-out-unit/" + std::to_string(r->id));
+                            s.history.describe_routing("Edit MIDI out unit", "i2c-out-unit/" + std::to_string(r->id));
                             lm.notice = "8ENC: " + i2c_unit_short_label(next_u);
                         }
                     } else {
                         const int next_d = wrap(int(r->dial) + dir, 8);
                         const auto rev = s.seq.revision;
                         if (s.set_i2c_midi_route_source(r->id, r->unit.data(), next_d) && s.seq.revision != rev) {
-                            s.history.describe("Edit MIDI out dial", "i2c-out-dial/" + std::to_string(r->id));
+                            s.history.describe_routing("Edit MIDI out dial", "i2c-out-dial/" + std::to_string(r->id));
                             lm.notice = "Dial D" + std::to_string(next_d + 1);
                         }
                     }
@@ -1130,7 +1338,7 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
                 const float next_offset = lm.edit_field == 1 ? route->offset + delta : route->offset;
                 const auto rev = s.seq.revision;
                 if (s.set_route_shape_address(e.slot, e.address, next_depth, next_offset) && s.seq.revision != rev) {
-                    s.history.describe(lm.edit_field == 0 ? "Edit route depth" : "Edit route offset",
+                    s.history.describe_routing(lm.edit_field == 0 ? "Edit route depth" : "Edit route offset",
                         "cc-shape/" + std::to_string(e.track_id) + "/" + std::to_string(e.address) +
                         "/" + std::to_string(lm.edit_field));
                     lm.notice.clear();
@@ -1144,7 +1352,7 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
                     const auto rev = s.seq.revision;
                     if (s.reassign_route_address(e.slot, e.address, next_cc, route->channel, false)) {
                         if (s.seq.revision != rev)
-                            s.history.describe(route->source_kind == CcRouteSource::I2cEncoder ? "Reassign 8ENC dial" : "Reassign MIDI CC",
+                            s.history.describe_routing(route->source_kind == CcRouteSource::I2cEncoder ? "Reassign 8ENC dial" : "Reassign MIDI CC",
                                 "cc-num/" + std::to_string(e.track_id) + "/" + std::to_string(e.address));
                         const int others = s.route_collision_count(e.slot, e.address, next_cc, route->channel,
                                                                    route->source.data(), nullptr, route->source_kind);
@@ -1188,7 +1396,7 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
                     const auto rev = s.seq.revision;
                     if (s.reassign_route_address(e.slot, e.address, route->cc, 0, false, next_u.c_str())) {
                         if (s.seq.revision != rev)
-                            s.history.describe("Change 8ENC unit", "cc-src/" + std::to_string(e.track_id) + "/" + std::to_string(e.address));
+                            s.history.describe_routing("Change 8ENC unit", "cc-src/" + std::to_string(e.track_id) + "/" + std::to_string(e.address));
                         lm.notice = "8ENC: " + i2c_unit_short_label(next_u);
                     } else lm.notice = s.parameter_status();
                 } else {
@@ -1196,7 +1404,7 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
                     const auto rev = s.seq.revision;
                     if (s.reassign_route_address(e.slot, e.address, route->cc, next_ch, false)) {
                         if (s.seq.revision != rev)
-                            s.history.describe("Change CC channel",
+                            s.history.describe_routing("Change CC channel",
                                 "cc-ch/" + std::to_string(e.track_id) + "/" + std::to_string(e.address));
                         lm.notice = next_ch == 0 ? "Channel: Track receive" : ("Channel: CH" + std::to_string(next_ch));
                     } else lm.notice = s.parameter_status();
@@ -1212,7 +1420,7 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
                     const auto rev = s.seq.revision;
                     if (s.reassign_route_address(e.slot, e.address, route->cc, 0, false, next_u.c_str())) {
                         if (s.seq.revision != rev)
-                            s.history.describe("Change 8ENC unit", "cc-src/" + std::to_string(e.track_id) + "/" + std::to_string(e.address));
+                            s.history.describe_routing("Change 8ENC unit", "cc-src/" + std::to_string(e.track_id) + "/" + std::to_string(e.address));
                         lm.notice = next_u.empty() ? "8ENC: ANY unit" : ("8ENC: " + next_u);
                     } else lm.notice = s.parameter_status();
                 } else {
@@ -1233,7 +1441,7 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
                     const auto rev = s.seq.revision;
                     if (s.reassign_route_address(e.slot, e.address, route->cc, route->channel, false, next_src.c_str())) {
                         if (s.seq.revision != rev)
-                            s.history.describe("Change CC input port",
+                            s.history.describe_routing("Change CC input port",
                                 "cc-src/" + std::to_string(e.track_id) + "/" + std::to_string(e.address));
                         lm.notice = next_src.empty() ? "Input: ANY MIDI port" : ("Input: " + next_src);
                     } else lm.notice = s.parameter_status();
@@ -1245,7 +1453,7 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
                 const auto rev = s.seq.revision;
                 if (s.set_route_scope_address(e.slot, e.address, next_scope)) {
                     if (s.seq.revision != rev)
-                        s.history.describe(next_scope == CcRouteScope::Global
+                        s.history.describe_routing(next_scope == CcRouteScope::Global
                             ? "Set Global macro scope" : "Set Track macro scope");
                     lm.notice = next_scope == CcRouteScope::Global
                         ? "Macro: GLOBAL (multi-track)" : "Macro: TRACK (single-track)";
@@ -1271,7 +1479,7 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
                     if (s.reassign_route_address(slot, replace_address, replace_cc, replace_channel,
                                                  replace, replace_source.c_str(), target_scope, replace_kind)) {
                         if (s.seq.revision != rev)
-                            s.history.describe(replace ? "Replace route"
+                            s.history.describe_routing(replace ? "Replace route"
                                 : replace_cross_track ? "Add Global route" : "Reassign route");
                         learn_manager_.notice = replace ? "Replaced other destinations"
                             : replace_cross_track ? "Added to Global macro" : "Kept all fan-out destinations";
@@ -1386,6 +1594,40 @@ void TrackViewModel::learn_manager_view(TrackView& v) const {
             pv.auto_rgb = led_picker_.auto_rgb & 0xFFFFFFu;
             pv.target_label = i2c_unit_short_label(led_picker_.unit) + " D" + std::to_string(led_picker_.dial + 1);
         }
+        if (source_picker_.visible) {
+            auto& sv = out.source_picker;
+            const auto& sp = source_picker_;
+            sv.visible = true;
+            sv.right_focus = sp.right_focus;
+            sv.title = sp.mode == SourcePickerState::Mode::MidiOutDest ? "SELECT MIDI OUT"
+                : sp.mode == SourcePickerState::Mode::I2cOutUnit ? "SELECT 8ENC" : "SELECT SOURCE";
+            sv.target_label = sp.target_label;
+            sv.cat_total = int(sp.categories.size());
+            const int cat_idx = std::clamp(sp.category, 0, std::max(0, sv.cat_total - 1));
+            sv.cat_first = sv.cat_total > SourcePickerView::kVisibleCategories
+                ? std::clamp(cat_idx - SourcePickerView::kVisibleCategories / 2, 0,
+                             sv.cat_total - SourcePickerView::kVisibleCategories)
+                : 0;
+            sv.cat_count = std::min(SourcePickerView::kVisibleCategories, std::max(0, sv.cat_total - sv.cat_first));
+            for (int i = 0; i < sv.cat_count; ++i) {
+                const auto& c = sp.categories[sv.cat_first + i];
+                sv.categories[i] = {c.name, int(c.items.size()), (sv.cat_first + i) == cat_idx};
+            }
+            if (sv.cat_total > 0) {
+                const auto& items = sp.categories[cat_idx].items;
+                sv.item_total = int(items.size());
+                const int item_idx = std::clamp(sp.item, 0, std::max(0, sv.item_total - 1));
+                sv.item_first = sv.item_total > SourcePickerView::kVisibleItems
+                    ? std::clamp(item_idx - SourcePickerView::kVisibleItems / 2, 0,
+                                 sv.item_total - SourcePickerView::kVisibleItems)
+                    : 0;
+                sv.item_count = std::min(SourcePickerView::kVisibleItems, std::max(0, sv.item_total - sv.item_first));
+                for (int i = 0; i < sv.item_count; ++i) {
+                    const auto& it = items[sv.item_first + i];
+                    sv.items[i] = {it.label, it.status, it.connected, (sv.item_first + i) == item_idx};
+                }
+            }
+        }
     });
 }
 
@@ -1402,7 +1644,8 @@ bool TrackViewModel::i2c_devices_input(app::InputCommand command) {
     const auto action = command.action;
     const int key = command.value;
     if (action == InputAction::Reset || action == InputAction::Panic ||
-        action == InputAction::QuitRequested || action == InputAction::System) {
+        action == InputAction::QuitRequested || action == InputAction::System ||
+        action == InputAction::Screen) {
         browser_ = Browser::None;
         i2c_devices_.notice.clear();
         return false;
@@ -1483,7 +1726,7 @@ bool TrackViewModel::i2c_devices_input(app::InputCommand command) {
             const uint8_t next = next_unit_step(r.step, dir);
             const auto rev = s.seq.revision;
             if (s.set_i2c_unit_step(r.id.c_str(), next) && s.seq.revision != rev) {
-                s.history.describe("Change 8ENC step");
+                s.history.describe_routing("Change 8ENC step");
                 idv.notice = r.port + " step: " + (next == 1 ? "Fine (+/-1)" : next == 4 ? "Fast (+/-4)" : "Std (+/-2)");
                 status_ = idv.notice;
             }

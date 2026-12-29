@@ -376,6 +376,38 @@ private:
         std::string unit;
         int dial = 0;
     } led_picker_;
+    struct SourcePickerState {
+        enum class Mode { RouteSource, MidiOutDest, I2cOutUnit };
+        struct Item {
+            model::CcRouteSource kind = model::CcRouteSource::I2cEncoder;
+            std::string id;
+            std::string label;
+            std::string status;
+            bool connected = false;
+        };
+        struct Category {
+            std::string name;
+            std::vector<Item> items;
+        };
+        bool visible = false;
+        Mode mode = Mode::RouteSource;
+        bool right_focus = true;
+        int category = 0;
+        int item = 0;
+        int slot = 0;
+        int address = -1;
+        uint32_t i2c_midi_id = 0;
+        std::string target_label;
+        std::vector<Category> categories;
+        // Sticky last-picked choice per mode for fast batch re-pointing across rows.
+        bool has_last_route = false;
+        model::CcRouteSource last_route_kind = model::CcRouteSource::I2cEncoder;
+        std::string last_route_id;
+        bool has_last_out_port = false;
+        std::string last_out_port;
+        bool has_last_out_unit = false;
+        std::string last_out_unit;
+    } source_picker_;
     struct I2cDevicesState {
         int row = 0;
         std::string focus_id;

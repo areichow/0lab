@@ -490,7 +490,21 @@ int main() {
         f.key('j', 100, false, false, false, true); f.idle();
         f.key('k', 110, false, false, false, true); f.idle();
         f.context.overlay = true;
+        f.context.utility_popover = true;
         f.key('m', 115, false, false, false, true); f.expect(A::MapManager);
+        f.key('l', 116, false, false, false, true); f.expect(A::MidiLog);
+        for (const auto& [k, scr] : std::initializer_list<std::pair<char, Screen>>{
+                 {'q', Screen::Seq}, {'w', Screen::TimeDrawer}, {'e', Screen::Eng}, {'r', Screen::RouteFx},
+                 {'t', Screen::Tracks}, {'u', Screen::Setup}, {'i', Screen::Mixer}, {'o', Screen::Files},
+                 {'p', Screen::Pat}, {'a', Screen::Auto}, {'s', Screen::Song}, {'l', Screen::Play}}) {
+            f.key(k, 117); assert(f.expect(A::Screen).screen == scr);
+        }
+        // Pressing G from a utility popover unwinds it and starts GO leader.
+        f.key('g', 118); f.expect(A::Unwind);
+        assert(f.router.go_active());
+        f.key('e', 119); assert(f.expect(A::Go).screen == Screen::Eng);
+        assert(!f.router.go_active());
+        f.context.utility_popover = false;
         f.key(kKeyUp, 120); f.expect(A::Steer, 'f');
         f.key(kKeyDown, 130); f.expect(A::Steer, 'x');
         f.key(kKeyLeft, 140); f.expect(A::Steer, 'z');

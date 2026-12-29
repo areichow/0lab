@@ -13,6 +13,11 @@ using app::Scope;
 
 app::InputContext TrackViewModel::input_context() {
     const bool help = help_.visible;
+    const bool utility_popover = !confirming() && !naming() && !help &&
+        ((midi_monitor_.visible && midi_monitor_.menu < 0) ||
+         (browser_ == Browser::LearnManager && !led_picker_.visible && !source_picker_.visible) ||
+         browser_ == Browser::I2cDevices ||
+         browser_ == Browser::PatchManager);
     return {confirming(), naming(),
             about_open_ || midi_monitor_.visible || browsing() || help || fx_destination_ >= 0 || plugin_category_ || native_category_ ||
             auto_chooser_ || tracks_add_choice_ || tools_chooser_ || scale_picker_ || file_picker_ || midi_import_,
@@ -26,7 +31,7 @@ app::InputContext TrackViewModel::input_context() {
                  browser_ == Browser::LearnManager || browser_ == Browser::I2cDevices || browser_ == Browser::PatchManager || file_picker_ || midi_import_),
             !help && page_ == Screen::Files, !help && !about_open_ && !midi_monitor_.visible && app_.wav_audition().active(),
             !help && (browser_ == Browser::LearnManager || browser_ == Browser::I2cDevices), !help && !midi_monitor_.visible && browser_ == Browser::PatchManager,
-            !help && midi_monitor_.visible, !dialog_.base_values.empty(), about_open_};
+            !help && midi_monitor_.visible, !dialog_.base_values.empty(), about_open_, utility_popover};
 }
 
 void TrackViewModel::show(Screen screen) {
@@ -1848,6 +1853,11 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
         return;
     }
     if (command.action == InputAction::Project && (command.value == 'z' || command.value == 'y')) {
+        if (led_picker_.visible) {
+            led_picker_.visible = false;
+            app_.with_polyphonic([](auto& s) { s.clear_i2c_led_preview(); });
+        }
+        source_picker_.visible = false;
         if (!performance_history(command.value == 'y')) action(command.value == 'y' ? "redo" : "undo");
         return;
     }
@@ -1862,6 +1872,7 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
                 led_picker_.visible = false;
                 app_.with_polyphonic([](auto& s) { s.clear_i2c_led_preview(); });
             }
+            source_picker_.visible = false;
             browser_ = Browser::None;
             learn_manager_.notice.clear();
         } else {
@@ -2486,20 +2497,36 @@ void TrackViewModel::performance_snapshot(bool recall) {
 bool TrackViewModel::performance_history(bool redo) {
     uint64_t token = 0;
     bool handled = false;
+    bool done = false;
     std::unique_ptr<PreparedFxRecall> prepared;
     app_.with_polyphonic([&](auto& s) {
+        if (s.history.is_routing_only(redo)) {
+            handled = true;
+            done = true;
+            s.history.restore(s, redo, status_);
+            return;
+        }
         handled = s.playing() || bool(s.history.performance_target(redo));
         if (!handled) return;
         token = s.history.token();
         prepared = s.history.prepare_restore_fx(s, redo, status_);
     });
     if (!handled) return false;
-    if (!prepared || !prepared->prepare(status_)) return true;
-    app_.with_polyphonic([&](auto& s) {
-        if (token != s.history.token()) status_ = "History changed";
-        else s.history.restore(s, redo, status_, prepared.get());
-        if (page_ == Screen::RouteFx) fx_notice_ = status_;
-    });
+    if (!done) {
+        if (!prepared || !prepared->prepare(status_)) {
+            if (page_ == Screen::RouteFx) fx_notice_ = status_;
+            if (browser_ == Browser::LearnManager) learn_manager_.notice = status_;
+            if (browser_ == Browser::I2cDevices) i2c_devices_.notice = status_;
+            return true;
+        }
+        app_.with_polyphonic([&](auto& s) {
+            if (token != s.history.token()) status_ = "History changed";
+            else s.history.restore(s, redo, status_, prepared.get());
+        });
+    }
+    if (page_ == Screen::RouteFx) fx_notice_ = status_;
+    if (browser_ == Browser::LearnManager) learn_manager_.notice = status_;
+    if (browser_ == Browser::I2cDevices) i2c_devices_.notice = status_;
     return true;
 }
 

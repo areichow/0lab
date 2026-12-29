@@ -393,6 +393,34 @@ struct LedColorPickerView {
     std::string target_label; // e.g. "DIR D1" or "H0 D2"
 };
 
+struct SourcePickerView {
+    static constexpr int kVisibleCategories = 6;
+    static constexpr int kVisibleItems = 6;
+    struct CategoryRow {
+        std::string name;
+        int count = 0;
+        bool selected = false;
+    };
+    struct ItemRow {
+        std::string label;
+        std::string status;
+        bool connected = false;
+        bool selected = false;
+    };
+    bool visible = false;
+    bool right_focus = true;
+    std::string title;
+    std::string target_label;
+    std::array<CategoryRow, kVisibleCategories> categories;
+    int cat_count = 0;
+    int cat_first = 0;
+    int cat_total = 0;
+    std::array<ItemRow, kVisibleItems> items;
+    int item_count = 0;
+    int item_first = 0;
+    int item_total = 0;
+};
+
 struct LearnManagerView {
     struct Row {
         int channel = 1;
@@ -435,6 +463,7 @@ struct LearnManagerView {
     std::string formula;
     std::string notice;
     LedColorPickerView led_picker;
+    SourcePickerView source_picker;
 };
 
 struct MixerView {
