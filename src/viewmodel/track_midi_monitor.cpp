@@ -305,7 +305,7 @@ void TrackViewModel::midi_monitor_view(TrackView& v) const {
             append("ALL", filters.channels.none());
             for (int ch = 1; ch <= 16; ++ch) append(std::to_string(ch), filters.channels[ch]);
         }
-        view.first_option = std::clamp(view.option - 3, 0, std::max(0, int(view.options.size()) - 6));
+        view.first_option = std::clamp(view.option - 3, 0, std::max(0, int(view.options.size()) - 7));
     }
 
     const auto& events = monitor.paused ? monitor.frozen : monitor.history;

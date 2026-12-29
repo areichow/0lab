@@ -1884,10 +1884,10 @@ void help_screen(const Canvas& c, const HelpView& v) {
 
 void midi_monitor_screen(const Canvas& c, const MidiMonitorView& v) {
     const auto& p = c.p;
-    c.box(2, 34, 316, 119, p.panel, p.tool);
-    c.label(8, 36, 76, "MIDI LOG", p.tool, GfxFont::kDinaBold);
-    cpu_readout(c, 87, 35, v.cpu_cores);
-    c.label(204, 36, 108, "DROPPED " + std::to_string(v.dropped), v.dropped ? p.yellow : p.muted,
+    c.box(2, 19, 316, 134, p.panel, p.tool);
+    c.label(8, 21, 76, "MIDI LOG", p.tool, GfxFont::kDinaBold);
+    cpu_readout(c, 87, 20, v.cpu_cores);
+    c.label(204, 21, 108, "DROPPED " + std::to_string(v.dropped), v.dropped ? p.yellow : p.muted,
             GfxFont::kDinaCompact, Align::Right);
 
     constexpr std::string_view names[]{"ENDPOINT", "SRC", "CH"};
@@ -1895,30 +1895,30 @@ void midi_monitor_screen(const Canvas& c, const MidiMonitorView& v) {
     for (int i = 0; i < 3; ++i) {
         const int x = filter_x[i], width = filter_x[i + 1] - x - 2;
         const bool focus = i == v.focus;
-        c.box(x, 50, width, 12, focus ? p.toolDim : p.card, focus ? focus_outline(p.tool) : p.border);
-        c.label(x + 3, 51, width - 6, names[i], p.muted);
+        c.box(x, 35, width, 12, focus ? p.toolDim : p.card, focus ? focus_outline(p.tool) : p.border);
+        c.label(x + 3, 36, width - 6, names[i], p.muted);
         const int offset = int(names[i].size() + 1) * c.gfx.textWidth("M");
-        c.label(x + 3 + offset, 51, width - 6 - offset, v.filters[i], p.text);
+        c.label(x + 3 + offset, 36, width - 6 - offset, v.filters[i], p.text);
     }
-    c.gfx.drawRect(4, 64, 312, 87, v.focus < 0 ? focus_outline(p.tool) : p.border);
+    c.gfx.drawRect(4, 49, 312, 102, v.focus < 0 ? focus_outline(p.tool) : p.border);
     constexpr const char* columns[]{"TIME", "I/O", "PORT", "SRC", "CH", "TYPE", "DATA"};
     constexpr int column_x[]{8, 57, 81, 161, 185, 205, 244, 315};
     for (size_t col = 0; col < std::size(columns); ++col)
-        c.label(column_x[col], 66, column_x[col + 1] - column_x[col] - 1, columns[col], p.muted);
-    if (!v.row_count) c.label(8, 84, 302, "No matching events", p.muted);
+        c.label(column_x[col], 51, column_x[col + 1] - column_x[col] - 1, columns[col], p.muted);
+    if (!v.row_count) c.label(8, 72, 302, "No matching events", p.muted);
     for (int row = 0; row < v.row_count; ++row) {
-        const int y = 77 + row * 12;
+        const int y = 62 + row * 12;
         if (row % 2 == 0) c.gfx.fillRect(6, y, 308, 12, p.card);
         for (size_t col = 0; col < v.rows[row].size(); ++col)
             c.label(column_x[col], y + 1, column_x[col + 1] - column_x[col] - 1, v.rows[row][col], p.text);
     }
-    if (v.options.empty()) scrollbar(c, 316, 77, 72, MidiMonitorView::page_size, v.first, v.total, p.tool);
+    if (v.options.empty()) scrollbar(c, 316, 62, 84, MidiMonitorView::page_size, v.first, v.total, p.tool);
     if (!v.options.empty()) {
-        c.box(6, 63, 308, 88, p.panel, p.tool);
-        scrollbar(c, 312, 77, 72, 6, v.first_option, int(v.options.size()), p.tool);
-        c.label(10, 65, 270, v.menu_title, p.tool, GfxFont::kDinaBold);
-        for (int i = 0; i < 6 && i + v.first_option < int(v.options.size()); ++i) {
-            const int option = i + v.first_option, y = 77 + i * 12;
+        c.box(6, 48, 308, 103, p.panel, p.tool);
+        scrollbar(c, 312, 62, 84, 7, v.first_option, int(v.options.size()), p.tool);
+        c.label(10, 50, 270, v.menu_title, p.tool, GfxFont::kDinaBold);
+        for (int i = 0; i < 7 && i + v.first_option < int(v.options.size()); ++i) {
+            const int option = i + v.first_option, y = 62 + i * 12;
             if (option == v.option) c.box(8, y, 304, 12, p.toolDim, focus_outline(p.tool));
             c.label(12, y + 1, 300, v.options[option], p.text);
         }
@@ -2081,7 +2081,7 @@ void draw_tracks(IGfx& gfx, const TrackView& v, const model::ThemeColors& colors
         c.label(0, 155, 320, "Esc Close", c.p.muted, GfxFont::kDinaCompact, Align::Center);
         return;
     }
-    if (v.screen != Screen::Setup && !v.learn_manager.visible && !v.i2c_devices.visible) context(c, v, top, ribbon);
+    if (v.screen != Screen::Setup && !v.learn_manager.visible && !v.i2c_devices.visible && !v.midi_monitor.visible) context(c, v, top, ribbon);
     if (v.patch_manager.visible) patch_manager_screen(c, v.patch_manager);
     else if (v.learn_manager.visible) learn_manager_screen(c, v);
     else if (v.i2c_devices.visible) i2c_devices_screen(c, v);

@@ -1561,7 +1561,7 @@ void PolyphonicSession::i2c_encoder_frame(const char* unit_id,
         else if (n_out > 0)
             led_colors[d] = fine[d] ? std::array<uint8_t, 3>{72, 36, 96} : std::array<uint8_t, 3>{44, 16, 68};
         else
-            led_colors[d] = fine[d] ? std::array<uint8_t, 3>{18, 18, 24} : std::array<uint8_t, 3>{4, 6, 10};
+            led_colors[d] = std::array<uint8_t, 3>{0, 0, 0};
     }
 }
 

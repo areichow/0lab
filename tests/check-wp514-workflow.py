@@ -41,7 +41,7 @@ def exercise(binary, root):
             def rows(image, x0=57, x1=315):
                 # Strip timestamps and alternating row fills for exact comparisons across filters.
                 masks = []
-                for y in range(78, 150, 12):
+                for y in range(63, 147, 12):
                     mask = tuple(image.getpixel((x, yy)) == text for yy in range(y, y + 10) for x in range(x0, x1))
                     if any(mask):
                         masks.append(mask)
@@ -147,7 +147,7 @@ def exercise(binary, root):
                 newest = rows(shot("newest"))
                 change("3")
                 older = rows(shot("older"))
-                assert len(newest) == len(older) == 6 and newest != older
+                assert len(newest) == len(older) == 7 and newest != older
                 change("9")
                 assert rows(shot("page-forward")) == newest
                 change("f")

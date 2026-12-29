@@ -330,7 +330,7 @@ struct SetupView {
 };
 
 struct MidiMonitorView {
-    static constexpr int page_size = 6;
+    static constexpr int page_size = 7;
     bool visible = false, paused = false, back = false, forward = false;
     int focus = -1, row_count = 0;
     uint64_t dropped = 0;

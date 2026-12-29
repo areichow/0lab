@@ -245,7 +245,8 @@ def exercise(root, binary):
 
             trial.keys("4")
             log_overlay = shot("setup-log-shortcut")
-            assert log_overlay.getpixel((2, 34)) == cyan, "SETUP LOG did not open MIDI LOG"
+            tool = (96, 165, 250) if palette_name == "default" else (37, 99, 235)
+            assert log_overlay.getpixel((2, 19)) == tool, "SETUP LOG did not open full-screen Cobalt MIDI LOG"
             trial.keys("escape")
             trial.keys("6")
             rescan = shot("setup-rescan-toast")

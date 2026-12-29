@@ -1043,8 +1043,9 @@ static void midi_log() {
     assert(fb.says("CPU%") && fb.says("100") && fb.says("DROPPED 12"));
     assert(fb.says("CLEAR") && fb.says("RESET") && fb.says("T:CC+Auto") && fb.says("DIR OUT"));
     assert(!fb.says("4") && !fb.says("5 CLEAR") && fb.says("<3") && fb.says("9>"));
+    assert(fb.at(2, 19) == 0x60a5fau);
     const auto has_ink = [&](int first, int end, uint32_t ink) {
-        for (int y = 51; y < 61; ++y)
+        for (int y = 36; y < 46; ++y)
             for (int x = first; x < end; ++x)
                 if (fb.at(x, y) == ink) return true;
         return false;
@@ -1075,7 +1076,7 @@ static void midi_log() {
         }
         assert(right_aligned_ink);
     };
-    check_cpu_box(87, 35);
+    check_cpu_box(87, 20);
     view.midi_monitor.visible = false;
     view.screen = model::Screen::Setup;
     view.setup.visible = true;

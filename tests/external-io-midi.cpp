@@ -646,11 +646,15 @@ int main() {
         std::array<bool, 8> fine{}, clicks{};
         int last_d = -1, last_v = 0;
 
-        // 1. Turning an unmapped dial must NOT mutate track parameters (explicit routes only).
+        // 1. Turning an unmapped dial must NOT mutate track parameters (explicit routes only) and leaves LED OFF.
         s.i2c_encoder_frame("p0@41", {5, 0, 0, 0, 0, 0, 0, 0}, fine, clicks, leds, last_d, last_v);
         assert(s.control_value(0, cutoff) == initial_cutoff);
         assert(s.last_i2c_unit() == "p0@41" && s.last_i2c_dial() == 0);
-        assert((leds[0] == std::array<uint8_t, 3>{4, 6, 10})); // Unmapped dim slate
+        assert((leds[0] == std::array<uint8_t, 3>{0, 0, 0})); // Unmapped LED completely off
+        fine[0] = true;
+        s.i2c_encoder_frame("p0@41", {0, 0, 0, 0, 0, 0, 0, 0}, fine, clicks, leds, last_d, last_v);
+        assert((leds[0] == std::array<uint8_t, 3>{0, 0, 0})); // Still off even if Fine toggled
+        fine[0] = false;
 
         // 2. Learn dial 0 onto Track 0 Cutoff, then twist dial 0 -> updates Cutoff and lights cobalt LED.
         s.learn_cc(0, cutoff);
