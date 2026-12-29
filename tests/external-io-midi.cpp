@@ -748,6 +748,24 @@ int main() {
         assert(reopened_tracks.i2c_unit_prefs.find("p0@41") && reopened_tracks.i2c_unit_prefs.find("p0@41")->step == 4);
         assert(reopened_tracks.i2c_unit_prefs.find("p0@41")->dial_colors[0] == custom_rgb);
         assert(reopened_tracks.i2c_unit_prefs.find("p0@41")->dial_colors[1] == kI2cLedAuto);
+
+        // 6. MIDI LOG captures Grove I2C 8Encoder dial/button and CardKB inputs with MidiMonitorSource::I2c.
+        platform::MidiMonitorLog i2c_log;
+        auto logged_session = std::make_unique<PolyphonicSession>(instrument::make_amy(), &i2c_log);
+        assert(logged_session->prepare() && logged_session->install_tracks(reopened_settings, std::move(reopened_tracks)));
+        clicks[0] = true;
+        fine[0] = true;
+        logged_session->i2c_encoder_frame("p0@41", {2, 0, 0, 0, 0, 0, 0, 0}, fine, clicks, leds, last_d, last_v);
+        i2c_log.i2c_cardkb("p1@5f", 'a');
+        int saw_dial = 0, saw_btn = 0, saw_kb = 0;
+        i2c_log.drain([&](const platform::MidiMonitorEvent& e) {
+            if (e.source != platform::MidiMonitorSource::I2c) return;
+            assert(e.direction == platform::MidiMonitorDirection::In);
+            if (e.status == 0x01 && std::string(e.port.data()) == "p0@41" && e.first == 0) ++saw_dial;
+            if (e.status == 0x02 && std::string(e.port.data()) == "p0@41" && e.first == 0 && e.second == 1) ++saw_btn;
+            if (e.status == 0x03 && std::string(e.port.data()) == "p1@5f" && e.first == 'a') ++saw_kb;
+        });
+        assert(saw_dial == 1 && saw_btn == 1 && saw_kb == 1);
     }
 
     std::cout << "ExternalIo descriptor ownership, missed-snapshot preservation, reallocation, removal, primary/dedicated PTY reconnect, Grove I2C1 power/mux and PaHUB2.1 multi-8Encoder passed\n";

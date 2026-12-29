@@ -648,6 +648,8 @@
 - `Tab` - Toggle event rows vs filter strip
 - `F / X` - Scroll rows or open filter menu
 - `Z / C` - Move across ENDPOINT / SRC / CH
+- `SRC` - ALL / EXT / INT / I2C (Grove 8ENC & CardKB)
+- `CH` - MIDI Ch 1-16 plus specific I2C controllers
 - `3 / 9` - Page older / newer event rows
 - `4` - Pause / resume live event scroll
 - `5 CLEAR` - Clear log history and reset filters

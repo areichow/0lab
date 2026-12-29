@@ -573,21 +573,35 @@ void TrackViewModel::save(const std::string& name, std::optional<FileStamp> repl
             effects[track] = s.fx_capture(track, 0, instrument::kTrackFxSlots);
         }
     });
-    if (!failure.empty()) { status_ = std::move(failure); return; }
+    if (!failure.empty()) {
+        status_ = std::move(failure);
+        setup_notice_ = SetupNotice{status_, SetupNotice::Error};
+        return;
+    }
     for (int track = 0; track < LAB_TRACKS; ++track) {
         if (effects[track] && !effects[track]->save(failure, &project.parts[track].fx_slots)) {
             status_ = std::move(failure);
+            setup_notice_ = SetupNotice{status_, SetupNotice::Error};
             return;
         }
     }
-    if (!project.valid(settings)) { status_ = file_notice_ = "Plugin state exceeds project limits"; return; }
+    if (!project.valid(settings)) {
+        status_ = file_notice_ = "Plugin state exceeds project limits";
+        setup_notice_ = SetupNotice{status_, SetupNotice::Error};
+        return;
+    }
     std::error_code error;
     std::filesystem::create_directories(folder_, error);
-    if (error || !lab_file_name(name.c_str())) { status_ = file_notice_ = "Invalid save name or folder"; return; }
+    if (error || !lab_file_name(name.c_str())) {
+        status_ = file_notice_ = "Invalid save name or folder";
+        setup_notice_ = SetupNotice{status_, SetupNotice::Error};
+        return;
+    }
     const auto path = folder_ / (name + model::kProjectExtension);
     if (replace && !file_unchanged({path, replace})) return;
     if (auto problem = track_file_save(path, settings, project, bool(replace), portable_save_)) {
         status_ = file_notice_ = problem;
+        setup_notice_ = SetupNotice{status_, SetupNotice::Error};
         return;
     }
     active_file_ = path;
@@ -600,6 +614,7 @@ void TrackViewModel::save(const std::string& name, std::optional<FileStamp> repl
     prompt_ = Prompt::None;
     active_portable_ = portable_save_;
     status_ = file_notice_ = "Saved " + name;
+    setup_notice_ = SetupNotice{status_, SetupNotice::Success};
     if (page_ == Screen::Files && file_tab_ == FileTab::Projects) refresh_files();
     std::fprintf(stderr, "Tracks %s\n", status_.c_str());
 }

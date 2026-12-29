@@ -11,8 +11,18 @@ using namespace platform;
 using app::InputAction;
 
 constexpr const char* directions[] = {"ALL", "IN", "OUT"};
-constexpr const char* sources[] = {"ALL", "EXT", "INT"};
+constexpr const char* sources[] = {"ALL", "EXT", "INT", "I2C"};
 constexpr const char* types[] = {"ALL", "Notes", "CC+Auto", "CC", "Auto", "Other"};
+
+std::string short_i2c_tag(std::string_view unit) {
+    if (unit.empty()) return "I2C";
+    const auto at = unit.find('@');
+    std::string head(at == std::string_view::npos ? unit : unit.substr(0, at));
+    for (char& ch : head)
+        if (ch >= 'a' && ch <= 'z') ch = char(ch - 'a' + 'A');
+    if (head.size() > 3) head.resize(3);
+    return head;
+}
 
 template<typename T>
 int cycle(int value, T count, int delta) {
@@ -37,6 +47,12 @@ bool type_matches(int selected, MidiMonitorType type) {
 }
 
 const char* label(const MidiMonitorEvent& e) {
+    if (e.source == MidiMonitorSource::I2c) {
+        if (e.status == 0x01) return "Dial";
+        if (e.status == 0x02) return "Btn";
+        if (e.status == 0x03) return "Key";
+        return "I2C";
+    }
     switch (e.status < 0xf0 ? e.status & 0xf0 : e.status) {
         case 0x80: return "Note-";
         case 0x90: return e.second ? "Note+" : "Note-";
@@ -63,6 +79,21 @@ const char* label(const MidiMonitorEvent& e) {
 
 std::string detail(const MidiMonitorEvent& e) {
     char text[40];
+    if (e.source == MidiMonitorSource::I2c) {
+        if (e.status == 0x01) {
+            std::snprintf(text, sizeof text, "D%u %u", unsigned(e.first) + 1, unsigned(e.second));
+        } else if (e.status == 0x02) {
+            std::snprintf(text, sizeof text, "D%u %s", unsigned(e.first) + 1, e.second ? "FINE" : "STD");
+        } else if (e.status == 0x03) {
+            if (e.first >= 32 && e.first <= 126)
+                std::snprintf(text, sizeof text, "'%c' 0x%02X", char(e.first), unsigned(e.first));
+            else
+                std::snprintf(text, sizeof text, "0x%02X", unsigned(e.first));
+        } else {
+            std::snprintf(text, sizeof text, "%u %u", unsigned(e.first), unsigned(e.second));
+        }
+        return text;
+    }
     if (e.type == MidiMonitorType::Automation) {
         std::snprintf(text, sizeof text, "P%u %.4g T%u", unsigned(e.parameter), double(e.value), e.track);
     } else if (e.track) {
@@ -95,10 +126,15 @@ void TrackViewModel::update_midi_monitor() {
 }
 
 bool TrackViewModel::MidiMonitor::Filters::matches(const platform::MidiMonitorEvent& e) const {
+    const bool any_ch_filter = channels.any() || !i2c_controllers.empty();
+    const bool ch_ok = !any_ch_filter ||
+        (e.source == MidiMonitorSource::I2c
+            ? i2c_controllers.count(e.port.data()) != 0
+            : channels[e.channel]);
     return (!direction || direction == int(e.direction) + 1) &&
            (ports.empty() || ports.count(e.port.data())) &&
            (!source || source == int(e.source) + 1) &&
-           (channels.none() || channels[e.channel]) &&
+           ch_ok &&
            type_matches(type, e.type);
 }
 
@@ -134,9 +170,22 @@ bool TrackViewModel::midi_monitor_input(app::InputCommand command) {
         for (const auto& id : status.midi_ports) if (!id.empty()) ids.insert(id);
         for (const auto& id : status.groove_outputs) ids.insert(id);
         if (!status.input_name.empty()) ids.insert(status.input_name);
+        for (const auto& u : status.i2c_encoders) if (!u.id.empty()) ids.insert(u.id);
+        for (const auto& kb : status.i2c_cardkbs) if (!kb.id.empty()) ids.insert(kb.id);
         for (const auto& e : monitor.history) ids.insert(e.port.data());
         for (const auto& e : monitor.frozen) ids.insert(e.port.data());
         monitor.endpoints.assign(ids.begin(), ids.end());
+    };
+    const auto refresh_i2c_units = [&] {
+        const auto status = app_.external_status();
+        auto ids = filters.i2c_controllers;
+        for (const auto& u : status.i2c_encoders) if (!u.id.empty()) ids.insert(u.id);
+        for (const auto& kb : status.i2c_cardkbs) if (!kb.id.empty()) ids.insert(kb.id);
+        for (const auto& e : monitor.history)
+            if (e.source == MidiMonitorSource::I2c && e.port[0]) ids.insert(e.port.data());
+        for (const auto& e : monitor.frozen)
+            if (e.source == MidiMonitorSource::I2c && e.port[0]) ids.insert(e.port.data());
+        monitor.i2c_units.assign(ids.begin(), ids.end());
     };
     const auto scroll = [&](int delta) {
         const auto& events = monitor.paused ? monitor.frozen : monitor.history;
@@ -186,8 +235,9 @@ bool TrackViewModel::midi_monitor_input(app::InputCommand command) {
         case InputAction::PageStep:
             if (monitor.menu >= 0) {
                 const int count = monitor.menu == 0 ? int(monitor.endpoints.size()) + 1 :
-                                  monitor.menu == 1 ? int(std::size(sources)) : 17;
-                monitor.row = command.page_target(monitor.row, count - 1, 6);
+                                  monitor.menu == 1 ? int(std::size(sources)) :
+                                  17 + int(monitor.i2c_units.size());
+                monitor.row = command.page_target(monitor.row, count - 1, 7);
             } else if (!monitor.filter_focus || command.list_key()) {
                 monitor.filter_focus = false;
                 const int rows = command.edge() ? int(MidiMonitorLog::history_capacity) : MidiMonitorView::page_size;
@@ -199,7 +249,8 @@ bool TrackViewModel::midi_monitor_input(app::InputCommand command) {
             const int delta = key == 'f' ? -1 : 1;
             if (monitor.menu >= 0) {
                 const int count = monitor.menu == 0 ? int(monitor.endpoints.size()) + 1 :
-                                  monitor.menu == 1 ? int(std::size(sources)) : 17;
+                                  monitor.menu == 1 ? int(std::size(sources)) :
+                                  17 + int(monitor.i2c_units.size());
                 if (key == 'f' || key == 'x') monitor.row = std::clamp(monitor.row + delta, 0, count - 1);
                 if (key == '\n') {
                     const int row = monitor.row;
@@ -209,8 +260,15 @@ bool TrackViewModel::midi_monitor_input(app::InputCommand command) {
                     } else if (monitor.menu == 1) {
                         filters.source = row;
                         monitor.menu = -1;
-                    } else if (!row) filters.channels.reset();
-                    else filters.channels.flip(row);
+                    } else if (!row) {
+                        filters.channels.reset();
+                        filters.i2c_controllers.clear();
+                    } else if (row <= 16) {
+                        filters.channels.flip(row);
+                    } else {
+                        const auto& unit = monitor.i2c_units[row - 17];
+                        if (!filters.i2c_controllers.erase(unit)) filters.i2c_controllers.insert(unit);
+                    }
                     edited();
                 }
             } else if (!monitor.filter_focus) {
@@ -220,6 +278,7 @@ bool TrackViewModel::midi_monitor_input(app::InputCommand command) {
             } else if (key == '\n') {
                 monitor.menu = monitor.field;
                 if (monitor.menu == 0) endpoints();
+                else if (monitor.menu == 2) refresh_i2c_units();
                 monitor.row = monitor.menu == 1 ? filters.source : 0;
             } else if (key == 'f' || key == 'x') {
                 if (monitor.field == 0) {
@@ -234,12 +293,21 @@ bool TrackViewModel::midi_monitor_input(app::InputCommand command) {
                 } else if (monitor.field == 1) {
                     filters.source = cycle(filters.source, std::size(sources), delta);
                 } else {
-                    int channel = 0;
-                    if (filters.channels.count() == 1)
-                        while (!filters.channels[channel]) ++channel;
-                    channel = cycle(channel, 17, delta);
+                    refresh_i2c_units();
+                    const int total = 17 + int(monitor.i2c_units.size());
+                    int idx = 0;
+                    if (filters.channels.count() == 1 && filters.i2c_controllers.empty()) {
+                        for (int ch = 1; ch <= 16; ++ch) if (filters.channels[ch]) { idx = ch; break; }
+                    } else if (filters.channels.none() && filters.i2c_controllers.size() == 1) {
+                        const auto it = std::find(monitor.i2c_units.begin(), monitor.i2c_units.end(),
+                                                  *filters.i2c_controllers.begin());
+                        if (it != monitor.i2c_units.end()) idx = 17 + int(it - monitor.i2c_units.begin());
+                    }
+                    idx = cycle(idx, total, delta);
                     filters.channels.reset();
-                    if (channel) filters.channels.set(channel);
+                    filters.i2c_controllers.clear();
+                    if (idx >= 1 && idx <= 16) filters.channels.set(idx);
+                    else if (idx >= 17) filters.i2c_controllers.insert(monitor.i2c_units[idx - 17]);
                 }
                 edited();
             }
@@ -284,12 +352,18 @@ void TrackViewModel::midi_monitor_view(TrackView& v) const {
         else channels += ' ';
         channels += std::to_string(ch);
     }
+    for (const auto& unit : filters.i2c_controllers) {
+        const auto tag = short_i2c_tag(unit);
+        if (first.empty()) first = tag;
+        else channels += ' ';
+        channels += tag;
+    }
     if (channels.size() > 9) channels = first + " ...";
     view.filters = {filters.ports.empty() ? "ALL" : filters.ports.size() == 1 ?
                     compact_port(*filters.ports.begin(), 18) : "...", sources[filters.source],
                     channels.empty() ? "ALL" : channels};
     if (monitor.menu >= 0) {
-        constexpr const char* names[] = {"ENDPOINT", "SOURCE", "CHANNEL"};
+        constexpr const char* names[] = {"ENDPOINT", "SOURCE", "CHANNEL / I2C"};
         view.menu_title = names[monitor.menu];
         view.option = monitor.row;
         const auto append = [&](std::string name, bool checked) {
@@ -302,8 +376,10 @@ void TrackViewModel::midi_monitor_view(TrackView& v) const {
         } else if (monitor.menu == 1) {
             for (int i = 0; i < int(std::size(sources)); ++i) append(sources[i], filters.source == i);
         } else {
-            append("ALL", filters.channels.none());
+            append("ALL", filters.channels.none() && filters.i2c_controllers.empty());
             for (int ch = 1; ch <= 16; ++ch) append(std::to_string(ch), filters.channels[ch]);
+            for (const auto& unit : monitor.i2c_units)
+                append("I2C " + unit + " (" + short_i2c_tag(unit) + ")", filters.i2c_controllers.count(unit) != 0);
         }
         view.first_option = std::clamp(view.option - 3, 0, std::max(0, int(view.options.size()) - 7));
     }
@@ -323,8 +399,11 @@ void TrackViewModel::midi_monitor_view(TrackView& v) const {
         char timestamp[24];
         std::snprintf(timestamp, sizeof timestamp, "%llu.%03u",
                       static_cast<unsigned long long>(e.us / 1000000), unsigned(e.us / 1000 % 1000));
+        const std::string ch_col = e.source == MidiMonitorSource::I2c
+            ? short_i2c_tag(e.port.data())
+            : (e.channel ? std::to_string(e.channel) : "--");
         view.rows[view.row_count++] = {timestamp, directions[int(e.direction) + 1], compact_port(e.port.data(), 13),
-                                      sources[int(e.source) + 1], e.channel ? std::to_string(e.channel) : "--",
+                                      sources[int(e.source) + 1], ch_col,
                                       e.type == MidiMonitorType::Automation ? "Auto" : label(e), detail(e)};
     }
 }

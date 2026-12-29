@@ -774,7 +774,10 @@ void ExternalIo::run() {
                                               unit.last_dial, unit.last_value);
                 });
             };
-            if (!encoder_poller.step(encoder_bus, now, encoder_wake, on_frame)) {
+            const auto on_cardkb = [this](const I2cCardKbUnit& kb, uint8_t key) {
+                pattern_.midi_monitor.i2c_cardkb(kb.id, key);
+            };
+            if (!encoder_poller.step(encoder_bus, now, encoder_wake, on_frame, on_cardkb)) {
                 encoder_poller.clear();
                 encoder.close();
                 encoder_bus.reset(-1);

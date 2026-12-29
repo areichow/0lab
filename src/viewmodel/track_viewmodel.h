@@ -562,15 +562,17 @@ private:
         struct Filters {
             std::set<std::string, std::less<>> ports; // Empty set means ALL. Empty ID denotes Sequencer.
             std::bitset<17> channels;
+            std::set<std::string, std::less<>> i2c_controllers; // Empty + channels.none() means ALL.
             int direction = 0, source = 0, type = 0;
             bool matches(const platform::MidiMonitorEvent&) const;
             bool is_default() const {
-                return ports.empty() && channels.none() && !direction && !source && !type;
+                return ports.empty() && channels.none() && i2c_controllers.empty() && !direction && !source && !type;
             }
         } filters;
         struct Reset { Filters before, after; };
         std::vector<Reset> undo, redo;
         std::vector<std::string> endpoints;
+        std::vector<std::string> i2c_units;
         int field = 0, menu = -1, row = 0, older = 0;
         uint64_t dropped = 0;
         bool visible = false, paused = false, filter_focus = false;

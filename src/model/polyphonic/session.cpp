@@ -1476,7 +1476,7 @@ void PolyphonicSession::clear_i2c_led_preview() {
 void PolyphonicSession::i2c_encoder_frame(const char* unit_id,
                                           const std::array<int32_t, LAB_ENCODERS>& deltas,
                                           const std::array<bool, LAB_ENCODERS>& fine,
-                                          const std::array<bool, LAB_ENCODERS>& /*clicks*/,
+                                          const std::array<bool, LAB_ENCODERS>& clicks,
                                           std::array<std::array<uint8_t, 3>, LAB_ENCODERS>& led_colors,
                                           int& last_dial_out, int& last_value_out) {
     const std::string unit = unit_id ? unit_id : "";
@@ -1490,6 +1490,9 @@ void PolyphonicSession::i2c_encoder_frame(const char* unit_id,
 
     int first_moved = -1;
     for (int d = 0; d < LAB_ENCODERS; ++d) {
+        if (clicks[d] && midi_monitor_) {
+            midi_monitor_->i2c_encoder(unit, uint8_t(d), 0, true, fine[d]);
+        }
         if (deltas[d] != 0) {
             if (first_moved < 0) first_moved = d;
             last_i2c_unit_ = unit;
@@ -1549,6 +1552,7 @@ void PolyphonicSession::i2c_encoder_frame(const char* unit_id,
             bank.values[d] = std::clamp(bank.values[d] + float(std::clamp(deltas[d], -32, 32)) * step, 0.0f, 127.0f);
             const int dial_val = int(std::lround(bank.values[d]));
             last_value_out = dial_val;
+            if (midi_monitor_) midi_monitor_->i2c_encoder(unit, uint8_t(d), uint8_t(dial_val), false, fine[d]);
 
             if (internal_count == 0 && out_count == 0) continue; // Explicit routes only!
             if (internal_count > 0) {

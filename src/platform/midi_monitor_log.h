@@ -14,7 +14,7 @@
 namespace platform {
 
 enum class MidiMonitorDirection : uint8_t { In, Out };
-enum class MidiMonitorSource : uint8_t { External, Internal };
+enum class MidiMonitorSource : uint8_t { External, Internal, I2c };
 enum class MidiMonitorType : uint8_t { Notes, Cc, Automation, Other };
 
 struct MidiMonitorEvent {
@@ -72,6 +72,35 @@ public:
         event.source = MidiMonitorSource::Internal;
         event.type = MidiMonitorType::Automation;
         sequence_.push(event);
+    }
+
+    // Grove peripheral I2C input events (Unit 8Encoder dial/button via Pattern-serialized session,
+    // CardKB key via ExternalIo worker). Onboard Zero I2C devices are never polled or logged.
+    void i2c_encoder(std::string_view unit, uint8_t dial, uint8_t value, bool is_button, bool fine_active) {
+        MidiMonitorEvent event{};
+        event.us = timestamp();
+        const auto length = std::min(unit.size(), event.port.size() - 1);
+        if (length) std::memcpy(event.port.data(), unit.data(), length);
+        event.direction = MidiMonitorDirection::In;
+        event.source = MidiMonitorSource::I2c;
+        event.type = is_button ? MidiMonitorType::Other : MidiMonitorType::Cc;
+        event.status = is_button ? 0x02 : 0x01;
+        event.first = dial;
+        event.second = is_button ? uint8_t(fine_active ? 1 : 0) : value;
+        sequence_.push(event);
+    }
+
+    void i2c_cardkb(std::string_view unit, uint8_t key) {
+        MidiMonitorEvent event{};
+        event.us = timestamp();
+        const auto length = std::min(unit.size(), event.port.size() - 1);
+        if (length) std::memcpy(event.port.data(), unit.data(), length);
+        event.direction = MidiMonitorDirection::In;
+        event.source = MidiMonitorSource::I2c;
+        event.type = MidiMonitorType::Other;
+        event.status = 0x03;
+        event.first = key;
+        wire_.push(event);
     }
 
     template<class Receive>
