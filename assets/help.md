@@ -39,7 +39,10 @@
 - `0 (hold)` - Arm TAKE recording into pattern
 - `Ctrl+R` - Start/stop master WAV recording
 
-#### PROJECT & SAFETY
+#### GLOBAL TOOLS & SAFETY
+- `Ctrl+M` - Open / close full-screen Map Manager
+- `Ctrl+L` - Open / close full-screen MIDI LOG
+- `Ctrl+P` - Open / close Patch Manager
 - `Ctrl+S` - Save current .0tr project
 - `Ctrl+O` - Open FILES project tab
 - `Ctrl+Shift+O` - Open project by name
@@ -297,10 +300,12 @@
 - `Ctrl+P` - Open local Patch Manager
 - `4 ENG` - Open hierarchical ENG browser
 - `5 VCE` - Toggle Poly / Mono voice mode
-- `6 LRN` - MIDI Learn focused control (6 MAP)
+- `6 LRN` - Learn MIDI CC or 8ENC dial (Tab: MAP)
 - `7 INT` - Reset parameter or init patch
 - `8 RTE` - Jump to track MIDI routing
 - `A` - Jump to AUTO for focused parameter
+- `Ctrl+M` - Open global Map Manager
+- Envelopes show resolved ms & Sustain %; Wave shows active oscillators (Pulse/Saw).
 
 ### ENG [E] AMY DX-7 FM
 <!-- id: eng_dx7 -->
@@ -311,10 +316,12 @@
 - `Ctrl+P` - Patch Manager & DX-7 .syx import/exp
 - `4 ENG` - Browse DX-7 Banks 1-4 & user .syx
 - `5 VCE` - Toggle Poly / Mono voice mode
-- `6 LRN` - MIDI Learn focused control (6 MAP)
+- `6 LRN` - Learn MIDI CC or 8ENC dial (Tab: MAP)
 - `7 INT` - Reset parameter or init DX-7 voice
 - `8 RTE` - Jump to track MIDI routing
 - `A` - Jump to AUTO for focused parameter
+- `Ctrl+M` - Open global Map Manager
+- Op EG Time scales operator envelopes 20-250% (100% = patch default).
 
 ### ENG [E] Drum Engine
 <!-- id: eng_drum -->
@@ -351,7 +358,7 @@
 - Exports: Enter imports ZIP. 4 PATH reads kits.
 - `4 KIT` - Open ENG drum kit browser
 - `5 VCE` - Voice / polyphony settings
-- `6 LRN` - MIDI Learn focused pad control
+- `6 LRN` - Learn MIDI CC or 8ENC dial (Tab: MAP)
 - `7 INT` - Reset pad parameters
 - `8 RTE` - Jump to drum MIDI map & routing
 
@@ -364,10 +371,11 @@
 - `Ctrl+P` - Save / load LV2 user patches
 - `4 PLG` - Open ENG LV2 plugin & preset browser
 - `5 VCE` - Toggle Poly / Mono voice mode
-- `6 LRN` - MIDI Learn focused LV2 port
+- `6 LRN` - Learn MIDI CC or 8ENC dial for port
 - `7 SMP` - Load WAV sample (for samplv1)
 - `8 INT` - Reset plugin defaults
 - `A` - Jump to AUTO for focused LV2 port
+- `Ctrl+M` - Open global Map Manager
 
 ### ENG [E] External MIDI
 <!-- id: eng_midi -->
@@ -416,10 +424,11 @@
 - `K B N M` - Adjust macro value (multi-dest fanout)
 - `3 / 9` - Switch FX page: Slots / Macros / MIDI
 - `4 TGT` - Add or pick macro destination target
-- `5 LRN` - MIDI Learn CC to focused macro
+- `5 LRN` - Learn MIDI CC or 8ENC dial to macro
 - `6 CLR` - Clear macro bindings
-- `7 8EN` - Toggle Unit 8Encoder hardware link
+- `Tab / Ctrl+M` - Open full-screen Map Manager
 - `8 DEF` - Reset macro to default value
+- Internal M1..M8 stay driven by Alt [PERF]; 8ENC dials use explicit Map Manager routes.
 
 ### FX [R] MIDI Routing
 <!-- id: fx_routing -->
@@ -553,13 +562,16 @@
 ### SETUP [U] System & Theme
 <!-- id: setup_screen -->
 
-- `F / X` - Select setting row (Audio/MIDI/Theme)
+- `F / X` - Select setting row (Audio/MIDI/I2C/Theme)
 - `K B N M` - Change focused setting value
+- `I2C DEV` - Enter opens I2C Devices (PaHUB/8ENC/CKB)
+- `LRN CH` - Track Ch or All Ch global Learn scope
+- `MAP MGR` - Enter or Ctrl+M opens Map Manager
 - `Diag` - Live Battery, Audio, MIDI, 8Enc, CPU%
 - `Asterisk` - Orange * marks unsaved config edits
-- `4 LOG` - Open the MIDI Log
+- `4 LOG` - Open full-screen MIDI Log (Ctrl+L)
 - `5 AUDIO` - Test or restart audio device
-- `6 SCN` - Rescan external MIDI & 8Encoder
+- `6 SCN` - Rescan external MIDI & I2C devices
 - `7 SAVE` - Persist ~/.0lab.conf settings
 - `8 RST` - Revert unsaved draft edits
 - `Enter` on ABOUT (last row) - Version & URL
@@ -582,34 +594,57 @@
 
 - `Ctrl+M` - Toggle full-screen Map Manager globally
 - `F / X` - Select MIDI CC, 8ENC, or MIDI OUT row
-- `Z / C` - Move field or filter (`ALL / CH1-16 / I2C / OUT`)
-- `K B N M` - Edit Depth, Offset, CC#, Ch, Src, Scp, LED
-- `Enter on LED` - Open 2-pane LED Color Picker (Presets / Tab: RGB)
-- `Tab` - Toggle filter strip vs table (`Enter` toggles Track/All Ch)
-- `4 FLT` - Cycle source filter (`ALL / CH1-16 / I2C / OUT`)
-- `5 LRN` - Arm MIDI CC or 8Encoder Learn for row
-- `6 DEL` - Delete highlighted mapping (undoable)
-- `7 +OUT` - Add 8Encoder -> outgoing MIDI CC route
-- `8 FLD` - Cycle editable field on row
-- `Ctrl+Z/Y` - Undo / redo mapping changes
-- `Esc` - Close Map Manager
+- `Z / C` - Move field (SCP/SRC/CTL/PORT/LED/D/O)
+- `K B N M` - Edit focused field (coarse / fine)
+- `Tab` - Toggle filter bar vs table
+- `Enter (bar)` - Toggle Track Ch / All Ch Learn scope
+- `4 FLT` - Cycle filter: ALL / CH1-16 / I2C / OUT
+- `5 LRN` - Arm MIDI CC or 8ENC Learn on row
+- `6 DEL / BS` - Delete mapping (undoable via Ctrl+Z)
+- `7 +OUT` - Add 8ENC -> outgoing MIDI CC route
+- `8 FLD` - Cycle editable field on selected row
+- `Ctrl+Z/Y` - Undo / redo any mapping or color edit
+- `Esc / Ctrl+M` - Close Map Manager
+
+#### MAPPING SYSTEM & 8ENCODER ROUTING
+- 8ENC dials use explicit routes only; unmapped dials stay off and do nothing.
+- Arm 6 LRN (ENG) or 5 LRN (FX/Map) and turn a dial to bind 1..N internal targets.
+- Reusing a CC or dial prompts Add (fan-out) or Replace; Track or Global scope.
+- Use 7 +OUT to send deduplicated MIDI CC (Ch 1-16, CC 0-119) to 1..N ports.
+- An 8ENC dial can drive internal 0lab/LV2/FX targets and MIDI OUT simultaneously.
+- Edit SRC/UNIT (DIR, P0..P5, or ANY) to move mappings across PaHUB/direct units.
+- Dial push-button toggles per-dial Fine (+/-1) step; routes save in .0tr v22.
+
+#### LED COLOR PICKER (ENTER ON LED)
+- Select LED field on an 8ENC row: B/M or K/N cycles Auto + 9 preset colors.
+- `Enter` - Open 2-pane Presets / RGB Color Picker
+- `Tab / 5 PANE` - Switch Left Presets <-> Right RGB pane
+- `F / X` - Select preset or R / G / B channel
+- `B/M Z/C K/N` - Adjust RGB by +/-1, +/-8, +/-16
+- `4 AUTO` - Reset dial to Auto route-type color
+- `Enter / 8` - Apply color (undoable; live LED preview)
+- `Esc / 7` - Cancel without changing project data
+- Mapped LED brightness scales with MIDI value (0-127); unmapped LEDs stay off.
 
 ### I2C Devices (SETUP -> I2C DEV)
 <!-- id: i2c_devices -->
 
-- `F / X` - Select detected PaHUB, 8Encoder, or CardKB
-- `Z / C / Enter` - Cycle 8Encoder step (`Fine 1 / Std 2 / Fast 4`)
-- `4 I2C` - Toggle I2C polling & Grove 5V/mux power
-- `5 BUS` - Cycle Linux I2C bus (`/dev/i2c-1` etc.)
-- `6 SCN` - Rescan I2C bus, PaHUB2.1 & downstream units
-- `7 STP` - Cycle selected 8Encoder step sensitivity
+- `F / X` - Select PaHUB, 8Encoder, or CardKB row
+- `Z/C / Enter` - Cycle 8ENC step: Fine(1) / Std(2) / Fast(4)
+- `4 I2C` - Toggle I2C polling & Grove 5V/I2C1 mux
+- `5 BUS` - Cycle Linux I2C bus (/dev/i2c-1 etc.)
+- `6 SCN` - Rescan I2C bus, PaHUB2.1 & downstream
+- `7 STP` - Cycle selected 8ENC step sensitivity
 - `8 MAP` - Open Map Manager filtered to I2C routes
-- `Dial Click` - Toggle Fine (+/-1) on that 8Encoder dial
+- `Dial Click` - Toggle Fine (+/-1) on that 8ENC dial
 - `Esc` - Return to SETUP
+- Auto-detects PaHUB2.1 (0x70-0x77, ch 0-5), Unit 8Encoder (0x41) & CardKB (0x5F).
+- Topology IDs: DIR (direct Grove) and P0..P5 (PaHUB channels); offline units show MISS.
 
 ### MIDI LOG (Ctrl+L)
 <!-- id: midi_log -->
 
+- Full-screen Cobalt tool view (7 event rows, live per-core CPU% & dropped count).
 - `Tab` - Toggle event rows vs filter strip
 - `F / X` - Scroll rows or open filter menu
 - `Z / C` - Move across ENDPOINT / SRC / CH
@@ -620,4 +655,4 @@
 - `7 T:...` - Cycle Event Type (Notes/CC/Auto/Oth)
 - `8 DIR` - Cycle Direction (ALL / IN / OUT)
 - `Space / 0` - Transport & DUB/TAKE stay live
-- `Esc` - Close MIDI LOG (hold Esc to quit)
+- `Esc / Ctrl+L` - Close MIDI LOG (hold Esc to quit)
