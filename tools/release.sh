@@ -75,6 +75,7 @@ Options:
   --draft              Forward --draft to tools/publish.sh
   --prerelease         Forward --prerelease to tools/publish.sh
   --title <text>       Forward --title to tools/publish.sh
+  --prev-tag <tag>     Forward --prev-tag to tools/publish.sh (changelog base)
   --notes <text>       Forward --notes to tools/publish.sh
   --notes-file <path>  Forward --notes-file to tools/publish.sh
   --remote <name>      Forward --remote to tools/publish.sh
@@ -92,6 +93,9 @@ SKIP_GITHUB=false
 SKIP_STORE=false
 DRY_RUN=false
 ALLOW_DIRTY=false
+CUSTOM_NOTES_SET=false
+PREV_TAG_ARG=""
+REMOTE_ARG=""
 PUBLISH_ARGS=()
 
 while (($# > 0)); do
@@ -129,8 +133,26 @@ while (($# > 0)); do
       PUBLISH_ARGS+=("$1")
       shift
       ;;
-    --title|--notes|--notes-file|--remote)
+    --title)
       (($# >= 2)) || die "$1 requires an argument"
+      PUBLISH_ARGS+=("$1" "$2")
+      shift 2
+      ;;
+    --prev-tag)
+      (($# >= 2)) || die "$1 requires an argument"
+      PREV_TAG_ARG="$2"
+      PUBLISH_ARGS+=("$1" "$2")
+      shift 2
+      ;;
+    --notes|--notes-file)
+      (($# >= 2)) || die "$1 requires an argument"
+      CUSTOM_NOTES_SET=true
+      PUBLISH_ARGS+=("$1" "$2")
+      shift 2
+      ;;
+    --remote)
+      (($# >= 2)) || die "$1 requires an argument"
+      REMOTE_ARG="$2"
       PUBLISH_ARGS+=("$1" "$2")
       shift 2
       ;;
@@ -208,6 +230,17 @@ if [[ "$DRY_RUN" == true ]]; then
   if [[ "$SKIP_STORE" == false ]]; then
     printf '  gh repo sync <your-github-user>/packages -b main  # if fork exists\n'
     printf '  czdev publish --deb %q\n' "$DEB_REL"
+  fi
+  if [[ "$SKIP_GITHUB" == false && "$CUSTOM_NOTES_SET" == false ]]; then
+    notes_args=(--print-notes --tag "v${TARGET_VERSION}")
+    if [[ -n "$PREV_TAG_ARG" ]]; then
+      notes_args+=(--prev-tag "$PREV_TAG_ARG")
+    fi
+    if [[ -n "$REMOTE_ARG" ]]; then
+      notes_args+=(--remote "$REMOTE_ARG")
+    fi
+    log "Generated release notes preview"
+    "$ROOT/tools/publish.sh" "${notes_args[@]}"
   fi
   exit 0
 fi
