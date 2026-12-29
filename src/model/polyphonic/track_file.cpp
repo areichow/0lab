@@ -63,6 +63,7 @@ public:
     }
     template <typename... Fields>
     bool read(Fields&&... fields) { return bool((line_ >> ... >> fields)); }
+    bool at_end() { line_ >> std::ws; return line_.eof(); }
     template <typename... Fields>
     bool fields(Fields&&... fields) {
         if constexpr (sizeof...(fields) != 0) if (!(line_ >> ... >> fields)) return false;
@@ -331,9 +332,16 @@ bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool le
         for (unsigned i = 0; i < ucount; ++i) {
             std::string unit;
             unsigned step;
-            if (!r.row("i2c_unit") || !r.fields(std::quoted(unit), step) ||
+            if (!r.row("i2c_unit") || !r.read(std::quoted(unit), step) ||
                 unit.size() >= LAB_MIDI_PORT || unit.find('\0') != unit.npos ||
                 !p.i2c_unit_prefs.set(unit.c_str(), uint8_t(step))) return false;
+            if (!r.at_end()) {
+                for (int d = 0; d < LAB_ENCODERS; ++d) {
+                    uint32_t color = 0;
+                    if (!r.read(color) || !p.i2c_unit_prefs.set_color(unit.c_str(), d, color)) return false;
+                }
+                if (!r.fields()) return false;
+            }
         }
     }
     return r.row("end") && r.fields() && std::fgetc(file) == EOF && !std::ferror(file);
@@ -447,8 +455,15 @@ bool write_parts(FILE* file, const LabProject& settings, const TrackProject& p, 
                 << int(r.cc) << ' ' << int(r.channel) << ' ' << r.depth << ' ' << r.offset << ' '
                 << std::quoted(r.port.data()) << '\n';
         out << "i2c_units " << int(p.i2c_unit_prefs.count) << '\n';
-        for (const auto& u : p.i2c_unit_prefs)
-            out << "i2c_unit " << std::quoted(u.unit.data()) << ' ' << int(u.step) << '\n';
+        for (const auto& u : p.i2c_unit_prefs) {
+            out << "i2c_unit " << std::quoted(u.unit.data()) << ' ' << int(u.step);
+            const bool any_color = std::any_of(u.dial_colors.begin(), u.dial_colors.end(),
+                                               [](uint32_t c) { return c != kI2cLedAuto; });
+            if (any_color) {
+                for (uint32_t c : u.dial_colors) out << ' ' << c;
+            }
+            out << '\n';
+        }
     }
     out << "end\n";
     return flush();

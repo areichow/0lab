@@ -665,7 +665,8 @@ int main() {
         assert(s.control_route(0, cutoff, learned));
         assert(learned.source_kind == CcRouteSource::I2cEncoder && learned.cc == 0);
         assert(std::string(learned.source.data()) == "p0@41");
-        assert((leds[0] == std::array<uint8_t, 3>{18, 44, 72})); // Internal cobalt
+        assert(leds[0][2] > leds[0][0] && leds[0][2] > 0); // Auto cobalt (blue-dominant)
+        assert((leds[1] == std::array<uint8_t, 3>{0, 0, 0})); // Unmapped dial 1 stays off
 
         // Twist dial 0 up by +5 clicks (default step=2 -> +10 dial units) and verify Cutoff rises.
         const float before_twist = s.control_value(0, cutoff);
@@ -689,12 +690,12 @@ int main() {
         assert(s.set_i2c_midi_route_shape(m2, -1.0f, 1.0f));
         assert(s.set_i2c_unit_step("p0@41", 4)); // Fast step = 4
 
-        // Turn dial 0 with Fine=true -> uses step 1 instead of 4, emits 2 MIDI CC packets, mixed LED!
+        // Turn dial 0 with Fine=true -> uses step 1 instead of 4, emits 2 MIDI CC packets, mixed amber LED!
         fine[0] = true;
         const int prev_v = s.i2c_dial_value("p0@41", 0);
         s.i2c_encoder_frame("p0@41", {2, 0, 0, 0, 0, 0, 0, 0}, fine, clicks, leds, last_d, last_v);
         assert(s.i2c_dial_value("p0@41", 0) == std::min(127, prev_v + 2));
-        assert((leds[0] == std::array<uint8_t, 3>{88, 64, 24})); // Mixed + Fine tint
+        assert(leds[0][0] > leds[0][1] && leds[0][1] > leds[0][2]); // Auto amber (mixed internal + MIDI out)
         GrooveMidiPacket pkt{};
         int sent_74 = -1, sent_71 = -1;
         while (s.pop_midi_output(100000, pkt)) {
@@ -704,7 +705,35 @@ int main() {
         assert(sent_74 == s.i2c_dial_value("p0@41", 0));
         assert(sent_71 == 127 - sent_74);
 
-        // 5. .0tr v22 save/load round-trip preserves I2cEncoder CcRoutes, I2cMidiRoutes, and I2cUnitPrefs.
+        // 4b. Custom per-dial RGB LED color, MIDI-value brightness scaling (0 < 64 < 127), and transient preview.
+        fine[0] = false;
+        const uint32_t custom_rgb = pack_i2c_led_rgb(255, 64, 16);
+        assert(s.set_i2c_dial_color("p0@41", 0, custom_rgb));
+        assert(s.i2c_dial_color("p0@41", 0) == custom_rgb);
+        // Drive dial 0 to 0, ~64, and 127 and check monotonic brightness scaling with visible mapped floor at 0.
+        s.i2c_encoder_frame("p0@41", {-32, 0, 0, 0, 0, 0, 0, 0}, fine, clicks, leds, last_d, last_v);
+        assert(s.i2c_dial_value("p0@41", 0) == 0);
+        const auto led_min = leds[0];
+        assert(led_min[0] > 0 && led_min[0] < 20); // Mapped floor visible at MIDI 0
+        s.i2c_encoder_frame("p0@41", {16, 0, 0, 0, 0, 0, 0, 0}, fine, clicks, leds, last_d, last_v);
+        assert(s.i2c_dial_value("p0@41", 0) == 64);
+        const auto led_mid = leds[0];
+        assert(led_mid[0] > led_min[0] * 3);
+        s.i2c_encoder_frame("p0@41", {32, 0, 0, 0, 0, 0, 0, 0}, fine, clicks, leds, last_d, last_v);
+        assert(s.i2c_dial_value("p0@41", 0) == 127);
+        const auto led_max = leds[0];
+        assert(led_max[0] > led_mid[0] && led_max[0] == 128 && led_max[1] > led_max[2]);
+        // Transient LED preview must NOT mutate project revision, and clearing restores dial brightness.
+        const auto rev_before = s.seq.revision;
+        s.set_i2c_led_preview("p0@41", 0, pack_i2c_led_rgb(24, 224, 240));
+        assert(s.seq.revision == rev_before);
+        s.i2c_encoder_frame("p0@41", {0, 0, 0, 0, 0, 0, 0, 0}, fine, clicks, leds, last_d, last_v);
+        assert(leds[0][2] > leds[0][0] && leds[0][1] > leds[0][0]); // Cyan preview
+        s.clear_i2c_led_preview();
+        s.i2c_encoder_frame("p0@41", {0, 0, 0, 0, 0, 0, 0, 0}, fine, clicks, leds, last_d, last_v);
+        assert(leds[0] == led_max);
+
+        // 5. .0tr v22 save/load round-trip preserves I2cEncoder CcRoutes, I2cMidiRoutes, I2cUnitPrefs & dial colors.
         const auto save_path = std::filesystem::temp_directory_path() / ("0lab-wp520-" + std::to_string(::getpid()) + ".0tr");
         assert(!track_file_save(save_path, s.seq.project, *s.tracks, true));
         LabProject reopened_settings{};
@@ -717,6 +746,8 @@ int main() {
         assert(reopened_tracks.i2c_midi_routes.count == 2);
         assert(reopened_tracks.i2c_midi_routes.find(m2) && reopened_tracks.i2c_midi_routes.find(m2)->depth == -1.0f);
         assert(reopened_tracks.i2c_unit_prefs.find("p0@41") && reopened_tracks.i2c_unit_prefs.find("p0@41")->step == 4);
+        assert(reopened_tracks.i2c_unit_prefs.find("p0@41")->dial_colors[0] == custom_rgb);
+        assert(reopened_tracks.i2c_unit_prefs.find("p0@41")->dial_colors[1] == kI2cLedAuto);
     }
 
     std::cout << "ExternalIo descriptor ownership, missed-snapshot preservation, reallocation, removal, primary/dedicated PTY reconnect, Grove I2C1 power/mux and PaHUB2.1 multi-8Encoder passed\n";

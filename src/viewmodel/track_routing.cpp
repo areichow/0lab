@@ -332,9 +332,13 @@ struct LearnEntry {
     bool global_macro = false;
     bool is_i2c = false;
     bool is_midi_out = false;
+    bool has_internal = false;
+    bool has_midi_out = false;
     bool learning = false;
+    int i2c_dial = -1;
     float depth = 1.0f;
     float offset = 0.0f;
+    std::string i2c_unit;
     std::string scope_badge;
     std::string ch_text;
     std::string ctl_text;
@@ -351,6 +355,20 @@ std::string format_signed_2(float value) {
     if (std::abs(value) < 0.005f) value = 0.0f;
     char buf[16];
     std::snprintf(buf, sizeof buf, "%+.2f", value);
+    return buf;
+}
+
+int find_i2c_led_preset(uint32_t color) {
+    for (int i = 0; i < int(kI2cLedPresets.size()); ++i)
+        if (kI2cLedPresets[i].color == color) return i;
+    return -1;
+}
+
+std::string format_i2c_led_name(uint32_t color) {
+    if (const int idx = find_i2c_led_preset(color); idx >= 0) return kI2cLedPresets[idx].name;
+    char buf[12];
+    std::snprintf(buf, sizeof buf, "#%02X%02X%02X",
+                  unsigned(i2c_led_r(color)), unsigned(i2c_led_g(color)), unsigned(i2c_led_b(color)));
     return buf;
 }
 
@@ -383,7 +401,10 @@ std::vector<std::string> collect_i2c_unit_choices(const PolyphonicSession& s, co
     return units;
 }
 
-int count_i2c_dial_routes(const PolyphonicSession& s, const char* unit, int dial) {
+int count_i2c_dial_routes(const PolyphonicSession& s, const char* unit, int dial,
+                          bool* has_internal_out = nullptr, bool* has_midi_out = nullptr) {
+    if (has_internal_out) *has_internal_out = false;
+    if (has_midi_out) *has_midi_out = false;
     if (!s.tracks) return 0;
     int total = 0;
     const auto matches = [](const char* a, const char* b) {
@@ -393,11 +414,16 @@ int count_i2c_dial_routes(const PolyphonicSession& s, const char* unit, int dial
     for (int i = 0; i < s.seq.project.track_count; ++i) {
         const int slot = s.seq.project.order[i];
         for (const auto& r : s.tracks->parts[slot].cc_routes)
-            if (r.source_kind == CcRouteSource::I2cEncoder && r.cc == dial && matches(r.source.data(), unit))
+            if (r.source_kind == CcRouteSource::I2cEncoder && r.cc == dial && matches(r.source.data(), unit)) {
                 ++total;
+                if (has_internal_out) *has_internal_out = true;
+            }
     }
     for (const auto& r : s.tracks->i2c_midi_routes)
-        if (r.dial == dial && matches(r.unit.data(), unit)) ++total;
+        if (r.dial == dial && matches(r.unit.data(), unit)) {
+            ++total;
+            if (has_midi_out) *has_midi_out = true;
+        }
     return total;
 }
 
@@ -428,9 +454,14 @@ LearnList collect_learn_entries(const PolyphonicSession& s, int channel_filter) 
             entry.channel = eff;
             entry.cc = route.cc;
             entry.is_i2c = is_i2c;
-            entry.shared = is_i2c
-                ? std::max(1, count_i2c_dial_routes(s, route.source.data(), route.cc))
-                : 1 + s.route_collision_count(slot, route.address, route.cc, route.channel, route.source.data());
+            if (is_i2c) {
+                entry.i2c_unit = route.source.data();
+                entry.i2c_dial = route.cc;
+                entry.shared = std::max(1, count_i2c_dial_routes(s, route.source.data(), route.cc,
+                                                                 &entry.has_internal, &entry.has_midi_out));
+            } else {
+                entry.shared = 1 + s.route_collision_count(slot, route.address, route.cc, route.channel, route.source.data());
+            }
             entry.explicit_channel = !is_i2c && route.channel != 0;
             entry.global_macro = route.scope == CcRouteScope::Global;
             entry.learning = s.learning_address(slot, route.address);
@@ -456,9 +487,12 @@ LearnList collect_learn_entries(const PolyphonicSession& s, int channel_filter) 
             entry.i2c_midi_id = route.id;
             entry.is_i2c = true;
             entry.is_midi_out = true;
+            entry.i2c_unit = route.unit.data();
+            entry.i2c_dial = route.dial;
             entry.channel = route.channel;
             entry.cc = route.cc;
-            entry.shared = std::max(1, count_i2c_dial_routes(s, route.unit.data(), route.dial));
+            entry.shared = std::max(1, count_i2c_dial_routes(s, route.unit.data(), route.dial,
+                                                             &entry.has_internal, &entry.has_midi_out));
             entry.learning = s.learning_i2c_midi_route(route.id);
             entry.depth = route.depth;
             entry.offset = route.offset;
@@ -607,6 +641,7 @@ void TrackViewModel::open_learn_manager(int initial_filter) {
     learn_manager_.focus_address = -1;
     learn_manager_.focus_i2c_midi_id = 0;
     learn_manager_.notice.clear();
+    led_picker_.visible = false;
     browser_ = Browser::LearnManager;
 }
 
@@ -616,6 +651,10 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
     const int key = command.value;
     if (action == InputAction::Reset || action == InputAction::Panic ||
         action == InputAction::QuitRequested || action == InputAction::System) {
+        if (led_picker_.visible) {
+            led_picker_.visible = false;
+            app_.with_polyphonic([](auto& s) { s.clear_i2c_led_preview(); });
+        }
         browser_ = Browser::None;
         learn_manager_.notice.clear();
         return false;
@@ -627,6 +666,95 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
         return false;
 
     auto& lm = learn_manager_;
+    if (led_picker_.visible) {
+        auto& lp = led_picker_;
+        const auto current_packed = [&]() -> uint32_t {
+            return lp.is_auto ? kI2cLedAuto : pack_i2c_led_rgb(lp.r, lp.g, lp.b);
+        };
+        const auto sync_preview = [&] {
+            const uint32_t packed = current_packed();
+            app_.with_polyphonic([&](auto& s) { s.set_i2c_led_preview(lp.unit.c_str(), lp.dial, packed); });
+        };
+        const auto apply_preset = [&](int idx) {
+            lp.preset_index = std::clamp(idx, 0, int(kI2cLedPresets.size()) - 1);
+            const uint32_t c = kI2cLedPresets[lp.preset_index].color;
+            lp.is_auto = (c == kI2cLedAuto);
+            const uint32_t disp = lp.is_auto ? lp.auto_rgb : c;
+            lp.r = i2c_led_r(disp);
+            lp.g = i2c_led_g(disp);
+            lp.b = i2c_led_b(disp);
+            sync_preview();
+        };
+        const auto adjust_rgb = [&](int delta) {
+            uint8_t* ch = lp.rgb_channel == 0 ? &lp.r : lp.rgb_channel == 1 ? &lp.g : &lp.b;
+            *ch = uint8_t(std::clamp(int(*ch) + delta, 0, 255));
+            lp.is_auto = false;
+            const int match = find_i2c_led_preset(pack_i2c_led_rgb(lp.r, lp.g, lp.b));
+            if (match >= 0) lp.preset_index = match;
+            sync_preview();
+        };
+        const auto close_cancel = [&] {
+            lp.visible = false;
+            app_.with_polyphonic([](auto& s) { s.clear_i2c_led_preview(); });
+            lm.notice = "Color cancelled";
+        };
+        const auto close_apply = [&] {
+            const uint32_t chosen = current_packed();
+            lp.visible = false;
+            app_.with_polyphonic([&](auto& s) {
+                s.clear_i2c_led_preview();
+                const auto rev = s.seq.revision;
+                if (s.set_i2c_dial_color(lp.unit.c_str(), lp.dial, chosen) && s.seq.revision != rev)
+                    s.history.describe("Set 8ENC LED color");
+            });
+            lm.notice = "LED D" + std::to_string(lp.dial + 1) + ": " + format_i2c_led_name(chosen);
+            status_ = lm.notice;
+        };
+
+        if (action == InputAction::Unwind) { close_cancel(); return true; }
+        if (action == InputAction::Pane) { lp.rgb_pane = !lp.rgb_pane; return true; }
+        if (action == InputAction::Softkey) {
+            if (key == 4) apply_preset(0);
+            else if (key == 5) lp.rgb_pane = !lp.rgb_pane;
+            else if (key == 7) close_cancel();
+            else if (key == 8) close_apply();
+            return true;
+        }
+        if (action == InputAction::PageStep) {
+            if (!lp.rgb_pane) {
+                apply_preset(command.page_target(lp.preset_index, int(kI2cLedPresets.size()) - 1,
+                                                 LedColorPickerView::kVisiblePresets));
+            } else {
+                lp.rgb_channel = command.page_target(lp.rgb_channel, 2, 3);
+            }
+            return true;
+        }
+        if (action == InputAction::Steer) {
+            if (key == '\n') { close_apply(); return true; }
+            if (!lp.rgb_pane) {
+                if (key == 'f') apply_preset(lp.preset_index - 1);
+                else if (key == 'x') apply_preset(lp.preset_index + 1);
+                else if (key == 'c') lp.rgb_pane = true;
+            } else {
+                if (key == 'f') lp.rgb_channel = std::max(0, lp.rgb_channel - 1);
+                else if (key == 'x') lp.rgb_channel = std::min(2, lp.rgb_channel + 1);
+                else if (key == 'z') adjust_rgb(-8);
+                else if (key == 'c') adjust_rgb(8);
+            }
+            return true;
+        }
+        if (action == InputAction::Property) {
+            if (!lp.rgb_pane) {
+                const int dir = (key == 'm' || key == 'k') ? 1 : -1;
+                apply_preset(wrap(lp.preset_index + dir, int(kI2cLedPresets.size())));
+            } else {
+                const int delta = key == 'k' ? 16 : key == 'n' ? -16 : key == 'm' ? 1 : -1;
+                adjust_rgb(delta);
+            }
+            return true;
+        }
+        return true;
+    }
     if (action == InputAction::Unwind) {
         bool cancelled_learn = false;
         app_.with_polyphonic([&](auto& s) {
@@ -667,11 +795,6 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
             lm.focus_address = -1;
             lm.focus_i2c_midi_id = 0;
             lm.row = 0;
-            lm.notice.clear();
-            return true;
-        }
-        if (key == 8) {
-            lm.edit_field = (lm.edit_field + 1) % 6;
             lm.notice.clear();
             return true;
         }
@@ -785,6 +908,11 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
             if (key == 5) do_learn();
             else if (key == 6) do_delete();
             else if (key == 7) do_add_out();
+            else if (key == 8) {
+                const int field_count = (!entries.empty() && entries[lm.row].is_i2c) ? 7 : 6;
+                lm.edit_field = (lm.edit_field + 1) % field_count;
+                lm.notice.clear();
+            }
             return;
         }
 
@@ -820,16 +948,48 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
             if (key == 'f') { select_row(lm.row - 1); lm.notice.clear(); return; }
             if (key == 'x') { select_row(lm.row + 1); lm.notice.clear(); return; }
             if (key == 'z' || key == 'c') {
-                constexpr int order[6] = {5, 3, 2, 4, 0, 1};
-                int pos = 0;
-                for (int i = 0; i < 6; ++i) if (order[i] == lm.edit_field) pos = i;
-                pos = std::clamp(pos + (key == 'c' ? 1 : -1), 0, 5);
-                lm.edit_field = order[pos];
+                const bool has_led = !entries.empty() && entries[lm.row].is_i2c;
+                if (has_led) {
+                    constexpr int order[7] = {5, 3, 2, 4, 6, 0, 1};
+                    int pos = 0;
+                    for (int i = 0; i < 7; ++i) if (order[i] == lm.edit_field) pos = i;
+                    pos = std::clamp(pos + (key == 'c' ? 1 : -1), 0, 6);
+                    lm.edit_field = order[pos];
+                } else {
+                    constexpr int order[6] = {5, 3, 2, 4, 0, 1};
+                    int pos = 0;
+                    for (int i = 0; i < 6; ++i) if (order[i] == lm.edit_field) pos = i;
+                    pos = std::clamp(pos + (key == 'c' ? 1 : -1), 0, 5);
+                    lm.edit_field = order[pos];
+                }
                 lm.notice.clear();
                 return;
             }
             if (key == '\b' || key == 127) { do_delete(); return; }
             if (key == '\n') {
+                if (!entries.empty() && entries[lm.row].is_i2c && lm.edit_field == 6) {
+                    const auto& e = entries[lm.row];
+                    auto& lp = led_picker_;
+                    lp.visible = true;
+                    lp.rgb_pane = false;
+                    lp.rgb_channel = 0;
+                    lp.unit = e.i2c_unit;
+                    lp.dial = e.i2c_dial;
+                    const uint32_t auto_c = e.has_internal && e.has_midi_out ? pack_i2c_led_rgb(240, 160, 48)
+                        : e.has_internal ? pack_i2c_led_rgb(72, 160, 255) : pack_i2c_led_rgb(176, 64, 255);
+                    lp.auto_rgb = auto_c;
+                    const uint32_t cur = s.i2c_dial_color(e.i2c_unit.c_str(), e.i2c_dial);
+                    lp.is_auto = (cur == kI2cLedAuto);
+                    const int match = find_i2c_led_preset(cur);
+                    lp.preset_index = match >= 0 ? match : 0;
+                    const uint32_t disp = lp.is_auto ? auto_c : cur;
+                    lp.r = i2c_led_r(disp);
+                    lp.g = i2c_led_g(disp);
+                    lp.b = i2c_led_b(disp);
+                    s.set_i2c_led_preview(lp.unit.c_str(), lp.dial, cur);
+                    lm.notice.clear();
+                    return;
+                }
                 if (!entries.empty() && !entries[lm.row].is_midi_out && lm.edit_field == 2 && entries[lm.row].shared > 1) {
                     const auto& e = entries[lm.row];
                     const auto* route = s.tracks->parts[e.slot].cc_routes.find(e.address);
@@ -875,6 +1035,20 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
             }
             if (entries.empty()) return;
             const auto& e = entries[lm.row];
+            if (lm.edit_field == 6 && e.is_i2c && e.i2c_dial >= 0) {
+                const uint32_t cur = s.i2c_dial_color(e.i2c_unit.c_str(), e.i2c_dial);
+                int idx = find_i2c_led_preset(cur);
+                idx = idx < 0 ? (dir > 0 ? 1 : int(kI2cLedPresets.size()) - 1)
+                              : wrap(idx + dir, int(kI2cLedPresets.size()));
+                const uint32_t next_c = kI2cLedPresets[idx].color;
+                const auto rev = s.seq.revision;
+                if (s.set_i2c_dial_color(e.i2c_unit.c_str(), e.i2c_dial, next_c) && s.seq.revision != rev) {
+                    s.history.describe("Set 8ENC LED color", "i2c-led/" + e.i2c_unit + "/" + std::to_string(e.i2c_dial));
+                    lm.notice = "LED D" + std::to_string(e.i2c_dial + 1) + ": " + kI2cLedPresets[idx].name + " (OK=RGB)";
+                    status_ = lm.notice;
+                }
+                return;
+            }
             if (e.is_midi_out) {
                 const auto* r = s.tracks->i2c_midi_routes.find(e.i2c_midi_id);
                 if (!r) return;
@@ -1127,8 +1301,8 @@ void TrackViewModel::learn_manager_view(TrackView& v) const {
     out.source_prefix = "SRC:";
 
     v.context = "MAP MANAGER";
-    constexpr const char* field_names[] = {"DEPTH", "OFFS", "CTL", "CH/ID", "PORT", "SCP"};
-    v.property = field_names[std::clamp(lm.edit_field, 0, 5)];
+    constexpr const char* field_names[] = {"DEPTH", "OFFS", "CTL", "CH/ID", "PORT", "SCP", "LED"};
+    v.property = field_names[std::clamp(lm.edit_field, 0, 6)];
 
     app_.inspect_polyphonic([&](const auto& s) {
         if (!s.tracks) return;
@@ -1177,14 +1351,40 @@ void TrackViewModel::learn_manager_view(TrackView& v) const {
             row.offset = e.offset;
             row.depth_text = format_signed_2(e.depth);
             row.offset_text = format_signed_2(e.offset);
+            if (e.is_i2c && e.i2c_dial >= 0) {
+                const uint32_t eff = s.i2c_dial_effective_color(e.i2c_unit.c_str(), e.i2c_dial,
+                                                                e.has_internal, e.has_midi_out);
+                row.led_rgb = eff & 0xFFFFFFu;
+            }
             if (row.selected) {
+                out.selected_is_i2c = e.is_i2c;
                 out.source_prefix = e.is_midi_out ? "DST:" : (e.is_i2c ? "I2C:" : "SRC:");
                 out.selected_source = e.source.empty()
                     ? (e.is_midi_out ? "DEFAULT" : (e.is_i2c ? "ANY 8ENC" : "ANY"))
                     : e.source;
+                if (e.is_i2c && e.i2c_dial >= 0) {
+                    const uint32_t raw_c = s.i2c_dial_color(e.i2c_unit.c_str(), e.i2c_dial);
+                    out.selected_led_rgb = row.led_rgb;
+                    out.selected_led_name = format_i2c_led_name(raw_c);
+                }
                 out.formula = "clamp(" + row.offset_text + "+" + row.depth_text + "*x)";
                 if (row.learning && out.notice.empty()) out.notice = s.parameter_status();
             }
+        }
+        if (led_picker_.visible) {
+            auto& pv = out.led_picker;
+            pv.visible = true;
+            pv.rgb_pane = led_picker_.rgb_pane;
+            pv.is_auto = led_picker_.is_auto;
+            pv.preset_index = led_picker_.preset_index;
+            pv.preset_first = std::clamp(led_picker_.preset_index - LedColorPickerView::kVisiblePresets / 2,
+                                         0, std::max(0, int(kI2cLedPresets.size()) - LedColorPickerView::kVisiblePresets));
+            pv.rgb_channel = led_picker_.rgb_channel;
+            pv.r = led_picker_.r;
+            pv.g = led_picker_.g;
+            pv.b = led_picker_.b;
+            pv.auto_rgb = led_picker_.auto_rgb & 0xFFFFFFu;
+            pv.target_label = i2c_unit_short_label(led_picker_.unit) + " D" + std::to_string(led_picker_.dial + 1);
         }
     });
 }

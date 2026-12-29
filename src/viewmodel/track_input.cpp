@@ -1858,6 +1858,10 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
     }
     if (command.action == InputAction::MapManager && !confirming() && !naming()) {
         if (browser_ == Browser::LearnManager) {
+            if (led_picker_.visible) {
+                led_picker_.visible = false;
+                app_.with_polyphonic([](auto& s) { s.clear_i2c_led_preview(); });
+            }
             browser_ = Browser::None;
             learn_manager_.notice.clear();
         } else {

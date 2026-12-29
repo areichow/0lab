@@ -583,7 +583,8 @@
 - `Ctrl+M` - Toggle full-screen Map Manager globally
 - `F / X` - Select MIDI CC, 8ENC, or MIDI OUT row
 - `Z / C` - Move field or filter (`ALL / CH1-16 / I2C / OUT`)
-- `K B N M` - Edit Depth, Offset, CC#, Ch, Src, Scp
+- `K B N M` - Edit Depth, Offset, CC#, Ch, Src, Scp, LED
+- `Enter on LED` - Open 2-pane LED Color Picker (Presets / Tab: RGB)
 - `Tab` - Toggle filter strip vs table (`Enter` toggles Track/All Ch)
 - `4 FLT` - Cycle source filter (`ALL / CH1-16 / I2C / OUT`)
 - `5 LRN` - Arm MIDI CC or 8Encoder Learn for row

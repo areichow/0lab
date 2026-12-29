@@ -303,6 +303,11 @@ public:
                            int& last_dial_out, int& last_value_out);
     uint8_t i2c_unit_step(const char* unit_id) const;
     bool set_i2c_unit_step(const char* unit_id, uint8_t step);
+    uint32_t i2c_dial_color(const char* unit_id, int dial) const;
+    uint32_t i2c_dial_effective_color(const char* unit_id, int dial, bool has_internal, bool has_midi_out) const;
+    bool set_i2c_dial_color(const char* unit_id, int dial, uint32_t color);
+    void set_i2c_led_preview(const char* unit_id, int dial, uint32_t color);
+    void clear_i2c_led_preview();
     const std::string& last_i2c_unit() const { return last_i2c_unit_; }
     int last_i2c_dial() const { return last_i2c_dial_; }
     int i2c_dial_value(const char* unit_id, int dial) const;
@@ -536,6 +541,12 @@ private:
     };
     std::vector<I2cDialBank> i2c_dials_;
     std::vector<I2cMidiDedup> i2c_midi_dedup_;
+    struct I2cLedPreview {
+        bool active = false;
+        std::string unit;
+        int dial = -1;
+        uint32_t color = kI2cLedAuto;
+    } i2c_led_preview_;
     std::string last_i2c_unit_;
     int last_i2c_dial_ = -1;
     std::array<char, LAB_MIDI_PORT> default_midi_out_{};

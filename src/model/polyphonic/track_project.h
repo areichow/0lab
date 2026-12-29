@@ -316,13 +316,46 @@ struct I2cMidiRouteList {
     }
     bool operator!=(const I2cMidiRouteList& rhs) const { return !(*this == rhs); }
 };
+constexpr uint32_t kI2cLedAuto = 0u;
+constexpr uint32_t kI2cLedCustomFlag = 0x01000000u;
+inline constexpr uint32_t pack_i2c_led_rgb(uint8_t r, uint8_t g, uint8_t b) {
+    return kI2cLedCustomFlag | (uint32_t(r) << 16) | (uint32_t(g) << 8) | uint32_t(b);
+}
+inline constexpr bool i2c_led_is_custom(uint32_t c) { return (c & kI2cLedCustomFlag) != 0u; }
+inline constexpr uint8_t i2c_led_r(uint32_t c) { return uint8_t((c >> 16) & 0xFFu); }
+inline constexpr uint8_t i2c_led_g(uint32_t c) { return uint8_t((c >> 8) & 0xFFu); }
+inline constexpr uint8_t i2c_led_b(uint32_t c) { return uint8_t(c & 0xFFu); }
+inline constexpr bool valid_i2c_led_color(uint32_t c) {
+    return c == kI2cLedAuto || ((c & ~0x01FFFFFFu) == 0u && (c & kI2cLedCustomFlag) != 0u);
+}
+struct I2cLedPreset {
+    const char* name;
+    uint32_t color;
+};
+inline constexpr std::array<I2cLedPreset, 10> kI2cLedPresets{{
+    {"Auto",   kI2cLedAuto},
+    {"Red",    pack_i2c_led_rgb(255,  32,  32)},
+    {"Orange", pack_i2c_led_rgb(255, 112,  16)},
+    {"Yellow", pack_i2c_led_rgb(255, 224,  24)},
+    {"Green",  pack_i2c_led_rgb( 32, 232,  64)},
+    {"Cyan",   pack_i2c_led_rgb( 24, 224, 240)},
+    {"Blue",   pack_i2c_led_rgb( 48, 128, 255)},
+    {"Purple", pack_i2c_led_rgb(176,  64, 255)},
+    {"Pink",   pack_i2c_led_rgb(255,  64, 176)},
+    {"White",  pack_i2c_led_rgb(240, 244, 255)},
+}};
 struct I2cUnitPref {
     std::array<char, LAB_MIDI_PORT> unit{};
     uint8_t step = 2; // 1 = Fine, 2 = Std, 4 = Fast
-    bool operator==(const I2cUnitPref& rhs) const { return unit == rhs.unit && step == rhs.step; }
+    std::array<uint32_t, LAB_ENCODERS> dial_colors{}; // 0 = Auto, else 0x01RRGGBB
+    bool operator==(const I2cUnitPref& rhs) const {
+        return unit == rhs.unit && step == rhs.step && dial_colors == rhs.dial_colors;
+    }
 };
 inline bool valid_i2c_unit_pref(const I2cUnitPref& p) {
-    return p.unit[0] != 0 && valid_i2c_unit_id(p.unit.data()) && (p.step == 1 || p.step == 2 || p.step == 4);
+    if (!valid_i2c_unit_id(p.unit.data()) || (p.step != 1 && p.step != 2 && p.step != 4)) return false;
+    for (uint32_t c : p.dial_colors) if (!valid_i2c_led_color(c)) return false;
+    return true;
 }
 struct I2cUnitPrefList {
     std::array<I2cUnitPref, i2c_unit_prefs_max> items{};
@@ -332,18 +365,32 @@ struct I2cUnitPrefList {
     I2cUnitPref* begin() { return items.data(); }
     I2cUnitPref* end() { return items.data() + count; }
     const I2cUnitPref* find(const char* unit) const {
-        if (!unit || !unit[0]) return nullptr;
-        for (const auto& p : *this) if (std::strcmp(p.unit.data(), unit) == 0) return &p;
+        const char* key = unit ? unit : "";
+        for (const auto& p : *this) if (std::strcmp(p.unit.data(), key) == 0) return &p;
         return nullptr;
     }
     I2cUnitPref* find(const char* unit) { return const_cast<I2cUnitPref*>(std::as_const(*this).find(unit)); }
     bool set(const char* unit, uint8_t step) {
-        if (!unit || !unit[0] || !valid_i2c_unit_id(unit) || (step != 1 && step != 2 && step != 4)) return false;
-        if (auto* existing = find(unit)) { existing->step = step; return true; }
+        const char* key = unit ? unit : "";
+        if (!valid_i2c_unit_id(key) || (step != 1 && step != 2 && step != 4)) return false;
+        if (auto* existing = find(key)) { existing->step = step; return true; }
         if (count >= items.size()) return false;
         I2cUnitPref p{};
-        std::strncpy(p.unit.data(), unit, p.unit.size() - 1);
+        if (key[0]) std::strncpy(p.unit.data(), key, p.unit.size() - 1);
         p.step = step;
+        items[count++] = p;
+        return true;
+    }
+    bool set_color(const char* unit, int dial, uint32_t color) {
+        const char* key = unit ? unit : "";
+        if (dial < 0 || dial >= LAB_ENCODERS || !valid_i2c_unit_id(key) || !valid_i2c_led_color(color)) return false;
+        if (auto* existing = find(key)) { existing->dial_colors[dial] = color; return true; }
+        if (color == kI2cLedAuto) return true;
+        if (count >= items.size()) return false;
+        I2cUnitPref p{};
+        if (key[0]) std::strncpy(p.unit.data(), key, p.unit.size() - 1);
+        p.step = 2;
+        p.dial_colors[dial] = color;
         items[count++] = p;
         return true;
     }

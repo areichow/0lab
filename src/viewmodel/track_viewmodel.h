@@ -363,6 +363,19 @@ private:
         uint32_t focus_i2c_midi_id = 0;
         std::string notice;
     } learn_manager_;
+    struct LedColorPickerState {
+        bool visible = false;
+        bool rgb_pane = false;
+        bool is_auto = true;
+        int preset_index = 0;
+        int rgb_channel = 0;
+        uint8_t r = 72;
+        uint8_t g = 160;
+        uint8_t b = 255;
+        uint32_t auto_rgb = 0x48A0FFu;
+        std::string unit;
+        int dial = 0;
+    } led_picker_;
     struct I2cDevicesState {
         int row = 0;
         std::string focus_id;

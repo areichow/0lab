@@ -499,7 +499,10 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
     } else if (v.patch_manager.visible) {
         keys = v.patch_manager.keys;
     } else if (v.learn_manager.visible) {
-        keys = {"FLT", "LRN", "DEL", "+OUT", "FLD"};
+        if (v.learn_manager.led_picker.visible)
+            keys = {"AUTO", "PANE", "", "CANCEL", "APPLY"};
+        else
+            keys = {"FLT", "LRN", "DEL", "+OUT", "FLD"};
     } else if (v.i2c_devices.visible) {
         keys = {"I2C", "BUS", "SCN", "STP", "MAP"};
     } else if (v.eng_browser.visible) {
@@ -1758,8 +1761,11 @@ void learn_manager_screen(const Canvas& c, const TrackView& v) {
             const bool ctl_active = sel && !lm.filter_focus && lm.edit_field == 2;
             const auto ctl_ink = row.learning ? p.peach : ctl_active ? p.yellow
                 : (row.shared_count > 1 ? p.mint : row.is_midi_out ? p.purple : p.tool);
-            if (ctl_active) c.box(50, y + 1, 36, 11, p.toolDim, p.tool);
-            c.label(51, y + 2, 34, row.ctl_text, ctl_ink);
+            if (ctl_active) c.box(50, y + 1, 32, 11, p.toolDim, p.tool);
+            c.label(51, y + 2, 31, row.ctl_text, ctl_ink);
+            if (row.is_i2c) {
+                c.gfx.fillRect(83, y + 2, 3, 9, IGfxColor(row.led_rgb & 0xFFFFFFu));
+            }
 
             c.label(88, y + 2, 127, row.target, sel ? p.text : p.muted);
 
@@ -1777,6 +1783,20 @@ void learn_manager_screen(const Canvas& c, const TrackView& v) {
     scrollbar(c, 317, 44, 97, LearnManagerView::kVisibleRows, lm.first, lm.total_rows, p.tool);
     if (!lm.notice.empty()) {
         c.label(6, 144, 308, lm.notice, p.peach);
+    } else if (lm.row_count > 0 && lm.selected_is_i2c) {
+        const bool src_active = !lm.filter_focus && lm.edit_field == 4;
+        const bool led_active = !lm.filter_focus && lm.edit_field == 6;
+        if (src_active) c.box(4, 143, 112, 11, p.toolDim, p.tool);
+        c.label(6, 144, 108, lm.source_prefix + lm.selected_source, src_active ? p.yellow : p.tool);
+
+        if (led_active) c.box(118, 143, 90, 11, p.toolDim, p.tool);
+        else c.box(118, 143, 90, 11, p.card, p.border);
+        c.gfx.fillRect(121, 145, 7, 7, IGfxColor(lm.selected_led_rgb & 0xFFFFFFu));
+        c.gfx.drawRect(121, 145, 7, 7, p.border);
+        c.label(131, 144, 75, "LED:" + lm.selected_led_name, led_active ? p.yellow : p.text);
+
+        c.label(210, 144, 104, led_active ? "OK:Pick B/M:Set" : lm.formula,
+                led_active ? p.tool : p.muted, GfxFont::kDinaCompact, Align::Right);
     } else if (lm.row_count > 0) {
         const bool src_active = !lm.filter_focus && lm.edit_field == 4;
         if (src_active) c.box(4, 143, 180, 11, p.toolDim, p.tool);
@@ -1784,6 +1804,64 @@ void learn_manager_screen(const Canvas& c, const TrackView& v) {
         c.label(186, 144, 128, lm.formula, p.muted, GfxFont::kDinaCompact, Align::Right);
     } else {
         c.label(6, 144, 308, "Esc or Ctrl+M returns", p.muted);
+    }
+
+    if (lm.led_picker.visible) {
+        const auto& lp = lm.led_picker;
+        c.box(12, 22, 296, 128, p.panel, p.tool);
+        c.label(18, 24, 90, "LED COLOR", p.tool, GfxFont::kDinaBold);
+        c.label(112, 25, 96, lp.target_label, p.text);
+        c.label(212, 25, 90, "TAB:PANE", p.muted, GfxFont::kDinaCompact, Align::Right);
+
+        // Left pane: Auto + named presets list.
+        c.box(18, 38, 124, 96, p.bg, !lp.rgb_pane ? focus_bdr : p.border);
+        c.label(22, 40, 110, "PRESETS", !lp.rgb_pane ? p.tool : p.muted, GfxFont::kDinaBold);
+        const int total_presets = int(model::kI2cLedPresets.size());
+        for (int i = 0; i < LedColorPickerView::kVisiblePresets && lp.preset_first + i < total_presets; ++i) {
+            const int idx = lp.preset_first + i;
+            const int y = 53 + i * 13;
+            const bool sel = (idx == lp.preset_index);
+            if (sel) c.box(20, y, 117, 12, !lp.rgb_pane ? p.toolDim : p.card, !lp.rgb_pane ? p.tool : p.borderStrong);
+            const uint32_t raw = model::kI2cLedPresets[idx].color;
+            const uint32_t rgb24 = (raw == model::kI2cLedAuto) ? lp.auto_rgb : (raw & 0xFFFFFFu);
+            c.gfx.fillRect(23, y + 2, 8, 8, IGfxColor(rgb24 & 0xFFFFFFu));
+            c.gfx.drawRect(23, y + 2, 8, 8, p.border);
+            c.label(35, y + 1, 98, model::kI2cLedPresets[idx].name,
+                    sel ? (!lp.rgb_pane ? p.yellow : p.text) : p.text);
+        }
+        scrollbar(c, 139, 53, 78, LedColorPickerView::kVisiblePresets, lp.preset_first, total_presets, p.tool);
+
+        // Right pane: RGB custom color swatch + 3 sliders.
+        c.box(146, 38, 156, 96, p.bg, lp.rgb_pane ? focus_bdr : p.border);
+        c.label(152, 40, 144, "RGB CUSTOM", lp.rgb_pane ? p.tool : p.muted, GfxFont::kDinaBold);
+        const auto cur_sw = IGfxColor((uint32_t(lp.r) << 16) | (uint32_t(lp.g) << 8) | uint32_t(lp.b));
+        c.gfx.fillRect(152, 53, 46, 18, cur_sw);
+        c.gfx.drawRect(152, 53, 46, 18, p.borderStrong);
+        char hex_buf[16];
+        std::snprintf(hex_buf, sizeof hex_buf, "#%02X%02X%02X", unsigned(lp.r), unsigned(lp.g), unsigned(lp.b));
+        c.label(204, 53, 92, hex_buf, p.text, GfxFont::kDinaBold);
+        c.label(204, 63, 92, lp.is_auto ? "AUTO MODE" : "CUSTOM RGB", lp.is_auto ? p.tool : p.mint);
+
+        const uint8_t vals[3] = {lp.r, lp.g, lp.b};
+        const char* tags[3] = {"R", "G", "B"};
+        const IGfxColor bar_cols[3] = {
+            IGfxColor(0xEB4040u),
+            IGfxColor(0x38D45Cu),
+            IGfxColor(0x4094FFu)
+        };
+        for (int ch = 0; ch < 3; ++ch) {
+            const int y = 78 + ch * 17;
+            const bool active = lp.rgb_pane && lp.rgb_channel == ch;
+            c.label(152, y + 1, 10, tags[ch], active ? p.yellow : p.muted, GfxFont::kDinaBold);
+            c.box(164, y, 102, 11, p.card, active ? focus_bdr : p.border);
+            const int fill_w = (int(vals[ch]) * 98 + 127) / 255;
+            if (fill_w > 0) c.gfx.fillRect(166, y + 2, fill_w, 7, bar_cols[ch]);
+            c.label(268, y + 1, 30, std::to_string(vals[ch]), active ? p.yellow : p.text,
+                    GfxFont::kDinaCompact, Align::Right);
+        }
+
+        c.label(18, 137, 284, "F/X sel  Z/C/K/N adj  Tab pane  OK apply  Esc cancel",
+                p.muted, GfxFont::kDinaCompact, Align::Center);
     }
 }
 

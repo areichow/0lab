@@ -992,6 +992,34 @@ void wp512_learn_manager() {
     // Full-screen Cobalt tool bar starts at y=19 with tool accent border (#60A5FA).
     assert(mgr.at(4, 19) == 0x60a5fau);
 
+    // Selected 8ENC row displays LED color field and two-pane Presets / RGB color picker overlay.
+    lm.selected_is_i2c = true;
+    lm.edit_field = 6;
+    lm.selected_led_rgb = 0x18E0F0u;
+    lm.selected_led_name = "Cyan";
+    lm.rows[1].led_rgb = 0x18E0F0u;
+    Framebuffer led_bar;
+    screen::draw_tracks(led_bar, view, model::default_theme_colors());
+    assert(led_bar.says("LED:Cyan") && led_bar.says("OK:Pick B/M:Set"));
+    assert(led_bar.at(84, 62) == 0x18e0f0u); // 3x9 LED pip on row 1
+
+    lm.led_picker.visible = true;
+    lm.led_picker.rgb_pane = true;
+    lm.led_picker.is_auto = false;
+    lm.led_picker.preset_index = 5;
+    lm.led_picker.rgb_channel = 1;
+    lm.led_picker.r = 0xFF;
+    lm.led_picker.g = 0x40;
+    lm.led_picker.b = 0xB0;
+    lm.led_picker.target_label = "DIR D1";
+    Framebuffer picker_fb;
+    screen::draw_tracks(picker_fb, view, model::default_theme_colors());
+    assert(picker_fb.says("LED COLOR") && picker_fb.says("DIR D1") && picker_fb.says("PRESETS") && picker_fb.says("RGB CUSTOM"));
+    assert(picker_fb.says("#FF40B0") && picker_fb.says("CUSTOM RGB"));
+    assert(picker_fb.says("AUTO") && picker_fb.says("PANE") && picker_fb.says("CANCEL") && picker_fb.says("APPLY"));
+    assert(picker_fb.at(160, 60) == 0xff40b0u); // Live RGB swatch fill
+    lm.led_picker.visible = false;
+
     // Learn collision modal overlay renders cleanly with Add to Global vs Replace options.
     view.modal.kind = ModalKind::LearnConflict;
     view.modal.title = "CC already assigned";

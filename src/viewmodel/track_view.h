@@ -378,6 +378,21 @@ struct I2cDevicesView {
     std::string notice;
 };
 
+struct LedColorPickerView {
+    static constexpr int kVisiblePresets = 6;
+    bool visible = false;
+    bool rgb_pane = false;
+    bool is_auto = true;
+    int preset_index = 0;
+    int preset_first = 0;
+    int rgb_channel = 0; // 0 = R, 1 = G, 2 = B
+    uint8_t r = 72;
+    uint8_t g = 160;
+    uint8_t b = 255;
+    uint32_t auto_rgb = 0x48A0FFu;
+    std::string target_label; // e.g. "DIR D1" or "H0 D2"
+};
+
 struct LearnManagerView {
     struct Row {
         int channel = 1;
@@ -389,6 +404,7 @@ struct LearnManagerView {
         bool is_midi_out = false;
         bool learning = false;
         bool selected = false;
+        uint32_t led_rgb = 0;
         std::string scope_badge;
         std::string ch_text;
         std::string ctl_text;
@@ -407,14 +423,18 @@ struct LearnManagerView {
     int focus = 0;
     int first = 0;
     int channel_filter = 0; // 0 = ALL, 1..16 = CH 1..16, 17 = I2C, 18 = OUT
-    int edit_field = 0;     // 0 = DEPTH, 1 = OFFS, 2 = CC/DIAL, 3 = CH/UNIT, 4 = SRC/DST, 5 = SCP/DIAL
+    int edit_field = 0;     // 0 = DEPTH, 1 = OFFS, 2 = CC/DIAL, 3 = CH/UNIT, 4 = SRC/DST, 5 = SCP/DIAL, 6 = LED COLOR
     bool filter_focus = false;
     bool learn_all_channels = false;
+    bool selected_is_i2c = false;
+    uint32_t selected_led_rgb = 0;
+    std::string selected_led_name;
     bool visible = false;
     std::string source_prefix = "SRC:";
     std::string selected_source;
     std::string formula;
     std::string notice;
+    LedColorPickerView led_picker;
 };
 
 struct MixerView {

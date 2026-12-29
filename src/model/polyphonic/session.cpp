@@ -1429,6 +1429,50 @@ void PolyphonicSession::cancel_i2c_midi_learn() {
     parameter_status_ = "Learn cancelled";
 }
 
+uint32_t PolyphonicSession::i2c_dial_color(const char* unit_id, int dial) const {
+    if (!tracks || dial < 0 || dial >= LAB_ENCODERS) return kI2cLedAuto;
+    if (unit_id && unit_id[0]) {
+        if (const auto* p = tracks->i2c_unit_prefs.find(unit_id))
+            if (p->dial_colors[dial] != kI2cLedAuto) return p->dial_colors[dial];
+    }
+    if (const auto* any = tracks->i2c_unit_prefs.find(""))
+        if (any->dial_colors[dial] != kI2cLedAuto) return any->dial_colors[dial];
+    return kI2cLedAuto;
+}
+
+uint32_t PolyphonicSession::i2c_dial_effective_color(const char* unit_id, int dial,
+                                                     bool has_internal, bool has_midi_out) const {
+    const uint32_t configured = i2c_dial_color(unit_id, dial);
+    if (i2c_led_is_custom(configured)) return configured;
+    if (has_internal && has_midi_out) return pack_i2c_led_rgb(240, 160, 48); // Amber (mixed)
+    if (has_internal) return pack_i2c_led_rgb(72, 160, 255);                 // Cobalt (internal)
+    if (has_midi_out) return pack_i2c_led_rgb(176, 64, 255);                 // Purple (MIDI out)
+    return kI2cLedAuto;
+}
+
+bool PolyphonicSession::set_i2c_dial_color(const char* unit_id, int dial, uint32_t color) {
+    if (!tracks || dial < 0 || dial >= LAB_ENCODERS || !valid_i2c_led_color(color)) return false;
+    const char* key = unit_id ? unit_id : "";
+    if (!valid_i2c_unit_id(key)) return false;
+    const auto* existing = tracks->i2c_unit_prefs.find(key);
+    const uint32_t cur = existing ? existing->dial_colors[dial] : kI2cLedAuto;
+    if (cur == color) return true;
+    if (!tracks->i2c_unit_prefs.set_color(key, dial, color)) return false;
+    ++seq.revision;
+    return true;
+}
+
+void PolyphonicSession::set_i2c_led_preview(const char* unit_id, int dial, uint32_t color) {
+    i2c_led_preview_.active = (dial >= 0 && dial < LAB_ENCODERS && valid_i2c_led_color(color));
+    i2c_led_preview_.unit = unit_id ? unit_id : "";
+    i2c_led_preview_.dial = dial;
+    i2c_led_preview_.color = color;
+}
+
+void PolyphonicSession::clear_i2c_led_preview() {
+    i2c_led_preview_ = {};
+}
+
 void PolyphonicSession::i2c_encoder_frame(const char* unit_id,
                                           const std::array<int32_t, LAB_ENCODERS>& deltas,
                                           const std::array<bool, LAB_ENCODERS>& fine,
@@ -1541,27 +1585,69 @@ void PolyphonicSession::i2c_encoder_frame(const char* unit_id,
         last_value_out = int(std::lround(bank.values[last_dial_out]));
     }
 
-    // Update RGB LEDs to reflect mapping status & Fine mode at modest brightness.
+    // Update RGB LEDs: unmapped dials are strictly OFF; mapped dials scale brightness with MIDI value 0..127.
+    const auto scale_led = [](uint32_t packed, int midi_val) -> std::array<uint8_t, 3> {
+        if (!i2c_led_is_custom(packed)) return {0, 0, 0};
+        const uint8_t r = i2c_led_r(packed), g = i2c_led_g(packed), b = i2c_led_b(packed);
+        if ((r | g | b) == 0) return {0, 0, 0};
+        const float norm = std::clamp(float(midi_val) / 127.0f, 0.0f, 1.0f);
+        // Smooth brightness ramp: 8% visible floor at MIDI 0 up to safe WS2812B cap (128/255) at MIDI 127.
+        const float gain = (128.0f / 255.0f) * (0.08f + 0.92f * std::pow(norm, 1.35f));
+        std::array<uint8_t, 3> out{
+            uint8_t(std::clamp(int(std::lround(r * gain)), 0, 128)),
+            uint8_t(std::clamp(int(std::lround(g * gain)), 0, 128)),
+            uint8_t(std::clamp(int(std::lround(b * gain)), 0, 128)),
+        };
+        if ((out[0] | out[1] | out[2]) == 0) {
+            if (r >= g && r >= b) out[0] = 2;
+            else if (g >= r && g >= b) out[1] = 2;
+            else out[2] = 2;
+        }
+        return out;
+    };
+
     for (int d = 0; d < LAB_ENCODERS; ++d) {
         int n_int = 0, n_out = 0;
+        int first_t = -1, first_idx = -1;
         if (tracks) {
             for (int t = 0; t < LAB_TRACKS; ++t) {
                 if (!seq.project.tracks[t].id) continue;
-                for (const auto& r : tracks->parts[t].cc_routes)
+                for (const auto& r : tracks->parts[t].cc_routes) {
                     if (r.source_kind == CcRouteSource::I2cEncoder && r.cc == d &&
-                        cc_source_matches(r.source.data(), unit.c_str())) ++n_int;
+                        cc_source_matches(r.source.data(), unit.c_str())) {
+                        if (first_t < 0) { first_t = t; first_idx = control_index(t, r.address); }
+                        ++n_int;
+                    }
+                }
             }
             for (const auto& r : tracks->i2c_midi_routes)
                 if (r.dial == d && cc_source_matches(r.unit.data(), unit.c_str())) ++n_out;
         }
-        if (n_int > 0 && n_out > 0)
-            led_colors[d] = fine[d] ? std::array<uint8_t, 3>{88, 64, 24} : std::array<uint8_t, 3>{60, 40, 12};
-        else if (n_int > 0)
-            led_colors[d] = fine[d] ? std::array<uint8_t, 3>{44, 72, 96} : std::array<uint8_t, 3>{18, 44, 72};
-        else if (n_out > 0)
-            led_colors[d] = fine[d] ? std::array<uint8_t, 3>{72, 36, 96} : std::array<uint8_t, 3>{44, 16, 68};
-        else
-            led_colors[d] = std::array<uint8_t, 3>{0, 0, 0};
+
+        if (i2c_led_preview_.active && i2c_led_preview_.dial == d &&
+            cc_source_matches(i2c_led_preview_.unit.c_str(), unit.c_str())) {
+            const uint32_t preview_rgb = i2c_led_is_custom(i2c_led_preview_.color)
+                ? i2c_led_preview_.color
+                : (n_int > 0 && n_out > 0 ? pack_i2c_led_rgb(240, 160, 48)
+                   : n_int > 0 ? pack_i2c_led_rgb(72, 160, 255)
+                   : n_out > 0 ? pack_i2c_led_rgb(176, 64, 255)
+                   : pack_i2c_led_rgb(72, 160, 255));
+            led_colors[d] = scale_led(preview_rgb, 112);
+            continue;
+        }
+
+        if (n_int == 0 && n_out == 0) {
+            led_colors[d] = {0, 0, 0};
+            continue;
+        }
+        int val = 64;
+        if (bank.initialized[d]) {
+            val = std::clamp(int(std::lround(bank.values[d])), 0, 127);
+        } else if (first_t >= 0 && first_idx >= 0 && control_available(first_t, first_idx)) {
+            val = std::clamp(int(std::lround(control_normal(first_t, first_idx, control_value(first_t, first_idx)) * 127.0f)), 0, 127);
+        }
+        const uint32_t base_rgb = i2c_dial_effective_color(unit.c_str(), d, n_int > 0, n_out > 0);
+        led_colors[d] = scale_led(base_rgb, val);
     }
 }
 
