@@ -206,6 +206,7 @@ if [[ "$DRY_RUN" == true ]]; then
     printf '\n'
   fi
   if [[ "$SKIP_STORE" == false ]]; then
+    printf '  gh repo sync <your-github-user>/packages -b main  # if fork exists\n'
     printf '  czdev publish --deb %q\n' "$DEB_REL"
   fi
   exit 0
@@ -253,6 +254,13 @@ if [[ "$SKIP_GITHUB" == false ]]; then
 fi
 
 if [[ "$SKIP_STORE" == false ]]; then
+  if command -v gh >/dev/null 2>&1; then
+    gh_user="$(gh api user --jq .login 2>/dev/null || true)"
+    if [[ -n "$gh_user" ]] && gh repo view "${gh_user}/packages" >/dev/null 2>&1; then
+      log "Syncing ${gh_user}/packages fork with upstream main"
+      gh repo sync "${gh_user}/packages" -b main
+    fi
+  fi
   log "Submitting store version bump via czdev"
   czdev publish --deb "$DEB_REL"
 fi
