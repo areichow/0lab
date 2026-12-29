@@ -571,6 +571,7 @@ int main() {
         int frames_p0 = 0, frames_p2 = 0;
         int32_t observed_delta_p0_d3 = 0;
         bool observed_fine_click_p2_d1 = false;
+        bool observed_fine_click_p2_d7_single_round = false;
         const auto cb = [&](platform::I2cEncoderUnit& unit,
                             const uint8_t (&raw)[32],
                             std::array<int32_t, 8>& prev,
@@ -591,11 +592,12 @@ int main() {
             } else if (unit.id == "p2@41") {
                 ++frames_p2;
                 if (seeded && clicks[1]) observed_fine_click_p2_d1 = true;
+                if (seeded && frames_p2 == 2 && clicks[7]) observed_fine_click_p2_d7_single_round = true;
             }
         };
 
         // Run first full cycle (seed both units + write initial LEDs + isolate hub)
-        for (int step = 0; step < 120 && (frames_p0 < 1 || frames_p2 < 1 || bus.hub_mask != 0); ++step) {
+        for (int step = 0; step < 160 && (frames_p0 < 1 || frames_p2 < 1 || bus.hub_mask != 0); ++step) {
             assert(poller.step(bus, now, wake, cb));
             now = wake;
         }
@@ -603,9 +605,10 @@ int main() {
         assert((bus.units[0].leds[0] == std::array<uint8_t, 3>{24, 48, 72}));
         assert((bus.units[2].leds[7] == std::array<uint8_t, 3>{24, 48, 72}));
 
-        // Twist P0 dial 3 by +4, press P2 dial 1 button (active-low -> 0), and press 'a' on P4 CardKB
+        // Twist P0 dial 3 by +4, press P2 dial 1 & dial 7 buttons (active-low -> 0), and press 'a' on P4 CardKB
         bus.units[0].counters[3] = 4;
         bus.units[2].buttons[1] = 0;
+        bus.units[2].buttons[7] = 0;
         bus.cardkb_pending_key = 'a';
         uint8_t observed_kb_key = 0;
         const auto kb_cb = [&](platform::I2cCardKbUnit& kb, uint8_t key) {
@@ -617,10 +620,11 @@ int main() {
         }
         assert(observed_delta_p0_d3 == 4);
         assert(observed_fine_click_p2_d1);
+        assert(observed_fine_click_p2_d7_single_round);
         assert(observed_kb_key == 'a');
         const auto snap = poller.snapshot();
         assert(snap[0].last_dial == 3 && !snap[0].fine[3]);
-        assert(snap[1].fine[1] && snap[1].last_dial == 1 && snap[1].last_fine);
+        assert(snap[1].fine[1] && snap[1].fine[7] && snap[1].last_dial == 7 && snap[1].last_fine);
         const auto kb_snap = poller.cardkb_snapshot();
         assert(kb_snap.size() == 1 && kb_snap[0].last_key == 'a');
         assert((bus.units[2].leds[1] == std::array<uint8_t, 3>{48, 48, 72}));

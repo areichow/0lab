@@ -708,7 +708,7 @@ void ExternalIo::run() {
             encoder_bus.reset(-1);
             encoder_poller.clear();
             const bool want_grove = settings.encoder && settings.encoder_bus == "/dev/i2c-1";
-            scan = grove.sync(want_grove) ? std::chrono::steady_clock::now() + 250ms
+            scan = grove.sync(want_grove) ? std::chrono::steady_clock::now() + 600ms
                                           : std::chrono::steady_clock::time_point{};
         }
         const auto now = std::chrono::steady_clock::now();
@@ -730,7 +730,7 @@ void ExternalIo::run() {
             if (settings.encoder && encoder.value < 0 && settings.encoder_bus.rfind("/dev/i2c-",0) == 0 &&
                 settings.encoder_bus.size() > 9 && settings.encoder_bus.find_first_not_of("0123456789",9) == std::string::npos) {
                 if (settings.encoder_bus == "/dev/i2c-1" && grove.sync(true)) {
-                    scan = now + 250ms;
+                    scan = now + 600ms;
                 } else {
                     encoder.value = ::open(settings.encoder_bus.c_str(), O_RDWR | O_CLOEXEC);
                     encoder_bus.reset(encoder.value);

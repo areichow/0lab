@@ -210,7 +210,7 @@ public:
             unit_index_ = 0;
             kb_index_ = 0;
             phase_ = units_.empty() ? Phase::SelectKbHub : Phase::SelectHub;
-            wake = now + 20ms;
+            wake = now + 8ms;
             return true;
         }
         if (phase_ == Phase::SelectKbHub) {
@@ -269,16 +269,16 @@ public:
             if (channel_ + 1 < kEncoderDials) {
                 ++channel_;
                 phase_ = Phase::SelectCounter;
-                wake = now + 2ms;
+                wake = now + 1ms;
                 return true;
             }
             btn_step_ = 0;
             phase_ = Phase::SelectButton;
-            wake = now + 2ms;
+            wake = now + 1ms;
             return true;
         }
         if (phase_ == Phase::SelectButton) {
-            const int b = (st.button_cursor + btn_step_) % kEncoderDials;
+            const int b = btn_step_;
             const uint8_t reg = static_cast<uint8_t>(kEncoderRegButton + b);
             if (!bus.select_slave(st.info.address) || !bus.write_bytes(&reg, 1))
                 return fail(bus);
@@ -287,7 +287,7 @@ public:
             return true;
         }
         if (phase_ == Phase::ReadButton) {
-            const int b = (st.button_cursor + btn_step_) % kEncoderDials;
+            const int b = btn_step_;
             uint8_t pressed_state = 1;
             if (!bus.read_bytes(&pressed_state, 1)) return fail(bus);
             if (st.seeded && st.prev_button[b] != 0 && pressed_state == 0) {
@@ -297,12 +297,11 @@ public:
                 st.button_clicks[b] = true;
             }
             st.prev_button[b] = pressed_state;
-            if (++btn_step_ < 2) {
+            if (++btn_step_ < kEncoderDials) {
                 phase_ = Phase::SelectButton;
-                wake = now + 2ms;
+                wake = now + 1ms;
                 return true;
             }
-            st.button_cursor = (st.button_cursor + 2) % kEncoderDials;
 
             std::array<int32_t, kEncoderDials> deltas{};
             for (int i = 0; i < kEncoderDials; ++i) {
@@ -361,7 +360,6 @@ private:
         std::array<int32_t, kEncoderDials> previous{};
         std::array<uint8_t, kEncoderDials> prev_button{};
         std::array<bool, kEncoderDials> button_clicks{};
-        int button_cursor = 0;
         Colors colors{};
         Colors next_colors{};
     };
@@ -380,7 +378,7 @@ private:
             unit_index_ = 0;
             kb_index_ = 0;
             phase_ = units_.empty() ? Phase::SelectKbHub : Phase::SelectHub;
-            wake = now + 20ms;
+            wake = now + 8ms;
         }
     }
 
