@@ -325,6 +325,7 @@ struct LearnEntry {
     TrackId track_id = 0;
     uint16_t address = 0;
     uint32_t i2c_midi_id = 0;
+    uint32_t control_id = 0;
     int channel = 1;
     int cc = 0;
     int shared = 1;
@@ -332,9 +333,14 @@ struct LearnEntry {
     bool global_macro = false;
     bool is_i2c = false;
     bool is_midi_out = false;
+    bool is_control = false;
+    bool is_discrete = false;
+    bool has_led = false;
     bool has_internal = false;
     bool has_midi_out = false;
     bool learning = false;
+    ControlSourceKind control_source_kind = ControlSourceKind::Unassigned;
+    ControlKind control_kind = ControlKind::Range;
     int i2c_dial = -1;
     float depth = 1.0f;
     float offset = 0.0f;
@@ -395,9 +401,27 @@ std::vector<std::string> collect_i2c_unit_choices(const PolyphonicSession& s, co
                 if (r.source_kind == CcRouteSource::I2cEncoder) push(r.source.data());
         }
         for (const auto& r : s.tracks->i2c_midi_routes) push(r.unit.data());
+        for (const auto& b : s.tracks->control_bindings)
+            if (b.source_kind == ControlSourceKind::I2cDial || b.source_kind == ControlSourceKind::I2cButton)
+                push(b.source.data());
         for (const auto& p : s.tracks->i2c_unit_prefs) push(p.unit.data());
     }
     if (units.size() == 1) push("dir@41");
+    return units;
+}
+
+std::vector<std::string> collect_cardkb_unit_choices(const PolyphonicSession& s, const platform::ExternalStatus& ext) {
+    std::vector<std::string> units{""};
+    const auto push = [&](const std::string& id) {
+        if (!id.empty() && std::find(units.begin(), units.end(), id) == units.end())
+            units.push_back(id);
+    };
+    for (const auto& kb : ext.i2c_cardkbs) push(kb.id);
+    if (s.tracks) {
+        for (const auto& b : s.tracks->control_bindings)
+            if (b.source_kind == ControlSourceKind::I2cCardKb) push(b.source.data());
+    }
+    if (units.size() == 1) push("dir@5f");
     return units;
 }
 
@@ -419,6 +443,13 @@ int count_i2c_dial_routes(const PolyphonicSession& s, const char* unit, int dial
                 if (has_internal_out) *has_internal_out = true;
             }
     }
+    for (const auto& b : s.tracks->control_bindings) {
+        if ((b.source_kind == ControlSourceKind::I2cDial || b.source_kind == ControlSourceKind::I2cButton) &&
+            b.code == dial && matches(b.source.data(), unit)) {
+            ++total;
+            if (has_internal_out) *has_internal_out = true;
+        }
+    }
     for (const auto& r : s.tracks->i2c_midi_routes)
         if (r.dial == dial && matches(r.unit.data(), unit)) {
             ++total;
@@ -436,6 +467,7 @@ LearnList collect_learn_entries(const PolyphonicSession& s, int channel_filter) 
         result.total_all += int(s.tracks->parts[slot].cc_routes.count);
     }
     result.total_all += int(s.tracks->i2c_midi_routes.count);
+    result.total_all += int(s.tracks->control_bindings.count);
 
     for (int pos = 0; pos < settings.track_count; ++pos) {
         const int slot = settings.order[pos];
@@ -445,7 +477,7 @@ LearnList collect_learn_entries(const PolyphonicSession& s, int channel_filter) 
             const int eff = is_i2c ? 0 : s.route_channel(slot, route);
             if (channel_filter >= 1 && channel_filter <= 16 && (is_i2c || eff != channel_filter)) continue;
             if (channel_filter == 17 && !is_i2c) continue;
-            if (channel_filter == 18) continue;
+            if (channel_filter == 18 || channel_filter == 19) continue;
             LearnEntry entry;
             entry.slot = slot;
             entry.track_num = pos + 1;
@@ -454,6 +486,7 @@ LearnList collect_learn_entries(const PolyphonicSession& s, int channel_filter) 
             entry.channel = eff;
             entry.cc = route.cc;
             entry.is_i2c = is_i2c;
+            entry.has_led = is_i2c;
             if (is_i2c) {
                 entry.i2c_unit = route.source.data();
                 entry.i2c_dial = route.cc;
@@ -486,6 +519,7 @@ LearnList collect_learn_entries(const PolyphonicSession& s, int channel_filter) 
             LearnEntry entry;
             entry.i2c_midi_id = route.id;
             entry.is_i2c = true;
+            entry.has_led = true;
             entry.is_midi_out = true;
             entry.i2c_unit = route.unit.data();
             entry.i2c_dial = route.dial;
@@ -506,10 +540,71 @@ LearnList collect_learn_entries(const PolyphonicSession& s, int channel_filter) 
             result.entries.push_back(std::move(entry));
         }
     }
+    for (const auto& b : s.tracks->control_bindings) {
+        const auto parsed = parse_control_path(b.target.data());
+        const bool discrete = parsed && parsed.kind != ControlKind::Range;
+        const bool is_i2c = control_source_is_i2c(b.source_kind);
+        const bool is_midi = b.source_kind == ControlSourceKind::MidiCc || b.source_kind == ControlSourceKind::MidiNote;
+        if (channel_filter >= 1 && channel_filter <= 16) {
+            if (!is_midi || (b.channel != 0 && b.channel != channel_filter)) continue;
+        } else if (channel_filter == 17 && !is_i2c) continue;
+        else if (channel_filter == 18) continue;
+        else if (channel_filter == 19 && !discrete) continue;
+
+        LearnEntry entry;
+        entry.control_id = b.id;
+        entry.is_control = true;
+        entry.is_discrete = discrete;
+        entry.control_source_kind = b.source_kind;
+        entry.control_kind = parsed ? parsed.kind : ControlKind::Trigger;
+        entry.is_i2c = is_i2c;
+        entry.has_led = b.source_kind == ControlSourceKind::I2cDial || b.source_kind == ControlSourceKind::I2cButton;
+        entry.channel = b.channel;
+        entry.cc = b.code;
+        entry.depth = b.depth;
+        entry.offset = b.offset;
+        entry.source = b.source.data();
+        entry.learning = s.learning_control_binding(b.id);
+        entry.scope_badge = discrete ? "BTN" : "CTL";
+        if (entry.has_led) {
+            entry.i2c_unit = b.source.data();
+            entry.i2c_dial = b.code;
+            entry.shared = std::max(1, count_i2c_dial_routes(s, b.source.data(), b.code,
+                                                             &entry.has_internal, &entry.has_midi_out));
+        }
+        if (b.source_kind == ControlSourceKind::Unassigned) {
+            entry.ch_text = "---";
+            entry.ctl_text = entry.learning ? "LEARN" : "UNSET";
+        } else if (b.source_kind == ControlSourceKind::I2cDial) {
+            entry.ch_text = i2c_unit_short_label(entry.source);
+            entry.ctl_text = entry.learning ? "LEARN"
+                : ("D" + std::to_string(b.code + 1) + (entry.shared > 1 ? "*" : ""));
+        } else if (b.source_kind == ControlSourceKind::I2cButton) {
+            entry.ch_text = i2c_unit_short_label(entry.source);
+            entry.ctl_text = entry.learning ? "LEARN" : ("B" + std::to_string(b.code + 1));
+        } else if (b.source_kind == ControlSourceKind::I2cCardKb) {
+            entry.ch_text = i2c_unit_short_label(entry.source);
+            entry.ctl_text = entry.learning ? "LEARN" : ("K:" + format_cardkb_key(b.code));
+        } else if (b.source_kind == ControlSourceKind::MidiNote) {
+            entry.explicit_channel = b.channel != 0;
+            entry.ch_text = b.channel == 0 ? "ANY" : ((b.channel < 10 ? "0" : "") + std::to_string(b.channel));
+            entry.ctl_text = entry.learning ? "LEARN" : ("N" + std::to_string(b.code));
+        } else {
+            entry.explicit_channel = b.channel != 0;
+            entry.ch_text = b.channel == 0 ? "ANY" : ((b.channel < 10 ? "0" : "") + std::to_string(b.channel));
+            entry.ctl_text = entry.learning ? "LEARN" : ("CC" + std::to_string(b.code));
+        }
+        entry.target = format_control_path_label(settings, b.target.data());
+        result.entries.push_back(std::move(entry));
+    }
     std::sort(result.entries.begin(), result.entries.end(), [](const LearnEntry& a, const LearnEntry& b) {
-        const int ga = a.is_midi_out ? 2 : a.is_i2c ? 1 : 0;
-        const int gb = b.is_midi_out ? 2 : b.is_i2c ? 1 : 0;
+        const int ga = a.is_control ? (a.is_discrete ? 4 : 3) : a.is_midi_out ? 2 : a.is_i2c ? 1 : 0;
+        const int gb = b.is_control ? (b.is_discrete ? 4 : 3) : b.is_midi_out ? 2 : b.is_i2c ? 1 : 0;
         if (ga != gb) return ga < gb;
+        if (a.is_control) {
+            if (a.target != b.target) return a.target < b.target;
+            return a.control_id < b.control_id;
+        }
         if (a.is_midi_out) {
             if (a.ch_text != b.ch_text) return a.ch_text < b.ch_text;
             if (a.ctl_text != b.ctl_text) return a.ctl_text < b.ctl_text;
@@ -531,15 +626,20 @@ LearnList collect_learn_entries(const PolyphonicSession& s, int channel_filter) 
 }
 
 int resolve_learn_row(const std::vector<LearnEntry>& entries, TrackId focus_track, int focus_address,
-                      uint32_t focus_i2c_midi_id, int fallback_row) {
+                      uint32_t focus_i2c_midi_id, uint32_t focus_control_id, int fallback_row) {
     if (entries.empty()) return 0;
+    if (focus_control_id != 0) {
+        for (int i = 0; i < int(entries.size()); ++i)
+            if (entries[i].is_control && entries[i].control_id == focus_control_id) return i;
+    }
     if (focus_i2c_midi_id != 0) {
         for (int i = 0; i < int(entries.size()); ++i)
             if (entries[i].is_midi_out && entries[i].i2c_midi_id == focus_i2c_midi_id) return i;
     }
     if (focus_track && focus_address >= 0) {
         for (int i = 0; i < int(entries.size()); ++i)
-            if (!entries[i].is_midi_out && entries[i].track_id == focus_track && int(entries[i].address) == focus_address)
+            if (!entries[i].is_midi_out && !entries[i].is_control &&
+                entries[i].track_id == focus_track && int(entries[i].address) == focus_address)
                 return i;
     }
     return std::clamp(fallback_row, 0, int(entries.size()) - 1);
@@ -584,6 +684,8 @@ std::vector<I2cDeviceEntry> collect_i2c_devices(const PolyphonicSession& s, cons
             }
             for (const auto& r : s.tracks->i2c_midi_routes)
                 if (std::string(r.unit.data()) == id) ++n;
+            for (const auto& b : s.tracks->control_bindings)
+                if (control_source_is_i2c(b.source_kind) && std::string(b.source.data()) == id) ++n;
         }
         return n;
     };
@@ -600,7 +702,8 @@ std::vector<I2cDeviceEntry> collect_i2c_devices(const PolyphonicSession& s, cons
     }
     for (const auto& kb : ext.i2c_cardkbs) {
         seen.push_back(kb.id);
-        std::string detail = "0x5F";
+        const int maps = route_count_for(kb.id);
+        std::string detail = std::to_string(maps) + "m 0x5F";
         if (kb.last_key >= 32 && kb.last_key <= 126)
             detail += std::string(" '") + char(kb.last_key) + "'";
         else if (kb.last_key != 0) {
@@ -610,15 +713,19 @@ std::vector<I2cDeviceEntry> collect_i2c_devices(const PolyphonicSession& s, cons
         }
         rows.push_back({kb.id, kb.label, "CKB", "LINK", detail, true, false, 1});
     }
-    // Include any project-referenced 8ENC units currently unplugged so bindings stay visible.
+    // Include any project-referenced I2C units currently unplugged so bindings stay visible.
     if (s.tracks) {
-        const auto add_missing = [&](const std::string& id) {
+        const auto add_missing = [&](const std::string& id, bool is_ckb = false) {
             if (id.empty() || std::find(seen.begin(), seen.end(), id) != seen.end()) return;
             seen.push_back(id);
             const uint8_t step = s.i2c_unit_step(id.c_str());
             const int maps = route_count_for(id);
-            rows.push_back({id, i2c_unit_short_label(id), "8ENC", "MISS",
-                            "x" + std::to_string(step) + " " + std::to_string(maps) + "m", false, true, step});
+            if (is_ckb)
+                rows.push_back({id, i2c_unit_short_label(id), "CKB", "MISS",
+                                std::to_string(maps) + "m 0x5F", false, false, 1});
+            else
+                rows.push_back({id, i2c_unit_short_label(id), "8ENC", "MISS",
+                                "x" + std::to_string(step) + " " + std::to_string(maps) + "m", false, true, step});
         };
         for (int i = 0; i < s.seq.project.track_count; ++i) {
             const int slot = s.seq.project.order[i];
@@ -626,6 +733,12 @@ std::vector<I2cDeviceEntry> collect_i2c_devices(const PolyphonicSession& s, cons
                 if (r.source_kind == CcRouteSource::I2cEncoder) add_missing(r.source.data());
         }
         for (const auto& r : s.tracks->i2c_midi_routes) add_missing(r.unit.data());
+        for (const auto& b : s.tracks->control_bindings) {
+            if (b.source_kind == ControlSourceKind::I2cDial || b.source_kind == ControlSourceKind::I2cButton)
+                add_missing(b.source.data(), false);
+            else if (b.source_kind == ControlSourceKind::I2cCardKb)
+                add_missing(b.source.data(), true);
+        }
         for (const auto& p : s.tracks->i2c_unit_prefs) add_missing(p.unit.data());
     }
     return rows;
@@ -633,13 +746,14 @@ std::vector<I2cDeviceEntry> collect_i2c_devices(const PolyphonicSession& s, cons
 }
 
 void TrackViewModel::open_learn_manager(int initial_filter) {
-    learn_manager_.channel_filter = std::clamp(initial_filter, 0, 18);
+    learn_manager_.channel_filter = std::clamp(initial_filter, 0, 19);
     learn_manager_.row = 0;
     learn_manager_.edit_field = 0;
     learn_manager_.filter_focus = false;
     learn_manager_.focus_track = 0;
     learn_manager_.focus_address = -1;
     learn_manager_.focus_i2c_midi_id = 0;
+    learn_manager_.focus_control_id = 0;
     learn_manager_.notice.clear();
     led_picker_.visible = false;
     source_picker_.visible = false;
@@ -834,17 +948,94 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
                     lm.notice = "8ENC: " + chosen.label;
                     status_ = lm.notice;
                 });
+            } else if (sp.mode == SourcePickerState::Mode::ControlSource) {
+                if (sp.control_discrete) {
+                    sp.has_last_ctl_disc = true;
+                    sp.last_ctl_disc_kind = chosen.ctl_kind;
+                    sp.last_ctl_disc_id = chosen.id;
+                } else {
+                    sp.has_last_ctl_range = true;
+                    sp.last_ctl_range_kind = chosen.ctl_kind;
+                    sp.last_ctl_range_id = chosen.id;
+                }
+                app_.with_polyphonic([&](auto& s) {
+                    if (!s.tracks) return;
+                    const auto* b = s.tracks->control_bindings.find(sp.control_id);
+                    if (!b) return;
+                    int next_code = b->code;
+                    int next_ch = b->channel;
+                    if (b->source_kind != chosen.ctl_kind) {
+                        if (chosen.ctl_kind == ControlSourceKind::I2cDial ||
+                            chosen.ctl_kind == ControlSourceKind::I2cButton) {
+                            next_code = 0; next_ch = 0;
+                        } else if (chosen.ctl_kind == ControlSourceKind::I2cCardKb) {
+                            next_code = '1'; next_ch = 0;
+                        } else if (chosen.ctl_kind == ControlSourceKind::MidiCc) {
+                            next_code = 74; next_ch = 0;
+                        } else if (chosen.ctl_kind == ControlSourceKind::MidiNote) {
+                            next_code = 60; next_ch = 0;
+                        }
+                    }
+                    const auto rev = s.seq.revision;
+                    if (s.set_control_binding_source(b->id, chosen.ctl_kind, chosen.id.c_str(), next_ch, next_code)) {
+                        if (s.seq.revision != rev) s.history.describe_routing("Change control source");
+                        lm.notice = "Source: " + chosen.label;
+                    } else {
+                        lm.notice = "Incompatible source for target";
+                    }
+                    status_ = lm.notice;
+                });
+            } else if (sp.mode == SourcePickerState::Mode::AddTarget) {
+                const auto ext_now = app_.external_status();
+                app_.with_polyphonic([&](auto& s) {
+                    if (!s.tracks) return;
+                    if (chosen.id == "__midi_out__") {
+                        std::string unit = s.last_i2c_unit();
+                        int dial = s.last_i2c_dial() >= 0 ? s.last_i2c_dial() : 0;
+                        if (unit.empty() && !ext_now.i2c_encoders.empty()) unit = ext_now.i2c_encoders.front().id;
+                        const uint32_t id = s.add_i2c_midi_route(unit.c_str(), dial, "", 1, 74);
+                        if (!id) { lm.notice = "MIDI OUT route list full"; status_ = lm.notice; return; }
+                        s.history.describe_routing("Add 8ENC MIDI out");
+                        if (lm.channel_filter != 0 && lm.channel_filter != 17 && lm.channel_filter != 18)
+                            lm.channel_filter = 18;
+                        lm.filter_focus = false;
+                        lm.focus_track = 0;
+                        lm.focus_address = -1;
+                        lm.focus_i2c_midi_id = id;
+                        lm.focus_control_id = 0;
+                        s.learn_i2c_midi_route(id);
+                        lm.notice = "Added MIDI OUT: " + std::string(s.parameter_status());
+                        status_ = lm.notice;
+                        return;
+                    }
+                    const uint32_t id = s.add_control_binding(chosen.id.c_str());
+                    if (!id) { lm.notice = "Control mapping list full"; status_ = lm.notice; return; }
+                    s.history.describe_routing("Add control mapping");
+                    const auto parsed = parse_control_path(chosen.id);
+                    const bool disc = parsed && parsed.kind != ControlKind::Range;
+                    if (lm.channel_filter != 0 && !(lm.channel_filter == 19 && disc))
+                        lm.channel_filter = disc ? 19 : 0;
+                    lm.filter_focus = false;
+                    lm.focus_track = 0;
+                    lm.focus_address = -1;
+                    lm.focus_i2c_midi_id = 0;
+                    lm.focus_control_id = id;
+                    lm.edit_field = 2;
+                    s.learn_control_binding(id);
+                    lm.notice = chosen.label + ": " + std::string(s.parameter_status());
+                    status_ = lm.notice;
+                });
             }
         };
 
-        if (action == InputAction::Unwind) { sp.visible = false; lm.notice = "Source unchanged"; return true; }
+        if (action == InputAction::Unwind) { sp.visible = false; lm.notice = sp.mode == SourcePickerState::Mode::AddTarget ? "Add cancelled" : "Source unchanged"; return true; }
         if (action == InputAction::Pane) {
             if (sp.categories.size() > 1) sp.right_focus = !sp.right_focus;
             return true;
         }
         if (action == InputAction::Softkey) {
             if (key == 5 && sp.categories.size() > 1) sp.right_focus = !sp.right_focus;
-            else if (key == 7) { sp.visible = false; lm.notice = "Source unchanged"; }
+            else if (key == 7) { sp.visible = false; lm.notice = sp.mode == SourcePickerState::Mode::AddTarget ? "Add cancelled" : "Source unchanged"; }
             else if (key == 8) apply_choice();
             return true;
         }
@@ -856,7 +1047,14 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
             return true;
         }
         if (action == InputAction::Steer) {
-            if (key == '\n') { apply_choice(); return true; }
+            if (key == '\n') {
+                if (sp.mode == SourcePickerState::Mode::AddTarget && !sp.right_focus) {
+                    sp.right_focus = true;
+                    return true;
+                }
+                apply_choice();
+                return true;
+            }
             if (key == 'z') { if (sp.categories.size() > 1) sp.right_focus = false; return true; }
             if (key == 'c') { sp.right_focus = true; return true; }
             if (key == 'f' || key == 'x') {
@@ -878,6 +1076,11 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
         bool cancelled_learn = false;
         app_.with_polyphonic([&](auto& s) {
             if (!s.tracks) return;
+            if (s.learning_control_binding_id()) {
+                s.cancel_control_binding_learn();
+                cancelled_learn = true;
+                return;
+            }
             if (s.learning_i2c_midi_route_id()) {
                 s.cancel_i2c_midi_learn();
                 cancelled_learn = true;
@@ -909,10 +1112,11 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
     }
     if (action == InputAction::Softkey) {
         if (key == 4) {
-            lm.channel_filter = (lm.channel_filter + 1) % 19;
+            lm.channel_filter = (lm.channel_filter + 1) % 20;
             lm.focus_track = 0;
             lm.focus_address = -1;
             lm.focus_i2c_midi_id = 0;
+            lm.focus_control_id = 0;
             lm.row = 0;
             lm.notice.clear();
             return true;
@@ -944,32 +1148,42 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
         if (!s.tracks) return;
         const auto list = collect_learn_entries(s, lm.channel_filter);
         const auto& entries = list.entries;
-        const int idx = resolve_learn_row(entries, lm.focus_track, lm.focus_address, lm.focus_i2c_midi_id, lm.row);
+        const int idx = resolve_learn_row(entries, lm.focus_track, lm.focus_address,
+                                          lm.focus_i2c_midi_id, lm.focus_control_id, lm.row);
         if (!entries.empty()) {
             lm.row = idx;
             lm.focus_track = entries[idx].track_id;
-            lm.focus_address = entries[idx].is_midi_out ? -1 : int(entries[idx].address);
+            lm.focus_address = (entries[idx].is_midi_out || entries[idx].is_control) ? -1 : int(entries[idx].address);
             lm.focus_i2c_midi_id = entries[idx].i2c_midi_id;
+            lm.focus_control_id = entries[idx].control_id;
         } else {
             lm.row = 0;
             lm.focus_track = 0;
             lm.focus_address = -1;
             lm.focus_i2c_midi_id = 0;
+            lm.focus_control_id = 0;
         }
 
         const auto select_row = [&](int next) {
             if (entries.empty()) return;
             lm.row = std::clamp(next, 0, int(entries.size()) - 1);
             lm.focus_track = entries[lm.row].track_id;
-            lm.focus_address = entries[lm.row].is_midi_out ? -1 : int(entries[lm.row].address);
+            lm.focus_address = (entries[lm.row].is_midi_out || entries[lm.row].is_control) ? -1 : int(entries[lm.row].address);
             lm.focus_i2c_midi_id = entries[lm.row].i2c_midi_id;
+            lm.focus_control_id = entries[lm.row].control_id;
         };
 
         const auto do_delete = [&] {
             if (entries.empty()) { lm.notice = "No mapping selected"; return; }
             const auto& e = entries[lm.row];
             bool ok = false;
-            if (e.is_midi_out) {
+            if (e.is_control) {
+                ok = s.remove_control_binding(e.control_id);
+                if (ok) {
+                    s.history.describe_routing("Remove control mapping");
+                    lm.notice = "Control mapping removed (Ctrl+Z undo)";
+                }
+            } else if (e.is_midi_out) {
                 ok = s.remove_i2c_midi_route(e.i2c_midi_id);
                 if (ok) {
                     s.history.describe_routing("Remove 8ENC MIDI out");
@@ -990,6 +1204,7 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
                     lm.focus_track = 0;
                     lm.focus_address = -1;
                     lm.focus_i2c_midi_id = 0;
+                    lm.focus_control_id = 0;
                 }
             }
         };
@@ -997,39 +1212,165 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
         const auto do_learn = [&] {
             if (entries.empty()) { lm.notice = "No mapping selected"; return; }
             const auto& e = entries[lm.row];
-            if (e.is_midi_out) s.learn_i2c_midi_route(e.i2c_midi_id);
+            if (e.is_control) s.learn_control_binding(e.control_id);
+            else if (e.is_midi_out) s.learn_i2c_midi_route(e.i2c_midi_id);
             else s.learn_cc_address(e.slot, e.address, false);
             lm.notice = s.parameter_status();
             status_ = lm.notice;
         };
 
-        const auto do_add_out = [&] {
-            std::string unit = s.last_i2c_unit();
-            int dial = s.last_i2c_dial() >= 0 ? s.last_i2c_dial() : 0;
-            if (unit.empty() && !ext_status.i2c_encoders.empty()) unit = ext_status.i2c_encoders.front().id;
-            const uint32_t id = s.add_i2c_midi_route(unit.c_str(), dial, "", 1, 74);
-            if (!id) {
-                lm.notice = "MIDI OUT route list full";
-                status_ = lm.notice;
-                return;
+        const auto open_add_target_picker = [&] {
+            auto& sp = source_picker_;
+            sp.categories.clear();
+            sp.mode = SourcePickerState::Mode::AddTarget;
+            sp.target_label = "Choose target";
+            const auto& settings = s.seq.project;
+            const auto add_item = [](SourcePickerState::Category& cat, const std::string& path,
+                                     const std::string& label, const char* tag) {
+                cat.items.push_back({CcRouteSource::MidiCc, ControlSourceKind::Unassigned, path, label, tag, true});
+            };
+            {
+                SourcePickerState::Category cat{"MIXER", {}};
+                add_item(cat, "master.level", "Master Volume", "RNG");
+                add_item(cat, "mixer.unmute_all", "Unmute All", "TRG");
+                for (int pos = 0; pos < settings.track_count; ++pos) {
+                    const int slot = settings.order[pos];
+                    const TrackId tid = settings.tracks[slot].id;
+                    const std::string tp = std::string(pos + 1 < 10 ? "T0" : "T") + std::to_string(pos + 1) + " ";
+                    const std::string base = "track." + std::to_string(tid) + ".";
+                    add_item(cat, base + "level", tp + "Level", "RNG");
+                    add_item(cat, base + "pan", tp + "Pan", "RNG");
+                    add_item(cat, base + "mute", tp + "Mute", "TGL");
+                    add_item(cat, base + "solo", tp + "Solo", "TGL");
+                    add_item(cat, base + "transpose", tp + "Transpose", "RNG");
+                }
+                sp.categories.push_back(std::move(cat));
             }
-            s.history.describe_routing("Add 8ENC MIDI out");
-            if (lm.channel_filter >= 1 && lm.channel_filter <= 16) lm.channel_filter = 18;
-            lm.filter_focus = false;
-            lm.focus_track = 0;
-            lm.focus_address = -1;
-            lm.focus_i2c_midi_id = id;
-            lm.notice = "Added 8ENC -> MIDI OUT (5:LEARN dial)";
-            status_ = lm.notice;
+            {
+                SourcePickerState::Category cat{"FX BYP", {}};
+                for (int pos = 0; pos < settings.track_count; ++pos) {
+                    const int slot = settings.order[pos];
+                    const TrackId tid = settings.tracks[slot].id;
+                    const std::string tp = std::string(pos + 1 < 10 ? "T0" : "T") + std::to_string(pos + 1) + " ";
+                    for (int fx = 0; fx < instrument::kTrackFxSlots; ++fx) {
+                        const auto& fxs = s.tracks->parts[slot].fx_slots[fx];
+                        std::string lbl = tp + "FX" + std::to_string(fx + 1);
+                        if (fxs.kind == instrument::FxKind::Internal) {
+                            if (const auto* desc = instrument::internal_fx(fxs.internal_id))
+                                lbl += " " + std::string(desc->name);
+                        } else if (fxs.kind == instrument::FxKind::Lv2Effect && !fxs.lv2_uri.empty())
+                            lbl += " LV2";
+                        lbl += " Byp";
+                        add_item(cat, "track." + std::to_string(tid) + ".fx." + std::to_string(fx + 1) + ".bypass",
+                                 lbl, "TGL");
+                    }
+                }
+                sp.categories.push_back(std::move(cat));
+            }
+            {
+                SourcePickerState::Category cat{"TRNSP", {}};
+                add_item(cat, "transport.play", "Play / Stop", "TGL");
+                add_item(cat, "transport.stop", "Stop", "TRG");
+                add_item(cat, "transport.dub", "DUB Record", "TGL");
+                add_item(cat, "transport.take", "TAKE Record", "TRG");
+                add_item(cat, "transport.wav_rec", "WAV Record", "TGL");
+                add_item(cat, "transport.bpm", "Global BPM", "RNG");
+                add_item(cat, "transport.swing", "Global Swing", "RNG");
+                add_item(cat, "transport.tap_tempo", "Tap Tempo", "TRG");
+                add_item(cat, "transport.panic", "PANIC", "TRG");
+                add_item(cat, "perf.snapshot.capture", "Snap Capture", "TRG");
+                add_item(cat, "perf.snapshot.recall", "Snap Recall", "TRG");
+                add_item(cat, "play.velocity", "Play Velocity", "RNG");
+                sp.categories.push_back(std::move(cat));
+            }
+            {
+                SourcePickerState::Category cat{"PAT/PAD", {}};
+                for (int pos = 0; pos < settings.track_count; ++pos) {
+                    const int slot = settings.order[pos];
+                    const TrackId tid = settings.tracks[slot].id;
+                    const std::string tp = std::string(pos + 1 < 10 ? "T0" : "T") + std::to_string(pos + 1) + " ";
+                    const int n_pats = std::min(16, std::max(4, int(s.tracks->parts[slot].patterns.size())));
+                    for (int pi = 0; pi < n_pats; ++pi) {
+                        add_item(cat, "track." + std::to_string(tid) + ".pattern." + std::to_string(pi + 1) + ".queue",
+                                 tp + "Queue Pat " + std::to_string(pi + 1), "TRG");
+                    }
+                    add_item(cat, "track." + std::to_string(tid) + ".select", tp + "Select Track", "TRG");
+                    if (settings.tracks[slot].kind == TRACK_DRUM) {
+                        const int n_pads = std::min(16, int(s.descriptor(slot).voice_count));
+                        for (int pad = 0; pad < n_pads; ++pad)
+                            add_item(cat, "track." + std::to_string(tid) + ".pad." + std::to_string(pad + 1) + ".mute",
+                                     tp + "Pad" + std::to_string(pad + 1) + " Mute", "TGL");
+                    }
+                }
+                sp.categories.push_back(std::move(cat));
+            }
+            {
+                SourcePickerState::Category cat{"SONG", {}};
+                add_item(cat, "song.mode", "Song Mode", "TGL");
+                add_item(cat, "song.loop", "Song Loop", "TGL");
+                const int n_sec = std::min(16, std::max(4, int(s.tracks->sections.size())));
+                for (int si = 0; si < n_sec; ++si) {
+                    std::string lbl = "Section " + std::to_string(si + 1);
+                    if (si < int(s.tracks->sections.size()) && !s.tracks->sections[si].name.empty())
+                        lbl += " " + s.tracks->sections[si].name;
+                    add_item(cat, "song.section." + std::to_string(si + 1) + ".launch", lbl, "TRG");
+                }
+                sp.categories.push_back(std::move(cat));
+            }
+            {
+                SourcePickerState::Category cat{"NAV", {}};
+                add_item(cat, "nav.track.prev", "Prev Track", "TRG");
+                add_item(cat, "nav.track.next", "Next Track", "TRG");
+                add_item(cat, "nav.screen.pat", "Go PAT", "TRG");
+                add_item(cat, "nav.screen.seq", "Go SEQ", "TRG");
+                add_item(cat, "nav.screen.auto", "Go AUTO", "TRG");
+                add_item(cat, "nav.screen.eng", "Go ENG", "TRG");
+                add_item(cat, "nav.screen.fx", "Go FX", "TRG");
+                add_item(cat, "nav.screen.play", "Go PLAY", "TRG");
+                add_item(cat, "nav.screen.tracks", "Go TRACKS", "TRG");
+                add_item(cat, "nav.screen.mixer", "Go MIXER", "TRG");
+                add_item(cat, "nav.screen.song", "Go SONG", "TRG");
+                add_item(cat, "nav.screen.time", "Go TIME", "TRG");
+                add_item(cat, "nav.screen.files", "Go FILES", "TRG");
+                add_item(cat, "nav.screen.setup", "Go SETUP", "TRG");
+                add_item(cat, "nav.screen.map", "Go MAP MGR", "TRG");
+                add_item(cat, "nav.screen.log", "Go MIDI LOG", "TRG");
+                sp.categories.push_back(std::move(cat));
+            }
+            {
+                SourcePickerState::Category cat{"MIDI OUT", {}};
+                add_item(cat, "__midi_out__", "8ENC -> MIDI CC Out", "OUT");
+                sp.categories.push_back(std::move(cat));
+            }
+            {
+                SourcePickerState::Category cat{"SCRIPT", {}};
+                for (int si = 1; si <= 8; ++si)
+                    add_item(cat, "script.slot" + std::to_string(si), "Script Hook #" + std::to_string(si), "TRG");
+                sp.categories.push_back(std::move(cat));
+            }
+            sp.category = 0;
+            sp.item = 0;
+            sp.right_focus = false; // Start in left Group pane so user picks category fast!
+            sp.visible = true;
+            lm.notice.clear();
         };
 
         if (action == InputAction::Softkey) {
             if (key == 5) do_learn();
             else if (key == 6) do_delete();
-            else if (key == 7) do_add_out();
+            else if (key == 7) open_add_target_picker();
             else if (key == 8) {
-                const int field_count = (!entries.empty() && entries[lm.row].is_i2c) ? 7 : 6;
-                lm.edit_field = (lm.edit_field + 1) % field_count;
+                if (!entries.empty() && entries[lm.row].is_discrete) {
+                    const bool has_led = entries[lm.row].has_led;
+                    const int order[4] = {3, 2, 4, 6};
+                    const int n = has_led ? 4 : 3;
+                    int pos = 0;
+                    for (int i = 0; i < n; ++i) if (order[i] == lm.edit_field) pos = i;
+                    lm.edit_field = order[(pos + 1) % n];
+                } else {
+                    const int field_count = (!entries.empty() && entries[lm.row].has_led) ? 7 : 6;
+                    lm.edit_field = (lm.edit_field + 1) % field_count;
+                }
                 lm.notice.clear();
             }
             return;
@@ -1037,10 +1378,11 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
 
         if (action == InputAction::PageStep) {
             if (lm.filter_focus && !command.list_key()) {
-                lm.channel_filter = wrap(lm.channel_filter + key, 19);
+                lm.channel_filter = wrap(lm.channel_filter + key, 20);
                 lm.focus_track = 0;
                 lm.focus_address = -1;
                 lm.focus_i2c_midi_id = 0;
+                lm.focus_control_id = 0;
                 lm.row = 0;
             } else {
                 lm.filter_focus = false;
@@ -1053,10 +1395,11 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
         if (action == InputAction::Steer) {
             if (lm.filter_focus) {
                 if (key == 'z' || key == 'c') {
-                    lm.channel_filter = wrap(lm.channel_filter + (key == 'c' ? 1 : -1), 19);
+                    lm.channel_filter = wrap(lm.channel_filter + (key == 'c' ? 1 : -1), 20);
                     lm.focus_track = 0;
                     lm.focus_address = -1;
                     lm.focus_i2c_midi_id = 0;
+                    lm.focus_control_id = 0;
                     lm.row = 0;
                     lm.notice.clear();
                 } else if (key == 'x') {
@@ -1067,8 +1410,16 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
             if (key == 'f') { select_row(lm.row - 1); lm.notice.clear(); return; }
             if (key == 'x') { select_row(lm.row + 1); lm.notice.clear(); return; }
             if (key == 'z' || key == 'c') {
-                const bool has_led = !entries.empty() && entries[lm.row].is_i2c;
-                if (has_led) {
+                const bool disc = !entries.empty() && entries[lm.row].is_discrete;
+                const bool has_led = !entries.empty() && entries[lm.row].has_led;
+                if (disc) {
+                    const int order[4] = {3, 2, 4, 6};
+                    const int n = has_led ? 4 : 3;
+                    int pos = 0;
+                    for (int i = 0; i < n; ++i) if (order[i] == lm.edit_field) pos = i;
+                    pos = std::clamp(pos + (key == 'c' ? 1 : -1), 0, n - 1);
+                    lm.edit_field = order[pos];
+                } else if (has_led) {
                     constexpr int order[7] = {5, 3, 2, 4, 6, 0, 1};
                     int pos = 0;
                     for (int i = 0; i < 7; ++i) if (order[i] == lm.edit_field) pos = i;
@@ -1086,7 +1437,7 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
             }
             if (key == '\b' || key == 127) { do_delete(); return; }
             if (key == '\n') {
-                if (!entries.empty() && entries[lm.row].is_i2c && lm.edit_field == 6) {
+                if (!entries.empty() && entries[lm.row].has_led && lm.edit_field == 6) {
                     const auto& e = entries[lm.row];
                     auto& lp = led_picker_;
                     lp.visible = true;
@@ -1109,7 +1460,97 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
                     lm.notice.clear();
                     return;
                 }
-                if (!entries.empty() &&
+                if (!entries.empty() && entries[lm.row].is_control &&
+                    (lm.edit_field == 3 || lm.edit_field == 4)) {
+                    const auto& e = entries[lm.row];
+                    auto& sp = source_picker_;
+                    sp.categories.clear();
+                    sp.mode = SourcePickerState::Mode::ControlSource;
+                    sp.control_id = e.control_id;
+                    sp.control_discrete = e.is_discrete;
+                    sp.target_label = e.target;
+
+                    const auto build_ctl_i2c = [&](const char* cname, ControlSourceKind ck, const char* any_lbl) {
+                        SourcePickerState::Category cat{cname, {}};
+                        cat.items.push_back({CcRouteSource::I2cEncoder, ck, "", any_lbl, "ALL", true});
+                        std::vector<std::string> seen{""};
+                        if (ck == ControlSourceKind::I2cCardKb) {
+                            for (const auto& kb : ext_status.i2c_cardkbs) {
+                                seen.push_back(kb.id);
+                                const std::string topo = kb.hub_channel >= 0
+                                    ? ("PaHUB Ch" + std::to_string(kb.hub_channel) + " " + kb.id)
+                                    : ("Direct " + kb.id);
+                                cat.items.push_back({CcRouteSource::I2cEncoder, ck, kb.id, topo, "LINK", true});
+                            }
+                            for (const auto& u : collect_cardkb_unit_choices(s, ext_status)) {
+                                if (std::find(seen.begin(), seen.end(), u) != seen.end()) continue;
+                                seen.push_back(u);
+                                cat.items.push_back({CcRouteSource::I2cEncoder, ck, u, u, "MISS", false});
+                            }
+                        } else {
+                            for (const auto& u : ext_status.i2c_encoders) {
+                                seen.push_back(u.id);
+                                const std::string topo = u.hub_channel >= 0
+                                    ? ("PaHUB Ch" + std::to_string(u.hub_channel) + " " + u.id)
+                                    : ("Direct " + u.id);
+                                cat.items.push_back({CcRouteSource::I2cEncoder, ck, u.id, topo, "LINK", true});
+                            }
+                            for (const auto& u : collect_i2c_unit_choices(s, ext_status)) {
+                                if (std::find(seen.begin(), seen.end(), u) != seen.end()) continue;
+                                seen.push_back(u);
+                                cat.items.push_back({CcRouteSource::I2cEncoder, ck, u, u, "MISS", false});
+                            }
+                        }
+                        return cat;
+                    };
+                    const auto build_ctl_midi = [&](const char* cname, ControlSourceKind ck, const char* any_lbl) {
+                        SourcePickerState::Category cat{cname, {}};
+                        cat.items.push_back({CcRouteSource::MidiCc, ck, "", any_lbl, "ALL", true});
+                        std::vector<std::string> seen{""};
+                        const auto push_p = [&](const std::string& p, const char* st, bool conn) {
+                            if (p.empty() || p.size() >= LAB_MIDI_PORT || !lab_port_valid(p.c_str()) ||
+                                std::find(seen.begin(), seen.end(), p) != seen.end()) return;
+                            seen.push_back(p);
+                            cat.items.push_back({CcRouteSource::MidiCc, ck, p, p, st, conn});
+                        };
+                        for (const auto& p : ext_status.midi_ports) push_p(p, "LINK", true);
+                        push_p(ext_status.input_name, "LINK", true);
+                        push_p(ext_settings.source, "SAVED", false);
+                        if (!e.is_i2c) push_p(e.source, "MISS", false);
+                        return cat;
+                    };
+
+                    ControlSourceKind want_k = e.control_source_kind;
+                    std::string want_id = e.source;
+                    if (e.is_discrete) {
+                        sp.categories.push_back(build_ctl_i2c("CARDKB", ControlSourceKind::I2cCardKb, "ANY CardKB"));
+                        sp.categories.push_back(build_ctl_i2c("8ENC BTN", ControlSourceKind::I2cButton, "ANY 8ENC Btn"));
+                        sp.categories.push_back(build_ctl_midi("MIDI NT", ControlSourceKind::MidiNote, "ANY MIDI Note"));
+                        if (sp.has_last_ctl_disc) { want_k = sp.last_ctl_disc_kind; want_id = sp.last_ctl_disc_id; }
+                    } else {
+                        sp.categories.push_back(build_ctl_i2c("8ENC", ControlSourceKind::I2cDial, "ANY 8ENC Dial"));
+                        sp.categories.push_back(build_ctl_midi("MIDI CC", ControlSourceKind::MidiCc, "ANY MIDI port"));
+                        if (sp.has_last_ctl_range) { want_k = sp.last_ctl_range_kind; want_id = sp.last_ctl_range_id; }
+                    }
+                    sp.category = 0;
+                    sp.item = 0;
+                    for (int ci = 0; ci < int(sp.categories.size()); ++ci) {
+                        for (int ii = 0; ii < int(sp.categories[ci].items.size()); ++ii) {
+                            const auto& it = sp.categories[ci].items[ii];
+                            if (it.ctl_kind == want_k && it.id == want_id) {
+                                sp.category = ci;
+                                sp.item = ii;
+                                ci = int(sp.categories.size());
+                                break;
+                            }
+                        }
+                    }
+                    sp.right_focus = true;
+                    sp.visible = true;
+                    lm.notice.clear();
+                    return;
+                }
+                if (!entries.empty() && !entries[lm.row].is_control &&
                     ((!entries[lm.row].is_midi_out && (lm.edit_field == 3 || lm.edit_field == 4)) ||
                      (entries[lm.row].is_midi_out && (lm.edit_field == 4 || lm.edit_field == 5)))) {
                     const auto& e = entries[lm.row];
@@ -1122,31 +1563,31 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
 
                     const auto build_i2c_cat = [&] {
                         SourcePickerState::Category cat{"I2C", {}};
-                        cat.items.push_back({CcRouteSource::I2cEncoder, "", "ANY 8ENC", "ALL", true});
+                        cat.items.push_back({CcRouteSource::I2cEncoder, ControlSourceKind::I2cDial, "", "ANY 8ENC", "ALL", true});
                         std::vector<std::string> seen{""};
                         for (const auto& u : ext_status.i2c_encoders) {
                             seen.push_back(u.id);
                             const std::string topo = u.hub_channel >= 0
                                 ? ("PaHUB Ch" + std::to_string(u.hub_channel) + " " + u.id)
                                 : ("Direct " + u.id);
-                            cat.items.push_back({CcRouteSource::I2cEncoder, u.id, topo, "LINK", true});
+                            cat.items.push_back({CcRouteSource::I2cEncoder, ControlSourceKind::I2cDial, u.id, topo, "LINK", true});
                         }
                         for (const auto& u : collect_i2c_unit_choices(s, ext_status)) {
                             if (std::find(seen.begin(), seen.end(), u) != seen.end()) continue;
                             seen.push_back(u);
-                            cat.items.push_back({CcRouteSource::I2cEncoder, u, u, "MISS", false});
+                            cat.items.push_back({CcRouteSource::I2cEncoder, ControlSourceKind::I2cDial, u, u, "MISS", false});
                         }
                         return cat;
                     };
                     const auto build_midi_cat = [&](const char* cat_name, const char* any_lbl, const std::string& saved_port, const std::string& cur_port) {
                         SourcePickerState::Category cat{cat_name, {}};
-                        cat.items.push_back({CcRouteSource::MidiCc, "", any_lbl, "ALL", true});
+                        cat.items.push_back({CcRouteSource::MidiCc, ControlSourceKind::MidiCc, "", any_lbl, "ALL", true});
                         std::vector<std::string> seen{""};
                         const auto push_port = [&](const std::string& p, const char* st, bool conn) {
                             if (p.empty() || p.size() >= LAB_MIDI_PORT || !lab_port_valid(p.c_str()) ||
                                 std::find(seen.begin(), seen.end(), p) != seen.end()) return;
                             seen.push_back(p);
-                            cat.items.push_back({CcRouteSource::MidiCc, p, p, st, conn});
+                            cat.items.push_back({CcRouteSource::MidiCc, ControlSourceKind::MidiCc, p, p, st, conn});
                         };
                         for (const auto& p : ext_status.midi_ports) push_port(p, "LINK", true);
                         push_port(ext_status.input_name, "LINK", true);
@@ -1163,8 +1604,8 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
                         sp.categories.push_back(build_i2c_cat());
                         sp.categories.push_back(build_midi_cat("MIDI IN", "ANY MIDI port", ext_settings.source, e.is_i2c ? "" : e.source));
                         SourcePickerState::Category any_cat{"ANY", {}};
-                        any_cat.items.push_back({CcRouteSource::I2cEncoder, "", "ANY 8ENC (I2C)", "ALL", true});
-                        any_cat.items.push_back({CcRouteSource::MidiCc, "", "ANY MIDI port", "ALL", true});
+                        any_cat.items.push_back({CcRouteSource::I2cEncoder, ControlSourceKind::I2cDial, "", "ANY 8ENC (I2C)", "ALL", true});
+                        any_cat.items.push_back({CcRouteSource::MidiCc, ControlSourceKind::MidiCc, "", "ANY MIDI port", "ALL", true});
                         sp.categories.push_back(std::move(any_cat));
                         if (sp.has_last_route) { want_kind = sp.last_route_kind; want_id = sp.last_route_id; }
                     } else if (lm.edit_field == 4) {
@@ -1233,17 +1674,18 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
         if (action == InputAction::Property) {
             const int dir = (key == 'm' || key == 'k') ? 1 : -1;
             if (lm.filter_focus) {
-                lm.channel_filter = wrap(lm.channel_filter + dir, 19);
+                lm.channel_filter = wrap(lm.channel_filter + dir, 20);
                 lm.focus_track = 0;
                 lm.focus_address = -1;
                 lm.focus_i2c_midi_id = 0;
+                lm.focus_control_id = 0;
                 lm.row = 0;
                 lm.notice.clear();
                 return;
             }
             if (entries.empty()) return;
             const auto& e = entries[lm.row];
-            if (lm.edit_field == 6 && e.is_i2c && e.i2c_dial >= 0) {
+            if (lm.edit_field == 6 && e.has_led && e.i2c_dial >= 0) {
                 const uint32_t cur = s.i2c_dial_color(e.i2c_unit.c_str(), e.i2c_dial);
                 int idx = find_i2c_led_preset(cur);
                 idx = idx < 0 ? (dir > 0 ? 1 : int(kI2cLedPresets.size()) - 1)
@@ -1255,6 +1697,107 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
                     lm.notice = "LED D" + std::to_string(e.i2c_dial + 1) + ": " + kI2cLedPresets[idx].name + " (OK=RGB)";
                     status_ = lm.notice;
                 }
+                return;
+            }
+            if (e.is_control) {
+                const auto* b = s.tracks->control_bindings.find(e.control_id);
+                if (!b) return;
+                if ((lm.edit_field == 0 || lm.edit_field == 1) && !e.is_discrete) {
+                    const float delta = key == 'k' ? 0.10f : key == 'n' ? -0.10f : key == 'm' ? 0.01f : -0.01f;
+                    const float next_d = lm.edit_field == 0 ? b->depth + delta : b->depth;
+                    const float next_o = lm.edit_field == 1 ? b->offset + delta : b->offset;
+                    const auto rev = s.seq.revision;
+                    if (s.set_control_binding_shape(b->id, next_d, next_o) && s.seq.revision != rev) {
+                        s.history.describe_routing(lm.edit_field == 0 ? "Edit control depth" : "Edit control offset",
+                            "ctl-shape/" + std::to_string(b->id) + "/" + std::to_string(lm.edit_field));
+                        lm.notice.clear();
+                    }
+                } else if (lm.edit_field == 2) {
+                    const int step = key == 'k' ? 10 : key == 'n' ? -10 : key == 'm' ? 1 : -1;
+                    ControlSourceKind next_kind = b->source_kind;
+                    int next_code = b->code;
+                    if (next_kind == ControlSourceKind::Unassigned) {
+                        next_kind = e.is_discrete ? ControlSourceKind::I2cButton : ControlSourceKind::I2cDial;
+                        next_code = 0;
+                    } else if (next_kind == ControlSourceKind::I2cDial || next_kind == ControlSourceKind::I2cButton) {
+                        next_code = wrap(int(b->code) + dir, 8);
+                    } else if (next_kind == ControlSourceKind::I2cCardKb) {
+                        int c = int(b->code);
+                        if (c < 32 || c > 126) c = 'a';
+                        else c = 32 + wrap(c - 32 + step, 95);
+                        next_code = c;
+                    } else if (next_kind == ControlSourceKind::MidiCc) {
+                        next_code = step_allowed_cc(b->code, step);
+                    } else if (next_kind == ControlSourceKind::MidiNote) {
+                        next_code = wrap(int(b->code) + step, 128);
+                    }
+                    const auto rev = s.seq.revision;
+                    if (s.set_control_binding_source(b->id, next_kind, b->source.data(), b->channel, next_code) &&
+                        s.seq.revision != rev) {
+                        s.history.describe_routing("Edit control input", "ctl-code/" + std::to_string(b->id));
+                        lm.notice = "Updated control input";
+                    }
+                } else if (lm.edit_field == 3 || lm.edit_field == 4) {
+                    if (b->source_kind == ControlSourceKind::I2cDial || b->source_kind == ControlSourceKind::I2cButton) {
+                        const auto units = collect_i2c_unit_choices(s, ext_status);
+                        const std::string cur(b->source.data());
+                        const auto it = std::find(units.begin(), units.end(), cur);
+                        const int cur_i = it == units.end() ? 0 : int(it - units.begin());
+                        const std::string& next_u = units[wrap(cur_i + dir, int(units.size()))];
+                        const auto rev = s.seq.revision;
+                        if (s.set_control_binding_source(b->id, b->source_kind, next_u.c_str(), 0, b->code) &&
+                            s.seq.revision != rev) {
+                            s.history.describe_routing("Change control 8ENC unit", "ctl-src/" + std::to_string(b->id));
+                            lm.notice = "8ENC: " + i2c_unit_short_label(next_u);
+                        }
+                    } else if (b->source_kind == ControlSourceKind::I2cCardKb) {
+                        const auto units = collect_cardkb_unit_choices(s, ext_status);
+                        const std::string cur(b->source.data());
+                        const auto it = std::find(units.begin(), units.end(), cur);
+                        const int cur_i = it == units.end() ? 0 : int(it - units.begin());
+                        const std::string& next_u = units[wrap(cur_i + dir, int(units.size()))];
+                        const auto rev = s.seq.revision;
+                        if (s.set_control_binding_source(b->id, b->source_kind, next_u.c_str(), 0, b->code) &&
+                            s.seq.revision != rev) {
+                            s.history.describe_routing("Change CardKB unit", "ctl-src/" + std::to_string(b->id));
+                            lm.notice = "CardKB: " + i2c_unit_short_label(next_u);
+                        }
+                    } else if (b->source_kind == ControlSourceKind::MidiCc || b->source_kind == ControlSourceKind::MidiNote) {
+                        if (lm.edit_field == 3) {
+                            const int next_ch = wrap(int(b->channel) + dir, 17);
+                            const auto rev = s.seq.revision;
+                            if (s.set_control_binding_source(b->id, b->source_kind, b->source.data(), next_ch, b->code) &&
+                                s.seq.revision != rev) {
+                                s.history.describe_routing("Change control channel", "ctl-ch/" + std::to_string(b->id));
+                                lm.notice = next_ch == 0 ? "Channel: ANY" : ("Channel: CH" + std::to_string(next_ch));
+                            }
+                        } else {
+                            std::vector<std::string> sources{""};
+                            const auto push_u = [&](const std::string& p) {
+                                if (!p.empty() && p.size() < LAB_MIDI_PORT && lab_port_valid(p.c_str()) &&
+                                    std::find(sources.begin(), sources.end(), p) == sources.end())
+                                    sources.push_back(p);
+                            };
+                            push_u(ext_status.input_name);
+                            push_u(ext_settings.source);
+                            for (const auto& p : ext_status.midi_ports) push_u(p);
+                            push_u(b->source.data());
+                            const std::string cur(b->source.data());
+                            const auto it = std::find(sources.begin(), sources.end(), cur);
+                            const int cur_i = it == sources.end() ? 0 : int(it - sources.begin());
+                            const std::string& next_src = sources[wrap(cur_i + dir, int(sources.size()))];
+                            const auto rev = s.seq.revision;
+                            if (s.set_control_binding_source(b->id, b->source_kind, next_src.c_str(), b->channel, b->code) &&
+                                s.seq.revision != rev) {
+                                s.history.describe_routing("Change control MIDI port", "ctl-src/" + std::to_string(b->id));
+                                lm.notice = next_src.empty() ? "Input: ANY MIDI" : ("Input: " + next_src);
+                            }
+                        }
+                    } else {
+                        lm.notice = "Press OK to pick source or LEARN";
+                    }
+                }
+                status_ = lm.notice;
                 return;
             }
             if (e.is_midi_out) {
@@ -1525,7 +2068,8 @@ void TrackViewModel::learn_manager_view(TrackView& v) const {
         const auto list = collect_learn_entries(s, lm.channel_filter);
         out.total_all = list.total_all;
         out.total_rows = int(list.entries.size());
-        const int focus = resolve_learn_row(list.entries, lm.focus_track, lm.focus_address, lm.focus_i2c_midi_id, lm.row);
+        const int focus = resolve_learn_row(list.entries, lm.focus_track, lm.focus_address,
+                                            lm.focus_i2c_midi_id, lm.focus_control_id, lm.row);
         out.focus = focus;
         const int vis = LearnManagerView::kVisibleRows;
         out.first = out.total_rows > vis
@@ -1548,6 +2092,9 @@ void TrackViewModel::learn_manager_view(TrackView& v) const {
             row.global_macro = e.global_macro;
             row.is_i2c = e.is_i2c;
             row.is_midi_out = e.is_midi_out;
+            row.is_control = e.is_control;
+            row.is_discrete = e.is_discrete;
+            row.has_led = e.has_led;
             row.learning = e.learning;
             row.selected = (out.first + i == focus);
             row.scope_badge = e.scope_badge;
@@ -1557,25 +2104,38 @@ void TrackViewModel::learn_manager_view(TrackView& v) const {
             row.target = e.target;
             row.depth = e.depth;
             row.offset = e.offset;
-            row.depth_text = format_signed_2(e.depth);
-            row.offset_text = format_signed_2(e.offset);
-            if (e.is_i2c && e.i2c_dial >= 0) {
+            if (e.is_discrete) {
+                row.depth_text = e.control_kind == ControlKind::Toggle ? "TOGGLE" : "TRIG";
+                row.offset_text = "---";
+            } else {
+                row.depth_text = format_signed_2(e.depth);
+                row.offset_text = format_signed_2(e.offset);
+            }
+            if (e.has_led && e.i2c_dial >= 0) {
                 const uint32_t eff = s.i2c_dial_effective_color(e.i2c_unit.c_str(), e.i2c_dial,
                                                                 e.has_internal, e.has_midi_out);
                 row.led_rgb = eff & 0xFFFFFFu;
             }
             if (row.selected) {
                 out.selected_is_i2c = e.is_i2c;
-                out.source_prefix = e.is_midi_out ? "DST:" : (e.is_i2c ? "I2C:" : "SRC:");
-                out.selected_source = e.source.empty()
-                    ? (e.is_midi_out ? "DEFAULT" : (e.is_i2c ? "ANY 8ENC" : "ANY"))
-                    : e.source;
-                if (e.is_i2c && e.i2c_dial >= 0) {
+                out.selected_has_led = e.has_led;
+                out.source_prefix = e.is_midi_out ? "DST:"
+                    : (e.control_source_kind == ControlSourceKind::I2cCardKb ? "CKB:"
+                       : e.is_i2c ? "I2C:" : "SRC:");
+                out.selected_source = e.control_source_kind == ControlSourceKind::Unassigned ? "UNSET (OK=Pick)"
+                    : e.source.empty()
+                        ? (e.is_midi_out ? "DEFAULT"
+                           : e.control_source_kind == ControlSourceKind::I2cCardKb ? "ANY CKB"
+                           : e.is_i2c ? "ANY 8ENC" : "ANY")
+                        : e.source;
+                if (e.has_led && e.i2c_dial >= 0) {
                     const uint32_t raw_c = s.i2c_dial_color(e.i2c_unit.c_str(), e.i2c_dial);
                     out.selected_led_rgb = row.led_rgb;
                     out.selected_led_name = format_i2c_led_name(raw_c);
                 }
-                out.formula = "clamp(" + row.offset_text + "+" + row.depth_text + "*x)";
+                out.formula = e.is_discrete
+                    ? (e.control_kind == ControlKind::Toggle ? "Button/Key -> Toggle" : "Button/Key -> Trigger")
+                    : ("clamp(" + row.offset_text + "+" + row.depth_text + "*x)");
                 if (row.learning && out.notice.empty()) out.notice = s.parameter_status();
             }
         }
@@ -1599,8 +2159,11 @@ void TrackViewModel::learn_manager_view(TrackView& v) const {
             const auto& sp = source_picker_;
             sv.visible = true;
             sv.right_focus = sp.right_focus;
-            sv.title = sp.mode == SourcePickerState::Mode::MidiOutDest ? "SELECT MIDI OUT"
+            sv.title = sp.mode == SourcePickerState::Mode::AddTarget ? "ADD MAPPING"
+                : sp.mode == SourcePickerState::Mode::MidiOutDest ? "SELECT MIDI OUT"
                 : sp.mode == SourcePickerState::Mode::I2cOutUnit ? "SELECT 8ENC" : "SELECT SOURCE";
+            sv.left_header = sp.mode == SourcePickerState::Mode::AddTarget ? "GROUP" : "BUS";
+            sv.right_header = sp.mode == SourcePickerState::Mode::AddTarget ? "TARGET" : "DEVICES";
             sv.target_label = sp.target_label;
             sv.cat_total = int(sp.categories.size());
             const int cat_idx = std::clamp(sp.category, 0, std::max(0, sv.cat_total - 1));

@@ -297,10 +297,31 @@ public:
                        std::array<int32_t, LAB_ENCODERS>& previous, bool seeded);
     void i2c_encoder_frame(const char* unit_id,
                            const std::array<int32_t, LAB_ENCODERS>& deltas,
-                           const std::array<bool, LAB_ENCODERS>& fine,
+                           std::array<bool, LAB_ENCODERS>& fine,
                            const std::array<bool, LAB_ENCODERS>& clicks,
                            std::array<std::array<uint8_t, 3>, LAB_ENCODERS>& led_colors,
                            int& last_dial_out, int& last_value_out);
+    void i2c_cardkb_key(const char* unit_id, uint8_t key);
+    struct UiControlEvent {
+        std::array<char, control_target_max> path{};
+        float value = 0.0f;
+        bool has_value = false;
+    };
+    std::vector<UiControlEvent> drain_ui_control_events();
+    bool dispatch_control_range(const char* path, float norm);
+    bool dispatch_control_action(const char* path);
+    float control_path_normal(const char* path) const;
+    uint32_t add_control_binding(const char* target,
+                                 ControlSourceKind source_kind = ControlSourceKind::Unassigned,
+                                 const char* source = "", int channel = 0, int code = 0);
+    bool remove_control_binding(uint32_t id);
+    bool set_control_binding_shape(uint32_t id, float depth, float offset);
+    bool set_control_binding_source(uint32_t id, ControlSourceKind source_kind,
+                                    const char* source, int channel, int code);
+    void learn_control_binding(uint32_t id);
+    bool learning_control_binding(uint32_t id) const { return learn_control_binding_ != 0 && learn_control_binding_ == id; }
+    uint32_t learning_control_binding_id() const { return learn_control_binding_; }
+    void cancel_control_binding_learn();
     uint8_t i2c_unit_step(const char* unit_id) const;
     bool set_i2c_unit_step(const char* unit_id, uint8_t step);
     uint32_t i2c_dial_color(const char* unit_id, int dial) const;
@@ -530,7 +551,10 @@ private:
     int live_pattern_ = -1, learn_address_ = -1;
     bool learn_from_eng_ = false, learn_all_channels_ = false, learn_assigned_ = false;
     LearnConflict learn_conflict_;
-    uint32_t encoder_track_ = 1, learn_track_ = 0, learn_i2c_midi_route_ = 0;
+    uint32_t encoder_track_ = 1, learn_track_ = 0, learn_i2c_midi_route_ = 0, learn_control_binding_ = 0;
+    void enqueue_ui_control_event(const char* path, float value = 0.0f, bool has_value = false);
+    std::array<UiControlEvent, 32> ui_control_events_{};
+    uint8_t ui_control_read_ = 0, ui_control_write_ = 0;
     struct I2cDialBank {
         std::string unit;
         std::array<float, LAB_ENCODERS> values{64, 64, 64, 64, 64, 64, 64, 64};

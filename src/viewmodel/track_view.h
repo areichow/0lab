@@ -411,6 +411,8 @@ struct SourcePickerView {
     bool right_focus = true;
     std::string title;
     std::string target_label;
+    std::string left_header = "BUS";
+    std::string right_header = "DEVICES";
     std::array<CategoryRow, kVisibleCategories> categories;
     int cat_count = 0;
     int cat_first = 0;
@@ -430,6 +432,9 @@ struct LearnManagerView {
         bool global_macro = false;
         bool is_i2c = false;
         bool is_midi_out = false;
+        bool is_control = false;
+        bool is_discrete = false;
+        bool has_led = false;
         bool learning = false;
         bool selected = false;
         uint32_t led_rgb = 0;
@@ -450,11 +455,12 @@ struct LearnManagerView {
     int total_all = 0;
     int focus = 0;
     int first = 0;
-    int channel_filter = 0; // 0 = ALL, 1..16 = CH 1..16, 17 = I2C, 18 = OUT
+    int channel_filter = 0; // 0 = ALL, 1..16 = CH 1..16, 17 = I2C, 18 = OUT, 19 = BTN
     int edit_field = 0;     // 0 = DEPTH, 1 = OFFS, 2 = CC/DIAL, 3 = CH/UNIT, 4 = SRC/DST, 5 = SCP/DIAL, 6 = LED COLOR
     bool filter_focus = false;
     bool learn_all_channels = false;
     bool selected_is_i2c = false;
+    bool selected_has_led = false;
     uint32_t selected_led_rgb = 0;
     std::string selected_led_name;
     bool visible = false;

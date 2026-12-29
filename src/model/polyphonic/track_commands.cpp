@@ -266,8 +266,11 @@ bool TrackHistory::restore(PolyphonicSession& session, bool redo, std::string& m
             session.tracks->parts[slot].cc_routes = entry.project.parts[slot].cc_routes;
         session.tracks->i2c_midi_routes = entry.project.i2c_midi_routes;
         session.tracks->i2c_unit_prefs = entry.project.i2c_unit_prefs;
+        session.tracks->control_bindings = entry.project.control_bindings;
         session.tracks->next_i2c_midi_route =
             std::max(entry.project.next_i2c_midi_route, session.tracks->next_i2c_midi_route);
+        session.tracks->next_control_binding =
+            std::max(entry.project.next_control_binding, session.tracks->next_control_binding);
         session.clear_i2c_led_preview();
         ++session.seq.revision;
     } else if (session.playing()) {
@@ -294,6 +297,7 @@ bool TrackHistory::restore(PolyphonicSession& session, bool redo, std::string& m
         settings.next_track = std::max(settings.next_track, session.seq.project.next_track);
         project.next_pattern = std::max(project.next_pattern, session.tracks->next_pattern);
         project.next_i2c_midi_route = std::max(project.next_i2c_midi_route, session.tracks->next_i2c_midi_route);
+        project.next_control_binding = std::max(project.next_control_binding, session.tracks->next_control_binding);
         if (!session.install_tracks(settings, std::move(project), true, -1, true)) {
             message = "Unable to prepare history state";
             return false;

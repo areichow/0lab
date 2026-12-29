@@ -307,6 +307,7 @@ private:
     void open_learn_manager(int initial_filter = 0);
     bool learn_manager_input(app::InputCommand);
     void learn_manager_view(TrackView&) const;
+    void process_ui_control_events();
     void open_i2c_devices();
     bool i2c_devices_input(app::InputCommand);
     void i2c_devices_view(TrackView&) const;
@@ -354,13 +355,14 @@ private:
     bool routing_pads_ = false, routing_cc_ = false, routing_out_ = false;
     std::string routing_notice_;
     struct LearnManagerState {
-        int channel_filter = 0; // 0 = ALL, 1..16 = CH 1..16, 17 = I2C, 18 = OUT
+        int channel_filter = 0; // 0 = ALL, 1..16 = CH 1..16, 17 = I2C, 18 = OUT, 19 = BTN
         int row = 0;
-        int edit_field = 0; // 0 = DEPTH, 1 = OFFS, 2 = CC/DIAL, 3 = CH/UNIT, 4 = SRC/DST, 5 = SCP/DIAL
+        int edit_field = 0; // 0 = DEPTH, 1 = OFFS, 2 = CC/DIAL, 3 = CH/UNIT, 4 = SRC/DST, 5 = SCP/DIAL, 6 = LED
         bool filter_focus = false;
         model::TrackId focus_track = 0;
         int focus_address = -1;
         uint32_t focus_i2c_midi_id = 0;
+        uint32_t focus_control_id = 0;
         std::string notice;
     } learn_manager_;
     struct LedColorPickerState {
@@ -377,9 +379,10 @@ private:
         int dial = 0;
     } led_picker_;
     struct SourcePickerState {
-        enum class Mode { RouteSource, MidiOutDest, I2cOutUnit };
+        enum class Mode { RouteSource, MidiOutDest, I2cOutUnit, ControlSource, AddTarget };
         struct Item {
             model::CcRouteSource kind = model::CcRouteSource::I2cEncoder;
+            model::ControlSourceKind ctl_kind = model::ControlSourceKind::Unassigned;
             std::string id;
             std::string label;
             std::string status;
@@ -397,6 +400,8 @@ private:
         int slot = 0;
         int address = -1;
         uint32_t i2c_midi_id = 0;
+        uint32_t control_id = 0;
+        bool control_discrete = false;
         std::string target_label;
         std::vector<Category> categories;
         // Sticky last-picked choice per mode for fast batch re-pointing across rows.
@@ -407,6 +412,12 @@ private:
         std::string last_out_port;
         bool has_last_out_unit = false;
         std::string last_out_unit;
+        bool has_last_ctl_range = false;
+        model::ControlSourceKind last_ctl_range_kind = model::ControlSourceKind::I2cDial;
+        std::string last_ctl_range_id;
+        bool has_last_ctl_disc = false;
+        model::ControlSourceKind last_ctl_disc_kind = model::ControlSourceKind::I2cCardKb;
+        std::string last_ctl_disc_id;
     } source_picker_;
     struct I2cDevicesState {
         int row = 0;

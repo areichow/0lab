@@ -707,6 +707,7 @@ bool PolyphonicSession::restore_live_project(const LabProject& saved, TrackProje
     settings.next_track = std::max(next_track, settings.next_track);
     project.next_pattern = std::max(project.next_pattern, tracks->next_pattern);
     project.next_i2c_midi_route = std::max(project.next_i2c_midi_route, tracks->next_i2c_midi_route);
+    project.next_control_binding = std::max(project.next_control_binding, tracks->next_control_binding);
     std::swap(project, *tracks);
     for (int slot = 0; slot < LAB_TRACKS; ++slot) {
         if (settings.tracks[slot].engine == ENGINE_MIDI) refresh_midi_monitor(slot);
@@ -714,6 +715,8 @@ bool PolyphonicSession::restore_live_project(const LabProject& saved, TrackProje
     }
     track_transport.rebind(project, *tracks, settings, refresh_gates);
     learn_track_ = 0;
+    learn_i2c_midi_route_ = 0;
+    learn_control_binding_ = 0;
     if (sync_changed && !track_transport.preroll()) transport_output(this, true, seq.position >= LAB_STEP ? 1 : -1);
     ++seq.revision;
     return true;
@@ -887,6 +890,7 @@ void PolyphonicSession::learn_cc(int t, int parameter, bool from_eng) {
     learn_address_ = control_address(t, parameter);
     learn_from_eng_ = from_eng;
     learn_i2c_midi_route_ = 0;
+    learn_control_binding_ = 0;
     learn_conflict_ = {};
     parameter_status_ = cancel ? "Learn cancelled" :
         tracks && learn_all_channels_ ? "Move CC (any ch) or 8ENC dial" : "Move CC or 8ENC dial";
@@ -936,6 +940,22 @@ void PolyphonicSession::midi_cc(void* context, int channel, int cc, int value) {
 uint32_t PolyphonicSession::apply_midi_cc(int channel, int cc, int value, uint32_t excluded_tracks) {
     auto& s = *this;
     auto& p = s.seq.project;
+    if (s.tracks && s.learn_control_binding_ != 0 && !s.sample_pending()) {
+        if (!lab_cc_allowed(cc)) { s.parameter_status_ = "CC reserved for MIDI notes"; return 0; }
+        auto* b = s.tracks->control_bindings.find(s.learn_control_binding_);
+        if (!b) { s.learn_control_binding_ = 0; return 0; }
+        const auto parsed = parse_control_path(b->target.data());
+        if (!parsed || !control_source_matches_kind(ControlSourceKind::MidiCc, parsed.kind)) {
+            s.parameter_status_ = "MIDI CC only binds range controls";
+            return 0;
+        }
+        const char* src = s.midi_input_dedicated_ ? s.midi_input_port_.data() : "";
+        if (s.set_control_binding_source(s.learn_control_binding_, ControlSourceKind::MidiCc, src, channel, cc)) {
+            s.learn_assigned_ = true;
+            s.parameter_status_ = "MIDI CC assigned";
+        }
+        return 0;
+    }
     const int learned = lab_track_find(&p, s.learn_track_);
     if (learned >= 0 && !s.sample_pending()) {
         const int t = learned, index = s.control_index(t, s.learn_address_);
@@ -992,6 +1012,14 @@ uint32_t PolyphonicSession::apply_midi_cc(int channel, int cc, int value, uint32
             s.set_parameter(t, index, control.minimum +
                 (value * (control.maximum - control.minimum) + 63) / 127);
             return uint32_t{1} << t;
+        }
+    }
+    if (s.tracks) {
+        for (const auto& b : s.tracks->control_bindings) {
+            if (b.source_kind != ControlSourceKind::MidiCc || b.code != cc) continue;
+            if (b.channel != 0 && b.channel != channel) continue;
+            if (b.source[0] && std::strcmp(b.source.data(), s.midi_input_port_.data()) != 0) continue;
+            s.dispatch_control_range(b.target.data(), b.amount(value));
         }
     }
     return handled;
@@ -1425,6 +1453,7 @@ void PolyphonicSession::learn_i2c_midi_route(uint32_t id) {
     const bool cancel = learn_i2c_midi_route_ == id;
     learn_i2c_midi_route_ = cancel ? 0 : id;
     learn_track_ = 0;
+    learn_control_binding_ = 0;
     learn_conflict_ = {};
     parameter_status_ = cancel ? "Learn cancelled" : "Turn an 8ENC dial";
 }
@@ -1433,6 +1462,341 @@ void PolyphonicSession::cancel_i2c_midi_learn() {
     if (!learn_i2c_midi_route_) return;
     learn_i2c_midi_route_ = 0;
     parameter_status_ = "Learn cancelled";
+}
+
+void PolyphonicSession::enqueue_ui_control_event(const char* path, float value, bool has_value) {
+    if (!path || !path[0]) return;
+    const uint8_t count = uint8_t(ui_control_write_ - ui_control_read_);
+    if (has_value && count > 0) {
+        auto& prev = ui_control_events_[(ui_control_write_ - 1u) % ui_control_events_.size()];
+        if (prev.has_value && std::strcmp(prev.path.data(), path) == 0) {
+            prev.value = value;
+            return;
+        }
+    }
+    if (count >= ui_control_events_.size()) ++ui_control_read_;
+    auto& ev = ui_control_events_[ui_control_write_++ % ui_control_events_.size()];
+    ev.path.fill(0);
+    std::strncpy(ev.path.data(), path, ev.path.size() - 1);
+    ev.value = value;
+    ev.has_value = has_value;
+}
+
+std::vector<PolyphonicSession::UiControlEvent> PolyphonicSession::drain_ui_control_events() {
+    std::vector<UiControlEvent> out;
+    while (ui_control_read_ != ui_control_write_)
+        out.push_back(ui_control_events_[ui_control_read_++ % ui_control_events_.size()]);
+    return out;
+}
+
+float PolyphonicSession::control_path_normal(const char* path) const {
+    if (!tracks || !path) return 0.5f;
+    const auto p = parse_control_path(path);
+    using Op = ParsedControlPath::Op;
+    switch (p.op) {
+        case Op::MasterLevel:
+            return float(tracks->master_level - track_master_level_min) /
+                   float(track_master_level_max - track_master_level_min);
+        case Op::TransportBpm:
+            return float(seq.project.bpm - 40) / 200.0f;
+        case Op::TransportSwing:
+            return float(seq.project.swing - 50) / 25.0f;
+        case Op::TrackLevel: {
+            const int slot = lab_track_find(&seq.project, p.track_id);
+            return slot >= 0 ? float(seq.project.tracks[slot].level) / 100.0f : 0.5f;
+        }
+        case Op::TrackPan: {
+            const int slot = lab_track_find(&seq.project, p.track_id);
+            return slot >= 0 ? float(seq.project.tracks[slot].pan + 50) / 100.0f : 0.5f;
+        }
+        case Op::TrackTranspose: {
+            const int slot = lab_track_find(&seq.project, p.track_id);
+            return slot >= 0 ? float(tracks->parts[slot].transpose - track_transpose_min) /
+                               float(track_transpose_max - track_transpose_min) : 0.5f;
+        }
+        default: return 0.5f;
+    }
+}
+
+bool PolyphonicSession::dispatch_control_range(const char* path, float norm) {
+    if (!tracks || !path) return false;
+    const auto parsed = parse_control_path(path);
+    if (!parsed || parsed.kind != ControlKind::Range) return false;
+    norm = std::clamp(std::isfinite(norm) ? norm : 0.0f, 0.0f, 1.0f);
+    using Op = ParsedControlPath::Op;
+    switch (parsed.op) {
+        case Op::MasterLevel: {
+            const int next = lab_clamp(track_master_level_min +
+                int(std::lround(norm * float(track_master_level_max - track_master_level_min))),
+                track_master_level_min, track_master_level_max);
+            if (tracks->master_level != next) { tracks->master_level = next; ++seq.revision; }
+            return true;
+        }
+        case Op::TransportBpm: {
+            const int bpm = lab_clamp(40 + int(std::lround(norm * 200.0f)), 40, 240);
+            if (seq.project.bpm != bpm) lab_tempo(&seq, bpm);
+            return true;
+        }
+        case Op::TransportSwing: {
+            const int sw = lab_clamp(50 + int(std::lround(norm * 25.0f)), 50, 75);
+            if (seq.project.swing != sw) { seq.project.swing = sw; lab_swing(&seq); ++seq.revision; }
+            return true;
+        }
+        case Op::PlayVelocity:
+            enqueue_ui_control_event(path, norm, true);
+            return true;
+        case Op::TrackLevel: {
+            const int slot = lab_track_find(&seq.project, parsed.track_id);
+            if (slot < 0) return false;
+            const int lv = lab_clamp(int(std::lround(norm * 100.0f)), 0, 100);
+            if (seq.project.tracks[slot].level != lv) lab_level(&seq, slot, lv);
+            return true;
+        }
+        case Op::TrackPan: {
+            const int slot = lab_track_find(&seq.project, parsed.track_id);
+            if (slot < 0) return false;
+            const int pan = lab_clamp(-50 + int(std::lround(norm * 100.0f)), -50, 50);
+            if (seq.project.tracks[slot].pan != pan) { seq.project.tracks[slot].pan = pan; ++seq.revision; }
+            return true;
+        }
+        case Op::TrackTranspose: {
+            const int slot = lab_track_find(&seq.project, parsed.track_id);
+            if (slot < 0) return false;
+            const int tr = lab_clamp(track_transpose_min +
+                int(std::lround(norm * float(track_transpose_max - track_transpose_min))),
+                track_transpose_min, track_transpose_max);
+            return set_track_transpose(parsed.track_id, tr);
+        }
+        default: return false;
+    }
+}
+
+bool PolyphonicSession::dispatch_control_action(const char* path) {
+    if (!tracks || !path) return false;
+    const auto parsed = parse_control_path(path);
+    if (!parsed || parsed.kind == ControlKind::Range) return false;
+    using Op = ParsedControlPath::Op;
+    switch (parsed.op) {
+        case Op::TrackMute: {
+            const int slot = lab_track_find(&seq.project, parsed.track_id);
+            if (slot < 0) return false;
+            seq.project.tracks[slot].mute ^= 1;
+            for (int t = 0; t < LAB_TRACKS; ++t)
+                if (!lab_sequence_audible(&seq.project, t)) track_transport.silence(*tracks, t);
+            ++seq.revision;
+            return true;
+        }
+        case Op::TrackSolo: {
+            const int slot = lab_track_find(&seq.project, parsed.track_id);
+            if (slot < 0) return false;
+            seq.project.tracks[slot].solo ^= 1;
+            for (int t = 0; t < LAB_TRACKS; ++t)
+                if (!lab_sequence_audible(&seq.project, t)) track_transport.silence(*tracks, t);
+            ++seq.revision;
+            return true;
+        }
+        case Op::TrackFxBypass: {
+            const int slot = lab_track_find(&seq.project, parsed.track_id);
+            if (slot < 0 || !fx_editable(slot) || parsed.index < 0 || parsed.index >= instrument::kTrackFxSlots)
+                return false;
+            auto& fx = tracks->parts[slot].fx_slots[parsed.index];
+            if (fx.kind == instrument::FxKind::None) return false;
+            fx.bypassed = !fx.bypassed;
+            fx_racks_[slot].bypass(parsed.index, fx.bypassed);
+            ++seq.revision;
+            return true;
+        }
+        case Op::TrackPadMute: {
+            const int slot = lab_track_find(&seq.project, parsed.track_id);
+            if (slot < 0 || seq.project.tracks[slot].kind != TRACK_DRUM ||
+                parsed.index < 0 || parsed.index >= 16) return false;
+            seq.project.tracks[slot].lane_mutes ^= (1u << parsed.index);
+            ++seq.revision;
+            return true;
+        }
+        case Op::TrackPatternQueue: {
+            const int slot = lab_track_find(&seq.project, parsed.track_id);
+            if (slot < 0) return false;
+            auto& part = tracks->parts[slot];
+            if (parsed.index < 0 || size_t(parsed.index) >= part.patterns.size()) return false;
+            const PatternId pid = part.patterns[parsed.index].id;
+            if (playing()) {
+                track_transport.queue(*tracks, slot, pid);
+            } else {
+                part.selected = pid;
+                part.launch = pid;
+                part.use_chain = false;
+                ++seq.revision;
+            }
+            return true;
+        }
+        case Op::SongMode:
+            if (playing()) { parameter_status_ = "Stop transport to switch Song mode"; return true; }
+            if (!tracks->song && !song_ready()) { parameter_status_ = "Add song sections first"; return true; }
+            tracks->song = !tracks->song;
+            ++seq.revision;
+            return true;
+        case Op::SongLoop:
+            tracks->loop = !tracks->loop;
+            ++seq.revision;
+            return true;
+        case Op::MixerUnmuteAll:
+            for (int t = 0; t < LAB_TRACKS; ++t) {
+                seq.project.tracks[t].mute = 0;
+                seq.project.tracks[t].solo = 0;
+            }
+            ++seq.revision;
+            return true;
+        case Op::TransportPanic:
+            panic();
+            return true;
+        case Op::TransportPlay:
+        case Op::TransportStop:
+        case Op::TransportDub:
+        case Op::TransportTake:
+        case Op::TransportWavRec:
+        case Op::TransportTapTempo:
+        case Op::PerfSnapCapture:
+        case Op::PerfSnapRecall:
+        case Op::SongSectionLaunch:
+        case Op::NavTrackPrev:
+        case Op::NavTrackNext:
+        case Op::NavScreen:
+        case Op::TrackSelect:
+        case Op::ScriptHook:
+            enqueue_ui_control_event(path, 0.0f, false);
+            return true;
+        default:
+            return false;
+    }
+}
+
+uint32_t PolyphonicSession::add_control_binding(const char* target, ControlSourceKind source_kind,
+                                                const char* source, int channel, int code) {
+    if (!tracks || !target || !valid_control_path(target)) return 0;
+    ControlBinding b{};
+    b.id = tracks->next_control_binding;
+    b.source_kind = source_kind;
+    if (source_kind != ControlSourceKind::Unassigned) {
+        if (source && source[0]) std::strncpy(b.source.data(), source, b.source.size() - 1);
+        b.channel = uint8_t(std::clamp(channel, 0, 16));
+        b.code = uint8_t(std::clamp(code, 0, 255));
+    }
+    std::strncpy(b.target.data(), target, b.target.size() - 1);
+    if (!valid_control_binding(b) || !tracks->control_bindings.add(b)) return 0;
+    ++tracks->next_control_binding;
+    ++seq.revision;
+    return b.id;
+}
+
+bool PolyphonicSession::remove_control_binding(uint32_t id) {
+    if (!tracks || !id) return false;
+    if (!tracks->control_bindings.remove(id)) return false;
+    if (learn_control_binding_ == id) learn_control_binding_ = 0;
+    ++seq.revision;
+    return true;
+}
+
+bool PolyphonicSession::set_control_binding_shape(uint32_t id, float depth, float offset) {
+    if (!tracks || !std::isfinite(depth) || !std::isfinite(offset)) return false;
+    auto* b = tracks->control_bindings.find(id);
+    if (!b) return false;
+    const auto parsed = parse_control_path(b->target.data());
+    if (!parsed || parsed.kind != ControlKind::Range) return false;
+    depth = std::clamp(std::round(depth * 100.0f) / 100.0f, -cc_depth_limit, cc_depth_limit);
+    offset = std::clamp(std::round(offset * 100.0f) / 100.0f, -cc_offset_limit, cc_offset_limit);
+    if (b->depth == depth && b->offset == offset) return true;
+    b->depth = depth;
+    b->offset = offset;
+    ++seq.revision;
+    return true;
+}
+
+bool PolyphonicSession::set_control_binding_source(uint32_t id, ControlSourceKind source_kind,
+                                                   const char* source, int channel, int code) {
+    if (!tracks || !id) return false;
+    auto* b = tracks->control_bindings.find(id);
+    if (!b) return false;
+    ControlBinding candidate = *b;
+    candidate.source_kind = source_kind;
+    candidate.source.fill(0);
+    if (source_kind == ControlSourceKind::Unassigned) {
+        candidate.channel = 0;
+        candidate.code = 0;
+    } else {
+        if (source && source[0]) std::strncpy(candidate.source.data(), source, candidate.source.size() - 1);
+        candidate.channel = uint8_t(control_source_is_i2c(source_kind) ? 0 : std::clamp(channel, 0, 16));
+        candidate.code = uint8_t(std::clamp(code, 0, 255));
+    }
+    if (!valid_control_binding(candidate)) return false;
+    if (*b == candidate) {
+        if (learn_control_binding_ == id) learn_control_binding_ = 0;
+        return true;
+    }
+    const auto old = *b;
+    *b = candidate;
+    if ((old.source_kind == ControlSourceKind::I2cDial || old.source_kind == ControlSourceKind::I2cButton) &&
+        (candidate.source_kind == ControlSourceKind::I2cDial || candidate.source_kind == ControlSourceKind::I2cButton)) {
+        carry_i2c_dial_color(old.source.data(), old.code, candidate.source.data(), candidate.code);
+    }
+    if (learn_control_binding_ == id) learn_control_binding_ = 0;
+    ++seq.revision;
+    return true;
+}
+
+void PolyphonicSession::learn_control_binding(uint32_t id) {
+    if (!tracks) return;
+    const auto* b = tracks->control_bindings.find(id);
+    if (!b) return;
+    const bool cancel = learn_control_binding_ == id;
+    learn_control_binding_ = cancel ? 0 : id;
+    learn_track_ = 0;
+    learn_i2c_midi_route_ = 0;
+    learn_conflict_ = {};
+    if (cancel) {
+        parameter_status_ = "Learn cancelled";
+        return;
+    }
+    const auto parsed = parse_control_path(b->target.data());
+    parameter_status_ = (parsed && parsed.kind == ControlKind::Range)
+        ? "Move CC or 8ENC dial"
+        : "Press 8ENC btn, CardKB or MIDI note";
+}
+
+void PolyphonicSession::cancel_control_binding_learn() {
+    if (!learn_control_binding_) return;
+    learn_control_binding_ = 0;
+    parameter_status_ = "Learn cancelled";
+}
+
+void PolyphonicSession::i2c_cardkb_key(const char* unit_id, uint8_t key) {
+    if (!tracks || key == 0) return;
+    const std::string unit = unit_id ? unit_id : "";
+    if (!sample_pending()) {
+        if (learn_control_binding_ != 0) {
+            const auto* b = tracks->control_bindings.find(learn_control_binding_);
+            if (!b) { learn_control_binding_ = 0; return; }
+            const auto parsed = parse_control_path(b->target.data());
+            if (!parsed || !control_source_matches_kind(ControlSourceKind::I2cCardKb, parsed.kind)) {
+                parameter_status_ = "CardKB keys only bind toggles/triggers";
+                return;
+            }
+            if (set_control_binding_source(learn_control_binding_, ControlSourceKind::I2cCardKb, unit.c_str(), 0, key)) {
+                learn_assigned_ = true;
+                parameter_status_ = "CardKB key assigned";
+            }
+            return;
+        }
+        if (learn_track_ != 0 || learn_i2c_midi_route_ != 0) {
+            parameter_status_ = "CardKB keys only bind toggles/triggers";
+            return;
+        }
+    }
+    for (const auto& b : tracks->control_bindings) {
+        if (b.source_kind != ControlSourceKind::I2cCardKb || b.code != key) continue;
+        if (!cc_source_matches(b.source.data(), unit.c_str())) continue;
+        dispatch_control_action(b.target.data());
+    }
 }
 
 uint32_t PolyphonicSession::i2c_dial_color(const char* unit_id, int dial) const {
@@ -1508,13 +1872,20 @@ void PolyphonicSession::carry_i2c_dial_color(const char* old_unit, int old_dial,
             break;
         }
     }
+    for (const auto& b : tracks->control_bindings) {
+        if ((b.source_kind == ControlSourceKind::I2cDial || b.source_kind == ControlSourceKind::I2cButton) &&
+            b.code == old_dial && std::string(b.source.data()) == ou) {
+            old_still_used = true;
+            break;
+        }
+    }
     if (!old_still_used)
         tracks->i2c_unit_prefs.set_color(ou.c_str(), old_dial, kI2cLedAuto);
 }
 
 void PolyphonicSession::i2c_encoder_frame(const char* unit_id,
                                           const std::array<int32_t, LAB_ENCODERS>& deltas,
-                                          const std::array<bool, LAB_ENCODERS>& fine,
+                                          std::array<bool, LAB_ENCODERS>& fine,
                                           const std::array<bool, LAB_ENCODERS>& clicks,
                                           std::array<std::array<uint8_t, 3>, LAB_ENCODERS>& led_colors,
                                           int& last_dial_out, int& last_value_out) {
@@ -1529,8 +1900,35 @@ void PolyphonicSession::i2c_encoder_frame(const char* unit_id,
 
     int first_moved = -1;
     for (int d = 0; d < LAB_ENCODERS; ++d) {
-        if (clicks[d] && midi_monitor_) {
-            midi_monitor_->i2c_encoder(unit, uint8_t(d), 0, true, fine[d]);
+        if (clicks[d]) {
+            bool consumed = false;
+            if (tracks && !sample_pending() &&
+                (learn_control_binding_ != 0 || learn_track_ != 0 || learn_i2c_midi_route_ != 0)) {
+                consumed = true;
+                if (learn_control_binding_ != 0) {
+                    const auto* b = tracks->control_bindings.find(learn_control_binding_);
+                    const auto parsed = b ? parse_control_path(b->target.data()) : ParsedControlPath{};
+                    if (b && parsed && control_source_matches_kind(ControlSourceKind::I2cButton, parsed.kind)) {
+                        if (set_control_binding_source(learn_control_binding_, ControlSourceKind::I2cButton, unit.c_str(), 0, d)) {
+                            learn_assigned_ = true;
+                            parameter_status_ = "8ENC button assigned";
+                        }
+                    } else {
+                        parameter_status_ = "Buttons only bind toggles/triggers";
+                    }
+                } else {
+                    parameter_status_ = "Buttons only bind toggles/triggers";
+                }
+            } else if (tracks) {
+                for (const auto& b : tracks->control_bindings) {
+                    if (b.source_kind != ControlSourceKind::I2cButton || b.code != d) continue;
+                    if (!cc_source_matches(b.source.data(), unit.c_str())) continue;
+                    consumed = true;
+                    dispatch_control_action(b.target.data());
+                }
+            }
+            if (consumed) fine[d] = !fine[d]; // Revert poller's Fine toggle when button is bound or used for Learn.
+            if (midi_monitor_) midi_monitor_->i2c_encoder(unit, uint8_t(d), 0, true, fine[d]);
         }
         if (deltas[d] != 0) {
             if (first_moved < 0) first_moved = d;
@@ -1541,7 +1939,22 @@ void PolyphonicSession::i2c_encoder_frame(const char* unit_id,
     }
 
     if (tracks && first_moved >= 0 && !sample_pending()) {
-        if (learn_i2c_midi_route_ != 0) {
+        if (learn_control_binding_ != 0) {
+            const auto* b = tracks->control_bindings.find(learn_control_binding_);
+            const auto parsed = b ? parse_control_path(b->target.data()) : ParsedControlPath{};
+            if (b && parsed && control_source_matches_kind(ControlSourceKind::I2cDial, parsed.kind)) {
+                const std::string target_copy(b->target.data());
+                if (set_control_binding_source(learn_control_binding_, ControlSourceKind::I2cDial, unit.c_str(), 0, first_moved)) {
+                    bank.values[first_moved] = std::clamp(control_path_normal(target_copy.c_str()) * 127.0f, 0.0f, 127.0f);
+                    bank.initialized[first_moved] = true;
+                    learn_assigned_ = true;
+                    parameter_status_ = "8ENC dial assigned";
+                }
+            } else {
+                parameter_status_ = "Dials only bind range controls";
+            }
+            first_moved = -2; // Consumed by Learn.
+        } else if (learn_i2c_midi_route_ != 0) {
             if (set_i2c_midi_route_source(learn_i2c_midi_route_, unit.c_str(), first_moved)) {
                 parameter_status_ = "8ENC dial assigned";
                 learn_assigned_ = true;
@@ -1564,7 +1977,7 @@ void PolyphonicSession::i2c_encoder_frame(const char* unit_id,
         bool touched_internal = false;
         for (int d = 0; d < LAB_ENCODERS; ++d) {
             if (deltas[d] == 0) continue;
-            // Count matching internal & outgoing MIDI routes for this dial (explicit routes only).
+            // Count matching internal, control-registry, & outgoing MIDI routes for this dial (explicit routes only).
             int internal_count = 0, sole_t = -1, sole_idx = -1;
             for (int t = 0; t < LAB_TRACKS; ++t) {
                 if (!seq.project.tracks[t].id) continue;
@@ -1576,15 +1989,25 @@ void PolyphonicSession::i2c_encoder_frame(const char* unit_id,
                     sole_idx = control_index(t, r.address);
                 }
             }
+            int ctl_count = 0;
+            const char* sole_ctl_target = nullptr;
+            for (const auto& b : tracks->control_bindings) {
+                if (b.source_kind != ControlSourceKind::I2cDial || b.code != d ||
+                    !cc_source_matches(b.source.data(), unit.c_str())) continue;
+                ++ctl_count;
+                sole_ctl_target = b.target.data();
+            }
             int out_count = 0;
             for (const auto& r : tracks->i2c_midi_routes)
                 if (r.dial == d && cc_source_matches(r.unit.data(), unit.c_str())) ++out_count;
 
             const float step = fine[d] ? 1.0f : base_step;
             if (!bank.initialized[d]) {
-                if (internal_count == 1 && out_count == 0 && sole_t >= 0 && sole_idx >= 0 &&
+                if (internal_count == 1 && ctl_count == 0 && out_count == 0 && sole_t >= 0 && sole_idx >= 0 &&
                     control_available(sole_t, sole_idx))
                     bank.values[d] = std::clamp(control_normal(sole_t, sole_idx, control_value(sole_t, sole_idx)) * 127.0f, 0.0f, 127.0f);
+                else if (ctl_count == 1 && internal_count == 0 && out_count == 0 && sole_ctl_target)
+                    bank.values[d] = std::clamp(control_path_normal(sole_ctl_target) * 127.0f, 0.0f, 127.0f);
                 else bank.values[d] = 64.0f;
                 bank.initialized[d] = true;
             }
@@ -1593,7 +2016,7 @@ void PolyphonicSession::i2c_encoder_frame(const char* unit_id,
             last_value_out = dial_val;
             if (midi_monitor_) midi_monitor_->i2c_encoder(unit, uint8_t(d), uint8_t(dial_val), false, fine[d]);
 
-            if (internal_count == 0 && out_count == 0) continue; // Explicit routes only!
+            if (internal_count == 0 && ctl_count == 0 && out_count == 0) continue; // Explicit routes only!
             if (internal_count > 0) {
                 if (!touched_internal) { prepare_realtime(); touched_internal = true; }
                 for (int t = 0; t < LAB_TRACKS; ++t) {
@@ -1603,6 +2026,13 @@ void PolyphonicSession::i2c_encoder_frame(const char* unit_id,
                             !cc_source_matches(r.source.data(), unit.c_str())) continue;
                         apply_route_value(t, r, dial_val);
                     }
+                }
+            }
+            if (ctl_count > 0) {
+                for (const auto& b : tracks->control_bindings) {
+                    if (b.source_kind != ControlSourceKind::I2cDial || b.code != d ||
+                        !cc_source_matches(b.source.data(), unit.c_str())) continue;
+                    dispatch_control_range(b.target.data(), b.amount(dial_val));
                 }
             }
             if (out_count > 0) {
@@ -1652,6 +2082,7 @@ void PolyphonicSession::i2c_encoder_frame(const char* unit_id,
     for (int d = 0; d < LAB_ENCODERS; ++d) {
         int n_int = 0, n_out = 0;
         int first_t = -1, first_idx = -1;
+        const char* first_ctl_target = nullptr;
         if (tracks) {
             for (int t = 0; t < LAB_TRACKS; ++t) {
                 if (!seq.project.tracks[t].id) continue;
@@ -1661,6 +2092,14 @@ void PolyphonicSession::i2c_encoder_frame(const char* unit_id,
                         if (first_t < 0) { first_t = t; first_idx = control_index(t, r.address); }
                         ++n_int;
                     }
+                }
+            }
+            for (const auto& b : tracks->control_bindings) {
+                if ((b.source_kind == ControlSourceKind::I2cDial || b.source_kind == ControlSourceKind::I2cButton) &&
+                    b.code == d && cc_source_matches(b.source.data(), unit.c_str())) {
+                    if (!first_ctl_target && b.source_kind == ControlSourceKind::I2cDial)
+                        first_ctl_target = b.target.data();
+                    ++n_int;
                 }
             }
             for (const auto& r : tracks->i2c_midi_routes)
@@ -1688,6 +2127,8 @@ void PolyphonicSession::i2c_encoder_frame(const char* unit_id,
             val = std::clamp(int(std::lround(bank.values[d])), 0, 127);
         } else if (first_t >= 0 && first_idx >= 0 && control_available(first_t, first_idx)) {
             val = std::clamp(int(std::lround(control_normal(first_t, first_idx, control_value(first_t, first_idx)) * 127.0f)), 0, 127);
+        } else if (first_ctl_target) {
+            val = std::clamp(int(std::lround(control_path_normal(first_ctl_target) * 127.0f)), 0, 127);
         }
         const uint32_t base_rgb = i2c_dial_effective_color(unit.c_str(), d, n_int > 0, n_out > 0);
         led_colors[d] = scale_led(base_rgb, val);
@@ -2999,6 +3440,8 @@ void PolyphonicSession::panic() {
     clear_live();
     write_automation_ = false;
     learn_track_ = 0;
+    learn_i2c_midi_route_ = 0;
+    learn_control_binding_ = 0;
     learn_conflict_ = {};
     parameter_status_ = "";
     seq.armed = seq.recording = -1;
@@ -3349,6 +3792,31 @@ void PolyphonicSession::track_midi_byte(uint8_t byte, uint32_t excluded_tracks, 
     const bool dedicated_input = midi_input_dedicated_;
     const uint32_t cc_handled = ((!pre_count || track_transport.counting_in()) && kind == 0xb0)
         ? apply_midi_cc(channel, message.first, message.second, excluded_tracks) : 0;
+    if (tracks && kind == 0x90 && message.second > 0) {
+        if (learn_control_binding_ != 0 && !sample_pending()) {
+            const auto* b = tracks->control_bindings.find(learn_control_binding_);
+            const auto parsed = b ? parse_control_path(b->target.data()) : ParsedControlPath{};
+            if (b && parsed && control_source_matches_kind(ControlSourceKind::MidiNote, parsed.kind)) {
+                const char* src = dedicated_input ? midi_input_port_.data() : "";
+                if (set_control_binding_source(learn_control_binding_, ControlSourceKind::MidiNote, src, channel, message.first)) {
+                    learn_assigned_ = true;
+                    parameter_status_ = "MIDI note assigned";
+                }
+            } else {
+                parameter_status_ = "MIDI notes only bind toggles/triggers";
+            }
+            return;
+        }
+        bool note_bound = false;
+        for (const auto& b : tracks->control_bindings) {
+            if (b.source_kind != ControlSourceKind::MidiNote || b.code != message.first) continue;
+            if (b.channel != 0 && b.channel != channel) continue;
+            if (b.source[0] && std::strcmp(b.source.data(), midi_input_port_.data()) != 0) continue;
+            dispatch_control_action(b.target.data());
+            note_bound = true;
+        }
+        if (note_bound) return;
+    }
     if (dedicated_input) return;
     if (kind == 0x90 && message.second) performance_trace::note_on(read_us);
     for (int t = 0; t < LAB_TRACKS; ++t) {

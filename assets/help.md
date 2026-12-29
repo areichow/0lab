@@ -593,30 +593,30 @@
 <!-- id: learn_manager -->
 
 - `Ctrl+M` - Toggle full-screen Map Manager globally
-- `F / X` - Select MIDI CC, 8ENC, or MIDI OUT row
+- `F / X` - Select MIDI CC, 8ENC, Control, or MIDI OUT row
 - `Z / C` - Move field (SCP/SRC/CTL/PORT/LED/D/O)
 - `K B N M` - Edit focused field (coarse / fine)
 - `Enter (SRC)` - Open 2-column I2C / MIDI Source Picker
 - `Tab` - Toggle filter bar vs table
 - `Enter (bar)` - Toggle Track Ch / All Ch Learn scope
-- `4 FILTER` - Cycle filter: ALL / CH1-16 / I2C / OUT
-- `5 LEARN` - Arm MIDI CC or 8ENC Learn on row
+- `4 FILTER` - Cycle filter: ALL / CH1-16 / I2C / OUT / BTN
+- `5 LEARN` - Arm type-safe Learn on selected row
 - `6 DELETE / BS` - Delete mapping (undoable via Ctrl+Z)
-- `7 ADD` - Add 8ENC -> outgoing MIDI CC route
+- `7 ADD` - Open 2-column Add Mapping target browser
 - `8 FIELD` - Cycle editable field on selected row
 - `Ctrl+Z/Y` - Undo / redo any mapping edit (live too)
 - `P Q..U / G` - Jump directly to screen or GO leader
 - `Esc / Ctrl+M` - Close Map Manager
 
-#### MAPPING SYSTEM & 8ENCODER ROUTING
-- 8ENC dials use explicit routes only; unmapped dials stay off and do nothing.
-- Arm 6 LRN (ENG) or 5 LEARN (FX/Map) and turn a dial to bind 1..N internal targets.
-- Reusing a CC or dial prompts Add (fan-out) or Replace; Track or Global scope.
-- Use 7 ADD to send deduplicated MIDI CC (Ch 1-16, CC 0-119) to 1..N ports.
-- An 8ENC dial can drive internal 0lab/LV2/FX targets and MIDI OUT simultaneously.
-- Enter on SRC/I2C/DST opens the 2-column Source Picker (remembers last pick).
+#### MAPPING SYSTEM, 8ENCODER & CARDKB ROUTING
+- 8ENC dials & CardKB use explicit mappings only; unmapped controls do nothing.
+- Arm 6 LRN (ENG) or 5 LEARN (FX/Map) and move CC or 8ENC dial for synth/FX params.
+- Press 7 ADD to bind Mixer, Master Vol, FX Bypass, Patterns, Song, Transport, Nav, Script hooks, or 8ENC -> MIDI OUT routes, then Learn immediately.
+- Strict input gating: buttons, CardKB keys & MIDI notes bind ONLY Toggle/Trigger actions (rejected on ranged params); dials & MIDI CC bind ONLY ranged params.
+- Unmapped 8ENC dial push-button toggles Fine (+/-1); once bound to a Toggle/Trigger, clicking fires the bound action instead of toggling Fine.
+- Enter on SRC/I2C/CKB/DST opens the 2-column Source Picker (remembers last pick).
 - Re-learning or moving an 8ENC mapping carries its custom LED color forward.
-- Dial push-button toggles per-dial Fine (+/-1) step; routes save in .0tr v22.
+- Routes, LED colors & typed ControlBindings persist in .0tr v23 projects.
 
 #### LED COLOR PICKER (ENTER ON LED)
 - Select LED field on an 8ENC row: B/M or K/N cycles Auto + 9 preset colors.

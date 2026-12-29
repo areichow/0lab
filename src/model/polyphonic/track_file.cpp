@@ -15,6 +15,7 @@
 namespace model {
 namespace {
 constexpr char header[] = "ZEROACID TRACKS 16\n";
+constexpr char control_header[] = "ZEROACID TRACKS 23\n";
 constexpr char i2c_header[] = "ZEROACID TRACKS 22\n";
 constexpr char pcm_header[] = "ZEROACID TRACKS 21\n";
 constexpr char probability_header[] = "ZEROACID TRACKS 20\n";
@@ -164,7 +165,7 @@ bool read_fx(Reader& r, TrackPart& part, size_t& asset_bytes, bool macro_cc, boo
 
 bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool legacy, bool expressive,
                 bool fx, bool macro_cc, bool drum_out, bool transpose_field, bool keyboard_field, bool master_field,
-                bool input_quantize_field, bool routes_field, bool dx7_field, bool ties_field, bool audio_field, bool probability_field, bool i2c_field) {
+                bool input_quantize_field, bool routes_field, bool dx7_field, bool ties_field, bool audio_field, bool probability_field, bool i2c_field, bool control_field) {
     Reader r(file);
     int song, loop;
     if (!r.row("timeline") || !r.fields(p.next_pattern, song, loop) || song < 0 || song > 1 || loop < 0 || loop > 1) return false;
@@ -344,10 +345,31 @@ bool read_parts(FILE* file, const LabProject& settings, TrackProject& p, bool le
             }
         }
     }
+    if (control_field) {
+        unsigned bcount = 0;
+        if (!r.row("control_bindings") || !r.fields(p.next_control_binding, bcount) ||
+            bcount > unsigned(control_bindings_max)) return false;
+        for (unsigned i = 0; i < bcount; ++i) {
+            ControlBinding b;
+            unsigned kind = 0, ch = 0, code = 0;
+            std::string src, tgt;
+            if (!r.row("control_binding") ||
+                !r.fields(b.id, kind, std::quoted(src), ch, code, b.depth, b.offset, std::quoted(tgt)) ||
+                kind > unsigned(ControlSourceKind::Unassigned) || ch > 255 || code > 255 ||
+                src.size() >= b.source.size() || src.find('\0') != src.npos ||
+                tgt.size() >= b.target.size() || tgt.find('\0') != tgt.npos) return false;
+            b.source_kind = static_cast<ControlSourceKind>(kind);
+            b.channel = uint8_t(ch);
+            b.code = uint8_t(code);
+            std::copy(src.begin(), src.end(), b.source.begin());
+            std::copy(tgt.begin(), tgt.end(), b.target.begin());
+            if (!valid_control_binding(b) || !p.control_bindings.add(b)) return false;
+        }
+    }
     return r.row("end") && r.fields() && std::fgetc(file) == EOF && !std::ferror(file);
 }
 
-bool write_parts(FILE* file, const LabProject& settings, const TrackProject& p, bool dx7_field, bool ties_field, bool audio_field, bool probability_field, bool i2c_field) {
+bool write_parts(FILE* file, const LabProject& settings, const TrackProject& p, bool dx7_field, bool ties_field, bool audio_field, bool probability_field, bool i2c_field, bool control_field) {
     std::ostringstream out;
     out.imbue(std::locale::classic());
     out << std::setprecision(std::numeric_limits<float>::max_digits10);
@@ -465,6 +487,13 @@ bool write_parts(FILE* file, const LabProject& settings, const TrackProject& p, 
             out << '\n';
         }
     }
+    if (control_field) {
+        out << "control_bindings " << p.next_control_binding << ' ' << int(p.control_bindings.count) << '\n';
+        for (const auto& b : p.control_bindings)
+            out << "control_binding " << b.id << ' ' << int(b.source_kind) << ' ' << std::quoted(b.source.data()) << ' '
+                << int(b.channel) << ' ' << int(b.code) << ' ' << b.depth << ' ' << b.offset << ' '
+                << std::quoted(b.target.data()) << '\n';
+    }
     out << "end\n";
     return flush();
 }
@@ -480,7 +509,8 @@ const char* track_file_load(const std::filesystem::path& path, LabProject& setti
     TrackProject timeline;
     if (!std::fgets(first, sizeof first, file.get())) return "Empty track project";
     const bool legacy = !std::strcmp(first, legacy_header);
-    const bool i2c_field = !std::strcmp(first, i2c_header);
+    const bool control_field = !std::strcmp(first, control_header);
+    const bool i2c_field = control_field || !std::strcmp(first, i2c_header);
     const bool pcm_field = i2c_field || !std::strcmp(first, pcm_header);
     const bool probability_field = pcm_field || !std::strcmp(first, probability_header);
     const bool audio_field = probability_field || !std::strcmp(first, audio_header);
@@ -495,7 +525,7 @@ const char* track_file_load(const std::filesystem::path& path, LabProject& setti
     const bool macro_cc = drum_out || !std::strcmp(first, macro_header);
     const bool fx = macro_cc || !std::strcmp(first, fx_header);
     const bool expressive = fx || !std::strcmp(first, expressive_header);
-    if (!legacy && !expressive && std::strcmp(first, lv2_header)) return "Expected a v6 through v22 track project";
+    if (!legacy && !expressive && std::strcmp(first, lv2_header)) return "Expected a v6 through v23 track project";
     if (!lab_read_track_settings(file.get(), &candidate)) return "Invalid track settings";
     if (pcm_field) {
         std::ifstream assets(path, std::ios::binary);
@@ -508,7 +538,7 @@ const char* track_file_load(const std::filesystem::path& path, LabProject& setti
         if (!assets || std::fseek(file.get(), long(assets.tellg()), SEEK_SET)) return "Cannot read Sample Drums kit";
     }
     if (!read_parts(file.get(), candidate, timeline, legacy, expressive, fx, macro_cc, drum_out, transpose_field,
-                    keyboard_field, master_field, input_quantize_field, routes_field, dx7_field, ties_field, audio_field, probability_field, i2c_field) ||
+                    keyboard_field, master_field, input_quantize_field, routes_field, dx7_field, ties_field, audio_field, probability_field, i2c_field, control_field) ||
         (track_cc_migrate(candidate, timeline), !timeline.valid(candidate))) return "Invalid track project";
     timeline.prepare();
     if (!lab_project_copy(&settings, &candidate)) return "Out of memory";
@@ -523,7 +553,8 @@ const char* track_file_save(const std::filesystem::path& path, const LabProject&
     const int fd = mkstemp(temp.data());
     if (fd < 0) return "Cannot create track save";
     FILE* file = fdopen(fd, "w");
-    const bool i2c_field = p.i2c_midi_routes.count > 0 || p.i2c_unit_prefs.count > 0 ||
+    const bool control_field = p.control_bindings.count > 0;
+    const bool i2c_field = control_field || p.i2c_midi_routes.count > 0 || p.i2c_unit_prefs.count > 0 ||
         std::any_of(p.parts.begin(), p.parts.end(), [](const auto& part) {
             return std::any_of(part.cc_routes.begin(), part.cc_routes.end(), [](const auto& route) {
                 return route.source_kind == CcRouteSource::I2cEncoder;
@@ -545,7 +576,7 @@ const char* track_file_save(const std::filesystem::path& path, const LabProject&
             return pattern.continued_from || pattern.continues_to;
         });
     });
-    const char* ver_header = i2c_field ? i2c_header : pcm_field ? pcm_header : probability_field ? probability_header : audio_field ? audio_header : ties_field ? ties_header : dx7_field ? dx7_header : header;
+    const char* ver_header = control_field ? control_header : i2c_field ? i2c_header : pcm_field ? pcm_header : probability_field ? probability_header : audio_field ? audio_header : ties_field ? ties_header : dx7_field ? dx7_header : header;
     bool ok = file && std::fputs(ver_header, file) >= 0 &&
         lab_write_track_settings(file, &settings);
     static thread_local std::string asset_problem;
@@ -567,7 +598,7 @@ const char* track_file_save(const std::filesystem::path& path, const LabProject&
         if (ok) ok = write_pcm(file, kit, portable);
     }
     ok = ok &&
-        write_parts(file, settings, p, dx7_field || ties_field || audio_field, ties_field || audio_field, audio_field, probability_field, i2c_field) &&
+        write_parts(file, settings, p, dx7_field || ties_field || audio_field, ties_field || audio_field, audio_field, probability_field, i2c_field, control_field) &&
         !std::fflush(file) && !fsync(fd);
     if (file ? std::fclose(file) : close(fd)) ok = false;
     const char* error = nullptr;

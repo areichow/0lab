@@ -973,7 +973,7 @@ void wp512_learn_manager() {
                        std::string tgt, std::string d_txt, std::string o_txt, float d, float o) {
         viewmodel::LearnManagerView::Row r;
         r.channel = ch; r.cc = cc; r.shared_count = shared; r.explicit_channel = exp_ch;
-        r.global_macro = glb; r.is_i2c = i2c; r.is_midi_out = out; r.selected = sel;
+        r.global_macro = glb; r.is_i2c = i2c; r.has_led = i2c; r.is_midi_out = out; r.selected = sel;
         r.scope_badge = std::move(badge); r.ch_text = std::move(ch_txt); r.ctl_text = std::move(ctl_txt);
         r.source = std::move(src); r.target = std::move(tgt); r.depth_text = std::move(d_txt);
         r.offset_text = std::move(o_txt); r.depth = d; r.offset = o;
@@ -994,6 +994,7 @@ void wp512_learn_manager() {
 
     // Selected 8ENC row displays LED color field and two-pane Presets / RGB color picker overlay.
     lm.selected_is_i2c = true;
+    lm.selected_has_led = true;
     lm.edit_field = 6;
     lm.selected_led_rgb = 0x18E0F0u;
     lm.selected_led_name = "Cyan";
@@ -1002,6 +1003,51 @@ void wp512_learn_manager() {
     screen::draw_tracks(led_bar, view, model::default_theme_colors());
     assert(led_bar.says("LED:Cyan") && led_bar.says("OK:Pick B/M:Set"));
     assert(led_bar.at(84, 62) == 0x18e0f0u); // 3x9 LED pip on row 1
+
+    // WP 5.21b: BTN filter, CardKB/8ENC button rows, and 2-column ADD MAPPING target browser.
+    {
+        auto btn_view = view;
+        auto& blm = btn_view.learn_manager;
+        blm.channel_filter = 19;
+        blm.total_rows = 2;
+        blm.total_all = 5;
+        blm.row_count = 2;
+        blm.selected_has_led = false;
+        blm.source_prefix = "CKB:";
+        blm.selected_source = "p1@5f";
+        blm.formula = "Button/Key -> Toggle";
+        blm.rows[0] = make_row(0, 'm', 1, false, false, true, false, true, "BTN", "P1", "K:'m'", "p1@5f", "T01 FX1 Byp", "TOGGLE", "---", 1.0f, 0.0f);
+        blm.rows[0].is_control = true;
+        blm.rows[0].is_discrete = true;
+        blm.rows[0].has_led = false;
+        blm.rows[1] = make_row(0, 2, 1, false, false, true, false, false, "BTN", "P0", "B3", "p0@41", "Go MIXER", "TRIG", "---", 1.0f, 0.0f);
+        blm.rows[1].is_control = true;
+        blm.rows[1].is_discrete = true;
+        blm.rows[1].has_led = true;
+        Framebuffer bfb;
+        screen::draw_tracks(bfb, btn_view, model::default_theme_colors());
+        assert(bfb.says("BTN (2/5)") && bfb.says("K:'m'") && bfb.says("TOGGLE") && bfb.says("TRIG"));
+        assert(bfb.says("CKB:p1@5f"));
+
+        blm.source_picker.visible = true;
+        blm.source_picker.right_focus = true;
+        blm.source_picker.title = "ADD MAPPING";
+        blm.source_picker.left_header = "GROUP";
+        blm.source_picker.right_header = "TARGET";
+        blm.source_picker.target_label = "Choose target";
+        blm.source_picker.cat_count = 2;
+        blm.source_picker.cat_total = 2;
+        blm.source_picker.categories[0] = {"MIXER", 7, false};
+        blm.source_picker.categories[1] = {"FX BYP", 4, true};
+        blm.source_picker.item_count = 2;
+        blm.source_picker.item_total = 2;
+        blm.source_picker.items[0] = {"T01 FX1 Drive Byp", "TGL", true, true};
+        blm.source_picker.items[1] = {"Master Volume", "RNG", true, false};
+        Framebuffer afb;
+        screen::draw_tracks(afb, btn_view, model::default_theme_colors());
+        assert(afb.says("ADD MAPPING") && afb.says("GROUP") && afb.says("TARGET"));
+        assert(afb.says("FX BYP") && afb.says("T01 FX1 Drive Byp") && afb.says("TGL") && afb.says("RNG"));
+    }
 
     lm.led_picker.visible = true;
     lm.led_picker.rgb_pane = true;

@@ -612,12 +612,20 @@ void ExternalIo::run() {
             for (int t = 0; t < LAB_TRACKS; ++t) {
                 if (!session.seq.project.tracks[t].id) continue;
                 for (const auto& route : session.tracks->parts[t].cc_routes) {
-                    if (!route.source[0]) continue;
+                    if (route.source_kind != model::CcRouteSource::MidiCc || !route.source[0]) continue;
                     const std::string id(route.source.data());
                     if (id == state.input_name || (!settings.source.empty() && id == settings.source)) continue;
                     if (std::find(wanted.begin(), wanted.end(), id) == wanted.end() && wanted.size() < 8)
                         wanted.push_back(id);
                 }
+            }
+            for (const auto& b : session.tracks->control_bindings) {
+                if ((b.source_kind != model::ControlSourceKind::MidiCc &&
+                     b.source_kind != model::ControlSourceKind::MidiNote) || !b.source[0]) continue;
+                const std::string id(b.source.data());
+                if (id == state.input_name || (!settings.source.empty() && id == settings.source)) continue;
+                if (std::find(wanted.begin(), wanted.end(), id) == wanted.end() && wanted.size() < 8)
+                    wanted.push_back(id);
             }
         })) return;
         bool dropped = false;
@@ -772,10 +780,15 @@ void ExternalIo::run() {
                     const std::array<int32_t, kEncoderDials> effective_deltas = seeded ? deltas : std::array<int32_t, kEncoderDials>{};
                     session.i2c_encoder_frame(unit.id.c_str(), effective_deltas, unit.fine, clicks, next_colors,
                                               unit.last_dial, unit.last_value);
+                    if (unit.last_dial >= 0 && unit.last_dial < kEncoderDials)
+                        unit.last_fine = unit.fine[unit.last_dial];
                 });
             };
             const auto on_cardkb = [this](const I2cCardKbUnit& kb, uint8_t key) {
                 pattern_.midi_monitor.i2c_cardkb(kb.id, key);
+                pattern_.with_polyphonic([&](model::PolyphonicSession& session) {
+                    session.i2c_cardkb_key(kb.id.c_str(), key);
+                });
             };
             if (!encoder_poller.step(encoder_bus, now, encoder_wake, on_frame, on_cardkb)) {
                 encoder_poller.clear();

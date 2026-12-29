@@ -810,8 +810,195 @@ int main() {
             ls.toggle_transport();
             assert(!ls.playing());
         }
+
+        // 8. WP 5.21b: Unified ControlRegistry, strict Learn type gating, 8ENC buttons, CardKB, v23 persistence & live Undo.
+        {
+            // 8a. ControlRegistry path parsing & strict kind gating.
+            assert(parse_control_path("master.level").kind == ControlKind::Range);
+            assert(parse_control_path("transport.bpm").kind == ControlKind::Range);
+            assert(parse_control_path("track.1.level").kind == ControlKind::Range);
+            assert(parse_control_path("track.1.fx.1.bypass").kind == ControlKind::Toggle);
+            assert(parse_control_path("track.1.mute").kind == ControlKind::Toggle);
+            assert(parse_control_path("transport.play").kind == ControlKind::Toggle);
+            assert(parse_control_path("track.1.pattern.2.queue").kind == ControlKind::Trigger);
+            assert(parse_control_path("nav.screen.mixer").kind == ControlKind::Trigger);
+            assert(parse_control_path("script.live_fill").kind == ControlKind::Trigger);
+            assert(!parse_control_path("track.0.level"));
+            assert(!parse_control_path("track.1.fx.5.bypass"));
+            assert(!parse_control_path("song.section.0.launch"));
+            assert(!parse_control_path("script.bad name!"));
+
+            assert(!control_source_matches_kind(ControlSourceKind::I2cButton, ControlKind::Range));
+            assert(!control_source_matches_kind(ControlSourceKind::I2cCardKb, ControlKind::Range));
+            assert(!control_source_matches_kind(ControlSourceKind::MidiNote, ControlKind::Range));
+            assert(control_source_matches_kind(ControlSourceKind::I2cButton, ControlKind::Toggle));
+            assert(control_source_matches_kind(ControlSourceKind::I2cCardKb, ControlKind::Trigger));
+            assert(control_source_matches_kind(ControlSourceKind::I2cDial, ControlKind::Range));
+            assert(!control_source_matches_kind(ControlSourceKind::I2cDial, ControlKind::Toggle));
+            assert(!control_source_matches_kind(ControlSourceKind::MidiCc, ControlKind::Trigger));
+
+            auto cs = std::make_unique<PolyphonicSession>(instrument::make_amy());
+            assert(cs->prepare());
+            LabProject cs_settings{};
+            lab_project_init(&cs_settings);
+            TrackProject cs_tracks = track_project_example(cs_settings);
+            assert(cs->install_tracks(cs_settings, std::move(cs_tracks)));
+            const TrackId tid1 = cs->seq.project.tracks[0].id;
+            std::string fx_err;
+            instrument::FxSlotConfig drive{};
+            drive.kind = instrument::FxKind::Internal;
+            drive.internal_id = instrument::InternalFxId::DriveSaturator;
+            assert(cs->set_fx_slot(0, 0, drive, fx_err));
+
+            const std::string fx1_byp = "track." + std::to_string(tid1) + ".fx.1.bypass";
+            const std::string t1_lvl = "track." + std::to_string(tid1) + ".level";
+            const std::string t1_mute = "track." + std::to_string(tid1) + ".mute";
+
+            // 8b. Strict Learn gating: Range rejects 8ENC button & CardKB, accepts 8ENC dial!
+            const uint32_t b_master = cs->add_control_binding("master.level");
+            assert(b_master != 0);
+            cs->learn_control_binding(b_master);
+            assert(cs->learning_control_binding(b_master));
+
+            std::array<bool, LAB_ENCODERS> c_fine{};
+            std::array<bool, LAB_ENCODERS> c_clicks{};
+            std::array<std::array<uint8_t, 3>, LAB_ENCODERS> c_leds{};
+            int cd = -1, cv = -1;
+            // Simulate poller toggling fine[1] before click -> Learn must reject AND revert fine[1]!
+            c_fine[1] = true;
+            c_clicks[1] = true;
+            cs->i2c_encoder_frame("p0@41", {}, c_fine, c_clicks, c_leds, cd, cv);
+            assert(cs->learning_control_binding(b_master)); // Still armed!
+            assert(!c_fine[1]);                             // Fine NOT toggled!
+            assert(std::string(cs->parameter_status()).find("Buttons only") != std::string::npos);
+
+            // CardKB key during Range Learn must also be rejected!
+            cs->i2c_cardkb_key("p1@5f", 'a');
+            assert(cs->learning_control_binding(b_master));
+            assert(std::string(cs->parameter_status()).find("CardKB") != std::string::npos);
+
+            // Turning 8ENC dial 1 binds master.level cleanly!
+            c_clicks.fill(false);
+            cs->i2c_encoder_frame("p0@41", {0, 1, 0, 0, 0, 0, 0, 0}, c_fine, c_clicks, c_leds, cd, cv);
+            assert(!cs->learning_control_binding(b_master));
+            const auto* bm = cs->tracks->control_bindings.find(b_master);
+            assert(bm && bm->source_kind == ControlSourceKind::I2cDial && bm->code == 1 &&
+                   std::string(bm->source.data()) == "p0@41");
+
+            // 8c. Strict Learn gating: Toggle/Trigger rejects 8ENC dial & MIDI CC, accepts 8ENC button & CardKB!
+            const uint32_t b_fx = cs->add_control_binding(fx1_byp.c_str());
+            cs->learn_control_binding(b_fx);
+            cs->i2c_encoder_frame("p0@41", {0, 0, 2, 0, 0, 0, 0, 0}, c_fine, c_clicks, c_leds, cd, cv);
+            assert(cs->learning_control_binding(b_fx)); // Dial rejected!
+            assert(std::string(cs->parameter_status()).find("Dials only") != std::string::npos);
+
+            // MIDI CC rejected for Toggle!
+            const uint8_t cc_msg[3] = {0xB0, 74, 100};
+            cs->midi(cc_msg, 3, "ctrl:0");
+            int16_t dummy_buf[2 * PHRASE_BLOCK]{};
+            cs->render(dummy_buf, PHRASE_BLOCK, 2);
+            assert(cs->learning_control_binding(b_fx));
+            assert(std::string(cs->parameter_status()).find("MIDI CC only") != std::string::npos);
+
+            // Clicking 8ENC button 2 binds fx.1.bypass cleanly and does NOT toggle fine[2]!
+            c_fine[2] = true;
+            c_clicks[2] = true;
+            cs->i2c_encoder_frame("p0@41", {}, c_fine, c_clicks, c_leds, cd, cv);
+            assert(!cs->learning_control_binding(b_fx));
+            assert(!c_fine[2]);
+            const auto* bf = cs->tracks->control_bindings.find(b_fx);
+            assert(bf && bf->source_kind == ControlSourceKind::I2cButton && bf->code == 2);
+
+            // Bind CardKB 'm' -> nav.screen.mixer and CardKB 'q' -> track.1.mute via Learn!
+            const uint32_t b_nav = cs->add_control_binding("nav.screen.mixer");
+            cs->learn_control_binding(b_nav);
+            cs->i2c_cardkb_key("p1@5f", 'm');
+            assert(!cs->learning_control_binding(b_nav));
+            const auto* bn = cs->tracks->control_bindings.find(b_nav);
+            assert(bn && bn->source_kind == ControlSourceKind::I2cCardKb && bn->code == 'm' &&
+                   std::string(bn->source.data()) == "p1@5f");
+
+            const uint32_t b_mute = cs->add_control_binding(t1_mute.c_str(), ControlSourceKind::I2cCardKb, "p1@5f", 0, 'q');
+            const uint32_t b_tlvl = cs->add_control_binding(t1_lvl.c_str(), ControlSourceKind::MidiCc, "", 1, 7);
+            const uint32_t b_unset = cs->add_control_binding("script.fill_a");
+            assert(b_mute && b_tlvl && b_unset);
+
+            // 8d. Owner Decision #1: bound 8ENC button toggles FX1 bypass & does NOT toggle Fine; unmapped button toggles Fine!
+            assert(!cs->tracks->parts[0].fx_slots[0].bypassed);
+            c_clicks.fill(false);
+            c_fine[2] = true; // Simulate poller pre-toggle
+            c_clicks[2] = true;
+            c_fine[4] = true; // Unmapped button 4
+            c_clicks[4] = true;
+            cs->i2c_encoder_frame("p0@41", {}, c_fine, c_clicks, c_leds, cd, cv);
+            assert(cs->tracks->parts[0].fx_slots[0].bypassed); // FX1 toggled ON!
+            assert(!c_fine[2]);                                // Bound button reverted Fine!
+            assert(c_fine[4]);                                 // Unmapped button kept Fine ON!
+            // Mapped dial 1 and button 2 LEDs are lit; unmapped dial 4 LED is strictly OFF!
+            assert((c_leds[1][0] | c_leds[1][1] | c_leds[1][2]) > 0);
+            assert((c_leds[2][0] | c_leds[2][1] | c_leds[2][2]) > 0);
+            assert(c_leds[4][0] == 0 && c_leds[4][1] == 0 && c_leds[4][2] == 0);
+
+            // 8e. Owner Decision #2: unmapped CardKB key does nothing; mapped keys trigger mute + UI nav event!
+            const auto rev_idle = cs->seq.revision;
+            cs->i2c_cardkb_key("p1@5f", 'z');
+            assert(cs->seq.revision == rev_idle);
+            assert(cs->drain_ui_control_events().empty());
+
+            assert(cs->seq.project.tracks[0].mute == 0);
+            cs->i2c_cardkb_key("p1@5f", 'q');
+            assert(cs->seq.project.tracks[0].mute == 1);
+
+            cs->i2c_cardkb_key("p1@5f", 'm');
+            const auto ui_evs = cs->drain_ui_control_events();
+            assert(ui_evs.size() == 1 && std::string(ui_evs[0].path.data()) == "nav.screen.mixer");
+
+            // 8f. Continuous control dispatch: 8ENC dial -> master.level, MIDI CC 7 -> track.1.level, script BPM.
+            c_clicks.fill(false);
+            cs->i2c_encoder_frame("p0@41", {0, 32, 0, 0, 0, 0, 0, 0}, c_fine, c_clicks, c_leds, cd, cv);
+            assert(cs->tracks->master_level == track_master_level_max);
+            const uint8_t vol_cc[3] = {0xB0, 7, 127};
+            cs->midi(vol_cc, 3, "ctrl:0");
+            cs->render(dummy_buf, PHRASE_BLOCK, 2);
+            assert(cs->seq.project.tracks[0].level == 100);
+            assert(cs->dispatch_control_range("transport.bpm", 0.5f));
+            assert(cs->seq.project.bpm == 140);
+
+            // 8g. .0tr v23 persistence round-trip & live-transport Undo/Redo of ControlBindings!
+            const auto v23_path = std::filesystem::temp_directory_path() / ("0lab-wp521b-" + std::to_string(::getpid()) + ".0tr");
+            assert(!track_file_save(v23_path, cs->seq.project, *cs->tracks, true));
+            LabProject v23_settings{};
+            TrackProject v23_tracks;
+            assert(!track_file_load(v23_path, v23_settings, v23_tracks));
+            std::filesystem::remove(v23_path);
+            assert(v23_tracks.control_bindings.count == 6);
+            assert(v23_tracks.control_bindings.find(b_fx) &&
+                   v23_tracks.control_bindings.find(b_fx)->source_kind == ControlSourceKind::I2cButton);
+            assert(v23_tracks.control_bindings.find(b_nav) &&
+                   v23_tracks.control_bindings.find(b_nav)->source_kind == ControlSourceKind::I2cCardKb &&
+                   v23_tracks.control_bindings.find(b_nav)->code == 'm');
+            assert(v23_tracks.control_bindings.find(b_unset) &&
+                   v23_tracks.control_bindings.find(b_unset)->source_kind == ControlSourceKind::Unassigned);
+
+            // Live-transport Undo/Redo of ControlBinding edits!
+            cs->history.reset(*cs, true);
+            cs->toggle_transport();
+            assert(cs->playing());
+            const uint32_t b_live = cs->add_control_binding("transport.play", ControlSourceKind::I2cCardKb, "p1@5f", 0, ' ');
+            assert(b_live != 0);
+            cs->history.describe_routing("Add control mapping");
+            cs->prepare_realtime(true);
+            assert(cs->tracks->control_bindings.find(b_live) != nullptr);
+            std::string umsg;
+            assert(cs->history.restore(*cs, false, umsg));
+            assert(cs->tracks->control_bindings.find(b_live) == nullptr);
+            assert(cs->history.restore(*cs, true, umsg));
+            assert(cs->tracks->control_bindings.find(b_live) != nullptr);
+            cs->toggle_transport();
+            assert(!cs->playing());
+        }
     }
 
-    std::cout << "ExternalIo descriptor ownership, missed-snapshot preservation, reallocation, removal, primary/dedicated PTY reconnect, Grove I2C1 power/mux and PaHUB2.1 multi-8Encoder passed\n";
+    std::cout << "ExternalIo descriptor ownership, missed-snapshot preservation, reallocation, removal, primary/dedicated PTY reconnect, Grove I2C1 power/mux, PaHUB2.1 multi-8Encoder and WP 5.21b ControlRegistry/CardKB/8ENC buttons passed\n";
     return 0;
 }

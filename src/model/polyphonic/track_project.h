@@ -3,6 +3,7 @@
 #include "dx7_patch.h"
 #include "../../instrument/pcm.h"
 #include "project.h"
+#include "control_registry.h"
 #include "master_limiter.h"
 #include "musical_keys.h"
 #include "track_screen.h"
@@ -316,6 +317,81 @@ struct I2cMidiRouteList {
     }
     bool operator!=(const I2cMidiRouteList& rhs) const { return !(*this == rhs); }
 };
+constexpr int control_bindings_max = 128;
+constexpr size_t control_target_max = 48;
+struct ControlBinding {
+    uint32_t id = 0;
+    ControlSourceKind source_kind = ControlSourceKind::Unassigned;
+    std::array<char, LAB_MIDI_PORT> source{}; // MIDI port ID, I2C unit ID ("dir@41", "p0@5f"), or "" (any)
+    uint8_t channel = 0;   // MidiCc/MidiNote: 0=any or 1..16; I2C/Unassigned: 0
+    uint8_t code = 0;      // MidiCc: 0..119; I2cDial/I2cButton: 0..7; I2cCardKb: 1..255; MidiNote: 0..127
+    float depth = 1.0f;    // Range only [-2, 2]
+    float offset = 0.0f;   // Range only [-1, 1]
+    std::array<char, control_target_max> target{}; // Canonical dotted ControlRegistry path
+    bool operator==(const ControlBinding& rhs) const {
+        return id == rhs.id && source_kind == rhs.source_kind && source == rhs.source &&
+               channel == rhs.channel && code == rhs.code &&
+               depth == rhs.depth && offset == rhs.offset && target == rhs.target;
+    }
+    float amount(int value) const {
+        const double norm = double(offset) + double(depth) * (double(value) / 127.0);
+        return float(norm < 0.0 ? 0.0 : norm > 1.0 ? 1.0 : norm);
+    }
+    bool plain() const { return depth == 1.0f && offset == 0.0f; }
+};
+inline bool valid_control_binding(const ControlBinding& b) {
+    if (b.id == 0 || b.source_kind > ControlSourceKind::Unassigned ||
+        b.source.back() != '\0' || b.target.back() != '\0' ||
+        !std::isfinite(b.depth) || !std::isfinite(b.offset) ||
+        b.depth < -cc_depth_limit || b.depth > cc_depth_limit ||
+        b.offset < -cc_offset_limit || b.offset > cc_offset_limit)
+        return false;
+    const auto parsed = parse_control_path(b.target.data());
+    if (!parsed || !control_source_matches_kind(b.source_kind, parsed.kind)) return false;
+    switch (b.source_kind) {
+        case ControlSourceKind::MidiCc:
+            return b.code < 120 && b.code != 64 && b.channel <= 16 && lab_port_valid(b.source.data());
+        case ControlSourceKind::I2cDial:
+        case ControlSourceKind::I2cButton:
+            return b.code < 8 && b.channel == 0 && valid_i2c_unit_id(b.source.data());
+        case ControlSourceKind::I2cCardKb:
+            return b.code >= 1 && b.channel == 0 && valid_i2c_unit_id(b.source.data());
+        case ControlSourceKind::MidiNote:
+            return b.code < 128 && b.channel <= 16 && lab_port_valid(b.source.data());
+        case ControlSourceKind::Unassigned:
+            return b.channel == 0 && b.code == 0 && b.source[0] == '\0';
+    }
+    return false;
+}
+struct ControlBindingList {
+    std::array<ControlBinding, control_bindings_max> items{};
+    uint16_t count = 0;
+    const ControlBinding* begin() const { return items.data(); }
+    const ControlBinding* end() const { return items.data() + count; }
+    ControlBinding* begin() { return items.data(); }
+    ControlBinding* end() { return items.data() + count; }
+    const ControlBinding* find(uint32_t id) const {
+        for (const auto& b : *this) if (b.id == id) return &b;
+        return nullptr;
+    }
+    ControlBinding* find(uint32_t id) { return const_cast<ControlBinding*>(std::as_const(*this).find(id)); }
+    bool add(const ControlBinding& binding) {
+        if (count >= items.size()) return false;
+        items[count++] = binding;
+        return true;
+    }
+    bool remove(uint32_t id) {
+        const auto kept = std::remove_if(begin(), end(), [&](const ControlBinding& b) { return b.id == id; });
+        const size_t removed = end() - kept;
+        count -= uint16_t(removed);
+        std::fill(end(), end() + removed, ControlBinding{});
+        return removed != 0;
+    }
+    bool operator==(const ControlBindingList& rhs) const {
+        return count == rhs.count && std::equal(begin(), end(), rhs.begin());
+    }
+    bool operator!=(const ControlBindingList& rhs) const { return !(*this == rhs); }
+};
 constexpr uint32_t kI2cLedAuto = 0u;
 constexpr uint32_t kI2cLedCustomFlag = 0x01000000u;
 inline constexpr uint32_t pack_i2c_led_rgb(uint8_t r, uint8_t g, uint8_t b) {
@@ -503,6 +579,8 @@ struct TrackProject {
     uint32_t next_i2c_midi_route = 1;
     I2cMidiRouteList i2c_midi_routes;
     I2cUnitPrefList i2c_unit_prefs;
+    uint32_t next_control_binding = 1;
+    ControlBindingList control_bindings;
     std::array<TrackPart, LAB_TRACKS> parts;
     std::vector<SongSection> sections;
     TrackPart* find(TrackId);

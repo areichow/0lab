@@ -1707,6 +1707,8 @@ void learn_manager_screen(const Canvas& c, const TrackView& v) {
         filter_label = "I2C (" + std::to_string(lm.total_rows) + "/" + std::to_string(lm.total_all) + ")";
     else if (lm.channel_filter == 18)
         filter_label = "OUT (" + std::to_string(lm.total_rows) + "/" + std::to_string(lm.total_all) + ")";
+    else if (lm.channel_filter == 19)
+        filter_label = "BTN (" + std::to_string(lm.total_rows) + "/" + std::to_string(lm.total_all) + ")";
     else
         filter_label = "CH" + std::string(lm.channel_filter < 10 ? "0" : "") + std::to_string(lm.channel_filter) +
             " (" + std::to_string(lm.total_rows) + "/" + std::to_string(lm.total_all) + ")";
@@ -1733,13 +1735,14 @@ void learn_manager_screen(const Canvas& c, const TrackView& v) {
     if (lm.row_count == 0) {
         c.box(4, 44, 312, 97, p.panel, p.border);
         const std::string empty = lm.channel_filter == 0
-            ? "No MIDI CC or 8ENC mappings"
-            : lm.channel_filter == 17 ? "No 8ENC mappings"
+            ? "No mappings yet"
+            : lm.channel_filter == 17 ? "No I2C mappings"
             : lm.channel_filter == 18 ? "No 8ENC -> MIDI OUT mappings"
+            : lm.channel_filter == 19 ? "No button or CardKB mappings"
             : ("No mappings on CH " + std::to_string(lm.channel_filter));
         c.label(10, 62, 300, empty, p.text, GfxFont::kDinaCompact, Align::Center);
-        c.label(10, 80, 300, "ENG/FX LRN binds MIDI CC or 8ENC dials", p.muted, GfxFont::kDinaCompact, Align::Center);
-        c.label(10, 96, 300, "Press ADD to add an 8ENC -> MIDI CC out route", p.tool, GfxFont::kDinaCompact, Align::Center);
+        c.label(10, 80, 300, "ENG/FX LRN binds synth & FX params to CC or 8ENC", p.muted, GfxFont::kDinaCompact, Align::Center);
+        c.label(10, 96, 300, "Press ADD to bind Mixer, FX Bypass, Transport, Nav, MIDI OUT", p.tool, GfxFont::kDinaCompact, Align::Center);
         c.label(10, 112, 300, "FILTER cycles filter   Ctrl+M closes Map Manager", p.muted, GfxFont::kDinaCompact, Align::Center);
     } else {
         for (int i = 0; i < lm.row_count; ++i) {
@@ -1751,7 +1754,7 @@ void learn_manager_screen(const Canvas& c, const TrackView& v) {
             c.box(4, y, 312, 13, row_fill, row_bdr);
 
             const bool scp_active = sel && !lm.filter_focus && lm.edit_field == 5;
-            const auto scp_ink = scp_active ? p.yellow : (row.is_midi_out ? p.purple : row.global_macro ? p.mint : p.tool);
+            const auto scp_ink = scp_active ? p.yellow : (row.is_midi_out ? p.purple : (row.is_discrete || row.global_macro) ? p.mint : p.tool);
             if (scp_active) c.box(5, y + 1, 20, 11, p.toolDim, p.tool);
             c.label(6, y + 2, 18, row.scope_badge, scp_ink);
 
@@ -1762,22 +1765,24 @@ void learn_manager_screen(const Canvas& c, const TrackView& v) {
 
             const bool ctl_active = sel && !lm.filter_focus && lm.edit_field == 2;
             const auto ctl_ink = row.learning ? p.peach : ctl_active ? p.yellow
-                : (row.shared_count > 1 ? p.mint : row.is_midi_out ? p.purple : p.tool);
+                : (row.shared_count > 1 ? p.mint : row.is_midi_out ? p.purple : row.is_discrete ? p.mint : p.tool);
             if (ctl_active) c.box(50, y + 1, 32, 11, p.toolDim, p.tool);
             c.label(51, y + 2, 31, row.ctl_text, ctl_ink);
-            if (row.is_i2c) {
+            if (row.has_led) {
                 c.gfx.fillRect(83, y + 2, 3, 9, IGfxColor(row.led_rgb & 0xFFFFFFu));
             }
 
             c.label(88, y + 2, 127, row.target, sel ? p.text : p.muted);
 
-            const bool d_active = sel && !lm.filter_focus && lm.edit_field == 0;
-            const bool o_active = sel && !lm.filter_focus && lm.edit_field == 1;
+            const bool d_active = sel && !lm.filter_focus && lm.edit_field == 0 && !row.is_discrete;
+            const bool o_active = sel && !lm.filter_focus && lm.edit_field == 1 && !row.is_discrete;
             if (d_active) c.box(217, y + 1, 46, 11, p.toolDim, p.tool);
             if (o_active) c.box(266, y + 1, 46, 11, p.toolDim, p.tool);
-            c.label(218, y + 2, 44, row.depth_text, d_active ? p.tool : (row.depth < 0.0f ? p.peach : p.text),
+            c.label(218, y + 2, 44, row.depth_text,
+                    row.is_discrete ? p.mint : d_active ? p.tool : (row.depth < 0.0f ? p.peach : p.text),
                     GfxFont::kDinaCompact, Align::Right);
-            c.label(267, y + 2, 44, row.offset_text, o_active ? p.tool : (std::abs(row.offset) > 0.005f ? p.yellow : p.text),
+            c.label(267, y + 2, 44, row.offset_text,
+                    row.is_discrete ? p.muted : o_active ? p.tool : (std::abs(row.offset) > 0.005f ? p.yellow : p.text),
                     GfxFont::kDinaCompact, Align::Right);
         }
     }
@@ -1785,7 +1790,7 @@ void learn_manager_screen(const Canvas& c, const TrackView& v) {
     scrollbar(c, 317, 44, 97, LearnManagerView::kVisibleRows, lm.first, lm.total_rows, p.tool);
     if (!lm.notice.empty()) {
         c.label(6, 144, 308, lm.notice, p.peach);
-    } else if (lm.row_count > 0 && lm.selected_is_i2c) {
+    } else if (lm.row_count > 0 && lm.selected_has_led) {
         const bool src_active = !lm.filter_focus && lm.edit_field == 4;
         const bool led_active = !lm.filter_focus && lm.edit_field == 6;
         if (src_active) c.box(4, 143, 112, 11, p.toolDim, p.tool);
@@ -1874,7 +1879,7 @@ void learn_manager_screen(const Canvas& c, const TrackView& v) {
 
         // Left column: Bus / Category list.
         c.box(18, 38, 86, 96, p.bg, !sp.right_focus ? focus_bdr : p.border);
-        c.label(22, 40, 78, "BUS", !sp.right_focus ? p.tool : p.muted, GfxFont::kDinaBold);
+        c.label(22, 40, 78, sp.left_header, !sp.right_focus ? p.tool : p.muted, GfxFont::kDinaBold);
         for (int i = 0; i < sp.cat_count; ++i) {
             const auto& cat = sp.categories[i];
             const int y = 53 + i * 13;
@@ -1885,16 +1890,21 @@ void learn_manager_screen(const Canvas& c, const TrackView& v) {
         }
         scrollbar(c, 102, 53, 78, SourcePickerView::kVisibleCategories, sp.cat_first, sp.cat_total, p.tool);
 
-        // Right column: Devices in selected category.
+        // Right column: Devices / Targets in selected category.
         c.box(108, 38, 194, 96, p.bg, sp.right_focus ? focus_bdr : p.border);
-        c.label(112, 40, 184, "DEVICES", sp.right_focus ? p.tool : p.muted, GfxFont::kDinaBold);
+        c.label(112, 40, 184, sp.right_header, sp.right_focus ? p.tool : p.muted, GfxFont::kDinaBold);
         for (int i = 0; i < sp.item_count; ++i) {
             const auto& it = sp.items[i];
             const int y = 53 + i * 13;
             if (it.selected)
                 c.box(110, y, 188, 12, sp.right_focus ? p.toolDim : p.card, sp.right_focus ? p.tool : p.borderStrong);
             c.label(113, y + 1, 146, it.label, it.selected ? (sp.right_focus ? p.yellow : p.text) : p.text);
-            const auto st_ink = it.status == "LINK" ? p.mint : it.status == "MISS" ? p.peach : p.muted;
+            const auto st_ink = (it.status == "LINK" || it.status == "TGL") ? p.mint
+                : it.status == "MISS" ? p.peach
+                : it.status == "RNG" ? p.tool
+                : it.status == "TRG" ? p.yellow
+                : it.status == "OUT" ? p.purple
+                : p.muted;
             c.label(260, y + 1, 35, it.status, st_ink, GfxFont::kDinaCompact, Align::Right);
         }
         scrollbar(c, 300, 53, 78, SourcePickerView::kVisibleItems, sp.item_first, sp.item_total, p.tool);

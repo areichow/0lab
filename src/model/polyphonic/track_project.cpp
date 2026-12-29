@@ -589,6 +589,11 @@ bool TrackProject::valid(const LabProject& settings) const {
         std::set<std::string> units;
         for (const auto& p : i2c_unit_prefs)
             if (!valid_i2c_unit_pref(p) || !units.insert(p.unit.data()).second) return false;
+        if (control_bindings.count > control_bindings_max) return false;
+        std::set<uint32_t> binding_ids;
+        for (const auto& b : control_bindings)
+            if (!valid_control_binding(b) || b.id >= next_control_binding || !binding_ids.insert(b.id).second)
+                return false;
     }
     return true;
 }

@@ -1466,8 +1466,104 @@ void TrackViewModel::release_all() {
     app_.with_polyphonic([](auto& s) { s.release_keyboard(); });
 }
 
+void TrackViewModel::process_ui_control_events() {
+    std::vector<PolyphonicSession::UiControlEvent> events;
+    app_.with_polyphonic([&](auto& s) {
+        events = s.drain_ui_control_events();
+    });
+    if (events.empty()) return;
+    using Op = model::ParsedControlPath::Op;
+    for (const auto& ev : events) {
+        const auto parsed = model::parse_control_path(ev.path.data());
+        if (!parsed) continue;
+        switch (parsed.op) {
+            case Op::PlayVelocity:
+                velocity_ = lab_clamp(1 + int(std::lround(ev.value * 126.0f)), 1, 127);
+                break;
+            case Op::TransportPlay:
+                app_.toggle_playback();
+                break;
+            case Op::TransportStop:
+                if (app_.is_playing()) app_.toggle_playback();
+                break;
+            case Op::TransportDub:
+                overdub_ = !overdub_;
+                app_.with_polyphonic([this](auto& s) { s.set_dub(overdub_); s.set_dub_length(length_); });
+                status_ = overdub_ ? "DUB armed" : "DUB off";
+                break;
+            case Op::TransportTake:
+                action("take");
+                break;
+            case Op::TransportWavRec:
+                if (app_.recording_active()) app_.stop_recording();
+                else {
+                    bool stopped_monitor = false;
+                    app_.inspect_polyphonic([&](const auto& s) {
+                        stopped_monitor = s.tracks && !s.tracks->song && s.metronome() == MetronomeMode::Always;
+                    });
+                    if (!(app_.is_playing() || stopped_monitor ? app_.start_recording() : app_.capture_song()))
+                        status_ = "Start transport or select Song mode before WAV recording";
+                }
+                break;
+            case Op::TransportTapTempo:
+                performance({app::InputAction::TapTempo, static_cast<int>(lv_tick_get())});
+                break;
+            case Op::PerfSnapCapture:
+                performance_snapshot(false);
+                break;
+            case Op::PerfSnapRecall:
+                performance_snapshot(true);
+                break;
+            case Op::SongSectionLaunch:
+                if (!app_.start_polyphonic_entry(parsed.index))
+                    status_ = "Stop and enable Song mode";
+                break;
+            case Op::NavTrackPrev:
+                action("prev_track");
+                break;
+            case Op::NavTrackNext:
+                action("next_track");
+                break;
+            case Op::TrackSelect:
+                app_.with_polyphonic([&](auto& s) {
+                    const int slot = lab_track_find(&s.seq.project, parsed.track_id);
+                    if (slot >= 0) {
+                        select(s.seq.project, slot);
+                        s.select_encoder_track(slot);
+                    }
+                });
+                break;
+            case Op::NavScreen:
+                if (led_picker_.visible) {
+                    led_picker_.visible = false;
+                    app_.with_polyphonic([](auto& s) { s.clear_i2c_led_preview(); });
+                }
+                source_picker_.visible = false;
+                help_.visible = false;
+                if (parsed.index == -1) {
+                    midi_monitor_.visible = false;
+                    open_learn_manager();
+                } else if (parsed.index == -2) {
+                    browser_ = Browser::None;
+                    midi_monitor_.visible = true;
+                } else if (parsed.index >= 0 && parsed.index <= int(Screen::Setup)) {
+                    browser_ = Browser::None;
+                    midi_monitor_.visible = false;
+                    show(static_cast<Screen>(parsed.index));
+                }
+                break;
+            case Op::ScriptHook:
+                status_ = "Script hook: " + std::string(parsed.script_name) + " (engine pending)";
+                break;
+            default:
+                break;
+        }
+    }
+}
+
 void TrackViewModel::refresh() {
     poll_pad();
+    process_ui_control_events();
     update_midi_monitor();
     refresh_patch_midi();
     if (page_ == Screen::Files) {
@@ -1596,6 +1692,7 @@ void TrackViewModel::setup_view(TrackView& v, const PolyphonicSession& session) 
         for (int i = 0; i < session.seq.project.track_count; ++i)
             total_cc_routes += int(session.tracks->parts[session.seq.project.order[i]].cc_routes.count);
         total_cc_routes += int(session.tracks->i2c_midi_routes.count);
+        total_cc_routes += int(session.tracks->control_bindings.count);
     }
     const auto compact_name = [](const std::string& val, const char* fallback) -> std::string {
         if (val.empty()) return fallback;
