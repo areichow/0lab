@@ -165,6 +165,7 @@ public:
             }
             self.tracks_.set_device_status(ds, self.battery_alert_.low_active);
             self.tracks_.refresh();
+            self.router_.sync_scope(self.tracks_.scope());
             self.router_.tick(lv_tick_get(), self.tracks_.input_context());
             const auto result = self.system_controls_.poll();
             if (!result.empty()) self.toast_.show(result, view::widgets::ToastTone::Success, 1200);
@@ -224,6 +225,7 @@ private:
             return;
         }
         tracks_.input(command);
+        router_.sync_scope(tracks_.scope());
         if (auto notice = tracks_.take_setup_notice()) {
             using Notice = viewmodel::TrackViewModel::SetupNotice;
             using Tone = view::widgets::ToastTone;
@@ -248,6 +250,7 @@ private:
                 }
             }
         }
+        self.router_.sync_scope(self.tracks_.scope());
         self.router_.route(input, self.tracks_.input_context());
     }
 

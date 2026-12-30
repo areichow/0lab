@@ -72,6 +72,7 @@ public:
     void tick(uint32_t now_ms, InputContext = {});
     AltMode alt_mode() const { return alt_mode_; }
     Scope scope() const { return scope_; }
+    void sync_scope(Scope scope) { scope_ = scope; }
     bool shift_suppressed() const { return shift_suppressed_until_release_; }
     bool go_active() const { return go_active_; }
     bool global_places() const {

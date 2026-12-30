@@ -6,7 +6,7 @@
 
 cmake_minimum_required(VERSION 3.31)
 
-project(0lab VERSION 0.5.2 LANGUAGES C CXX)
+project(0lab VERSION 0.5.3 LANGUAGES C CXX)
 
 if(DEFINED PKG_VERSION AND NOT "${PKG_VERSION}" STREQUAL "")
     set(APP_VERSION "${PKG_VERSION}")

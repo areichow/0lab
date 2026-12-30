@@ -568,5 +568,18 @@ int main() {
         f.expect(A::ScopeChanged); f.expect(A::Panic);
         f.idle();
     }
+    {
+        // External control bindings (e.g. seq.scope) sync scope into InputRouter so Esc cancels V-mode cleanly.
+        Fixture f;
+        f.context.seq_grid = true;
+        f.router.sync_scope(Scope::Beat);
+        assert(f.router.scope() == Scope::Beat);
+        f.key('c', 10); f.expect(A::ScopeEdit, 'c');
+        f.key('v', 20); f.expect(A::ScopeChanged, int(Scope::Bar));
+        f.key(27, 30); f.key(27, 60, true);
+        f.expect(A::ScopeChanged, int(Scope::None));
+        assert(f.router.scope() == Scope::None);
+        f.idle();
+    }
     std::cout << "Input router transitions passed\n";
 }

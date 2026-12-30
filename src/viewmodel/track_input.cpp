@@ -2178,6 +2178,7 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
             if (browsing()) browser_ = Browser::None;
             else if (help_.visible) help_.visible = false;
             else if (panel_open()) show(panel_underlay_);
+            else if (scope_ != app::Scope::None) { scope_ = app::Scope::None; range_ = {}; }
             else if (seq_focus_ != SeqFocus::Grid) seq_focus_ = SeqFocus::Grid;
             else if (second_pane_) second_pane_ = false;
             else show(page_ == Screen::Seq ? Screen::Tracks : page_ == Screen::Tracks ? Screen::Tracks : Screen::Seq);

@@ -1515,6 +1515,9 @@ void TrackViewModel::process_ui_control_events() {
                 apply_seq_control(model::PropTarget::Probability, ev.is_relative, ev.delta, ev.fine, ev.value);
                 break;
             case Op::SeqScope: {
+                const auto ctx = input_context();
+                if (ctx.confirming || ctx.naming || ctx.overlay || ctx.files || ctx.time_drawer || ctx.playing_keys)
+                    break;
                 const auto next = static_cast<app::Scope>((int(scope_) + 1) % 4);
                 scope_ = next;
                 range_ = {};
@@ -1535,23 +1538,28 @@ void TrackViewModel::process_ui_control_events() {
                     }
                     prev = cur;
                 }
+                const auto ctx = input_context();
+                const auto steer_act = (scope_ == app::Scope::None || ctx.overlay || ctx.confirming ||
+                                        ctx.naming || ctx.playing_keys || ctx.files)
+                    ? app::InputAction::Steer : app::InputAction::ScopeEdit;
                 const int key = steps > 0 ? (is_x ? 'c' : 'x') : (is_x ? 'z' : 'f');
                 for (int i = 0; i < std::abs(steps); ++i)
-                    dispatch_input({app::InputAction::Steer, key});
+                    dispatch_input({steer_act, key});
                 break;
             }
             case Op::NavUp:
-                dispatch_input({app::InputAction::Steer, 'f'});
-                break;
             case Op::NavDown:
-                dispatch_input({app::InputAction::Steer, 'x'});
-                break;
             case Op::NavLeft:
-                dispatch_input({app::InputAction::Steer, 'z'});
+            case Op::NavRight: {
+                const auto ctx = input_context();
+                const auto steer_act = (scope_ == app::Scope::None || ctx.overlay || ctx.confirming ||
+                                        ctx.naming || ctx.playing_keys || ctx.files)
+                    ? app::InputAction::Steer : app::InputAction::ScopeEdit;
+                const int key = parsed.op == Op::NavUp ? 'f' : parsed.op == Op::NavDown ? 'x'
+                              : parsed.op == Op::NavLeft ? 'z' : 'c';
+                dispatch_input({steer_act, key});
                 break;
-            case Op::NavRight:
-                dispatch_input({app::InputAction::Steer, 'c'});
-                break;
+            }
             case Op::NavOk: {
                 const auto ctx = input_context();
                 if (ctx.confirming) dispatch_input({app::InputAction::Confirm, '\n'});
@@ -1562,9 +1570,13 @@ void TrackViewModel::process_ui_control_events() {
                     dispatch_input({app::InputAction::Edit, '\n'});
                 break;
             }
-            case Op::NavBack:
-                dispatch_input({app::InputAction::Unwind, 0});
+            case Op::NavBack: {
+                const auto ctx = input_context();
+                if (ctx.confirming) dispatch_input({app::InputAction::Confirm, 27});
+                else if (ctx.naming) dispatch_input({app::InputAction::Text, 27});
+                else dispatch_input({app::InputAction::Unwind, 0});
                 break;
+            }
             case Op::TransportPlay:
                 app_.toggle_playback();
                 break;

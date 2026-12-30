@@ -44,6 +44,7 @@ public:
     model::PatternId playing_pattern();
     model::PatternId editing_pattern();
     model::Screen screen() const { return page_; }
+    app::Scope scope() const { return scope_; }
     model::SeqViewMode seq_view_mode();
     model::PropTarget prop_target() const { return page_ == model::Screen::Mixer ? mixer_prop_ : prop_target_; }
     model::LaunchQuantize launch_quantize() const { return launch_quantize_; }
