@@ -1464,13 +1464,20 @@ void PolyphonicSession::cancel_i2c_midi_learn() {
     parameter_status_ = "Learn cancelled";
 }
 
-void PolyphonicSession::enqueue_ui_control_event(const char* path, float value, bool has_value) {
+void PolyphonicSession::enqueue_ui_control_event(const char* path, float value, bool has_value,
+                                                 int16_t delta, bool is_relative, bool fine) {
     if (!path || !path[0]) return;
     const uint8_t count = uint8_t(ui_control_write_ - ui_control_read_);
-    if (has_value && count > 0) {
+    if ((has_value || is_relative) && count > 0) {
         auto& prev = ui_control_events_[(ui_control_write_ - 1u) % ui_control_events_.size()];
-        if (prev.has_value && std::strcmp(prev.path.data(), path) == 0) {
-            prev.value = value;
+        if (prev.is_relative == is_relative && prev.has_value == has_value &&
+            std::strcmp(prev.path.data(), path) == 0) {
+            if (is_relative) {
+                prev.delta = int16_t(std::clamp(int(prev.delta) + int(delta), -127, 127));
+                prev.fine = fine;
+            } else {
+                prev.value = value;
+            }
             return;
         }
     }
@@ -1479,7 +1486,10 @@ void PolyphonicSession::enqueue_ui_control_event(const char* path, float value, 
     ev.path.fill(0);
     std::strncpy(ev.path.data(), path, ev.path.size() - 1);
     ev.value = value;
+    ev.delta = delta;
     ev.has_value = has_value;
+    ev.is_relative = is_relative;
+    ev.fine = fine;
 }
 
 std::vector<PolyphonicSession::UiControlEvent> PolyphonicSession::drain_ui_control_events() {
@@ -1543,6 +1553,13 @@ bool PolyphonicSession::dispatch_control_range(const char* path, float norm) {
             return true;
         }
         case Op::PlayVelocity:
+        case Op::SeqPitch:
+        case Op::SeqVelocity:
+        case Op::SeqGate:
+        case Op::SeqMicro:
+        case Op::SeqProb:
+        case Op::NavCursorX:
+        case Op::NavCursorY:
             enqueue_ui_control_event(path, norm, true);
             return true;
         case Op::TrackLevel: {
@@ -1568,6 +1585,33 @@ bool PolyphonicSession::dispatch_control_range(const char* path, float norm) {
             return set_track_transpose(parsed.track_id, tr);
         }
         default: return false;
+    }
+}
+
+bool PolyphonicSession::dispatch_control_relative(const char* path, int delta, bool fine) {
+    if (!tracks || !path || delta == 0) return false;
+    const auto parsed = parse_control_path(path);
+    if (!parsed || parsed.kind != ControlKind::Range) return false;
+    using Op = ParsedControlPath::Op;
+    switch (parsed.op) {
+        case Op::TrackTranspose: {
+            const int slot = lab_track_find(&seq.project, parsed.track_id);
+            if (slot < 0) return false;
+            const int cur = tracks->parts[slot].transpose;
+            const int next = lab_clamp(cur + std::clamp(delta, -12, 12), track_transpose_min, track_transpose_max);
+            return set_track_transpose(parsed.track_id, next);
+        }
+        case Op::SeqPitch:
+        case Op::SeqVelocity:
+        case Op::SeqGate:
+        case Op::SeqMicro:
+        case Op::SeqProb:
+        case Op::NavCursorX:
+        case Op::NavCursorY:
+            enqueue_ui_control_event(path, 0.0f, false, int16_t(std::clamp(delta, -32, 32)), true, fine);
+            return true;
+        default:
+            return false;
     }
 }
 
@@ -1650,6 +1694,20 @@ bool PolyphonicSession::dispatch_control_action(const char* path) {
         case Op::TransportPanic:
             panic();
             return true;
+        case Op::TrackTransposeUp:
+        case Op::TrackTransposeDown:
+        case Op::TrackTransposeOctUp:
+        case Op::TrackTransposeOctDown:
+        case Op::TrackTransposeReset: {
+            const int slot = lab_track_find(&seq.project, parsed.track_id);
+            if (slot < 0) return false;
+            const int cur = tracks->parts[slot].transpose;
+            const int next = parsed.op == Op::TrackTransposeReset ? 0
+                : cur + (parsed.op == Op::TrackTransposeUp ? 1
+                         : parsed.op == Op::TrackTransposeDown ? -1
+                         : parsed.op == Op::TrackTransposeOctUp ? 12 : -12);
+            return set_track_transpose(parsed.track_id, next);
+        }
         case Op::TransportPlay:
         case Op::TransportStop:
         case Op::TransportDub:
@@ -1659,8 +1717,15 @@ bool PolyphonicSession::dispatch_control_action(const char* path) {
         case Op::PerfSnapCapture:
         case Op::PerfSnapRecall:
         case Op::SongSectionLaunch:
+        case Op::SeqScope:
         case Op::NavTrackPrev:
         case Op::NavTrackNext:
+        case Op::NavUp:
+        case Op::NavDown:
+        case Op::NavLeft:
+        case Op::NavRight:
+        case Op::NavOk:
+        case Op::NavBack:
         case Op::NavScreen:
         case Op::TrackSelect:
         case Op::ScriptHook:
@@ -2029,10 +2094,17 @@ void PolyphonicSession::i2c_encoder_frame(const char* unit_id,
                 }
             }
             if (ctl_count > 0) {
+                const int raw_d = std::clamp(deltas[d], -32, 32);
                 for (const auto& b : tracks->control_bindings) {
                     if (b.source_kind != ControlSourceKind::I2cDial || b.code != d ||
                         !cc_source_matches(b.source.data(), unit.c_str())) continue;
-                    dispatch_control_range(b.target.data(), b.amount(dial_val));
+                    const auto parsed = parse_control_path(b.target.data());
+                    if (parsed && control_path_uses_relative_dial(parsed.op)) {
+                        const int dir_d = b.depth < 0.0f ? -raw_d : raw_d;
+                        dispatch_control_relative(b.target.data(), dir_d, fine[d]);
+                    } else {
+                        dispatch_control_range(b.target.data(), b.amount(dial_val));
+                    }
                 }
             }
             if (out_count > 0) {

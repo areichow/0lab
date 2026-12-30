@@ -20,14 +20,14 @@ app::InputContext TrackViewModel::input_context() {
          browser_ == Browser::PatchManager);
     return {confirming(), naming(),
             about_open_ || midi_monitor_.visible || browsing() || help || fx_destination_ >= 0 || plugin_category_ || native_category_ ||
-            auto_chooser_ || tracks_add_choice_ || tools_chooser_ || scale_picker_ || file_picker_ || midi_import_,
+            auto_chooser_ || tracks_add_choice_ || tools_chooser_ || copy_settings_dialog_ || scale_picker_ || file_picker_ || midi_import_,
             !help && page_ == Screen::Play,
             seq_view_mode() == SeqViewMode::Drum, !help && page_ == Screen::TimeDrawer,
             !help && page_ == Screen::Seq && seq_focus_ == SeqFocus::Grid,
             !help && ((page_ == Screen::Seq && seq_focus_ == SeqFocus::Grid) || page_ == Screen::Pat),
             dialog_.action == PatternAction::Clear,
             bool(help || plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_ ||
-                 tools_chooser_ || scale_picker_ || browser_ == Browser::EngBrowser ||
+                 tools_chooser_ || copy_settings_dialog_ || scale_picker_ || browser_ == Browser::EngBrowser ||
                  browser_ == Browser::LearnManager || browser_ == Browser::I2cDevices || browser_ == Browser::PatchManager || file_picker_ || midi_import_),
             !help && page_ == Screen::Files, !help && !about_open_ && !midi_monitor_.visible && app_.wav_audition().active(),
             !help && (browser_ == Browser::LearnManager || browser_ == Browser::I2cDevices), !help && !midi_monitor_.visible && browser_ == Browser::PatchManager,
@@ -85,6 +85,7 @@ void TrackViewModel::show(Screen screen) {
     tracks_add_choice_.reset();
     tracks_notice_.clear();
     tools_chooser_.reset();
+    copy_settings_dialog_.reset();
     scale_picker_.reset();
     seq_notice_.clear();
     song_header_focus_ = false;
@@ -279,32 +280,51 @@ void TrackViewModel::property(int key) {
         if (note == pattern.notes.end() && !drum && part.voice == VoiceMode::Mono)
             note = std::find_if(pattern.notes.begin(), pattern.notes.end(), [&](const auto& n) { return n.start / LAB_STEP == unsigned(step_); });
         const int gate_delta = delta * (coarse ? LAB_STEP : LAB_STEP / 4);
+        const bool update_sticky_existing = sticky_params_ == StickyParamsMode::Existing;
+        const bool allow_sticky_new = sticky_params_ != StickyParamsMode::Off;
         if (note == pattern.notes.end()) {
+            if (prop_target_ == PropTarget::Pitch || prop_target_ == PropTarget::Octave) {
+                if (drum) lane_ = std::clamp(lane_ + delta, 0, int(d.voice_count) - 1);
+                else cursor_pitch_ = std::clamp(cursor_pitch_ + delta * (coarse ? 12 : 1), 0, 127);
+                return;
+            }
+            if (prop_target_ == PropTarget::Accent) { accent_ = delta > 0; return; }
+            if (!allow_sticky_new) { seq_notice_ = "Sticky Parameters is Off"; return; }
             if (prop_target_ == PropTarget::Gate) {
                 length_ = std::clamp(length_ + gate_delta, LAB_STEP / 4, int(pattern.duration() - first));
                 s.set_dub_length(length_);
-            } else if (prop_target_ == PropTarget::Accent) accent_ = delta > 0;
-            else if (prop_target_ == PropTarget::Velocity) velocity_ = std::clamp(velocity_ + amount, 1, 127);
+            } else if (prop_target_ == PropTarget::Velocity) {
+                velocity_ = std::clamp(velocity_ + amount, 1, 127);
+            } else if (prop_target_ == PropTarget::Probability) {
+                probability_ = std::clamp(probability_ + amount, 0, 100);
+            } else if (prop_target_ == PropTarget::Micro) {
+                const int room = int(pattern.duration()) - int(first) - std::min(length_, int(pattern.duration() - first));
+                micro_ = std::clamp(micro_ + amount, 0, std::clamp(room, 0, int(LAB_STEP) - 1));
+            }
             return;
         }
         switch (prop_target_) {
             case PropTarget::Gate: {
-                length_ = std::clamp(int(note->duration) + gate_delta, 1, int(pattern.duration() - note->start));
-                s.set_dub_length(length_);
-                if (note->duration == unsigned(length_)) return;
-                note->duration = length_;
+                const int next_gate = std::clamp(int(note->duration) + gate_delta, 1, int(pattern.duration() - note->start));
+                if (update_sticky_existing) { length_ = next_gate; s.set_dub_length(length_); }
+                if (note->duration == unsigned(next_gate)) return;
+                note->duration = next_gate;
                 break;
             }
             case PropTarget::Probability: {
                 const int chance = std::clamp(int(note->probability) + amount, 0, 100);
+                if (update_sticky_existing) probability_ = chance;
                 if (chance == note->probability) return;
                 note->probability = uint8_t(chance);
                 break;
             }
-            case PropTarget::Velocity:
-                velocity_ = std::clamp(int(note->velocity) + amount, 1, 127);
-                note->velocity = velocity_;
+            case PropTarget::Velocity: {
+                const int next_vel = std::clamp(int(note->velocity) + amount, 1, 127);
+                if (update_sticky_existing) velocity_ = next_vel;
+                if (next_vel == note->velocity) return;
+                note->velocity = uint8_t(next_vel);
                 break;
+            }
             case PropTarget::Pitch:
             case PropTarget::Octave: {
                 if (drum) {
@@ -322,19 +342,22 @@ void TrackViewModel::property(int key) {
                     note->duration = std::min(room, std::max(note->duration, first + 2 * LAB_STEP - note->start));
                 else if (delta < 0)
                     note->duration = std::min(note->duration, first + LAB_STEP - note->start);
-                length_ = note->duration;
-                s.set_dub_length(length_);
+                if (update_sticky_existing) { length_ = note->duration; s.set_dub_length(length_); }
                 break;
             }
-            case PropTarget::Accent:
-                note->velocity = delta > 0 ? std::max(100, int(note->velocity)) : std::min(99, int(note->velocity));
-                velocity_ = note->velocity;
+            case PropTarget::Accent: {
+                const int next_vel = delta > 0 ? std::max(100, int(note->velocity)) : std::min(99, int(note->velocity));
+                note->velocity = uint8_t(next_vel);
+                if (update_sticky_existing) velocity_ = next_vel;
                 break;
+            }
             case PropTarget::Micro: {
                 const int room = int(pattern.duration()) - int(first) - int(note->duration);
-                micro_ = std::clamp(int(note->start - first) + amount, 0,
-                                    std::clamp(room, 0, int(LAB_STEP) - 1));
-                note->start = first + micro_;
+                const int next_micro = std::clamp(int(note->start - first) + amount, 0,
+                                                  std::clamp(room, 0, int(LAB_STEP) - 1));
+                if (update_sticky_existing) micro_ = next_micro;
+                if (note->start == first + unsigned(next_micro)) return;
+                note->start = first + unsigned(next_micro);
                 break;
             }
             default: return;
@@ -344,6 +367,149 @@ void TrackViewModel::property(int key) {
             s.track_transport.refresh(*s.tracks, s.seq.project, slot);
         s.history.describe("Adjust note", "note/" + std::to_string(track.id) + "/" +
             std::to_string(pattern.id) + "/" + std::to_string(step_));
+        ++s.seq.revision;
+    });
+}
+
+void TrackViewModel::apply_seq_control(model::PropTarget target, bool is_relative, int delta, bool fine, float norm) {
+    if (is_relative && delta == 0) return;
+    app_.with_polyphonic([&](auto& s) {
+        const int slot = lab_track_find(&s.seq.project, selected_);
+        if (slot < 0 || !s.tracks) return;
+        auto& track = s.seq.project.tracks[slot];
+        auto& part = s.tracks->parts[slot];
+        auto& pattern = *part.find(part.selected);
+        if (s.sample_pending() || s.track_transport.protects(pattern.id)) return;
+        const int cur_step = std::clamp(step_, 0, pattern.steps - 1);
+        const auto first = unsigned(cur_step) * LAB_STEP;
+        const auto& d = s.descriptor(slot);
+        const bool drum = d.kind == TRACK_DRUM && d.voice_count;
+        const int focus_pitch = drum ? d.voices[std::clamp(lane_, 0, int(d.voice_count) - 1)].note : cursor_pitch_;
+        auto note = std::find_if(pattern.notes.begin(), pattern.notes.end(), [&](const auto& n) {
+            return n.start / LAB_STEP == unsigned(cur_step) && n.pitch == focus_pitch;
+        });
+        if (note == pattern.notes.end() && !drum && part.voice == VoiceMode::Mono)
+            note = std::find_if(pattern.notes.begin(), pattern.notes.end(), [&](const auto& n) {
+                return n.start / LAB_STEP == unsigned(cur_step);
+            });
+        const bool update_sticky_existing = sticky_params_ == StickyParamsMode::Existing;
+        const bool allow_sticky_new = sticky_params_ != StickyParamsMode::Off;
+        const float clamped_norm = std::clamp(norm, 0.0f, 1.0f);
+        const uint32_t max_cc_gate = std::min<uint32_t>(pattern.duration() - first, 16u * LAB_STEP);
+
+        if (note == pattern.notes.end()) {
+            if (target == PropTarget::Pitch) {
+                if (drum) {
+                    const int max_lane = int(d.voice_count) - 1;
+                    lane_ = is_relative ? std::clamp(lane_ + (delta > 0 ? 1 : -1), 0, max_lane)
+                                        : std::clamp(int(std::lround(clamped_norm * float(max_lane))), 0, max_lane);
+                } else {
+                    cursor_pitch_ = is_relative ? std::clamp(cursor_pitch_ + delta, 0, 127)
+                                                : std::clamp(int(std::lround(clamped_norm * 127.0f)), 0, 127);
+                }
+                return;
+            }
+            if (!allow_sticky_new) { seq_notice_ = "Sticky Parameters is Off"; return; }
+            switch (target) {
+                case PropTarget::Velocity:
+                    velocity_ = is_relative
+                        ? std::clamp(velocity_ + delta * (fine ? 1 : 4), 1, 127)
+                        : std::clamp(1 + int(std::lround(clamped_norm * 126.0f)), 1, 127);
+                    break;
+                case PropTarget::Gate: {
+                    const int step_sz = fine ? LAB_STEP / 4 : LAB_STEP;
+                    length_ = is_relative
+                        ? std::clamp(length_ + delta * step_sz, LAB_STEP / 4, int(pattern.duration() - first))
+                        : std::clamp(int(std::lround(float(LAB_STEP / 4) + clamped_norm * float(max_cc_gate - LAB_STEP / 4))),
+                                     LAB_STEP / 4, int(pattern.duration() - first));
+                    s.set_dub_length(length_);
+                    break;
+                }
+                case PropTarget::Micro: {
+                    const int room = int(pattern.duration()) - int(first) - std::min(length_, int(pattern.duration() - first));
+                    const int limit = std::clamp(room, 0, int(LAB_STEP) - 1);
+                    const int step_sz = fine ? int(LAB_STEP / 100) : int(LAB_STEP / 20);
+                    micro_ = is_relative
+                        ? std::clamp(micro_ + delta * step_sz, 0, limit)
+                        : std::clamp(int(std::lround(clamped_norm * float(limit))), 0, limit);
+                    break;
+                }
+                case PropTarget::Probability:
+                    probability_ = is_relative
+                        ? std::clamp(probability_ + delta * (fine ? 1 : 5), 0, 100)
+                        : std::clamp(int(std::lround(clamped_norm * 100.0f)), 0, 100);
+                    break;
+                default: break;
+            }
+            return;
+        }
+
+        switch (target) {
+            case PropTarget::Pitch:
+                if (drum) {
+                    const int max_lane = int(d.voice_count) - 1;
+                    lane_ = is_relative ? std::clamp(lane_ + (delta > 0 ? 1 : -1), 0, max_lane)
+                                        : std::clamp(int(std::lround(clamped_norm * float(max_lane))), 0, max_lane);
+                    const uint8_t next_p = uint8_t(d.voices[lane_].note);
+                    if (note->pitch == next_p) return;
+                    note->pitch = cursor_pitch_ = next_p;
+                } else {
+                    const int next_p = is_relative ? std::clamp(int(note->pitch) + delta, 0, 127)
+                                                   : std::clamp(int(std::lround(clamped_norm * 127.0f)), 0, 127);
+                    if (note->pitch == uint8_t(next_p)) return;
+                    note->pitch = cursor_pitch_ = uint8_t(next_p);
+                }
+                break;
+            case PropTarget::Velocity: {
+                const int next_v = is_relative
+                    ? std::clamp(int(note->velocity) + delta * (fine ? 1 : 4), 1, 127)
+                    : std::clamp(1 + int(std::lround(clamped_norm * 126.0f)), 1, 127);
+                if (update_sticky_existing) velocity_ = next_v;
+                if (note->velocity == uint8_t(next_v)) return;
+                note->velocity = uint8_t(next_v);
+                break;
+            }
+            case PropTarget::Gate: {
+                const int step_sz = fine ? LAB_STEP / 4 : LAB_STEP;
+                const int max_g = int(pattern.duration() - note->start);
+                const int cc_max = std::min(max_g, int(16u * LAB_STEP));
+                const int next_g = is_relative
+                    ? std::clamp(int(note->duration) + delta * step_sz, 1, max_g)
+                    : std::clamp(int(std::lround(float(LAB_STEP / 4) + clamped_norm * float(std::max(1, cc_max - LAB_STEP / 4)))),
+                                 1, max_g);
+                if (update_sticky_existing) { length_ = next_g; s.set_dub_length(length_); }
+                if (note->duration == unsigned(next_g)) return;
+                note->duration = uint32_t(next_g);
+                break;
+            }
+            case PropTarget::Micro: {
+                const int room = int(pattern.duration()) - int(first) - int(note->duration);
+                const int limit = std::clamp(room, 0, int(LAB_STEP) - 1);
+                const int step_sz = fine ? int(LAB_STEP / 100) : int(LAB_STEP / 20);
+                const int next_m = is_relative
+                    ? std::clamp(int(note->start - first) + delta * step_sz, 0, limit)
+                    : std::clamp(int(std::lround(clamped_norm * float(limit))), 0, limit);
+                if (update_sticky_existing) micro_ = next_m;
+                if (note->start == first + unsigned(next_m)) return;
+                note->start = first + unsigned(next_m);
+                break;
+            }
+            case PropTarget::Probability: {
+                const int next_p = is_relative
+                    ? std::clamp(int(note->probability) + delta * (fine ? 1 : 5), 0, 100)
+                    : std::clamp(int(std::lround(clamped_norm * 100.0f)), 0, 100);
+                if (update_sticky_existing) probability_ = next_p;
+                if (note->probability == uint8_t(next_p)) return;
+                note->probability = uint8_t(next_p);
+                break;
+            }
+            default: return;
+        }
+        pattern.prepare();
+        if (s.playing() && s.track_transport.cursor(slot).active == pattern.id)
+            s.track_transport.refresh(*s.tracks, s.seq.project, slot);
+        s.history.describe("Adjust note", "note/" + std::to_string(track.id) + "/" +
+            std::to_string(pattern.id) + "/" + std::to_string(cur_step));
         ++s.seq.revision;
     });
 }
@@ -442,8 +608,24 @@ void TrackViewModel::toggle_step() {
             return;
         }
         if (!existing && !s.tracks->content_room()) { status_ = "Project content capacity reached"; return; }
-        const int gate = drum && !part.pcm_active ? 1 : length_;
-        if (!pattern.toggle(step_, pitch, drum && accent_ ? std::max(100, velocity_) : velocity_, gate)) return;
+        const bool sticky_on = sticky_params_ != StickyParamsMode::Off;
+        const int base_vel = sticky_on ? velocity_ : kDefaultVelocity;
+        const int note_vel = drum && accent_ ? std::max(100, base_vel) : base_vel;
+        const int gate = drum && !part.pcm_active ? 1 : (sticky_on ? length_ : kDefaultGate);
+        if (!pattern.toggle(step_, pitch, note_vel, gate)) return;
+        if (!existing && sticky_on && (micro_ > 0 || probability_ != 100)) {
+            const auto it = std::find_if(pattern.notes.begin(), pattern.notes.end(), [&](const auto& n) {
+                return n.start / LAB_STEP == unsigned(step_) && n.pitch == pitch;
+            });
+            if (it != pattern.notes.end()) {
+                const uint32_t first = unsigned(step_) * LAB_STEP;
+                const uint32_t room = pattern.duration() > first + it->duration ? pattern.duration() - first - it->duration : 0;
+                const uint32_t clamped_micro = std::min<uint32_t>(unsigned(std::max(0, micro_)), std::min<uint32_t>(room, LAB_STEP - 1));
+                it->start = first + clamped_micro;
+                it->probability = uint8_t(std::clamp(probability_, 0, 100));
+                pattern.prepare();
+            }
+        }
         if (!drum) step_ = std::min(step_ + 1, pattern.steps - 1);
         if (s.playing() && s.track_transport.cursor(slot).active == pattern.id)
             s.track_transport.refresh(*s.tracks, s.seq.project, slot);
@@ -1564,6 +1746,11 @@ void TrackViewModel::open_transpose_pattern() {
     });
 }
 
+std::string TrackViewModel::sticky_params_label() const {
+    return sticky_params_ == StickyParamsMode::Off ? "Off"
+        : sticky_params_ == StickyParamsMode::Existing ? "Existing" : "New";
+}
+
 void TrackViewModel::open_tools_chooser(Screen screen) {
     const auto mode = seq_view_mode();
     const bool drum = mode == SeqViewMode::Drum;
@@ -1596,6 +1783,8 @@ void TrackViewModel::open_tools_chooser(Screen screen) {
         chooser.items.push_back({ToolAction::Quantize, "Quantize Pattern..."});
         chooser.items.push_back({ToolAction::RotateLeft, "Rotate Left (-1 step)"});
         chooser.items.push_back({ToolAction::RotateRight, "Rotate Right (+1 step)"});
+        chooser.items.push_back({ToolAction::StickyParams, "Sticky Parameters: " + sticky_params_label()});
+        chooser.items.push_back({ToolAction::CopySettings, "Copy Settings (" + copy_settings_.summary() + ")..."});
     } else {
         chooser.items.push_back({ToolAction::Transpose, drum ? "Transpose (Drums N/A)" : "Transpose Pattern..."});
         chooser.items.push_back({ToolAction::Clear, "Clear Range..."});
@@ -1603,8 +1792,45 @@ void TrackViewModel::open_tools_chooser(Screen screen) {
         chooser.items.push_back({ToolAction::Halve, "Halve Pattern (1/2x)"});
         chooser.items.push_back({ToolAction::RotateLeft, "Rotate Left (-1 step)"});
         chooser.items.push_back({ToolAction::RotateRight, "Rotate Right (+1 step)"});
+        chooser.items.push_back({ToolAction::StickyParams, "Sticky Parameters: " + sticky_params_label()});
+        chooser.items.push_back({ToolAction::CopySettings, "Copy Settings (" + copy_settings_.summary() + ")..."});
     }
     tools_chooser_ = std::move(chooser);
+}
+
+void TrackViewModel::copy_settings_input(int key) {
+    if (!copy_settings_dialog_) return;
+    auto& dlg = *copy_settings_dialog_;
+    if (key == 'f' || key == 'x') {
+        dlg.row = std::clamp(dlg.row + (key == 'x' ? 1 : -1), 0, 7);
+        return;
+    }
+    if (key != '\n') return;
+    switch (dlg.row) {
+        case 0: dlg.draft.pitch = !dlg.draft.pitch; break;
+        case 1: dlg.draft.gate = !dlg.draft.gate; break;
+        case 2: dlg.draft.velocity = !dlg.draft.velocity; break;
+        case 3: dlg.draft.probability = !dlg.draft.probability; break;
+        case 4: dlg.draft.micro = !dlg.draft.micro; break;
+        case 5: // All
+            copy_settings_ = {true, true, true, true, true};
+            copy_settings_dialog_.reset();
+            status_ = seq_notice_ = "Copy Settings: All";
+            break;
+        case 6: // OK
+            if (!dlg.draft.any()) {
+                status_ = seq_notice_ = "Select at least one property";
+                return;
+            }
+            copy_settings_ = dlg.draft;
+            copy_settings_dialog_.reset();
+            status_ = seq_notice_ = "Copy Settings: " + copy_settings_.summary();
+            break;
+        case 7: // Cancel
+            copy_settings_dialog_.reset();
+            status_ = seq_notice_ = "Copy Settings unchanged";
+            break;
+    }
 }
 
 void TrackViewModel::double_pattern() {
@@ -1634,8 +1860,19 @@ void TrackViewModel::tools_chooser_input(int key) {
     const auto tool = item.action;
     const auto parameter = item.parameter;
     const auto origin = chooser.screen;
+    if (tool == ToolAction::StickyParams) {
+        sticky_params_ = sticky_params_ == StickyParamsMode::New ? StickyParamsMode::Existing
+            : sticky_params_ == StickyParamsMode::Existing ? StickyParamsMode::Off
+            : StickyParamsMode::New;
+        chooser.items[chooser.row].label = "Sticky Parameters: " + sticky_params_label();
+        status_ = seq_notice_ = "Sticky Parameters: " + sticky_params_label();
+        return;
+    }
     tools_chooser_.reset();
     switch (tool) {
+        case ToolAction::CopySettings:
+            copy_settings_dialog_ = CopySettingsDialog{copy_settings_, 0};
+            break;
         case ToolAction::Parameter: prop_target_ = parameter; break;
         case ToolAction::ZoomOut: step_poly_zoom(-1); break;
         case ToolAction::ZoomIn: step_poly_zoom(1); break;
@@ -1799,13 +2036,14 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
         open_patch_manager();
         return;
     }
-    if (!monitor_performance && (plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_ || tools_chooser_ || scale_picker_)) {
+    if (!monitor_performance && (plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_ || tools_chooser_ || copy_settings_dialog_ || scale_picker_)) {
         const auto close = [this] {
             plugin_category_.reset();
             native_category_.reset();
             auto_chooser_.reset();
             tracks_add_choice_.reset();
             tools_chooser_.reset();
+            copy_settings_dialog_.reset();
             scale_picker_.reset();
         };
         switch (command.action) {
@@ -1814,6 +2052,8 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
                     auto& picker = *scale_picker_;
                     int& row = picker.column ? picker.scale : picker.root;
                     row = command.page_target(row, int(picker.column ? std::size(play_scales) : pitch_names.size()) - 1, 7);
+                } else if (copy_settings_dialog_) {
+                    copy_settings_dialog_->row = command.page_target(copy_settings_dialog_->row, 7, ControlChooserView::rows);
                 } else if (tools_chooser_) {
                     auto& list = *tools_chooser_;
                     list.row = command.page_target(list.row, int(list.items.size()) - 1, ControlChooserView::rows);
@@ -1825,12 +2065,14 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
                 return;
             case InputAction::Steer:
                 if (scale_picker_) scale_picker_input(command.value);
+                else if (copy_settings_dialog_) copy_settings_input(command.value);
                 else if (tools_chooser_) tools_chooser_input(command.value);
                 else if (auto_chooser_) auto_chooser_input(command.value);
                 else if (tracks_add_choice_) tracks_add_chooser_input(command.value);
                 else if (!native_eng_input(command)) close();
                 return;
             case InputAction::Edit:
+                if (copy_settings_dialog_ && command.value == '\n') { copy_settings_input('\n'); return; }
                 if (tracks_add_choice_ && command.value == '\n') { tracks_add_chooser_input('\n'); return; }
                 return;
             case InputAction::Unwind: close(); return;
@@ -1879,6 +2121,7 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
             help_.visible = false;
             midi_monitor_.visible = false;
             tools_chooser_.reset();
+            copy_settings_dialog_.reset();
             auto_chooser_.reset();
             scale_picker_.reset();
             open_learn_manager();
@@ -2225,15 +2468,30 @@ void TrackViewModel::scope_edit(int key) {
         if (key == 'y') {
             range_clipboard_ = {};
             range_clipboard_.duration = range.end - range.first;
-            for (auto note : pattern.notes) if (range.contains(note)) {
-                note.start -= range.first;
+            PatternRange copy_range = range;
+            if (scope_ == Scope::None) {
+                const int slot = lab_track_find(&s.seq.project, selected_);
+                const auto& d = s.descriptor(slot);
+                const bool drum = d.kind == TRACK_DRUM && d.voice_count;
+                const int focus_pitch = drum ? d.voices[std::clamp(lane_, 0, int(d.voice_count) - 1)].note : cursor_pitch_;
+                const bool has_focused = std::any_of(pattern.notes.begin(), pattern.notes.end(), [&](const auto& n) {
+                    return copy_range.contains(n) && n.pitch == focus_pitch;
+                });
+                if (has_focused) {
+                    copy_range.low_pitch = uint8_t(focus_pitch);
+                    copy_range.high_pitch = uint8_t(focus_pitch);
+                }
+            }
+            for (auto note : pattern.notes) if (copy_range.contains(note)) {
+                note.start -= copy_range.first;
                 range_clipboard_.notes.push_back(note);
             }
-            for (auto point : pattern.points) if (range.contains(point.tick)) {
-                point.tick -= range.first;
+            for (auto point : pattern.points) if (copy_range.contains(point.tick)) {
+                point.tick -= copy_range.first;
                 range_clipboard_.points.push_back(point);
             }
-            status_ = "Copied selection";
+            status_ = copy_settings_.all() ? "Copied selection"
+                : ("Copied (" + copy_settings_.summary() + ")");
             return;
         }
         if (s.sample_pending() || s.track_transport.protects(pattern.id)) {
@@ -2263,6 +2521,75 @@ void TrackViewModel::scope_edit(int key) {
             }
             if (!source.duration) return;
             const int slot = lab_track_find(&s.seq.project, selected_);
+            if (key == 'j' && !copy_settings_.all()) {
+                if (source.notes.empty()) {
+                    status_ = seq_notice_ = "No notes in clipboard";
+                    return;
+                }
+                if (copy_settings_.pitch && part->engine.type == TrackType::Drums) {
+                    const bool bad_pitch = std::any_of(source.notes.begin(), source.notes.end(), [&](const auto& note) {
+                        return instrument_voice(&s.descriptor(slot), note.pitch) < 0;
+                    });
+                    if (bad_pitch) {
+                        status_ = seq_notice_ = "Copied pitch incompatible with drum kit";
+                        return;
+                    }
+                }
+                PatternRange dst_range = range;
+                if (scope_ == Scope::None) {
+                    const auto& d = s.descriptor(slot);
+                    const bool drum = d.kind == TRACK_DRUM && d.voice_count;
+                    const int focus_pitch = drum ? d.voices[std::clamp(lane_, 0, int(d.voice_count) - 1)].note : cursor_pitch_;
+                    const bool has_focused = std::any_of(pattern.notes.begin(), pattern.notes.end(), [&](const auto& n) {
+                        return dst_range.contains(n) && n.pitch == focus_pitch;
+                    });
+                    if (has_focused) {
+                        dst_range.low_pitch = uint8_t(focus_pitch);
+                        dst_range.high_pitch = uint8_t(focus_pitch);
+                    }
+                }
+                size_t modified = 0;
+                size_t match_index = 0;
+                for (auto& dst : pattern.notes) {
+                    if (!dst_range.contains(dst)) continue;
+                    const TrackNote* src = &source.notes.front();
+                    if (source.notes.size() > 1) {
+                        const uint32_t rel_step = ((dst.start - dst_range.first) % source.duration) / LAB_STEP;
+                        const TrackNote* step_match = nullptr;
+                        for (const auto& candidate : source.notes) {
+                            if (candidate.start / LAB_STEP == rel_step) {
+                                step_match = &candidate;
+                                if (candidate.pitch == dst.pitch) break;
+                            }
+                        }
+                        src = step_match ? step_match : &source.notes[match_index % source.notes.size()];
+                    }
+                    ++match_index;
+                    if (copy_settings_.pitch) dst.pitch = src->pitch;
+                    if (copy_settings_.velocity) dst.velocity = src->velocity;
+                    if (copy_settings_.gate) dst.duration = std::clamp(src->duration, 1u, pattern.duration() - dst.start);
+                    if (copy_settings_.probability) dst.probability = src->probability;
+                    if (copy_settings_.micro) {
+                        const uint32_t step_start = (dst.start / LAB_STEP) * LAB_STEP;
+                        const uint32_t src_micro = src->start % LAB_STEP;
+                        const uint32_t room = pattern.duration() > step_start + dst.duration
+                            ? pattern.duration() - step_start - dst.duration : 0;
+                        dst.start = step_start + std::min<uint32_t>(src_micro, std::min<uint32_t>(room, LAB_STEP - 1));
+                    }
+                    ++modified;
+                }
+                if (modified == 0) {
+                    status_ = seq_notice_ = "No notes in target selection";
+                    return;
+                }
+                pattern.prepare();
+                if (s.playing() && s.track_transport.cursor(slot).active == pattern.id)
+                    s.track_transport.refresh(*s.tracks, s.seq.project, slot);
+                s.history.describe("Paste note properties");
+                ++s.seq.revision;
+                status_ = seq_notice_ = "Applied " + copy_settings_.summary() + " to " + std::to_string(modified) + " note(s)";
+                return;
+            }
             const bool incompatible_note = part->engine.type == TrackType::Drums &&
                 std::any_of(source.notes.begin(), source.notes.end(), [&](const auto& note) {
                     return instrument_voice(&s.descriptor(slot), note.pitch) < 0;

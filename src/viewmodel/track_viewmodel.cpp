@@ -1380,7 +1380,7 @@ void TrackViewModel::arm_take(PolyphonicSession& session, TrackId owner, Pattern
 }
 
 void TrackViewModel::note(int token, int key_index) {
-    if (help_.visible || (browsing() && browser_ != Browser::PatchManager) || confirming() || naming() || tools_chooser_ || scale_picker_ ||
+    if (help_.visible || (browsing() && browser_ != Browser::PatchManager) || confirming() || naming() || tools_chooser_ || copy_settings_dialog_ || scale_picker_ ||
         unsigned(key_index) >= musical_keys.size()) return;
     const auto key = musical_keys[key_index];
     app_.with_polyphonic([&](auto& s) {
@@ -1418,12 +1418,31 @@ void TrackViewModel::note(int token, int key_index) {
         }
         if (browser_ == Browser::PatchManager || play || live_dub || body != Screen::Seq || s.sample_pending() || s.track_transport.protects(pattern.id)) return;
         if (!s.tracks->content_room()) { status_ = "Project content capacity reached"; return; }
+        // Shift/PLAY keyboard note entry always uses the pressed key's actual pitch (never sticky pitch).
         cursor_pitch_ = pitch;
         if (d.kind == TRACK_DRUM) lane_ = key.lane();
-        const int duration = d.kind == TRACK_DRUM ? 1 : length_;
-        if (!pattern.toggle(step_, pitch, velocity, duration)) {
+        const bool sticky_on = sticky_params_ != StickyParamsMode::Off;
+        const int note_vel = sticky_on ? velocity : (accent_ ? 118 : kDefaultVelocity);
+        const int duration = d.kind == TRACK_DRUM ? 1 : (sticky_on ? length_ : kDefaultGate);
+        const bool existed = std::any_of(pattern.notes.begin(), pattern.notes.end(), [&](const auto& n) {
+            return n.start / LAB_STEP == unsigned(step_) && n.pitch == pitch;
+        });
+        if (!pattern.toggle(step_, pitch, note_vel, duration)) {
             status_ = "Note capacity reached";
             return;
+        }
+        if (!existed && sticky_on && (micro_ > 0 || probability_ != 100)) {
+            const auto it = std::find_if(pattern.notes.begin(), pattern.notes.end(), [&](const auto& n) {
+                return n.start / LAB_STEP == unsigned(step_) && n.pitch == pitch;
+            });
+            if (it != pattern.notes.end()) {
+                const uint32_t first = unsigned(step_) * LAB_STEP;
+                const uint32_t room = pattern.duration() > first + it->duration ? pattern.duration() - first - it->duration : 0;
+                const uint32_t clamped_micro = std::min<uint32_t>(unsigned(std::max(0, micro_)), std::min<uint32_t>(room, LAB_STEP - 1));
+                it->start = first + clamped_micro;
+                it->probability = uint8_t(std::clamp(probability_, 0, 100));
+                pattern.prepare();
+            }
         }
         s.history.describe("Edit notes");
         ++s.seq.revision;
@@ -1479,6 +1498,72 @@ void TrackViewModel::process_ui_control_events() {
         switch (parsed.op) {
             case Op::PlayVelocity:
                 velocity_ = lab_clamp(1 + int(std::lround(ev.value * 126.0f)), 1, 127);
+                break;
+            case Op::SeqPitch:
+                apply_seq_control(model::PropTarget::Pitch, ev.is_relative, ev.delta, ev.fine, ev.value);
+                break;
+            case Op::SeqVelocity:
+                apply_seq_control(model::PropTarget::Velocity, ev.is_relative, ev.delta, ev.fine, ev.value);
+                break;
+            case Op::SeqGate:
+                apply_seq_control(model::PropTarget::Gate, ev.is_relative, ev.delta, ev.fine, ev.value);
+                break;
+            case Op::SeqMicro:
+                apply_seq_control(model::PropTarget::Micro, ev.is_relative, ev.delta, ev.fine, ev.value);
+                break;
+            case Op::SeqProb:
+                apply_seq_control(model::PropTarget::Probability, ev.is_relative, ev.delta, ev.fine, ev.value);
+                break;
+            case Op::SeqScope: {
+                const auto next = static_cast<app::Scope>((int(scope_) + 1) % 4);
+                scope_ = next;
+                range_ = {};
+                break;
+            }
+            case Op::NavCursorX:
+            case Op::NavCursorY: {
+                const bool is_x = parsed.op == Op::NavCursorX;
+                int steps = 0;
+                if (ev.is_relative) {
+                    steps = std::clamp(int(ev.delta), -8, 8);
+                } else {
+                    const int cur = std::clamp(int(std::lround(ev.value * 127.0f)), 0, 127);
+                    auto& prev = is_x ? last_cc_cursor_x_ : last_cc_cursor_y_;
+                    if (prev) {
+                        const int diff = cur - *prev;
+                        if (diff != 0) steps = diff > 0 ? 1 : -1;
+                    }
+                    prev = cur;
+                }
+                const int key = steps > 0 ? (is_x ? 'c' : 'x') : (is_x ? 'z' : 'f');
+                for (int i = 0; i < std::abs(steps); ++i)
+                    dispatch_input({app::InputAction::Steer, key});
+                break;
+            }
+            case Op::NavUp:
+                dispatch_input({app::InputAction::Steer, 'f'});
+                break;
+            case Op::NavDown:
+                dispatch_input({app::InputAction::Steer, 'x'});
+                break;
+            case Op::NavLeft:
+                dispatch_input({app::InputAction::Steer, 'z'});
+                break;
+            case Op::NavRight:
+                dispatch_input({app::InputAction::Steer, 'c'});
+                break;
+            case Op::NavOk: {
+                const auto ctx = input_context();
+                if (ctx.confirming) dispatch_input({app::InputAction::Confirm, '\n'});
+                else if (ctx.overlay || ctx.control_chooser || browser_ != Browser::None ||
+                         page_ == Screen::Tracks || page_ == Screen::Mixer || page_ == Screen::Setup)
+                    dispatch_input({app::InputAction::Steer, '\n'});
+                else
+                    dispatch_input({app::InputAction::Edit, '\n'});
+                break;
+            }
+            case Op::NavBack:
+                dispatch_input({app::InputAction::Unwind, 0});
                 break;
             case Op::TransportPlay:
                 app_.toggle_playback();
@@ -1546,6 +1631,9 @@ void TrackViewModel::process_ui_control_events() {
                 } else if (parsed.index == -2) {
                     browser_ = Browser::None;
                     midi_monitor_.visible = true;
+                } else if (parsed.index == -3) {
+                    midi_monitor_.visible = false;
+                    open_patch_manager();
                 } else if (parsed.index >= 0 && parsed.index <= int(Screen::Setup)) {
                     browser_ = Browser::None;
                     midi_monitor_.visible = false;
@@ -1801,7 +1889,7 @@ TrackView TrackViewModel::snapshot() {
     if (!help_.visible && body_screen() == Screen::Files) files_view(v);
     if (!help_.visible && !confirming()) file_overlay_view(v.file_overlay);
     v.input_overlay = about_open_ || browsing() || help_.visible || fx_destination_ >= 0 || plugin_category_ || native_category_ ||
-        auto_chooser_ || tracks_add_choice_ || tools_chooser_ || scale_picker_ || file_picker_ || midi_import_;
+        auto_chooser_ || tracks_add_choice_ || tools_chooser_ || copy_settings_dialog_ || scale_picker_ || file_picker_ || midi_import_;
     v.time_drawer = page_ == Screen::TimeDrawer;
     v.play_drawer = page_ == Screen::Play;
     v.screen = body_screen();
@@ -1816,7 +1904,26 @@ TrackView TrackViewModel::snapshot() {
     v.seq_focus = seq_focus_;
     v.status = status_;
     v.seq_notice = seq_notice_;
-    if (tools_chooser_) {
+    if (copy_settings_dialog_) {
+        const auto& dlg = *copy_settings_dialog_;
+        auto& popup = v.tools_chooser;
+        const std::array<std::string, 8> labels{
+            std::string(dlg.draft.pitch ? "[x] " : "[ ] ") + "Pitch",
+            std::string(dlg.draft.gate ? "[x] " : "[ ] ") + "Gate",
+            std::string(dlg.draft.velocity ? "[x] " : "[ ] ") + "Velocity",
+            std::string(dlg.draft.probability ? "[x] " : "[ ] ") + "Probability",
+            std::string(dlg.draft.micro ? "[x] " : "[ ] ") + "Micro-timing",
+            "All",
+            "OK",
+            "Cancel",
+        };
+        popup.title = "COPY SETTINGS";
+        popup.total = int(labels.size());
+        popup.focus = dlg.row;
+        popup.first = std::clamp(popup.focus - 3, 0, std::max(0, popup.total - int(popup.names.size())));
+        for (int i = 0; i < int(popup.names.size()) && popup.first + i < popup.total; ++i)
+            popup.names[i] = labels[popup.first + i];
+    } else if (tools_chooser_) {
         const auto& chooser = *tools_chooser_;
         auto& popup = v.tools_chooser;
         popup.title = chooser.title;

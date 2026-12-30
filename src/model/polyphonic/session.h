@@ -305,10 +305,14 @@ public:
     struct UiControlEvent {
         std::array<char, control_target_max> path{};
         float value = 0.0f;
+        int16_t delta = 0;
         bool has_value = false;
+        bool is_relative = false;
+        bool fine = false;
     };
     std::vector<UiControlEvent> drain_ui_control_events();
     bool dispatch_control_range(const char* path, float norm);
+    bool dispatch_control_relative(const char* path, int delta, bool fine = false);
     bool dispatch_control_action(const char* path);
     float control_path_normal(const char* path) const;
     uint32_t add_control_binding(const char* target,
@@ -552,7 +556,8 @@ private:
     bool learn_from_eng_ = false, learn_all_channels_ = false, learn_assigned_ = false;
     LearnConflict learn_conflict_;
     uint32_t encoder_track_ = 1, learn_track_ = 0, learn_i2c_midi_route_ = 0, learn_control_binding_ = 0;
-    void enqueue_ui_control_event(const char* path, float value = 0.0f, bool has_value = false);
+    void enqueue_ui_control_event(const char* path, float value = 0.0f, bool has_value = false,
+                                  int16_t delta = 0, bool is_relative = false, bool fine = false);
     std::array<UiControlEvent, 32> ui_control_events_{};
     uint8_t ui_control_read_ = 0, ui_control_write_ = 0;
     struct I2cDialBank {

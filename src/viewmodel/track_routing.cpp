@@ -1243,7 +1243,22 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
                     add_item(cat, base + "mute", tp + "Mute", "TGL");
                     add_item(cat, base + "solo", tp + "Solo", "TGL");
                     add_item(cat, base + "transpose", tp + "Transpose", "RNG");
+                    add_item(cat, base + "transpose.up", tp + "Trans +1st", "TRG");
+                    add_item(cat, base + "transpose.down", tp + "Trans -1st", "TRG");
+                    add_item(cat, base + "transpose.oct_up", tp + "Trans +12st", "TRG");
+                    add_item(cat, base + "transpose.oct_down", tp + "Trans -12st", "TRG");
+                    add_item(cat, base + "transpose.reset", tp + "Trans 0st", "TRG");
                 }
+                sp.categories.push_back(std::move(cat));
+            }
+            {
+                SourcePickerState::Category cat{"SEQ", {}};
+                add_item(cat, "seq.pitch", "SEQ Pitch", "RNG");
+                add_item(cat, "seq.velocity", "SEQ Velocity", "RNG");
+                add_item(cat, "seq.gate", "SEQ Gate", "RNG");
+                add_item(cat, "seq.micro", "SEQ Micro-timing", "RNG");
+                add_item(cat, "seq.prob", "SEQ Prob %", "RNG");
+                add_item(cat, "seq.scope", "SEQ Scope (V)", "TRG");
                 sp.categories.push_back(std::move(cat));
             }
             {
@@ -1319,6 +1334,14 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
             }
             {
                 SourcePickerState::Category cat{"NAV", {}};
+                add_item(cat, "nav.cursor.x", "Cursor Left/Rt", "RNG");
+                add_item(cat, "nav.cursor.y", "Cursor Up/Dn", "RNG");
+                add_item(cat, "nav.up", "Cursor Up (F)", "TRG");
+                add_item(cat, "nav.down", "Cursor Down (X)", "TRG");
+                add_item(cat, "nav.left", "Cursor Left (Z)", "TRG");
+                add_item(cat, "nav.right", "Cursor Rt (C)", "TRG");
+                add_item(cat, "nav.ok", "OK / Enter", "TRG");
+                add_item(cat, "nav.back", "Back / Esc", "TRG");
                 add_item(cat, "nav.track.prev", "Prev Track", "TRG");
                 add_item(cat, "nav.track.next", "Next Track", "TRG");
                 add_item(cat, "nav.screen.pat", "Go PAT", "TRG");
@@ -1333,6 +1356,7 @@ bool TrackViewModel::learn_manager_input(app::InputCommand command) {
                 add_item(cat, "nav.screen.time", "Go TIME", "TRG");
                 add_item(cat, "nav.screen.files", "Go FILES", "TRG");
                 add_item(cat, "nav.screen.setup", "Go SETUP", "TRG");
+                add_item(cat, "nav.screen.patches", "Go PATCHES", "TRG");
                 add_item(cat, "nav.screen.map", "Go MAP MGR", "TRG");
                 add_item(cat, "nav.screen.log", "Go MIDI LOG", "TRG");
                 sp.categories.push_back(std::move(cat));

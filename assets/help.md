@@ -159,7 +159,12 @@
 - `5 QUANT` - Quantize pattern or V selection.
 - `6 PARAM` - Cycle available parameters.
 - `7 FOLLOW` - Track playback until a bar jump.
-- `8 TOOLS` - Pattern edits and poly zoom.
+- `8 TOOLS` - Pattern edits, Zoom, Sticky Params & Copy Settings.
+- Sticky Parameters (in 8 TOOLS): cycles New / Existing / Off.
+  New: empty-step edits stick to new notes. Existing: edits on existing notes stick too.
+  Off: no stickiness (clean defaults for new notes). Live PLAY/MIDI/REC always keep real data.
+- Copy Settings (in 8 TOOLS): checkbox filter for Ctrl+C / Ctrl+V (Pitch, Gate, Velocity,
+  Probability, Micro-timing; All / OK / Cancel). Applies globally across all tracks & SEQ types.
 
 #### PARAMETERS
 - `K/N` - Raise/lower. M/B for fine edits.
@@ -194,7 +199,12 @@
 - `5 QUANT` - Quantize pattern or V selection.
 - `6 PARAM` - Cycle available parameters.
 - `7 FOLLOW` - Track playback until a bar jump.
-- `8 TOOLS` - Pattern edits and poly zoom.
+- `8 TOOLS` - Pattern edits, Zoom, Sticky Params & Copy Settings.
+- Sticky Parameters (in 8 TOOLS): cycles New / Existing / Off.
+  New: empty-step edits stick to new notes. Existing: edits on existing notes stick too.
+  Off: no stickiness (clean defaults for new notes). Live PLAY/MIDI/REC always keep real data.
+- Copy Settings (in 8 TOOLS): checkbox filter for Ctrl+C / Ctrl+V (Pitch, Gate, Velocity,
+  Probability, Micro-timing; All / OK / Cancel). Applies globally across all tracks & SEQ types.
 
 #### PARAMETERS
 - `K/N` - Raise/lower. M/B for fine edits.
@@ -229,7 +239,12 @@
 - `5 QUANT` - Quantize pattern or V selection.
 - `6 PARAM` - Cycle available parameters.
 - `7 FOLLOW` - Track playback until a bar jump.
-- `8 TOOLS` - Pattern edits and poly zoom.
+- `8 TOOLS` - Pattern edits, Zoom, Sticky Params & Copy Settings.
+- Sticky Parameters (in 8 TOOLS): cycles New / Existing / Off.
+  New: empty-step edits stick to new notes. Existing: edits on existing notes stick too.
+  Off: no stickiness (clean defaults for new notes). Live PLAY/MIDI/REC always keep real data.
+- Copy Settings (in 8 TOOLS): checkbox filter for Ctrl+C / Ctrl+V (Pitch, Gate, Velocity,
+  Probability, Micro-timing; All / OK / Cancel). Applies globally across all tracks & SEQ types.
 
 #### PARAMETERS
 - `K/N` - Raise/lower. M/B for fine edits.
@@ -611,7 +626,8 @@
 #### MAPPING SYSTEM, 8ENCODER & CARDKB ROUTING
 - 8ENC dials & CardKB use explicit mappings only; unmapped controls do nothing.
 - Arm 6 LRN (ENG) or 5 LEARN (FX/Map) and move CC or 8ENC dial for synth/FX params.
-- Press 7 ADD to bind Mixer, Master Vol, FX Bypass, Patterns, Song, Transport, Nav, Script hooks, or 8ENC -> MIDI OUT routes, then Learn immediately.
+- Press 7 ADD to bind Mixer/Track Transpose (+/-1, +/-12, 0), SEQ step params (Pitch/Vel/Gate/Micro/Prob/Scope), FX Bypass, Patterns, Song, Transport, Nav (cursor X/Y, Up/Dn/Lt/Rt/OK/Back, Screens/Patches), Script hooks, or 8ENC -> MIDI OUT routes, then Learn immediately.
+- 8ENC dials bound to Track Transpose, SEQ step params, or Cursor X/Y use relative ticks (no jumping between steps); MIDI CC maps 0-127 directly.
 - Strict input gating: buttons, CardKB keys & MIDI notes bind ONLY Toggle/Trigger actions (rejected on ranged params); dials & MIDI CC bind ONLY ranged params.
 - Unmapped 8ENC dial push-button toggles Fine (+/-1); once bound to a Toggle/Trigger, clicking fires the bound action instead of toggling Fine.
 - Enter on SRC/I2C/CKB/DST opens the 2-column Source Picker (remembers last pick).

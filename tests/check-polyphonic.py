@@ -49,7 +49,8 @@ class DesktopKeyboard:
         os.close(self.fd)
 
     def keys(self, *keys):
-        special = {"right": 0x4000004f, "up": 0x40000052, "down": 0x40000051,
+        special = {"right": 0x4000004f, "left": 0x40000050, "up": 0x40000052, "down": 0x40000051,
+                   "home": 0x4000004a, "pageup": 0x4000004b, "end": 0x4000004d, "pagedown": 0x4000004e,
                    "printscreen": 0x40000046, "escape": 27, "backspace": 8,
                    "tab": 9, "return": 13, "space": 32}
         for combo in keys:

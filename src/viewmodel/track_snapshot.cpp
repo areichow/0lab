@@ -129,15 +129,17 @@ SequenceStepValues TrackViewModel::sequence_view(TrackView& view, const Polyphon
         }
     }
     if (selected) seq.pitch = selected->pitch;
-    const int velocity = selected ? selected->velocity : velocity_;
-    const uint32_t duration = selected ? selected->duration : length_;
-    const int micro = (selected ? selected->start % LAB_STEP : unsigned(micro_)) * 100 / LAB_STEP;
+    const bool sticky_on = sticky_params_ != StickyParamsMode::Off;
+    const int velocity = selected ? selected->velocity : (sticky_on ? velocity_ : kDefaultVelocity);
+    const uint32_t duration = selected ? selected->duration : (sticky_on ? length_ : kDefaultGate);
+    const int micro = (selected ? selected->start % LAB_STEP : unsigned(sticky_on ? micro_ : kDefaultMicro)) * 100 / LAB_STEP;
     if (view.mode == SeqViewMode::Mono) for (int i = 0; i < 4; ++i) {
         const int index = s.macro_control(slot, i);
         if (!s.control_available(slot, index)) continue;
         seq.controls[i] = {"M" + std::to_string(i + 1), s.control_normal(slot, index, s.control_value(slot, index))};
     }
-    return {duration, velocity, micro, selected_index, count, selected ? selected->probability : 100};
+    return {duration, velocity, micro, selected_index, count,
+            selected ? selected->probability : (sticky_on ? probability_ : kDefaultProbability)};
 }
 
 void TrackViewModel::pattern_bank_view(TrackView& view, const PolyphonicSession& s, int slot) const {

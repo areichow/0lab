@@ -233,6 +233,9 @@ private:
     void scale_picker_input(int key);
     void open_tools_chooser(model::Screen screen);
     void tools_chooser_input(int key);
+    void copy_settings_input(int key);
+    void apply_seq_control(model::PropTarget target, bool is_relative, int delta, bool fine, float norm);
+    std::string sticky_params_label() const;
     void double_pattern();
     void halve_pattern();
     void open_transpose_pattern();
@@ -497,7 +500,39 @@ private:
     int step_ = 0, chain_ = 0, section_ = 0, parameter_ = 0, lane_ = 0, field_ = 0;
     int pattern_bank_ = -1;
     SeqFocus seq_focus_ = SeqFocus::Grid;
-    int velocity_ = 95, length_ = LAB_STEP;
+    enum class StickyParamsMode : uint8_t { Off = 0, Existing = 1, New = 2 };
+    static constexpr int kDefaultVelocity = 95;
+    static constexpr int kDefaultGate = LAB_STEP;
+    static constexpr int kDefaultMicro = 0;
+    static constexpr int kDefaultProbability = 100;
+    StickyParamsMode sticky_params_ = StickyParamsMode::New;
+    int velocity_ = kDefaultVelocity, length_ = kDefaultGate, probability_ = kDefaultProbability;
+    struct CopySettings {
+        bool pitch = true;
+        bool gate = true;
+        bool velocity = true;
+        bool probability = true;
+        bool micro = true;
+        bool all() const { return pitch && gate && velocity && probability && micro; }
+        bool any() const { return pitch || gate || velocity || probability || micro; }
+        std::string summary() const {
+            if (all()) return "All";
+            std::string s;
+            const auto add = [&](const char* name) { if (!s.empty()) s += ","; s += name; };
+            if (pitch) add("Pit");
+            if (gate) add("Gat");
+            if (velocity) add("Vel");
+            if (probability) add("Prb");
+            if (micro) add("uT");
+            return s.empty() ? "None" : s;
+        }
+    } copy_settings_;
+    struct CopySettingsDialog {
+        CopySettings draft;
+        int row = 0; // 0..4 checkboxes, 5=All, 6=OK, 7=Cancel
+    };
+    std::optional<CopySettingsDialog> copy_settings_dialog_;
+    std::optional<int> last_cc_cursor_x_, last_cc_cursor_y_;
     PlayFocus play_focus_ = PlayFocus::Keys;
     bool play_latch_ = false, play_meters_ = true;
     PolyZoom poly_zoom_ = PolyZoom::Normal;
@@ -509,7 +544,8 @@ private:
     std::optional<ScalePicker> scale_picker_;
     enum class ToolAction : uint8_t {
         Parameter, ZoomOut, ZoomIn, ZoomReset,
-        Transpose, Clear, Double, Halve, Quantize, RotateLeft, RotateRight
+        Transpose, Clear, Double, Halve, Quantize, RotateLeft, RotateRight,
+        StickyParams, CopySettings
     };
     struct ToolItem {
         ToolAction action;

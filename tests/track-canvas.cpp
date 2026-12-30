@@ -1049,6 +1049,25 @@ void wp512_learn_manager() {
         assert(afb.says("FX BYP") && afb.says("T01 FX1 Drive Byp") && afb.says("TGL") && afb.says("RNG"));
     }
 
+    // Copy Settings checkbox dialog (rendered via tools_chooser).
+    {
+        TrackView cview;
+        cview.screen = Screen::Seq;
+        cview.input_overlay = true;
+        cview.tools_chooser.title = "COPY SETTINGS";
+        cview.tools_chooser.total = 8;
+        cview.tools_chooser.focus = 1;
+        cview.tools_chooser.first = 0;
+        cview.tools_chooser.names = {
+            "[ ] Pitch", "[x] Gate", "[x] Velocity", "[ ] Probability",
+            "[ ] Micro-timing", "All", "OK"
+        };
+        Framebuffer cfb;
+        screen::draw_tracks(cfb, cview, model::default_theme_colors());
+        assert(cfb.says("COPY SETTINGS  2/8") && cfb.says("[ ] Pitch") &&
+               cfb.says("[x] Gate") && cfb.says("[x] Velocity") && cfb.says("All") && cfb.says("OK"));
+    }
+
     lm.led_picker.visible = true;
     lm.led_picker.rgb_pane = true;
     lm.led_picker.is_auto = false;

@@ -1000,6 +1000,103 @@ int main() {
             assert(cs->tracks->control_bindings.find(b_live) != nullptr);
             cs->toggle_transport();
             assert(!cs->playing());
+
+            // 8h. WP 5.21b follow-up: SEQ/NAV/Transpose endpoints, relative 8ENC deltas vs absolute MIDI CC.
+            {
+                assert(parse_control_path("seq.pitch").kind == ControlKind::Range);
+                assert(parse_control_path("seq.velocity").kind == ControlKind::Range);
+                assert(parse_control_path("seq.gate").kind == ControlKind::Range);
+                assert(parse_control_path("seq.micro").kind == ControlKind::Range);
+                assert(parse_control_path("seq.prob").kind == ControlKind::Range);
+                assert(parse_control_path("seq.scope").kind == ControlKind::Trigger);
+                assert(parse_control_path("nav.cursor.x").kind == ControlKind::Range);
+                assert(parse_control_path("nav.cursor.y").kind == ControlKind::Range);
+                assert(parse_control_path("nav.up").kind == ControlKind::Trigger);
+                assert(parse_control_path("nav.down").kind == ControlKind::Trigger);
+                assert(parse_control_path("nav.left").kind == ControlKind::Trigger);
+                assert(parse_control_path("nav.right").kind == ControlKind::Trigger);
+                assert(parse_control_path("nav.ok").kind == ControlKind::Trigger);
+                assert(parse_control_path("nav.back").kind == ControlKind::Trigger);
+                assert(parse_control_path("nav.screen.patches").kind == ControlKind::Trigger);
+                const std::string tr_base = "track." + std::to_string(tid1) + ".transpose";
+                assert(parse_control_path(tr_base).kind == ControlKind::Range);
+                assert(parse_control_path(tr_base + ".up").kind == ControlKind::Trigger);
+                assert(parse_control_path(tr_base + ".down").kind == ControlKind::Trigger);
+                assert(parse_control_path(tr_base + ".oct_up").kind == ControlKind::Trigger);
+                assert(parse_control_path(tr_base + ".oct_down").kind == ControlKind::Trigger);
+                assert(parse_control_path(tr_base + ".reset").kind == ControlKind::Trigger);
+
+                // Strict Learn gating: transpose triggers reject dials; seq.pitch rejects buttons!
+                const uint32_t b_tr_up = cs->add_control_binding((tr_base + ".up").c_str());
+                const uint32_t b_tr_dn = cs->add_control_binding((tr_base + ".down").c_str(), ControlSourceKind::I2cCardKb, "p1@5f", 0, '-');
+                const uint32_t b_tr_ou = cs->add_control_binding((tr_base + ".oct_up").c_str(), ControlSourceKind::I2cCardKb, "p1@5f", 0, ']');
+                const uint32_t b_tr_od = cs->add_control_binding((tr_base + ".oct_down").c_str(), ControlSourceKind::I2cCardKb, "p1@5f", 0, '[');
+                const uint32_t b_tr_rs = cs->add_control_binding((tr_base + ".reset").c_str(), ControlSourceKind::I2cCardKb, "p1@5f", 0, '0');
+                const uint32_t b_tr_rng = cs->add_control_binding(tr_base.c_str(), ControlSourceKind::I2cDial, "p0@41", 0, 5);
+                const uint32_t b_seq_v = cs->add_control_binding("seq.velocity", ControlSourceKind::I2cDial, "p0@41", 0, 6);
+                const uint32_t b_cur_x = cs->add_control_binding("nav.cursor.x", ControlSourceKind::I2cDial, "p0@41", 0, 7);
+                const uint32_t b_seq_p = cs->add_control_binding("seq.prob", ControlSourceKind::MidiCc, "", 1, 21);
+                const uint32_t b_nav_ok = cs->add_control_binding("nav.ok", ControlSourceKind::I2cCardKb, "p1@5f", 0, 0x0D);
+                assert(b_tr_up && b_tr_dn && b_tr_ou && b_tr_od && b_tr_rs && b_tr_rng && b_seq_v && b_cur_x && b_seq_p && b_nav_ok);
+
+                // Dial rejected on transpose.up trigger, CardKB '+' accepted!
+                cs->learn_control_binding(b_tr_up);
+                c_clicks.fill(false);
+                cs->i2c_encoder_frame("p0@41", {0, 0, 0, 0, 0, 1, 0, 0}, c_fine, c_clicks, c_leds, cd, cv);
+                assert(cs->learning_control_binding(b_tr_up));
+                cs->i2c_cardkb_key("p1@5f", '+');
+                assert(!cs->learning_control_binding(b_tr_up));
+
+                // Relative 8ENC dial on track.<id>.transpose: starts at +3, +2 detents -> +5 (no jump!).
+                assert(cs->set_track_transpose(tid1, 3));
+                cs->i2c_encoder_frame("p0@41", {0, 0, 0, 0, 0, 2, 0, 0}, c_fine, c_clicks, c_leds, cd, cv);
+                assert(cs->tracks->parts[0].transpose == 5);
+                // Inverted depth flips relative dial direction (+1 -> +4).
+                assert(cs->set_control_binding_shape(b_tr_rng, -1.0f, 0.0f));
+                cs->i2c_encoder_frame("p0@41", {0, 0, 0, 0, 0, 1, 0, 0}, c_fine, c_clicks, c_leds, cd, cv);
+                assert(cs->tracks->parts[0].transpose == 4);
+
+                // Transpose button triggers: +1 -> 5, +12 -> 17, -12 -> 5, -1 -> 4, reset -> 0!
+                cs->i2c_cardkb_key("p1@5f", '+');
+                assert(cs->tracks->parts[0].transpose == 5);
+                cs->i2c_cardkb_key("p1@5f", ']');
+                assert(cs->tracks->parts[0].transpose == 17);
+                cs->i2c_cardkb_key("p1@5f", '[');
+                assert(cs->tracks->parts[0].transpose == 5);
+                cs->i2c_cardkb_key("p1@5f", '-');
+                assert(cs->tracks->parts[0].transpose == 4);
+                cs->i2c_cardkb_key("p1@5f", '0');
+                assert(cs->tracks->parts[0].transpose == 0);
+
+                // Relative 8ENC dials on seq.velocity (fine=true) & nav.cursor.x coalesce cleanly!
+                (void)cs->drain_ui_control_events();
+                c_fine[6] = true;
+                cs->i2c_encoder_frame("p0@41", {0, 0, 0, 0, 0, 0, 2, 0}, c_fine, c_clicks, c_leds, cd, cv);
+                cs->i2c_encoder_frame("p0@41", {0, 0, 0, 0, 0, 0, 3, 0}, c_fine, c_clicks, c_leds, cd, cv);
+                cs->i2c_encoder_frame("p0@41", {0, 0, 0, 0, 0, 0, 0, -1}, c_fine, c_clicks, c_leds, cd, cv);
+                cs->i2c_cardkb_key("p1@5f", 0x0D);
+                const uint8_t prob_cc[3] = {0xB0, 21, 64};
+                cs->midi(prob_cc, 3, "ctrl:0");
+                cs->render(dummy_buf, PHRASE_BLOCK, 2);
+                const auto rel_evs = cs->drain_ui_control_events();
+                assert(rel_evs.size() == 4);
+                assert(std::string(rel_evs[0].path.data()) == "seq.velocity" && rel_evs[0].is_relative && rel_evs[0].delta == 5 && rel_evs[0].fine);
+                assert(std::string(rel_evs[1].path.data()) == "nav.cursor.x" && rel_evs[1].is_relative && rel_evs[1].delta == -1);
+                assert(std::string(rel_evs[2].path.data()) == "nav.ok" && !rel_evs[2].is_relative && !rel_evs[2].has_value);
+                assert(std::string(rel_evs[3].path.data()) == "seq.prob" && !rel_evs[3].is_relative && rel_evs[3].has_value &&
+                       std::abs(rel_evs[3].value - 64.0f / 127.0f) < 0.02f);
+
+                // .0tr v23 persistence round-trip with all new seq.*, nav.*, and transpose.* paths!
+                const auto v23b_path = std::filesystem::temp_directory_path() / ("0lab-wp521b2-" + std::to_string(::getpid()) + ".0tr");
+                assert(!track_file_save(v23b_path, cs->seq.project, *cs->tracks, true));
+                LabProject v23b_s{};
+                TrackProject v23b_t;
+                assert(!track_file_load(v23b_path, v23b_s, v23b_t));
+                std::filesystem::remove(v23b_path);
+                assert(v23b_t.control_bindings.find(b_tr_up) != nullptr);
+                assert(v23b_t.control_bindings.find(b_seq_v) != nullptr);
+                assert(v23b_t.control_bindings.find(b_cur_x) != nullptr);
+            }
         }
     }
 

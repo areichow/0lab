@@ -58,6 +58,14 @@ struct ParsedControlPath {
         TransportBpm,
         TransportSwing,
         PlayVelocity,
+        // SEQ & Navigation Range
+        SeqPitch,
+        SeqVelocity,
+        SeqGate,
+        SeqMicro,
+        SeqProb,
+        NavCursorX,
+        NavCursorY,
         // Per-track Range
         TrackLevel,
         TrackPan,
@@ -81,13 +89,25 @@ struct ParsedControlPath {
         MixerUnmuteAll,
         PerfSnapCapture,
         PerfSnapRecall,
+        SeqScope,
         NavTrackPrev,
         NavTrackNext,
+        NavUp,
+        NavDown,
+        NavLeft,
+        NavRight,
+        NavOk,
+        NavBack,
         NavScreen,
         SongSectionLaunch,
         // Per-track Trigger
         TrackPatternQueue,
         TrackSelect,
+        TrackTransposeUp,
+        TrackTransposeDown,
+        TrackTransposeOctUp,
+        TrackTransposeOctDown,
+        TrackTransposeReset,
         // Scripting hook
         ScriptHook,
     };
@@ -151,6 +171,14 @@ inline ParsedControlPath parse_control_path(std::string_view path) {
     if (path == "transport.bpm")        return mk(Op::TransportBpm, ControlKind::Range);
     if (path == "transport.swing")      return mk(Op::TransportSwing, ControlKind::Range);
     if (path == "play.velocity")        return mk(Op::PlayVelocity, ControlKind::Range);
+    if (path == "seq.pitch")            return mk(Op::SeqPitch, ControlKind::Range);
+    if (path == "seq.velocity")         return mk(Op::SeqVelocity, ControlKind::Range);
+    if (path == "seq.gate")             return mk(Op::SeqGate, ControlKind::Range);
+    if (path == "seq.micro")            return mk(Op::SeqMicro, ControlKind::Range);
+    if (path == "seq.prob")             return mk(Op::SeqProb, ControlKind::Range);
+    if (path == "seq.scope")            return mk(Op::SeqScope, ControlKind::Trigger);
+    if (path == "nav.cursor.x")         return mk(Op::NavCursorX, ControlKind::Range);
+    if (path == "nav.cursor.y")         return mk(Op::NavCursorY, ControlKind::Range);
     if (path == "transport.play")       return mk(Op::TransportPlay, ControlKind::Toggle);
     if (path == "transport.dub")        return mk(Op::TransportDub, ControlKind::Toggle);
     if (path == "transport.wav_rec")    return mk(Op::TransportWavRec, ControlKind::Toggle);
@@ -165,24 +193,31 @@ inline ParsedControlPath parse_control_path(std::string_view path) {
     if (path == "perf.snapshot.recall") return mk(Op::PerfSnapRecall, ControlKind::Trigger);
     if (path == "nav.track.prev")       return mk(Op::NavTrackPrev, ControlKind::Trigger);
     if (path == "nav.track.next")       return mk(Op::NavTrackNext, ControlKind::Trigger);
+    if (path == "nav.up")               return mk(Op::NavUp, ControlKind::Trigger);
+    if (path == "nav.down")             return mk(Op::NavDown, ControlKind::Trigger);
+    if (path == "nav.left")             return mk(Op::NavLeft, ControlKind::Trigger);
+    if (path == "nav.right")            return mk(Op::NavRight, ControlKind::Trigger);
+    if (path == "nav.ok")               return mk(Op::NavOk, ControlKind::Trigger);
+    if (path == "nav.back")             return mk(Op::NavBack, ControlKind::Trigger);
 
     // nav.screen.<name>
     if (path.rfind("nav.screen.", 0) == 0) {
         const auto name = path.substr(11);
-        if (name == "pat")    return mk(Op::NavScreen, ControlKind::Trigger, 0, int(Screen::Pat));
-        if (name == "seq")    return mk(Op::NavScreen, ControlKind::Trigger, 0, int(Screen::Seq));
-        if (name == "auto")   return mk(Op::NavScreen, ControlKind::Trigger, 0, int(Screen::Auto));
-        if (name == "eng")    return mk(Op::NavScreen, ControlKind::Trigger, 0, int(Screen::Eng));
-        if (name == "fx")     return mk(Op::NavScreen, ControlKind::Trigger, 0, int(Screen::RouteFx));
-        if (name == "play")   return mk(Op::NavScreen, ControlKind::Trigger, 0, int(Screen::Play));
-        if (name == "tracks") return mk(Op::NavScreen, ControlKind::Trigger, 0, int(Screen::Tracks));
-        if (name == "mixer")  return mk(Op::NavScreen, ControlKind::Trigger, 0, int(Screen::Mixer));
-        if (name == "song")   return mk(Op::NavScreen, ControlKind::Trigger, 0, int(Screen::Song));
-        if (name == "time")   return mk(Op::NavScreen, ControlKind::Trigger, 0, int(Screen::TimeDrawer));
-        if (name == "files")  return mk(Op::NavScreen, ControlKind::Trigger, 0, int(Screen::Files));
-        if (name == "setup")  return mk(Op::NavScreen, ControlKind::Trigger, 0, int(Screen::Setup));
-        if (name == "map")    return mk(Op::NavScreen, ControlKind::Trigger, 0, -1);
-        if (name == "log")    return mk(Op::NavScreen, ControlKind::Trigger, 0, -2);
+        if (name == "pat")     return mk(Op::NavScreen, ControlKind::Trigger, 0, int(Screen::Pat));
+        if (name == "seq")     return mk(Op::NavScreen, ControlKind::Trigger, 0, int(Screen::Seq));
+        if (name == "auto")    return mk(Op::NavScreen, ControlKind::Trigger, 0, int(Screen::Auto));
+        if (name == "eng")     return mk(Op::NavScreen, ControlKind::Trigger, 0, int(Screen::Eng));
+        if (name == "fx")      return mk(Op::NavScreen, ControlKind::Trigger, 0, int(Screen::RouteFx));
+        if (name == "play")    return mk(Op::NavScreen, ControlKind::Trigger, 0, int(Screen::Play));
+        if (name == "tracks")  return mk(Op::NavScreen, ControlKind::Trigger, 0, int(Screen::Tracks));
+        if (name == "mixer")   return mk(Op::NavScreen, ControlKind::Trigger, 0, int(Screen::Mixer));
+        if (name == "song")    return mk(Op::NavScreen, ControlKind::Trigger, 0, int(Screen::Song));
+        if (name == "time")    return mk(Op::NavScreen, ControlKind::Trigger, 0, int(Screen::TimeDrawer));
+        if (name == "files")   return mk(Op::NavScreen, ControlKind::Trigger, 0, int(Screen::Files));
+        if (name == "setup")   return mk(Op::NavScreen, ControlKind::Trigger, 0, int(Screen::Setup));
+        if (name == "map")     return mk(Op::NavScreen, ControlKind::Trigger, 0, -1);
+        if (name == "log")     return mk(Op::NavScreen, ControlKind::Trigger, 0, -2);
+        if (name == "patches") return mk(Op::NavScreen, ControlKind::Trigger, 0, -3);
         return {};
     }
 
@@ -208,10 +243,15 @@ inline ParsedControlPath parse_control_path(std::string_view path) {
         if (!detail::split_dot(path.substr(6), id_sv, rest)) return {};
         uint32_t tid = 0;
         if (!detail::parse_uint_sv(id_sv, tid) || tid == 0) return {};
-        if (rest == "level")     return mk(Op::TrackLevel, ControlKind::Range, tid);
-        if (rest == "pan")       return mk(Op::TrackPan, ControlKind::Range, tid);
-        if (rest == "transpose") return mk(Op::TrackTranspose, ControlKind::Range, tid);
-        if (rest == "mute")      return mk(Op::TrackMute, ControlKind::Toggle, tid);
+        if (rest == "level")              return mk(Op::TrackLevel, ControlKind::Range, tid);
+        if (rest == "pan")                return mk(Op::TrackPan, ControlKind::Range, tid);
+        if (rest == "transpose")          return mk(Op::TrackTranspose, ControlKind::Range, tid);
+        if (rest == "transpose.up")       return mk(Op::TrackTransposeUp, ControlKind::Trigger, tid);
+        if (rest == "transpose.down")     return mk(Op::TrackTransposeDown, ControlKind::Trigger, tid);
+        if (rest == "transpose.oct_up")   return mk(Op::TrackTransposeOctUp, ControlKind::Trigger, tid);
+        if (rest == "transpose.oct_down") return mk(Op::TrackTransposeOctDown, ControlKind::Trigger, tid);
+        if (rest == "transpose.reset")    return mk(Op::TrackTransposeReset, ControlKind::Trigger, tid);
+        if (rest == "mute")               return mk(Op::TrackMute, ControlKind::Toggle, tid);
         if (rest == "solo")      return mk(Op::TrackSolo, ControlKind::Toggle, tid);
         if (rest == "select")    return mk(Op::TrackSelect, ControlKind::Trigger, tid);
         if (rest.rfind("fx.", 0) == 0) {
@@ -237,6 +277,14 @@ inline ParsedControlPath parse_control_path(std::string_view path) {
         }
     }
     return {};
+}
+
+inline constexpr bool control_path_uses_relative_dial(ParsedControlPath::Op op) {
+    using Op = ParsedControlPath::Op;
+    return op == Op::TrackTranspose ||
+           op == Op::SeqPitch || op == Op::SeqVelocity || op == Op::SeqGate ||
+           op == Op::SeqMicro || op == Op::SeqProb ||
+           op == Op::NavCursorX || op == Op::NavCursorY;
 }
 
 inline bool valid_control_path(std::string_view path) {
@@ -273,9 +321,22 @@ inline std::string format_control_path_label(const LabProject& settings, std::st
         case Op::TransportBpm:      return "Global BPM";
         case Op::TransportSwing:    return "Global Swing";
         case Op::PlayVelocity:      return "Play Velocity";
+        case Op::SeqPitch:          return "SEQ Pitch";
+        case Op::SeqVelocity:       return "SEQ Velocity";
+        case Op::SeqGate:           return "SEQ Gate";
+        case Op::SeqMicro:          return "SEQ Micro";
+        case Op::SeqProb:           return "SEQ Prob %";
+        case Op::SeqScope:          return "SEQ Scope (V)";
+        case Op::NavCursorX:        return "Cursor Left/Rt";
+        case Op::NavCursorY:        return "Cursor Up/Dn";
         case Op::TrackLevel:        return track_prefix(p.track_id) + "Level";
         case Op::TrackPan:          return track_prefix(p.track_id) + "Pan";
         case Op::TrackTranspose:    return track_prefix(p.track_id) + "Transpose";
+        case Op::TrackTransposeUp:      return track_prefix(p.track_id) + "Trans +1st";
+        case Op::TrackTransposeDown:    return track_prefix(p.track_id) + "Trans -1st";
+        case Op::TrackTransposeOctUp:   return track_prefix(p.track_id) + "Trans +12st";
+        case Op::TrackTransposeOctDown: return track_prefix(p.track_id) + "Trans -12st";
+        case Op::TrackTransposeReset:   return track_prefix(p.track_id) + "Trans 0st";
         case Op::TransportPlay:     return "Play / Stop";
         case Op::TransportDub:      return "DUB Record";
         case Op::TransportWavRec:   return "WAV Record";
@@ -294,9 +355,16 @@ inline std::string format_control_path_label(const LabProject& settings, std::st
         case Op::PerfSnapRecall:    return "Snap Recall";
         case Op::NavTrackPrev:      return "Prev Track";
         case Op::NavTrackNext:      return "Next Track";
+        case Op::NavUp:             return "Cursor Up (F)";
+        case Op::NavDown:           return "Cursor Down (X)";
+        case Op::NavLeft:           return "Cursor Left (Z)";
+        case Op::NavRight:          return "Cursor Rt (C)";
+        case Op::NavOk:             return "OK / Enter";
+        case Op::NavBack:           return "Back / Esc";
         case Op::NavScreen: {
             if (p.index == -1) return "Go MAP MGR";
             if (p.index == -2) return "Go MIDI LOG";
+            if (p.index == -3) return "Go PATCHES";
             static constexpr const char* names[] = {
                 "PAT", "SEQ", "AUTO", "ENG", "FX", "PLAY",
                 "TRACKS", "MIXER", "SONG", "TIME", "FILES", "SETUP"
