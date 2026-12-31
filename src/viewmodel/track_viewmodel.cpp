@@ -1396,6 +1396,93 @@ void TrackViewModel::arm_take(PolyphonicSession& session, TrackId owner, Pattern
     }
 }
 
+bool TrackViewModel::shift_step_entry_ready() const {
+    if (help_.visible || browsing() || confirming() || naming() ||
+        tools_chooser_ || copy_settings_dialog_ || scale_picker_ ||
+        file_picker_ || midi_import_ || midi_monitor_.visible || about_open_)
+        return false;
+    return body_screen() == Screen::Seq && page_ != Screen::Play;
+}
+
+void TrackViewModel::set_shift_active(bool active) {
+    shift_active_ = active;
+    const TrackId step_track = (active && shift_step_entry_ready()) ? selected_ : TrackId{0};
+    app_.with_polyphonic([step_track](auto& s) {
+        s.set_shift_step_entry(step_track);
+    });
+}
+
+void TrackViewModel::enter_step_note(PolyphonicSession& s, int slot, int pitch, int velocity, bool from_midi) {
+    if (!s.tracks || slot < 0 || pitch < 0 || pitch > 127) return;
+    auto& part = s.tracks->parts[slot];
+    if (part.engine.type == TrackType::Audio) return;
+    auto& pattern = *part.find(part.selected);
+    const bool transport = s.playing();
+    const auto& cursor = s.track_transport.cursor(slot);
+    const bool active = cursor.active == pattern.id;
+    const bool live_dub = transport && overdub_ && active;
+    if (live_dub || s.sample_pending() || s.track_transport.protects(pattern.id)) return;
+    if (!s.tracks->content_room()) { status_ = "Project content capacity reached"; return; }
+    const auto& d = s.descriptor(slot);
+    if (d.kind == TRACK_DRUM && d.voice_count) {
+        for (unsigned i = 0; i < d.voice_count; ++i) {
+            if (d.voices[i].note == pitch) { lane_ = int(i); break; }
+        }
+    }
+    // Shift/MIDI step entry always uses the actual played pitch (never sticky pitch);
+    // MIDI entry also preserves the actual incoming velocity.
+    cursor_pitch_ = pitch;
+    last_shift_pitch_ = pitch;
+    last_shift_track_ = selected_;
+    const bool sticky_on = sticky_params_ != StickyParamsMode::Off;
+    const int note_vel = from_midi
+        ? std::clamp(velocity, 1, 127)
+        : (sticky_on ? velocity : (accent_ ? 118 : kDefaultVelocity));
+    const int duration = (d.kind == TRACK_DRUM && !part.pcm_active) ? 1 : (sticky_on ? length_ : kDefaultGate);
+    const bool existed = std::any_of(pattern.notes.begin(), pattern.notes.end(), [&](const auto& n) {
+        return n.start / LAB_STEP == unsigned(step_) && n.pitch == pitch;
+    });
+    if (!pattern.toggle(step_, pitch, note_vel, duration)) {
+        status_ = "Note capacity reached";
+        return;
+    }
+    if (!existed && sticky_on && (micro_ > 0 || probability_ != 100)) {
+        const auto it = std::find_if(pattern.notes.begin(), pattern.notes.end(), [&](const auto& n) {
+            return n.start / LAB_STEP == unsigned(step_) && n.pitch == pitch;
+        });
+        if (it != pattern.notes.end()) {
+            const uint32_t first = unsigned(step_) * LAB_STEP;
+            const uint32_t room = pattern.duration() > first + it->duration ? pattern.duration() - first - it->duration : 0;
+            const uint32_t clamped_micro = std::min<uint32_t>(unsigned(std::max(0, micro_)), std::min<uint32_t>(room, LAB_STEP - 1));
+            it->start = first + clamped_micro;
+            it->probability = uint8_t(std::clamp(probability_, 0, 100));
+            pattern.prepare();
+        }
+    }
+    s.history.describe("Edit notes");
+    ++s.seq.revision;
+    if (transport && active) s.track_transport.refresh(*s.tracks, s.seq.project, slot);
+    if (!chord_stack_) {
+        const bool gate_follow = app_.external_settings().seq.step_entry_mode == StepEntryMode::Gate;
+        const int advance = gate_follow
+            ? std::max(1, int((uint32_t(duration) + LAB_STEP - 1) / LAB_STEP))
+            : 1;
+        step_ = std::min(step_ + advance, pattern.steps - 1);
+    }
+}
+
+void TrackViewModel::process_shift_midi_notes() {
+    std::vector<PolyphonicSession::ShiftMidiNote> notes;
+    app_.with_polyphonic([&](auto& s) {
+        s.set_shift_step_entry((shift_active_ && shift_step_entry_ready()) ? selected_ : TrackId{0});
+        notes = s.drain_shift_midi_notes();
+        if (notes.empty() || !shift_active_ || !shift_step_entry_ready()) return;
+        const int slot = lab_track_find(&s.seq.project, selected_);
+        if (slot < 0) return;
+        for (const auto& n : notes) enter_step_note(s, slot, n.pitch, n.velocity, true);
+    });
+}
+
 void TrackViewModel::note(int token, int key_index) {
     if (help_.visible || (browsing() && browser_ != Browser::PatchManager) || confirming() || naming() || tools_chooser_ || copy_settings_dialog_ || scale_picker_ ||
         unsigned(key_index) >= musical_keys.size()) return;
@@ -1433,38 +1520,8 @@ void TrackViewModel::note(int token, int key_index) {
             *h = {token, pitch, key_index, selected_, play, true};
             s.keys_for_track(selected_, pitch, velocity, key_slot, play);
         }
-        if (browser_ == Browser::PatchManager || play || live_dub || body != Screen::Seq || s.sample_pending() || s.track_transport.protects(pattern.id)) return;
-        if (!s.tracks->content_room()) { status_ = "Project content capacity reached"; return; }
-        // Shift/PLAY keyboard note entry always uses the pressed key's actual pitch (never sticky pitch).
-        cursor_pitch_ = pitch;
-        if (d.kind == TRACK_DRUM) lane_ = key.lane();
-        const bool sticky_on = sticky_params_ != StickyParamsMode::Off;
-        const int note_vel = sticky_on ? velocity : (accent_ ? 118 : kDefaultVelocity);
-        const int duration = d.kind == TRACK_DRUM ? 1 : (sticky_on ? length_ : kDefaultGate);
-        const bool existed = std::any_of(pattern.notes.begin(), pattern.notes.end(), [&](const auto& n) {
-            return n.start / LAB_STEP == unsigned(step_) && n.pitch == pitch;
-        });
-        if (!pattern.toggle(step_, pitch, note_vel, duration)) {
-            status_ = "Note capacity reached";
-            return;
-        }
-        if (!existed && sticky_on && (micro_ > 0 || probability_ != 100)) {
-            const auto it = std::find_if(pattern.notes.begin(), pattern.notes.end(), [&](const auto& n) {
-                return n.start / LAB_STEP == unsigned(step_) && n.pitch == pitch;
-            });
-            if (it != pattern.notes.end()) {
-                const uint32_t first = unsigned(step_) * LAB_STEP;
-                const uint32_t room = pattern.duration() > first + it->duration ? pattern.duration() - first - it->duration : 0;
-                const uint32_t clamped_micro = std::min<uint32_t>(unsigned(std::max(0, micro_)), std::min<uint32_t>(room, LAB_STEP - 1));
-                it->start = first + clamped_micro;
-                it->probability = uint8_t(std::clamp(probability_, 0, 100));
-                pattern.prepare();
-            }
-        }
-        s.history.describe("Edit notes");
-        ++s.seq.revision;
-        if (transport && active) s.track_transport.refresh(*s.tracks, s.seq.project, slot);
-        if (!chord_stack_) step_ = std::min(step_ + 1, pattern.steps - 1);
+        if (browser_ == Browser::PatchManager || play || live_dub || body != Screen::Seq) return;
+        enter_step_note(s, slot, pitch, velocity, false);
     });
 }
 void TrackViewModel::release_key(PolyphonicSession& session, int key_slot) {
@@ -1680,6 +1737,7 @@ void TrackViewModel::process_ui_control_events() {
 
 void TrackViewModel::refresh() {
     poll_pad();
+    process_shift_midi_notes();
     process_ui_control_events();
     update_midi_monitor();
     refresh_patch_midi();
@@ -1791,7 +1849,41 @@ bool TrackViewModel::setup_dirty() const {
            draft.destination != saved.destination ||
            draft.encoder != saved.encoder ||
            draft.encoder_bus != saved.encoder_bus ||
-           draft.midi_learn_all_channels != saved.midi_learn_all_channels;
+           draft.midi_learn_all_channels != saved.midi_learn_all_channels ||
+           draft.seq != saved.seq;
+}
+
+void TrackViewModel::seq_settings_view(TrackView& v) const {
+    auto& out = v.seq_settings;
+    out.visible = true;
+    out.focus = std::clamp(seq_settings_row_, 0, SeqSettingsView::kRowCount - 1);
+    out.dirty = setup_dirty();
+    out.notice = seq_settings_notice_;
+    const auto& draft = (setup_draft_loaded_ ? setup_draft_ : app_.external_settings()).seq;
+    const auto& saved = app_.saved_external_settings().seq;
+    const auto fmt_gate = [](int div) {
+        return div <= 1 ? std::string("1 step") : ("1/" + std::to_string(div));
+    };
+    const auto fmt_micro = [](int ticks) {
+        const double pct = double(ticks) * 100.0 / double(LAB_STEP);
+        char buf[32];
+        if (std::abs(pct - std::round(pct)) < 0.05)
+            std::snprintf(buf, sizeof buf, "%d ticks (%.0f%%)", ticks, pct);
+        else
+            std::snprintf(buf, sizeof buf, "%d ticks (%.2f%%)", ticks, pct);
+        return std::string(buf);
+    };
+    out.rows[0] = {"Normal Gate Change", fmt_gate(draft.gate_normal_div),
+                   draft.gate_normal_div != saved.gate_normal_div, out.focus == 0};
+    out.rows[1] = {"Fine Gate Change", fmt_gate(draft.gate_fine_div),
+                   draft.gate_fine_div != saved.gate_fine_div, out.focus == 1};
+    out.rows[2] = {"Normal u-timing Change", fmt_micro(draft.micro_normal_ticks),
+                   draft.micro_normal_ticks != saved.micro_normal_ticks, out.focus == 2};
+    out.rows[3] = {"Fine u-timing Change", fmt_micro(draft.micro_fine_ticks),
+                   draft.micro_fine_ticks != saved.micro_fine_ticks, out.focus == 3};
+    out.rows[4] = {"Step Seq Entry",
+                   draft.step_entry_mode == model::StepEntryMode::Gate ? "Gate Length" : "Step Length",
+                   draft.step_entry_mode != saved.step_entry_mode, out.focus == 4};
 }
 
 void TrackViewModel::setup_view(TrackView& v, const PolyphonicSession& session) const {
@@ -1858,6 +1950,9 @@ void TrackViewModel::setup_view(TrackView& v, const PolyphonicSession& session) 
                  draft.midi_learn_all_channels,
                  draft.midi_learn_all_channels != saved.midi_learn_all_channels};
     s.rows[10] = {"MAP MGR", "Ctrl+M (" + std::to_string(total_cc_routes) + ")", total_cc_routes > 0, false};
+    const std::string seq_sum = (draft.seq.gate_normal_div <= 1 ? "1" : ("1/" + std::to_string(draft.seq.gate_normal_div))) +
+        " " + (draft.seq.step_entry_mode == model::StepEntryMode::Gate ? "Gate" : "Step");
+    s.rows[SetupView::kSeqSettings] = {"SEQ SET", seq_sum, draft.seq != model::SeqSettings{}, draft.seq != saved.seq};
 
     s.rows[SetupView::kMidiLog] = {"MIDI LOG", "Enter to open"};
     s.rows[SetupView::kAbout] = {"ABOUT", "Enter to open"};
@@ -1925,6 +2020,7 @@ TrackView TrackViewModel::snapshot() {
     v.velocity = velocity_;
     v.accent = accent_;
     v.chord_stack = chord_stack_;
+    v.step_entry_gate = app_.external_settings().seq.step_entry_mode == model::StepEntryMode::Gate;
     v.launch_quantize = launch_quantize_;
     v.scope = scope_;
     v.follow = follow_;
@@ -1991,6 +2087,12 @@ TrackView TrackViewModel::snapshot() {
         if (confirming()) dialog_view(v);
         return v;
     }
+    if (browser_ == Browser::SeqSettings) {
+        app_.inspect_polyphonic(populate_master_meter);
+        seq_settings_view(v);
+        if (confirming()) dialog_view(v);
+        return v;
+    }
     if (browser_ == Browser::EngBrowser) {
         app_.inspect_polyphonic(populate_master_meter);
         eng_browser_view(v);
@@ -2049,7 +2151,7 @@ TrackView TrackViewModel::snapshot() {
         v.type = part.engine.type;
         v.mode = v.type == TrackType::Drums ? SeqViewMode::Drum :
             part.voice == VoiceMode::Mono ? SeqViewMode::Mono : SeqViewMode::Poly;
-        if (v.play_drawer) play_view(v, s, slot);
+        if (v.play_drawer || shift_active_) play_view(v, s, slot);
         const auto pattern_tag = [&](PatternId id) -> std::string {
             for (size_t i = 0; i < part.patterns.size(); ++i) if (part.patterns[i].id == id)
                 return std::string(1, char('A' + i / 8)) + std::to_string(i % 8 + 1);

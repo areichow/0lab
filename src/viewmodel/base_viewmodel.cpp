@@ -238,6 +238,10 @@ bool BaseViewModel::apply_learn_all_channels(bool all_channels, bool persist, st
     return true;
 }
 
+void BaseViewModel::apply_seq_settings(const model::SeqSettings& seq) {
+    external_settings_.seq = seq;
+}
+
 bool BaseViewModel::save_user_config(std::string& error) {
     error.clear();
     if (!config_saver_) {

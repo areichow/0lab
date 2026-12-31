@@ -239,8 +239,15 @@ static void home_and_overlays() {
     assert(frame.at(255, 145) == red);
     const auto base = frame.pixels;
     view.shift = true;
+    view.keyboard.root = "C";
+    view.keyboard.octave = 4;
+    view.keyboard.scale = "Dorian";
+    view.keyboard.keys[0] = {"C4", false, true, false, false, true};
     screen::draw_tracks(frame, view, model::default_theme_colors());
-    assert(frame.at(2, 120) == purple && frame.pixels != base && frame.says("7 STP"));
+    assert(frame.at(2, 98) == purple && frame.pixels != base && frame.says("SHIFT") &&
+           frame.says("SCALE") && frame.says("ROOT") && frame.says("CHORD") &&
+           frame.says("STEP") && frame.says("VELOCITY") && frame.says("C4 Dorian"));
+    assert(!frame.says("Z/C STEP"));
     view.shift = false;
     view.alt = app::AltMode::Locked;
     view.track_count = 12;
@@ -1331,6 +1338,22 @@ static void wp516_files() {
     assert(fb.says("POCKET MUSIC LABORATORY") && fb.says("v" APP_VERSION));
     assert(fb.says("https://github.com/areichow/0lab") && fb.says("Esc Close"));
     assert(!fb.says("DIAGNOSTICS") && fb.says("SETUP"));
+
+    viewmodel::TrackView seqset;
+    seqset.screen = model::Screen::Setup;
+    seqset.seq_settings.visible = true;
+    seqset.seq_settings.focus = 0;
+    seqset.seq_settings.dirty = true;
+    seqset.seq_settings.rows[0] = {"Normal Gate Change", "1/8", false, true};
+    seqset.seq_settings.rows[1] = {"Fine Gate Change", "1/32", false, false};
+    seqset.seq_settings.rows[2] = {"Normal u-timing Change", "1200 ticks (5%)", false, false};
+    seqset.seq_settings.rows[3] = {"Fine u-timing Change", "240 ticks (1%)", false, false};
+    seqset.seq_settings.rows[4] = {"Step Seq Entry", "Gate Length", true, false};
+    Framebuffer seqset_fb;
+    screen::draw_tracks(seqset_fb, seqset, base);
+    assert(seqset_fb.says("SEQ SETTINGS") && seqset_fb.says("1/8") && seqset_fb.says("1/32") &&
+           seqset_fb.says("1200 ticks (5%)") && seqset_fb.says("240 ticks (1%)") &&
+           seqset_fb.says("Gate Length") && seqset_fb.says("SAVE") && seqset_fb.says("DEFAULTS"));
 
     view.file_overlay.title = "MIDI IMPORT";
     view.file_overlay.notice = "Track 1 Bass: Overlapping same-pitch notes at step 1007";

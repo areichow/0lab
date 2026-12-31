@@ -1096,6 +1096,18 @@ int main() {
                 assert(v23b_t.control_bindings.find(b_tr_up) != nullptr);
                 assert(v23b_t.control_bindings.find(b_seq_v) != nullptr);
                 assert(v23b_t.control_bindings.find(b_cur_x) != nullptr);
+
+                // SHIFT mode external MIDI step-entry queue captures Note On pitch + velocity without live dubbing.
+                (void)cs->drain_shift_midi_notes();
+                cs->set_shift_step_entry(cs->seq.project.tracks[0].id);
+                const uint8_t shift_on[3] = {0x90, 64, 111};
+                const uint8_t shift_off[3] = {0x80, 64, 0};
+                cs->midi(shift_on, 3, "kbd:0");
+                cs->midi(shift_off, 3, "kbd:0");
+                cs->render(dummy_buf, PHRASE_BLOCK, 2);
+                const auto shift_notes = cs->drain_shift_midi_notes();
+                assert(shift_notes.size() == 1 && shift_notes[0].pitch == 64 && shift_notes[0].velocity == 111);
+                cs->set_shift_step_entry(0);
             }
         }
     }

@@ -188,6 +188,7 @@ std::pair<std::string, std::string> TrackViewModel::detect_help_context() const 
     if (browser_ == Browser::PatchManager) return {"patch_manager", "PATCH MANAGER"};
     if (browser_ == Browser::LearnManager) return {"learn_manager", "MAP MANAGER"};
     if (browser_ == Browser::I2cDevices) return {"i2c_devices", "I2C DEVICES"};
+    if (browser_ == Browser::SeqSettings) return {"setup_screen", "SEQ SETTINGS"};
     if (browser_ == Browser::EngBrowser) return {"eng_browser", "ENG BROWSER"};
     if (page_ == Screen::TimeDrawer) return {"time_drawer", "TIME DRAWER"};
     if (page_ == Screen::Play) return {"play_screen", play_focus_ != PlayFocus::Keys ? "PLAY CONTROLS" : "PLAY KEYBOARD"};

@@ -164,6 +164,7 @@ public:
                                  view::widgets::ToastTone::Error, 4000);
             }
             self.tracks_.set_device_status(ds, self.battery_alert_.low_active);
+            self.tracks_.set_shift_active(self.router_.shift_active());
             self.tracks_.refresh();
             self.router_.sync_scope(self.tracks_.scope());
             self.router_.tick(lv_tick_get(), self.tracks_.input_context());
@@ -252,6 +253,7 @@ private:
         }
         self.router_.sync_scope(self.tracks_.scope());
         self.router_.route(input, self.tracks_.input_context());
+        self.tracks_.set_shift_active(self.router_.shift_active());
     }
 
     viewmodel::BaseViewModel& model_;

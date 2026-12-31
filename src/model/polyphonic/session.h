@@ -311,6 +311,12 @@ public:
         bool fine = false;
     };
     std::vector<UiControlEvent> drain_ui_control_events();
+    struct ShiftMidiNote {
+        uint8_t pitch = 0;
+        uint8_t velocity = 0;
+    };
+    void set_shift_step_entry(TrackId track) { shift_step_track_ = track; }
+    std::vector<ShiftMidiNote> drain_shift_midi_notes();
     bool dispatch_control_range(const char* path, float norm);
     bool dispatch_control_relative(const char* path, int delta, bool fine = false);
     bool dispatch_control_action(const char* path);
@@ -560,6 +566,9 @@ private:
                                   int16_t delta = 0, bool is_relative = false, bool fine = false);
     std::array<UiControlEvent, 32> ui_control_events_{};
     uint8_t ui_control_read_ = 0, ui_control_write_ = 0;
+    TrackId shift_step_track_ = 0;
+    std::array<ShiftMidiNote, 16> shift_midi_notes_{};
+    uint8_t shift_midi_read_ = 0, shift_midi_write_ = 0;
     struct I2cDialBank {
         std::string unit;
         std::array<float, LAB_ENCODERS> values{64, 64, 64, 64, 64, 64, 64, 64};

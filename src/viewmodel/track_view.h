@@ -313,7 +313,8 @@ struct SetupView {
         bool active = false;
         bool modified = false;
     };
-    static constexpr int kMidiLog = 11;
+    static constexpr int kSeqSettings = 11;
+    static constexpr int kMidiLog = kSeqSettings + 1;
     static constexpr int kAbout = kMidiLog + 1;
     static constexpr int kRowCount = kAbout + 1;
     static constexpr int kVisibleRows = 11;
@@ -351,6 +352,21 @@ struct PatchManagerView {
     std::array<std::string, 6> rows;
     std::array<std::string_view, 5> keys;
     int focus = -1, first = 0, total = 0;
+};
+
+struct SeqSettingsView {
+    struct Row {
+        std::string label;
+        std::string value;
+        bool modified = false;
+        bool selected = false;
+    };
+    static constexpr int kRowCount = 5;
+    std::array<Row, kRowCount> rows;
+    int focus = 0;
+    bool dirty = false;
+    bool visible = false;
+    std::string notice;
 };
 
 struct I2cDevicesView {
@@ -598,6 +614,7 @@ struct TrackView {
     RoutingView routing;
     LearnManagerView learn_manager;
     I2cDevicesView i2c_devices;
+    SeqSettingsView seq_settings;
     PatchManagerView patch_manager;
     SetupView setup;
     MidiMonitorView midi_monitor;
@@ -622,6 +639,7 @@ struct TrackView {
     model::LaunchQuantize launch_quantize = model::LaunchQuantize::Bar;
     int octave = 3, velocity = 95, mute_bank = 0;
     bool kit_macros = false, time_drawer = false, play_drawer = false, accent = false, chord_stack = false;
+    bool step_entry_gate = false;
     bool time_mode_blocked = false;
     SeqFocus seq_focus = SeqFocus::Grid;
     std::string property_name;

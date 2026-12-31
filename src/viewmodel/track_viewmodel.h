@@ -51,6 +51,7 @@ public:
     void note(int token, int key_index);
     void release(int key);
     void release_all();
+    void set_shift_active(bool active);
     struct SetupNotice {
         enum Tone { Success, Warning, Error };
         std::string text;
@@ -60,7 +61,7 @@ public:
     TrackView snapshot();
     void refresh();
 private:
-    enum class Browser { None, Add, EngBrowser, NativeVoice, Fx, Macro, LearnManager, I2cDevices, PatchManager };
+    enum class Browser { None, Add, EngBrowser, NativeVoice, Fx, Macro, LearnManager, I2cDevices, SeqSettings, PatchManager };
     enum class Prompt { None, Bar, PlayVelocity, SeqParam, Open, Save, RenameFile, DuplicateFile, Pattern, Duplicate, RenamePattern, PadName, RenameTrack, RenameSection, Synth, Drum, Pcm, Midi, Audio, Sample, Patch };
     bool install(LabProject&, model::TrackProject, std::string name, bool clean,
                  ProgressPresenter startup_progress = {});
@@ -312,10 +313,16 @@ private:
     void open_learn_manager(int initial_filter = 0);
     bool learn_manager_input(app::InputCommand);
     void learn_manager_view(TrackView&) const;
+    void enter_step_note(model::PolyphonicSession& s, int slot, int pitch, int velocity, bool from_midi);
+    void process_shift_midi_notes();
+    bool shift_step_entry_ready() const;
     void process_ui_control_events();
     void open_i2c_devices();
     bool i2c_devices_input(app::InputCommand);
     void i2c_devices_view(TrackView&) const;
+    void open_seq_settings();
+    bool seq_settings_input(app::InputCommand);
+    void seq_settings_view(TrackView&) const;
     void show_routing(bool pads);
     bool midi_monitor_input(app::InputCommand);
     void update_midi_monitor();
@@ -480,6 +487,9 @@ private:
     int time_field_ = 0, count_in_bars_ = 0;
     bool time_mode_blocked_ = false;
     bool overdub_ = false, accent_ = false, chord_stack_ = false, follow_ = false, second_pane_ = false;
+    bool shift_active_ = false;
+    std::optional<int> last_shift_pitch_;
+    model::TrackId last_shift_track_ = 0;
     int cursor_pitch_ = 60, micro_ = 0;
     size_t text_cursor_ = std::string::npos;
     std::optional<uint32_t> tap_ms_;
@@ -659,6 +669,8 @@ private:
         bool visible = false, paused = false, filter_focus = false;
     } midi_monitor_;
     int setup_row_ = 0;
+    int seq_settings_row_ = 0;
+    std::string seq_settings_notice_;
     bool about_open_ = false;
     bool setup_draft_loaded_ = false;
     model::ExternalSettings setup_draft_{};

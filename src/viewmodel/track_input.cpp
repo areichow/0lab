@@ -17,6 +17,7 @@ app::InputContext TrackViewModel::input_context() {
         ((midi_monitor_.visible && midi_monitor_.menu < 0) ||
          (browser_ == Browser::LearnManager && !led_picker_.visible && !source_picker_.visible) ||
          browser_ == Browser::I2cDevices ||
+         browser_ == Browser::SeqSettings ||
          browser_ == Browser::PatchManager);
     return {confirming(), naming(),
             about_open_ || midi_monitor_.visible || browsing() || help || fx_destination_ >= 0 || plugin_category_ || native_category_ ||
@@ -28,9 +29,11 @@ app::InputContext TrackViewModel::input_context() {
             dialog_.action == PatternAction::Clear,
             bool(help || plugin_category_ || native_category_ || auto_chooser_ || tracks_add_choice_ ||
                  tools_chooser_ || copy_settings_dialog_ || scale_picker_ || browser_ == Browser::EngBrowser ||
-                 browser_ == Browser::LearnManager || browser_ == Browser::I2cDevices || browser_ == Browser::PatchManager || file_picker_ || midi_import_),
+                 browser_ == Browser::LearnManager || browser_ == Browser::I2cDevices || browser_ == Browser::SeqSettings ||
+                 browser_ == Browser::PatchManager || file_picker_ || midi_import_),
             !help && page_ == Screen::Files, !help && !about_open_ && !midi_monitor_.visible && app_.wav_audition().active(),
-            !help && (browser_ == Browser::LearnManager || browser_ == Browser::I2cDevices), !help && !midi_monitor_.visible && browser_ == Browser::PatchManager,
+            !help && (browser_ == Browser::LearnManager || browser_ == Browser::I2cDevices || browser_ == Browser::SeqSettings),
+            !help && !midi_monitor_.visible && browser_ == Browser::PatchManager,
             !help && midi_monitor_.visible, !dialog_.base_values.empty(), about_open_, utility_popover};
 }
 
@@ -292,7 +295,11 @@ void TrackViewModel::property(int key) {
         });
         if (note == pattern.notes.end() && !drum && part.voice == VoiceMode::Mono)
             note = std::find_if(pattern.notes.begin(), pattern.notes.end(), [&](const auto& n) { return n.start / LAB_STEP == unsigned(step_); });
-        const int gate_delta = delta * (coarse ? LAB_STEP / 8 : LAB_STEP / 32);
+        const auto& seq_cfg = app_.external_settings().seq;
+        const int gate_div = std::clamp(coarse ? seq_cfg.gate_normal_div : seq_cfg.gate_fine_div, 1, 64);
+        const int gate_delta = delta * std::max(1, int(LAB_STEP) / gate_div);
+        const int micro_delta = delta * std::max(1, coarse ? seq_cfg.micro_normal_ticks : seq_cfg.micro_fine_ticks);
+        const int min_gate = std::max(1, int(LAB_STEP) / std::clamp(seq_cfg.gate_fine_div, 1, 64));
         const bool update_sticky_existing = sticky_params_ == StickyParamsMode::Existing;
         const bool allow_sticky_new = sticky_params_ != StickyParamsMode::Off;
         if (note == pattern.notes.end()) {
@@ -304,7 +311,7 @@ void TrackViewModel::property(int key) {
             if (prop_target_ == PropTarget::Accent) { accent_ = delta > 0; return; }
             if (!allow_sticky_new) { seq_notice_ = "Sticky Parameters is Off"; return; }
             if (prop_target_ == PropTarget::Gate) {
-                length_ = std::clamp(length_ + gate_delta, LAB_STEP / 32, int(pattern.duration() - first));
+                length_ = std::clamp(length_ + gate_delta, min_gate, int(pattern.duration() - first));
                 s.set_dub_length(length_);
             } else if (prop_target_ == PropTarget::Velocity) {
                 velocity_ = std::clamp(velocity_ + amount, 1, 127);
@@ -312,7 +319,7 @@ void TrackViewModel::property(int key) {
                 probability_ = std::clamp(probability_ + amount, 0, 100);
             } else if (prop_target_ == PropTarget::Micro) {
                 const int room = int(pattern.duration()) - int(first) - std::min(length_, int(pattern.duration() - first));
-                micro_ = std::clamp(micro_ + amount, 0, std::clamp(room, 0, int(LAB_STEP) - 1));
+                micro_ = std::clamp(micro_ + micro_delta, 0, std::clamp(room, 0, int(LAB_STEP) - 1));
             }
             return;
         }
@@ -366,7 +373,7 @@ void TrackViewModel::property(int key) {
             }
             case PropTarget::Micro: {
                 const int room = int(pattern.duration()) - int(first) - int(note->duration);
-                const int next_micro = std::clamp(int(note->start - first) + amount, 0,
+                const int next_micro = std::clamp(int(note->start - first) + micro_delta, 0,
                                                   std::clamp(room, 0, int(LAB_STEP) - 1));
                 if (update_sticky_existing) micro_ = next_micro;
                 if (note->start == first + unsigned(next_micro)) return;
@@ -405,6 +412,12 @@ void TrackViewModel::apply_seq_control(model::PropTarget target, bool is_relativ
             note = std::find_if(pattern.notes.begin(), pattern.notes.end(), [&](const auto& n) {
                 return n.start / LAB_STEP == unsigned(cur_step);
             });
+        const auto& seq_cfg = app_.external_settings().seq;
+        // Unit 8Encoder emits 2 raw counts per physical detent, so per-count delta is half the per-detent step.
+        const int gate_div = std::clamp(fine ? seq_cfg.gate_fine_div : seq_cfg.gate_normal_div, 1, 64);
+        const int gate_step_sz = std::max(1, int(LAB_STEP) / (gate_div * 2));
+        const int min_gate = std::max(1, int(LAB_STEP) / std::clamp(seq_cfg.gate_fine_div, 1, 64));
+        const int micro_step_sz = std::max(1, (fine ? seq_cfg.micro_fine_ticks : seq_cfg.micro_normal_ticks) / 2);
         const bool update_sticky_existing = sticky_params_ == StickyParamsMode::Existing;
         const bool allow_sticky_new = sticky_params_ != StickyParamsMode::Off;
         const float clamped_norm = std::clamp(norm, 0.0f, 1.0f);
@@ -430,22 +443,18 @@ void TrackViewModel::apply_seq_control(model::PropTarget target, bool is_relativ
                         : std::clamp(1 + int(std::lround(clamped_norm * 126.0f)), 1, 127);
                     break;
                 case PropTarget::Gate: {
-                    // Unit 8Encoder emits 2 raw counts per physical detent:
-                    // normal detent = 2 * (LAB_STEP / 16) = 1/8 step; fine detent = 2 * (LAB_STEP / 64) = 1/32 step.
-                    const int step_sz = fine ? LAB_STEP / 64 : LAB_STEP / 16;
                     length_ = is_relative
-                        ? std::clamp(length_ + delta * step_sz, LAB_STEP / 32, int(pattern.duration() - first))
-                        : std::clamp(int(std::lround(float(LAB_STEP / 32) + clamped_norm * float(max_cc_gate - LAB_STEP / 32))),
-                                     LAB_STEP / 32, int(pattern.duration() - first));
+                        ? std::clamp(length_ + delta * gate_step_sz, min_gate, int(pattern.duration() - first))
+                        : std::clamp(int(std::lround(float(min_gate) + clamped_norm * float(max_cc_gate - min_gate))),
+                                     min_gate, int(pattern.duration() - first));
                     s.set_dub_length(length_);
                     break;
                 }
                 case PropTarget::Micro: {
                     const int room = int(pattern.duration()) - int(first) - std::min(length_, int(pattern.duration() - first));
                     const int limit = std::clamp(room, 0, int(LAB_STEP) - 1);
-                    const int step_sz = fine ? int(LAB_STEP / 100) : int(LAB_STEP / 20);
                     micro_ = is_relative
-                        ? std::clamp(micro_ + delta * step_sz, 0, limit)
+                        ? std::clamp(micro_ + delta * micro_step_sz, 0, limit)
                         : std::clamp(int(std::lround(clamped_norm * float(limit))), 0, limit);
                     break;
                 }
@@ -485,14 +494,11 @@ void TrackViewModel::apply_seq_control(model::PropTarget target, bool is_relativ
                 break;
             }
             case PropTarget::Gate: {
-                // Unit 8Encoder emits 2 raw counts per physical detent:
-                // normal detent = 2 * (LAB_STEP / 16) = 1/8 step; fine detent = 2 * (LAB_STEP / 64) = 1/32 step.
-                const int step_sz = fine ? LAB_STEP / 64 : LAB_STEP / 16;
                 const int max_g = int(pattern.duration() - note->start);
                 const int cc_max = std::min(max_g, int(16u * LAB_STEP));
                 const int next_g = is_relative
-                    ? std::clamp(int(note->duration) + delta * step_sz, 1, max_g)
-                    : std::clamp(int(std::lround(float(LAB_STEP / 32) + clamped_norm * float(std::max(1, cc_max - LAB_STEP / 32)))),
+                    ? std::clamp(int(note->duration) + delta * gate_step_sz, 1, max_g)
+                    : std::clamp(int(std::lround(float(min_gate) + clamped_norm * float(std::max(1, cc_max - min_gate)))),
                                  1, max_g);
                 if (update_sticky_existing) { length_ = next_g; s.set_dub_length(length_); }
                 if (note->duration == unsigned(next_g)) return;
@@ -502,9 +508,8 @@ void TrackViewModel::apply_seq_control(model::PropTarget target, bool is_relativ
             case PropTarget::Micro: {
                 const int room = int(pattern.duration()) - int(first) - int(note->duration);
                 const int limit = std::clamp(room, 0, int(LAB_STEP) - 1);
-                const int step_sz = fine ? int(LAB_STEP / 100) : int(LAB_STEP / 20);
                 const int next_m = is_relative
-                    ? std::clamp(int(note->start - first) + delta * step_sz, 0, limit)
+                    ? std::clamp(int(note->start - first) + delta * micro_step_sz, 0, limit)
                     : std::clamp(int(std::lround(clamped_norm * float(limit))), 0, limit);
                 if (update_sticky_existing) micro_ = next_m;
                 if (note->start == first + unsigned(next_m)) return;
@@ -1139,6 +1144,7 @@ bool TrackViewModel::setup_input(app::InputCommand command) {
         case InputAction::Edit:
             if (command.value == '\n') {
                 if (setup_row_ == 7) open_i2c_devices();
+                else if (setup_row_ == SetupView::kSeqSettings) open_seq_settings();
                 else if (setup_row_ == SetupView::kMidiLog) midi_monitor_.visible = true;
                 else if (setup_row_ == SetupView::kAbout) about_open_ = true;
                 else adjust_row(1);
@@ -1159,6 +1165,97 @@ bool TrackViewModel::setup_input(app::InputCommand command) {
             return false;
         case InputAction::Project:
             if (command.value == 's') { save_config(); return true; }
+            return false;
+        default:
+            return false;
+    }
+}
+
+void TrackViewModel::open_seq_settings() {
+    if (!setup_draft_loaded_) setup_sync_draft();
+    browser_ = Browser::SeqSettings;
+    seq_settings_row_ = 0;
+    seq_settings_notice_.clear();
+}
+
+bool TrackViewModel::seq_settings_input(app::InputCommand command) {
+    if (browser_ != Browser::SeqSettings || confirming() || naming()) return false;
+    if (!setup_draft_loaded_) setup_sync_draft();
+    seq_settings_notice_.clear();
+
+    const auto adjust = [&](int dir, bool fine) {
+        static constexpr int kGateDivs[] = {64, 32, 16, 8, 4, 2, 1}; // small -> large
+        const auto step_gate = [&](int& div) {
+            int idx = 3; // default 1/8
+            for (int i = 0; i < int(std::size(kGateDivs)); ++i) {
+                if (kGateDivs[i] == div) { idx = i; break; }
+            }
+            idx = std::clamp(idx + (dir > 0 ? 1 : -1), 0, int(std::size(kGateDivs)) - 1);
+            div = kGateDivs[idx];
+        };
+        auto& seq = setup_draft_.seq;
+        switch (seq_settings_row_) {
+            case 0: step_gate(seq.gate_normal_div); break;
+            case 1: step_gate(seq.gate_fine_div); break;
+            case 2:
+                seq.micro_normal_ticks = std::clamp(seq.micro_normal_ticks + dir * (fine ? 60 : 240), 1, 12000);
+                break;
+            case 3:
+                seq.micro_fine_ticks = std::clamp(seq.micro_fine_ticks + dir * (fine ? 10 : 60), 1, 6000);
+                break;
+            case 4:
+                seq.step_entry_mode = seq.step_entry_mode == StepEntryMode::Step
+                    ? StepEntryMode::Gate : StepEntryMode::Step;
+                break;
+        }
+        app_.apply_seq_settings(seq);
+    };
+
+    const auto save_seq = [&] {
+        std::string err;
+        if (app_.save_user_config(err)) {
+            setup_sync_draft();
+            seq_settings_notice_ = "Saved ~/.0lab.conf";
+            setup_notice_ = SetupNotice{"Saved ~/.0lab.conf", SetupNotice::Success};
+        } else {
+            seq_settings_notice_ = err.empty() ? "Save failed" : err;
+            setup_notice_ = SetupNotice{seq_settings_notice_, SetupNotice::Error};
+        }
+    };
+
+    switch (command.action) {
+        case InputAction::Unwind:
+            browser_ = Browser::None;
+            return true;
+        case InputAction::PageStep:
+            seq_settings_row_ = command.page_target(seq_settings_row_, SeqSettingsView::kRowCount - 1, SeqSettingsView::kRowCount);
+            return true;
+        case InputAction::Steer:
+            if (command.value == 'f') { seq_settings_row_ = std::max(0, seq_settings_row_ - 1); return true; }
+            if (command.value == 'x') { seq_settings_row_ = std::min(SeqSettingsView::kRowCount - 1, seq_settings_row_ + 1); return true; }
+            if (command.value == 'z' || command.value == 'c') { adjust(command.value == 'c' ? 1 : -1, false); return true; }
+            if (command.value == '\n') { adjust(1, false); return true; }
+            return true;
+        case InputAction::Property:
+            if (command.value == 'n') { adjust(-1, false); return true; }
+            if (command.value == 'k') { adjust(1, false); return true; }
+            if (command.value == 'b') { adjust(-1, true); return true; }
+            if (command.value == 'm') { adjust(1, true); return true; }
+            return true;
+        case InputAction::Edit:
+            if (command.value == '\n') { adjust(1, false); return true; }
+            return true;
+        case InputAction::Softkey:
+            if (command.value == 7) { save_seq(); return true; }
+            if (command.value == 8) {
+                setup_draft_.seq = SeqSettings{};
+                app_.apply_seq_settings(setup_draft_.seq);
+                seq_settings_notice_ = "SEQ settings reset to defaults";
+                return true;
+            }
+            return true;
+        case InputAction::Project:
+            if (command.value == 's') { save_seq(); return true; }
             return false;
         default:
             return false;
@@ -2214,7 +2311,35 @@ void TrackViewModel::music(int key, bool shifted) {
                 }
             } else step_ = std::clamp(step_ + (key == 'z' ? -1 : 1), 0, pattern.steps - 1);
         });
-    } else if (key == '\n') action("audition_at");
+    } else if (key == '\n') {
+        if (shifted && page_ == Screen::Seq && !browsing() && !confirming() && !naming()) {
+            app_.with_polyphonic([&](auto& s) {
+                const int slot = lab_track_find(&s.seq.project, selected_);
+                if (slot < 0 || !s.tracks) return;
+                const auto& d = s.descriptor(slot);
+                const auto& part = s.tracks->parts[slot];
+                const auto& pattern = *part.find(part.selected);
+                int repeat_pitch = -1;
+                if (last_shift_pitch_ && last_shift_track_ == selected_) {
+                    repeat_pitch = *last_shift_pitch_;
+                } else if (step_ > 0) {
+                    const unsigned prev_step = unsigned(step_ - 1);
+                    for (auto it = pattern.notes.rbegin(); it != pattern.notes.rend(); ++it) {
+                        if (it->start / LAB_STEP == prev_step) { repeat_pitch = it->pitch; break; }
+                    }
+                }
+                if (repeat_pitch < 0) {
+                    repeat_pitch = (d.kind == TRACK_DRUM && d.voice_count)
+                        ? d.voices[std::clamp(lane_, 0, int(d.voice_count) - 1)].note
+                        : cursor_pitch_;
+                }
+                const int vel = musical_velocity();
+                enter_step_note(s, slot, repeat_pitch, vel, false);
+            });
+        } else {
+            action("audition_at");
+        }
+    }
     else if (key == 'm') {
         app_.with_polyphonic([&](auto& s) {
             const int slot = lab_track_find(&s.seq.project, selected_);
@@ -2385,7 +2510,7 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
         }
         return;
     }
-    if (!monitor_performance && (patch_manager_input(command) || learn_manager_input(command) || i2c_devices_input(command) || eng_browser_input(command) || fx_input(command))) return;
+    if (!monitor_performance && (patch_manager_input(command) || learn_manager_input(command) || i2c_devices_input(command) || seq_settings_input(command) || eng_browser_input(command) || fx_input(command))) return;
     const bool browser_project_shortcut = command.action == InputAction::Project &&
         (((browser_ == Browser::LearnManager || browser_ == Browser::I2cDevices) && command.value == 's') ||
          (browser_ == Browser::PatchManager && command.value == 'o'));

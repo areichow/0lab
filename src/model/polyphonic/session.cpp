@@ -1499,6 +1499,15 @@ std::vector<PolyphonicSession::UiControlEvent> PolyphonicSession::drain_ui_contr
     return out;
 }
 
+std::vector<PolyphonicSession::ShiftMidiNote> PolyphonicSession::drain_shift_midi_notes() {
+    std::vector<ShiftMidiNote> out;
+    while (shift_midi_read_ != shift_midi_write_) {
+        out.push_back(shift_midi_notes_[shift_midi_read_]);
+        shift_midi_read_ = uint8_t((shift_midi_read_ + 1) % shift_midi_notes_.size());
+    }
+    return out;
+}
+
 float PolyphonicSession::control_path_normal(const char* path) const {
     if (!tracks || !path) return 0.5f;
     const auto p = parse_control_path(path);
@@ -3890,6 +3899,47 @@ void PolyphonicSession::track_midi_byte(uint8_t byte, uint32_t excluded_tracks, 
         if (note_bound) return;
     }
     if (dedicated_input) return;
+    if (shift_step_track_ && tracks && (kind == 0x90 || kind == 0x80)) {
+        const int st = lab_track_find(&seq.project, shift_step_track_);
+        if (st >= 0) {
+            const auto& track = seq.project.tracks[st];
+            if (tracks->parts[st].engine.type != TrackType::Audio) {
+                int pitch = message.first;
+                const int velocity = kind == 0x90 ? message.second : 0;
+                bool valid = true;
+                if (track.kind == TRACK_DRUM) {
+                    const auto& d = this->descriptor(st);
+                    int mapped = -1;
+                    for (unsigned lane = 0; lane < d.voice_count; ++lane) {
+                        if (message.first == drum_input_note(st, lane)) { mapped = d.voices[lane].note; break; }
+                    }
+                    if (mapped < 0) {
+                        for (unsigned lane = 0; lane < d.voice_count; ++lane) {
+                            if (message.first == d.voices[lane].note) { mapped = d.voices[lane].note; break; }
+                        }
+                    }
+                    if (mapped < 0) valid = false;
+                    else pitch = mapped;
+                }
+                if (valid) {
+                    const bool monitor = is_plugin(st) || track.engine != ENGINE_MIDI ||
+                        (track.monitor && track.output[0] && std::strcmp(track.output, midi_input_port_.data()));
+                    const bool mirror = track.kind != TRACK_DRUM ||
+                        std::strcmp(midi_destination(st), midi_input_port_.data()) != 0;
+                    track_transport.live(*tracks, st, TrackTransport::Midi, pitch, velocity, monitor, mirror,
+                                         track.engine == ENGINE_PCM ? -2 - message.first : -1, false);
+                    if (velocity > 0) {
+                        const uint8_t next_w = uint8_t((shift_midi_write_ + 1) % shift_midi_notes_.size());
+                        if (next_w != shift_midi_read_) {
+                            shift_midi_notes_[shift_midi_write_] = {uint8_t(pitch), uint8_t(velocity)};
+                            shift_midi_write_ = next_w;
+                        }
+                    }
+                    return;
+                }
+            }
+        }
+    }
     if (kind == 0x90 && message.second) performance_trace::note_on(read_us);
     for (int t = 0; t < LAB_TRACKS; ++t) {
         const auto& track = seq.project.tracks[t];

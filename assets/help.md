@@ -167,14 +167,14 @@
 
 #### PARAMETERS
 - `K/N` - Raise/lower. M/B for fine edits.
-- Gate is length. K/N: 1/8 step, M/B: 1/32 step.
+- Gate is length. K/N & M/B steps are configurable in SETUP > SEQ Settings (default 1/8, 1/32).
 - Set gate on a blank step for new notes.
 - Velocity is strike strength (1-127). K/N: 10.
 - Pitch sets note or lane. B/M move one.
 - Chance is trigger probability per pass.
 - Chance: K/N change 10%, M/B 1% (0-100%).
 - Poly pitch: K up an octave, N down one.
-- Micro timing delays by ticks. K/N: 10, M/B: 1.
+- Micro timing delays by ticks (configurable in SETUP > SEQ Settings; default 1200 / 240 ticks).
 
 ### SEQ [Q] Mono Acid
 <!-- id: seq_mono -->
@@ -206,7 +206,7 @@
 
 #### PARAMETERS
 - `K/N` - Raise/lower. M/B for fine edits.
-- Gate is length. K/N: 1/8 step, M/B: 1/32 step.
+- Gate is length. K/N & M/B steps are configurable in SETUP > SEQ Settings (default 1/8, 1/32).
 - Set gate on a blank step for new notes.
 - Velocity is strike strength (1-127). K/N: 10.
 - Pitch sets note or lane. B/M move one.
@@ -245,7 +245,7 @@
 
 #### PARAMETERS
 - `K/N` - Raise/lower. M/B for fine edits.
-- Gate is length. K/N: 1/8 step, M/B: 1/32 step.
+- Gate is length. K/N & M/B steps are configurable in SETUP > SEQ Settings (default 1/8, 1/32).
 - Set gate on a blank step for new notes.
 - Velocity is strike strength (1-127). K/N: 10.
 - Pitch sets note or lane. B/M move one.

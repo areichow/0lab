@@ -89,6 +89,7 @@ public:
     bool apply_midi_settings(bool midi_in, const std::string& source, bool midi_out, const std::string& destination, std::string& error);
     bool apply_encoder_settings(bool encoder, const std::string& bus, std::string& error);
     bool apply_learn_all_channels(bool all_channels, bool persist, std::string& error);
+    void apply_seq_settings(const model::SeqSettings& seq);
     bool save_user_config(std::string& error);
     void revert_user_config();
     std::vector<uint8_t> take_dx7_dump() { return io_ ? io_->take_dx7_dump() : std::vector<uint8_t>{}; }

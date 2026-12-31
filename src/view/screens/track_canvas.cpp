@@ -240,7 +240,7 @@ void header(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
     };
     draw_header_bar(5, v.master_meter.left);
     draw_header_bar(10, v.master_meter.right);
-    if (top == Layer::Shift) c.badge(121, 3, 32, "KEYB", p.purpleDim, p.purple);
+    if (top == Layer::Shift) c.badge(121, 3, 38, "SHIFT", p.purpleDim, p.purple);
     else if (top == Layer::Alt) c.badge(121, 3, 44, v.alt == app::AltMode::Locked ? "PERFLCK" : "PERF", p.mintDim, p.mint);
     else if (top == Layer::Go && v.go) c.badge(121, 3, 44, "GO:" + v.go_buffer + "_", p.yellowDim, p.yellow);
     else if (top == Layer::Scope) {
@@ -598,6 +598,8 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
             keys = {"FILTER", "LEARN", "DELETE", "ADD", "FIELD"};
     } else if (v.i2c_devices.visible) {
         keys = {"I2C", "BUS", "SCN", "STP", "MAP"};
+    } else if (v.seq_settings.visible) {
+        keys = {"", "", "", "SAVE", "DEFAULTS"};
     } else if (v.eng_browser.visible) {
         if (v.eng_browser.details_expanded)
             keys = {"F/X SCR", "TAB COL", "SPC PLY", "OK SEL", "ESC BCK"};
@@ -642,7 +644,7 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
         }
         fill = p.mintDim; border = text = p.mint;
     } else if (top == Layer::Shift) {
-        keys = {"4 SCL","5 ROT","6 CHD","7 STP","8 VEL"};
+        keys = {"SCALE","ROOT","CHORD","STEP","VELOCITY"};
         if (v.mode == model::SeqViewMode::Drum) keys[0] = keys[1] = "";
         fill = p.purpleDim; border = text = p.purple;
     } else if (top == Layer::Scope) {
@@ -686,6 +688,7 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
             ((i == 2 && v.mixer.pan_focus) || (i == 4 && v.mixer.recording_wav));
         const bool active = ((keys[i] == "7 FLW" || keys[i] == "FOLLOW") && v.follow) || mixer_active ||
             (v.i2c_devices.visible && i == 0 && v.i2c_devices.enabled) ||
+            (top == Layer::Shift && i == 2 && v.chord_stack) ||
             (play && ((i == 2 && v.keyboard.latch) || (i == 4 && !v.keyboard.meters)));
         c.box(x, 156, 55, 12, active ? p.cyanDim : fill, active ? p.cyan : border);
         c.label(x, 157, 55, keys[i], active ? p.cyan : text, GfxFont::kDinaCompact, Align::Center);
@@ -1440,11 +1443,80 @@ void hud(const Canvas& c, const TrackView& v, Layer top) {
             c.label(x + 5, y + 11, 88, v.time_fields[i], focused ? p.peach : p.text, GfxFont::kDinaBold, Align::Right);
         }
     } else if (top == Layer::Shift) {
-        c.box(2, 120, 316, 33, p.panel, p.purple);
-        c.label(8, 124, 304, v.mode == model::SeqViewMode::Drum ? "SHIFT KEYB  A..K/Q..I PADS  X ACCENT" :
-            "SHIFT KEYB  A..L/Q..P NOTES  X ACCENT", p.purple, GfxFont::kDinaBold);
-        c.label(8, 138, 304, "Z/C STEP V/B OCT:" + std::to_string(v.octave) +
-            (v.chord_stack ? " N CHD:ON" : " N CHD:OFF") + " M TIE ENTER AUD", p.text);
+        const auto abbrev_scale = [](std::string_view s) -> std::string {
+            if (s == "Chromatic") return "Chrom";
+            if (s == "Major Pent") return "MajPnt";
+            if (s == "Phrygian") return "Phryg";
+            if (s == "Mixolydian") return "Mixol";
+            if (s == "Minor Pent") return "MinPnt";
+            if (s == "Minor Blues") return "MinBlu";
+            if (s == "Major Blues") return "MajBlu";
+            if (s == "Harm Minor") return "HarmMn";
+            if (s == "Mel Minor") return "MelMin";
+            return std::string(s.substr(0, 7));
+        };
+        const bool drum = v.mode == model::SeqViewMode::Drum || v.keyboard.drums;
+        c.box(2, 98, 316, 55, p.panel, p.purple);
+        c.gfx.fillRect(3, 99, 314, 13, p.purpleDim);
+        c.gfx.fillRect(3, 112, 314, 1, p.border);
+        c.label(7, 100, 42, "SHIFT", p.purple, GfxFont::kDinaBold);
+
+        // Compact live status chips in header band.
+        c.gfx.fillRect(49, 100, 24, 11, v.accent ? p.peachDim : p.card);
+        c.label(49, 101, 24, "ACC", v.accent ? p.peach : p.muted, GfxFont::kDinaCompact, Align::Center);
+        c.gfx.fillRect(75, 100, 24, 11, v.chord_stack ? p.cyanDim : p.card);
+        c.label(75, 101, 24, "CHD", v.chord_stack ? p.cyan : p.muted, GfxFont::kDinaCompact, Align::Center);
+        c.gfx.fillRect(101, 100, 38, 11, p.paramVelDim);
+        c.label(101, 101, 38, "V:" + std::to_string(v.keyboard.velocity ? v.keyboard.velocity : v.velocity),
+                p.paramVel, GfxFont::kDinaCompact, Align::Center);
+        c.gfx.fillRect(141, 100, 28, 11, v.step_entry_gate ? p.paramGateDim : p.card);
+        c.label(141, 101, 28, v.step_entry_gate ? "GAT" : "STP",
+                v.step_entry_gate ? p.paramGate : p.muted, GfxFont::kDinaCompact, Align::Center);
+
+        // Upper-right succinct root + octave + scale (or kit) badge.
+        std::string scale_badge;
+        if (drum) {
+            scale_badge = v.keyboard.scale.empty() ? "Drums" : v.keyboard.scale.substr(0, 14);
+        } else {
+            const std::string root = v.keyboard.root.empty() ? "C" : v.keyboard.root;
+            const int oct = v.keyboard.root.empty() ? v.octave : v.keyboard.octave;
+            const std::string sc = v.keyboard.scale.empty() ? "Chrom" : abbrev_scale(v.keyboard.scale);
+            scale_badge = root + std::to_string(oct) + " " + sc;
+        }
+        c.box(221, 100, 93, 11, p.card, drum ? p.peach : p.purple);
+        c.label(222, 101, 91, scale_badge, drum ? p.peach : p.text, GfxFont::kDinaCompact, Align::Center);
+
+        // Compact 2-row hardware key + note/pad grid (upper row Q..P / Q..I, lower row A..L / A..K).
+        for (int i = 0; i < int(model::musical_keys.size()); ++i) {
+            const auto mk = model::musical_keys[i];
+            if (drum && mk.lane() < 0) continue;
+            const auto& card = v.keyboard.keys[i];
+            const char letter = char(mk.letter - 'a' + 'A');
+            const bool upper = mk.upper;
+            const int x = drum ? (5 + mk.column * 39) : (upper ? (5 + mk.column * 31) : (12 + mk.column * 33));
+            const int y = upper ? 114 : 127;
+            const int w = drum ? 37 : (upper ? 30 : 32);
+            const bool gap = !drum && card.gap && !card.active;
+            const bool avail = card.available || card.active;
+            if (gap) {
+                c.box(x, y, w, 12, p.bg, p.border);
+                c.label(x + 2, y + 1, 7, std::string_view(&letter, 1), p.border);
+                continue;
+            }
+            const auto fill = card.active ? p.purpleDim : (card.root && !drum) ? p.mintDim : p.card;
+            const auto bdr = card.active ? p.purple : (card.root && !drum) ? p.mint : p.border;
+            c.box(x, y, w, 12, fill, bdr);
+            c.label(x + 2, y + 1, 7, std::string_view(&letter, 1), card.active ? p.purple : p.muted);
+            const std::string_view note_lbl = avail ? std::string_view(card.label) : std::string_view("-");
+            const auto note_ink = card.muted ? p.red : card.active ? p.white :
+                (card.root && !drum) ? p.mint : avail ? p.text : p.muted;
+            c.label(x + 9, y + 1, w - 10, note_lbl, note_ink, GfxFont::kDinaCompact, Align::Right);
+        }
+
+        // Bottom help row (no Z/C STEP).
+        c.gfx.fillRect(3, 140, 314, 1, p.border);
+        c.label(4, 142, 312, "X:ACC  V/B:OCT  N:CHD  M:TIE  ENT:RPT  MIDI:IN",
+                p.text, GfxFont::kDinaCompact, Align::Center);
     } else if (top == Layer::Alt) {
         c.box(2, 114, 316, 39, p.panel, p.mint);
         c.label(8, 117, 304, v.mode == model::SeqViewMode::Drum && !v.kit_macros ?
@@ -2080,6 +2152,47 @@ void i2c_devices_screen(const Canvas& c, const TrackView& v) {
     }
 }
 
+void seq_settings_screen(const Canvas& c, const TrackView& v) {
+    const auto& p = c.p;
+    const auto& sv = v.seq_settings;
+    const auto focus_bdr = focus_outline(p.tool);
+
+    c.box(4, 19, 312, 12, p.panel, p.tool);
+    c.label(8, 20, 120, "SEQ SETTINGS", p.tool, GfxFont::kDinaBold);
+    c.label(132, 20, 128, "SETUP > SEQ", p.muted);
+    c.badge(262, 19, 54, sv.dirty ? "UNSAVED" : "SAVED",
+            sv.dirty ? p.yellowDim : p.mintDim, sv.dirty ? p.yellow : p.mint);
+
+    for (int i = 0; i < SeqSettingsView::kRowCount; ++i) {
+        const auto& row = sv.rows[i];
+        const int y = 36 + i * 20;
+        const bool sel = row.selected;
+        const bool is_gate = i == 0 || i == 1;
+        const bool is_micro = i == 2 || i == 3;
+        const auto val_fg = is_gate ? p.paramGate : is_micro ? p.paramMicro : p.cyan;
+        const auto val_bg = is_gate ? p.paramGateDim : is_micro ? p.paramMicroDim : p.cyanDim;
+        c.box(4, y, 312, 17, sel ? p.toolDim : p.card, sel ? focus_bdr : p.border);
+        if (is_micro) {
+            const std::string_view prefix = i == 2 ? "Normal " : "Fine ";
+            const int px = 10 + int(prefix.size()) * 6;
+            c.label(10, y + 4, px - 10, prefix, sel ? p.text : p.muted);
+            c.mu_glyph(px, y + 3, sel ? p.text : p.muted);
+            c.label(px + 6, y + 4, 120, "-timing Change", sel ? p.text : p.muted);
+        } else {
+            c.label(10, y + 4, 170, row.label, sel ? p.text : p.muted);
+        }
+        c.gfx.fillRect(184, y + 2, 126, 13, val_bg);
+        c.label(186, y + 4, 122, row.value, val_fg, GfxFont::kDinaCompact, Align::Center);
+        if (row.modified) c.gfx.fillRect(6, y + 6, 2, 5, p.yellow);
+    }
+
+    if (!sv.notice.empty()) {
+        c.label(6, 141, 308, sv.notice, p.peach);
+    } else {
+        c.label(6, 141, 308, "F/X Row  Z/C or K/N/B/M Adjust  7 SAVE  Esc Back", p.muted);
+    }
+}
+
 void help_screen(const Canvas& c, const HelpView& v) {
     const auto& p = c.p;
     c.box(2, 20, 316, 133, p.panel, p.cyan);
@@ -2321,10 +2434,11 @@ void draw_tracks(IGfx& gfx, const TrackView& v, const model::ThemeColors& colors
         c.label(0, 155, 320, "Esc Close", c.p.muted, GfxFont::kDinaCompact, Align::Center);
         return;
     }
-    if (v.screen != Screen::Setup && !v.learn_manager.visible && !v.i2c_devices.visible && !v.midi_monitor.visible) context(c, v, top, ribbon);
+    if (v.screen != Screen::Setup && !v.learn_manager.visible && !v.i2c_devices.visible && !v.seq_settings.visible && !v.midi_monitor.visible) context(c, v, top, ribbon);
     if (v.patch_manager.visible) patch_manager_screen(c, v.patch_manager);
     else if (v.learn_manager.visible) learn_manager_screen(c, v);
     else if (v.i2c_devices.visible) i2c_devices_screen(c, v);
+    else if (v.seq_settings.visible) seq_settings_screen(c, v);
     else if (v.body_ready && v.screen == Screen::Seq) {
         if (v.type == model::TrackType::Audio) {
             c.box(12, 54, 296, 62, c.p.card, c.p.yellow);

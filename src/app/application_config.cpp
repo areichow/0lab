@@ -74,6 +74,11 @@ void active_fields(ApplicationConfig& c, Field field) {
     field("external.destination", e.destination, 0, 0);
     field("external.audio_sink", e.audio_sink, 0, 0);
     field("external.encoder_bus", e.encoder_bus, 0, 0);
+    field("seq.gate_normal_div", e.seq.gate_normal_div, 1, 64);
+    field("seq.gate_fine_div", e.seq.gate_fine_div, 1, 64);
+    field("seq.micro_normal_ticks", e.seq.micro_normal_ticks, 1, 12000);
+    field("seq.micro_fine_ticks", e.seq.micro_fine_ticks, 1, 6000);
+    field("seq.step_entry_mode", e.seq.step_entry_mode, 0, 1);
 }
 
 template<typename Field>
@@ -118,9 +123,16 @@ bool assign(int& target, const std::string& text, int min, int max) {
     target = value;
     return true;
 }
+bool assign(model::StepEntryMode& target, const std::string& text, int, int) {
+    if (text == "step" || text == "step_length" || text == "0") { target = model::StepEntryMode::Step; return true; }
+    if (text == "gate" || text == "gate_length" || text == "1") { target = model::StepEntryMode::Gate; return true; }
+    return false;
+}
 std::string format(model::ThemeSelection value) { return model::format_theme_selection(value); }
 std::string format(const std::string& value) { return value; }
 std::string format(bool value) { return value ? "yes" : "no"; }
+std::string format(int value) { return std::to_string(value); }
+std::string format(model::StepEntryMode value) { return value == model::StepEntryMode::Gate ? "gate" : "step"; }
 
 // Returns true when line is a section header (valid or malformed) and updates section.
 bool parse_section_header(const std::string& clean, std::string& section) {
