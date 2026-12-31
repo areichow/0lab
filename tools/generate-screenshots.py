@@ -15,6 +15,17 @@ REPO = Path(__file__).resolve().parents[1]
 TESTS = REPO / "tests"
 
 
+def default_binary():
+    candidates = [
+        REPO / "build/linux-x86-64/Release/0lab",
+        REPO / "build/linux-x86-64/Debug/0lab",
+    ]
+    existing = [path for path in candidates if path.is_file() and os.access(path, os.X_OK)]
+    if existing:
+        return max(existing, key=lambda path: path.stat().st_mtime)
+    return candidates[0]
+
+
 def capture_gallery(trial, screenshot):
     keys = trial.keys
 
@@ -80,13 +91,23 @@ def capture_gallery(trial, screenshot):
         shot("midi-import", "return", "return")
         keys("escape")
         shot("setup", "u")
-        shot("setup-midi-log", *(["x"] * 11))
+        shot("setup-i2c-devices", *(["x"] * 7), "return")
+        keys("escape")
+        shot("setup-seq-settings", *(["x"] * 4), "return")
+        keys("escape")
+        shot("setup-midi-log", "x")
         shot("about", "x", "return")
         keys("escape")
+        shot("map-manager", "ctrl+m")
+        shot("map-manager-add", "7")
+        keys("escape", "escape")
         shot("seq-poly", "g", "2", "q")
         shot("seq-parameters", "tab", "return")
-        shot("seq-bar", "escape", "c", "return")
-        keys("escape", "x")
+        shot("seq-bar", "escape", "tab", "return")
+        keys("escape", "tab")
+        shot("seq-tools", "8")
+        shot("seq-copy-settings", "end", "return")
+        keys("escape")
         shot("play-keys", "l")
         shot("play-velocity", "tab", "c")
         shot("play-velocity-entry", "return", "4", "2")
@@ -98,6 +119,11 @@ def capture_gallery(trial, screenshot):
         keys("escape")
         with held(0x400000E1, 1):  # SDL left Shift
             shot("shift-keyboard")
+            event(ord("7"), 1, 0)
+            event(ord("7"), 1, 1)
+            shot("shift-keyboard-compact")
+            event(ord("7"), 1, 0)
+            event(ord("7"), 1, 1)
         with held(0x400000E2, 0x100):  # SDL left Alt
             shot("alt-performance")
         keys("escape")
@@ -106,6 +132,8 @@ def capture_gallery(trial, screenshot):
         shot("quantize", "v", "4")
         keys("escape", "escape")
         shot("seq-drums", "g", "3", "q")
+        with held(0x400000E1, 1):  # SDL left Shift
+            shot("shift-drums")
         shot("eng-drums", "e")
         shot("play-pads", "l")
         shot("play-pads-no-macros", "8")
@@ -145,12 +173,13 @@ def capture_gallery(trial, screenshot):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", nargs="?", type=Path,
-                        default=REPO / "build/linux-x86-64/Debug/0lab")
+                        default=default_binary())
     parser.add_argument("--output", type=Path, default=REPO / "screenshot")
     args = parser.parse_args()
     binary = args.binary.resolve()
     if not binary.is_file() or not os.access(binary, os.X_OK):
         parser.error(f"Build the Linux desktop simulator first: {binary}")
+    print(f"Using desktop simulator: {binary}")
 
     helpers = runpy.run_path(str(TESTS / "check-external-midi.py"))
     workflow = helpers["WORKFLOW"]

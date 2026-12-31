@@ -35,9 +35,14 @@ Upcoming Phase 5 work includes online patch sync, pending owner approval, follow
 
 | <!-- --> | <!-- --> |
 | --- | --- |
-| **Polyphonic SEQ**                                                               | **ENG Synth Parameters**                                                                                        |
-| ![Polyphonic sequencer showing note pitches and gates](screenshot/seq-poly.png)  | ![AMY synth engine showing oscillator controls](screenshot/eng-synth.png)                                       |
-| ![Choose a SEQ parameter](screenshot/seq-parameters.png) | ![Jump to a numbered bar](screenshot/seq-bar.png) |
+| **Polyphonic SEQ**                                                               | **Monophonic Acid SEQ**                                                                                         |
+| ![Polyphonic sequencer with live color-coded parameter strip](screenshot/seq-poly.png)  | ![Monophonic acid sequencer with slide and live parameter strip](screenshot/seq-mono.png)                |
+| **Direct SEQ parameter entry** | **Jump to bar** |
+| ![Direct SEQ parameter value entry](screenshot/seq-parameters.png) | ![Jump to a numbered bar](screenshot/seq-bar.png) |
+| **SHIFT keyboard (FULL)** | **SHIFT keyboard (COMPACT)** |
+| ![SHIFT FULL ortholinear keyboard overlay](screenshot/shift-keyboard.png) | ![SHIFT COMPACT single-bar header](screenshot/shift-keyboard-compact.png) |
+| **SEQ Copy Settings** | **ENG Synth Parameters** |
+| ![Selective Copy Settings checkboxes](screenshot/seq-copy-settings.png) | ![AMY synth engine showing oscillator controls](screenshot/eng-synth.png) |
 | ![Sample Drums page chooser](screenshot/eng-sample-pages.png) | ![Sample Drums lanes](screenshot/seq-drums.png) |
 | ![Sample Drums sample and tuning](screenshot/eng-pcm.png) | ![Sample Drums trigger, duration and pitch](screenshot/eng-pcm-time.png) |
 | ![Sample Drums dual LFOs](screenshot/eng-pcm-lfo.png) | Each LFO restarts on the hit. [Modulation controls](docs/0lab-screen-layouts.html#pcm-eng) |
@@ -45,10 +50,14 @@ Upcoming Phase 5 work includes online patch sync, pending owner approval, follow
 | ![Song arrangement with two sections and track assignments](screenshot/song.png) | ![Mixer with track and master strips](screenshot/mixer.png)                                                     |
 | **Patch Manager**                                                                | **TIME & TRANSPORT**                                                                                            |
 | ![Patch Manager](screenshot/patch-manager.png)                                   | ![Time and Transport popover with tempo, swing, metronome and count-in controls](screenshot/time-transport.png) |
+| **Map Manager (`Ctrl+M`)** | **Map Manager — Add Target** |
+| ![Full-screen Map Manager](screenshot/map-manager.png) | ![Two-column unified target browser](screenshot/map-manager-add.png) |
 | **PLAY keyboard** | **Velocity entry** |
 | ![PLAY keyboard](screenshot/play-keys.png) | ![Enter a velocity from 1 to 127](screenshot/play-velocity-entry.png) |
 | **Drum pads with macros** | **Drum pads without macros** |
 | ![Drum names above grey key letters](screenshot/play-pads.png) | ![The same drum labels with macros hidden](screenshot/play-pads-no-macros.png) |
+| **I2C Devices (`SETUP > I2C DEV`)** | **SEQ Settings (`SETUP > SEQ SET`)** |
+| ![Full-screen I2C Devices panel](screenshot/setup-i2c-devices.png) | ![SEQ Settings submenu](screenshot/setup-seq-settings.png) |
 | **MIDI LOG in SETUP** | **MIDI Log** |
 | ![MIDI LOG selected in SETUP](screenshot/setup-midi-log.png) | ![MIDI Log](screenshot/midi-log.png) |
 | **FILES MIDI tab** | **Audio Track ENG** |
