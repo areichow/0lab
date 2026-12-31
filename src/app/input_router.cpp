@@ -503,7 +503,7 @@ void InputRouter::route(const platform::KeyboardEvent& event, InputContext conte
         if (shifted_music) {
             if (key == '1' || key == '2') emit(InputAction::TrackStep, key == '1' ? -1 : 1);
             else if (key == '3' || key == '9') emit(InputAction::PageStep, key == '3' ? -1 : 1);
-            else if (key >= '4' && key <= '8' && (!event.repeat || key == '7'))
+            else if (key >= '4' && key <= '8' && !event.repeat)
                 emit(InputAction::MusicSoftkey, key - '0');
             return;
         }

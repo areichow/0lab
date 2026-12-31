@@ -639,7 +639,7 @@ struct TrackView {
     model::LaunchQuantize launch_quantize = model::LaunchQuantize::Bar;
     int octave = 3, velocity = 95, mute_bank = 0;
     bool kit_macros = false, time_drawer = false, play_drawer = false, accent = false, chord_stack = false;
-    bool step_entry_gate = false;
+    bool step_entry_gate = false, shift_compact = false;
     bool time_mode_blocked = false;
     SeqFocus seq_focus = SeqFocus::Grid;
     std::string property_name;

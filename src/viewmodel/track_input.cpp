@@ -2033,7 +2033,7 @@ void TrackViewModel::change_octave(int delta) {
 
 void TrackViewModel::music_softkey(int key) {
     if (key == 6) music('n', true);
-    else if (key == 7) music('c', true);
+    else if (key == 7) shift_compact_ = !shift_compact_;
     else play_softkey(key == 8 ? 7 : key);
 }
 

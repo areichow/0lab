@@ -2021,6 +2021,7 @@ TrackView TrackViewModel::snapshot() {
     v.accent = accent_;
     v.chord_stack = chord_stack_;
     v.step_entry_gate = app_.external_settings().seq.step_entry_mode == model::StepEntryMode::Gate;
+    v.shift_compact = shift_compact_;
     v.launch_quantize = launch_quantize_;
     v.scope = scope_;
     v.follow = follow_;

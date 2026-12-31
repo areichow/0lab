@@ -487,7 +487,7 @@ private:
     int time_field_ = 0, count_in_bars_ = 0;
     bool time_mode_blocked_ = false;
     bool overdub_ = false, accent_ = false, chord_stack_ = false, follow_ = false, second_pane_ = false;
-    bool shift_active_ = false;
+    bool shift_active_ = false, shift_compact_ = false;
     std::optional<int> last_shift_pitch_;
     model::TrackId last_shift_track_ = 0;
     int cursor_pitch_ = 60, micro_ = 0;

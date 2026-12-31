@@ -62,12 +62,14 @@
 <!-- id: mod_shift_alt -->
 
 #### SHIFT LAYER (LIVE KEYB / PADS)
-- `Shift+Key` - Play live synth notes or drum pads
+- `Shift+Key` - Play live synth notes or drum pads (external MIDI also enters steps)
 - `Shift+1/2` - Step previous / next track
 - `Shift+3/9` - Shift live keyboard octave down / up
 - `Shift+4/5` - Cycle scale / root note (synth)
 - `Shift+6` - Toggle chord stack mode
-- `Shift+7/8` - Step record / cycle note velocity
+- `Shift+7` - Toggle FULL / COMPACT popover
+- `Shift+8` - Cycle note velocity
+- `Shift+Enter` - Repeat last entered note at cursor
 
 #### ALT LAYER (PERFORMANCE)
 - `Alt (hold)` - Momentary mute/solo or drum pad mute

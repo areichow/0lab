@@ -644,7 +644,7 @@ void softkeys(const Canvas& c, const TrackView& v, Layer top) {
         }
         fill = p.mintDim; border = text = p.mint;
     } else if (top == Layer::Shift) {
-        keys = {"SCALE","ROOT","CHORD","STEP","VELOCITY"};
+        keys = {"SCALE","ROOT","CHORD",v.shift_compact ? "COMPACT" : "FULL","VELOCITY"};
         if (v.mode == model::SeqViewMode::Drum) keys[0] = keys[1] = "";
         fill = p.purpleDim; border = text = p.purple;
     } else if (top == Layer::Scope) {
@@ -1456,21 +1456,27 @@ void hud(const Canvas& c, const TrackView& v, Layer top) {
             return std::string(s.substr(0, 7));
         };
         const bool drum = v.mode == model::SeqViewMode::Drum || v.keyboard.drums;
-        c.box(2, 98, 316, 55, p.panel, p.purple);
-        c.gfx.fillRect(3, 99, 314, 13, p.purpleDim);
-        c.gfx.fillRect(3, 112, 314, 1, p.border);
-        c.label(7, 100, 42, "SHIFT", p.purple, GfxFont::kDinaBold);
+        const bool compact = v.shift_compact;
+        const int top_y = compact ? 138 : 98;
+        const int box_h = compact ? 15 : 55;
+        c.box(2, top_y, 316, box_h, compact ? p.purpleDim : p.panel, p.purple);
+        if (!compact) {
+            c.gfx.fillRect(3, top_y + 1, 314, 13, p.purpleDim);
+            c.gfx.fillRect(3, top_y + 14, 314, 1, p.border);
+        }
+        const int hy = top_y + 2;
+        c.label(7, hy, 42, "SHIFT", p.purple, GfxFont::kDinaBold);
 
         // Compact live status chips in header band.
-        c.gfx.fillRect(49, 100, 24, 11, v.accent ? p.peachDim : p.card);
-        c.label(49, 101, 24, "ACC", v.accent ? p.peach : p.muted, GfxFont::kDinaCompact, Align::Center);
-        c.gfx.fillRect(75, 100, 24, 11, v.chord_stack ? p.cyanDim : p.card);
-        c.label(75, 101, 24, "CHD", v.chord_stack ? p.cyan : p.muted, GfxFont::kDinaCompact, Align::Center);
-        c.gfx.fillRect(101, 100, 38, 11, p.paramVelDim);
-        c.label(101, 101, 38, "V:" + std::to_string(v.keyboard.velocity ? v.keyboard.velocity : v.velocity),
+        c.gfx.fillRect(49, hy, 24, 11, v.accent ? p.peachDim : p.card);
+        c.label(49, hy + 1, 24, "ACC", v.accent ? p.peach : p.muted, GfxFont::kDinaCompact, Align::Center);
+        c.gfx.fillRect(75, hy, 24, 11, v.chord_stack ? p.cyanDim : p.card);
+        c.label(75, hy + 1, 24, "CHD", v.chord_stack ? p.cyan : p.muted, GfxFont::kDinaCompact, Align::Center);
+        c.gfx.fillRect(101, hy, 38, 11, p.paramVelDim);
+        c.label(101, hy + 1, 38, "V:" + std::to_string(v.keyboard.velocity ? v.keyboard.velocity : v.velocity),
                 p.paramVel, GfxFont::kDinaCompact, Align::Center);
-        c.gfx.fillRect(141, 100, 28, 11, v.step_entry_gate ? p.paramGateDim : p.card);
-        c.label(141, 101, 28, v.step_entry_gate ? "GAT" : "STP",
+        c.gfx.fillRect(141, hy, 28, 11, v.step_entry_gate ? p.paramGateDim : p.card);
+        c.label(141, hy + 1, 28, v.step_entry_gate ? "GAT" : "STP",
                 v.step_entry_gate ? p.paramGate : p.muted, GfxFont::kDinaCompact, Align::Center);
 
         // Upper-right succinct root + octave + scale (or kit) badge.
@@ -1483,40 +1489,44 @@ void hud(const Canvas& c, const TrackView& v, Layer top) {
             const std::string sc = v.keyboard.scale.empty() ? "Chrom" : abbrev_scale(v.keyboard.scale);
             scale_badge = root + std::to_string(oct) + " " + sc;
         }
-        c.box(221, 100, 93, 11, p.card, drum ? p.peach : p.purple);
-        c.label(222, 101, 91, scale_badge, drum ? p.peach : p.text, GfxFont::kDinaCompact, Align::Center);
+        c.box(221, hy, 93, 11, p.card, drum ? p.peach : p.purple);
+        c.label(222, hy + 1, 91, scale_badge, drum ? p.peach : p.text, GfxFont::kDinaCompact, Align::Center);
 
-        // Compact 2-row hardware key + note/pad grid (upper row Q..P / Q..I, lower row A..L / A..K).
-        for (int i = 0; i < int(model::musical_keys.size()); ++i) {
-            const auto mk = model::musical_keys[i];
-            if (drum && mk.lane() < 0) continue;
-            const auto& card = v.keyboard.keys[i];
-            const char letter = char(mk.letter - 'a' + 'A');
-            const bool upper = mk.upper;
-            const int x = drum ? (5 + mk.column * 39) : (upper ? (5 + mk.column * 31) : (12 + mk.column * 33));
-            const int y = upper ? 114 : 127;
-            const int w = drum ? 37 : (upper ? 30 : 32);
-            const bool gap = !drum && card.gap && !card.active;
-            const bool avail = card.available || card.active;
-            if (gap) {
-                c.box(x, y, w, 12, p.bg, p.border);
-                c.label(x + 2, y + 1, 7, std::string_view(&letter, 1), p.border);
-                continue;
+        if (!compact) {
+            // Ortholinear 2-row hardware key + note/pad grid matching CardputerZero physical layout:
+            //   Q W E R T Y U I O P
+            //   A S D F G H J K L
+            for (int i = 0; i < int(model::musical_keys.size()); ++i) {
+                const auto mk = model::musical_keys[i];
+                if (drum && mk.lane() < 0) continue;
+                const auto& card = v.keyboard.keys[i];
+                const char letter = char(mk.letter - 'a' + 'A');
+                const bool upper = mk.upper;
+                const int x = drum ? (5 + mk.column * 39) : (5 + mk.column * 31);
+                const int y = upper ? 114 : 127;
+                const int w = drum ? 37 : 30;
+                const bool gap = !drum && card.gap && !card.active;
+                const bool avail = card.available || card.active;
+                if (gap) {
+                    c.box(x, y, w, 12, p.bg, p.border);
+                    c.label(x + 2, y + 1, 7, std::string_view(&letter, 1), p.border);
+                    continue;
+                }
+                const auto fill = card.active ? p.purpleDim : (card.root && !drum) ? p.mintDim : p.card;
+                const auto bdr = card.active ? p.purple : (card.root && !drum) ? p.mint : p.border;
+                c.box(x, y, w, 12, fill, bdr);
+                c.label(x + 2, y + 1, 7, std::string_view(&letter, 1), card.active ? p.purple : p.muted);
+                const std::string_view note_lbl = avail ? std::string_view(card.label) : std::string_view("-");
+                const auto note_ink = card.muted ? p.red : card.active ? p.white :
+                    (card.root && !drum) ? p.mint : avail ? p.text : p.muted;
+                c.label(x + 9, y + 1, w - 10, note_lbl, note_ink, GfxFont::kDinaCompact, Align::Right);
             }
-            const auto fill = card.active ? p.purpleDim : (card.root && !drum) ? p.mintDim : p.card;
-            const auto bdr = card.active ? p.purple : (card.root && !drum) ? p.mint : p.border;
-            c.box(x, y, w, 12, fill, bdr);
-            c.label(x + 2, y + 1, 7, std::string_view(&letter, 1), card.active ? p.purple : p.muted);
-            const std::string_view note_lbl = avail ? std::string_view(card.label) : std::string_view("-");
-            const auto note_ink = card.muted ? p.red : card.active ? p.white :
-                (card.root && !drum) ? p.mint : avail ? p.text : p.muted;
-            c.label(x + 9, y + 1, w - 10, note_lbl, note_ink, GfxFont::kDinaCompact, Align::Right);
-        }
 
-        // Bottom help row (no Z/C STEP).
-        c.gfx.fillRect(3, 140, 314, 1, p.border);
-        c.label(4, 142, 312, "X:ACC  V/B:OCT  N:CHD  M:TIE  ENT:RPT  MIDI:IN",
-                p.text, GfxFont::kDinaCompact, Align::Center);
+            // Bottom help row (no Z/C STEP).
+            c.gfx.fillRect(3, 140, 314, 1, p.border);
+            c.label(4, 142, 312, "X:ACC  V/B:OCT  N:CHD  M:TIE  ENT:RPT  MIDI:IN",
+                    p.text, GfxFont::kDinaCompact, Align::Center);
+        }
     } else if (top == Layer::Alt) {
         c.box(2, 114, 316, 39, p.panel, p.mint);
         c.label(8, 117, 304, v.mode == model::SeqViewMode::Drum && !v.kit_macros ?

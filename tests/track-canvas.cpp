@@ -246,8 +246,15 @@ static void home_and_overlays() {
     screen::draw_tracks(frame, view, model::default_theme_colors());
     assert(frame.at(2, 98) == purple && frame.pixels != base && frame.says("SHIFT") &&
            frame.says("SCALE") && frame.says("ROOT") && frame.says("CHORD") &&
-           frame.says("STEP") && frame.says("VELOCITY") && frame.says("C4 Dorian"));
+           frame.says("FULL") && frame.says("VELOCITY") && frame.says("C4 Dorian"));
     assert(!frame.says("Z/C STEP"));
+    view.shift_compact = true;
+    Framebuffer shift_cmp;
+    screen::draw_tracks(shift_cmp, view, model::default_theme_colors());
+    assert(shift_cmp.at(2, 138) == purple && shift_cmp.at(2, 98) != purple &&
+           shift_cmp.says("SHIFT") && shift_cmp.says("COMPACT") && shift_cmp.says("C4 Dorian") &&
+           !shift_cmp.says("X:ACC  V/B:OCT  N:CHD  M:TIE  ENT:RPT  MIDI:IN"));
+    view.shift_compact = false;
     view.shift = false;
     view.alt = app::AltMode::Locked;
     view.track_count = 12;
