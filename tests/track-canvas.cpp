@@ -162,17 +162,31 @@ static void sequencers() {
     view.seq.notes.push_back({LAB_STEP + 1, 1, 38, 99});
     screen::draw_tracks(drum, view, model::default_theme_colors());
     const auto bg = 0x0f131au;
-    assert(drum.at(59, 39) == peach); // ACC row marks the shared step.
-    assert(drum.at(59, 53) == peach); // Regular kick has a solid center.
-    assert(drum.at(59, 65) == bg); // Accented snare has a dot.
+    const auto border = 0x2e384bu;
+    const auto panel = 0x171d27u;
+    assert(drum.at(59, 41) == peach); // Regular kick (row 0, y=37..46) has a solid center.
+    assert(drum.at(59, 53) == bg); // Accented snare (row 1, y=49..58) has a center dot.
     assert(drum.at(36 + 15 * 17 - 1, 80) == yellow);
-    assert(drum.at(56, 51) == peach);
+    assert(drum.at(56, 39) == peach);
+    // Short DRUM pattern (< 16 steps) must show clean unbroken lines with no || or step-count artifacts.
+    view.seq.steps = 4;
+    Framebuffer drum4;
+    screen::draw_tracks(drum4, view, model::default_theme_colors());
+    for (int y = 37; y < 133; ++y) {
+        for (int x = 36 + 4 * 17 + 2; x < 36 + 16 * 17; ++x) {
+            const auto px = drum4.at(x, y);
+            assert(px == panel || px == border);
+        }
+    }
+    view.seq.steps = 15;
     view.mode = model::SeqViewMode::Mono;
     view.type = model::TrackType::Synth;
-    view.seq.controls[1] = {"RES", .5f};
+    view.seq.slide_text = "on";
+    view.seq.active_prop = model::PropTarget::Slide;
     screen::draw_tracks(mono, view, model::default_theme_colors());
     assert(mono.at(11, 74) == peach && mono.at(10, 87) == cyan);
-    assert(mono.at(6 + 78 + 5, 141) == cyan);
+    assert(mono.at(177, 20) == cyan); // MONO slide top highlight bar when selected.
+    assert(mono.at(210, 22) == 0x163946u); // MONO slide box bg (cyanDim).
     assert(poly.pixels != drum.pixels && drum.pixels != mono.pixels);
 }
 
@@ -617,31 +631,42 @@ static void tracks_overview_and_start_cues() {
     seq.seq.track_transpose = 12;
     seq.seq.skipped_notes = 1;
     seq.seq.notes = {{0, LAB_STEP * 2, 120, 100}};
+    seq.context = "1/16 steps";
     format_sequence_step(seq, {LAB_STEP * 2, 100, 0, 1, 1}, model::PropTarget::Gate);
     screen::draw_tracks(frame, seq, model::default_theme_colors());
-    assert(frame.says("S01 C9 G:2.0 V:100 [SKP:1]"));
+    assert(frame.says("1/16 steps SKP:1"));
+    assert(frame.says("gate") && frame.says("2.00") && frame.says("vel") && frame.says("100") &&
+           frame.says("+0%") && frame.says("prob") && frame.says("100%") && frame.says("C9"));
+    assert(!frame.says("FREE")); // No text shown on left when FREE (unquantized).
+    assert(frame.at(77, 140) == 0xa78bfau);  // Active gate top bar in paramGate.
+    assert(frame.at(103, 142) == 0x292149u); // Gate box background in paramGateDim.
+    assert(frame.at(136, 140) == 0xa78bfau && frame.at(136, 151) == 0x292149u); // Right-side gradient top->bottom.
+    assert(frame.at(161, 140) == 0x4a2714u); // Vel box background in paramVelDim.
+    assert(frame.at(195, 140) == 0x461c34u); // Micro box background in paramMicroDim.
+    assert(frame.at(253, 140) == 0x143b2eu); // Prob box background in paramProbDim.
+    assert(frame.at(293, 140) == 0x1a2e4cu); // Pitch box background in paramPitchDim.
     assert(frame.at(24, 36 + 5 * 17 / 2 + 1) == yellow); // skipped note bar outlined in yellow
     format_sequence_step(seq, {LAB_STEP, 95, 0, 1, 1, 37}, model::PropTarget::Probability);
-    assert(seq.property_name == "chance" && seq.property == "37%");
+    assert(seq.property_name == "chance" && seq.property == "37%" && seq.seq.prob_text == "37%");
     seq.seq.step = 9;
     seq.seq.pitch = 61;
     seq.seq.quantized = true;
+    seq.seq.input_quantize = model::InputQuantize::Eighth;
     seq.seq.skipped_notes = 0;
     format_sequence_step(seq, {LAB_STEP / 2, 87, 25, 2, 3}, model::PropTarget::Pitch);
     assert(seq.property_name == "pitch" && seq.property == "C#4");
     screen::draw_tracks(frame, seq, model::default_theme_colors());
-    assert(frame.says("S10 C#4(2/3) G:0.5 V:87"));
-    assert(frame.says("u:+25% (Q16)"));
+    assert(frame.says("QNT 1/8") && frame.says("0.50") && frame.says("87") && frame.says("+25%") && frame.says("C#4"));
     format_sequence_step(seq, {LAB_STEP, 95, 0, 0, 3}, model::PropTarget::Velocity);
     assert(seq.seq.inspector == "S10 C#4 G:1.0 V:95" && seq.property_name == "velocity" && seq.property == "95");
     seq.mode = model::SeqViewMode::Drum;
-    seq.seq.drums[0].name = "Kick";
+    seq.seq.drums[0].name = "Closed";
     format_sequence_step(seq, {LAB_STEP, 95, 0, 0, 0}, model::PropTarget::Pitch);
-    assert(seq.property_name == "pitch" && seq.property == "Kick");
+    assert(seq.property_name == "pitch" && seq.property == "Closed");
     format_sequence_step(seq, {LAB_STEP * 5 / 4, 95, 0, 0, 0}, model::PropTarget::Gate);
     seq.pager = "BAR 1/4";
     screen::draw_tracks(frame, seq, model::default_theme_colors());
-    assert(frame.says("gate") && frame.says("1.25") && frame.says("BAR 1/4"));
+    assert(frame.says("gate") && frame.says("1.25") && frame.says("Closed") && frame.says("BAR 1/4"));
     for (const auto mode : {model::SeqViewMode::Drum, model::SeqViewMode::Poly, model::SeqViewMode::Mono}) {
         seq.mode = mode;
         Framebuffer grid;
@@ -1064,8 +1089,9 @@ void wp512_learn_manager() {
         };
         Framebuffer cfb;
         screen::draw_tracks(cfb, cview, model::default_theme_colors());
-        assert(cfb.says("COPY SETTINGS  2/8") && cfb.says("[ ] Pitch") &&
-               cfb.says("[x] Gate") && cfb.says("[x] Velocity") && cfb.says("All") && cfb.says("OK"));
+        assert(cfb.says("COPY SETTINGS  2/8") && cfb.says("[ ] ") && cfb.says("Pitch") &&
+               cfb.says("[x] ") && cfb.says("Gate") && cfb.says("Velocity") && cfb.says("All") && cfb.says("OK"));
+        assert(cfb.at(32, 62) == 0x292149u); // Focused Gate row uses paramGateDim fill.
     }
 
     lm.led_picker.visible = true;

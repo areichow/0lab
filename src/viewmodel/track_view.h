@@ -62,6 +62,8 @@ struct SequencerView {
     int track_transpose = 0, skipped_notes = 0;
     bool quantized = false;
     model::InputQuantize input_quantize = model::InputQuantize::Off;
+    model::PropTarget active_prop = model::PropTarget::Gate;
+    std::string gate_text, vel_text, micro_text, prob_text, pitch_text, slide_text, quant_text;
     std::string inspector, timing;
 };
 

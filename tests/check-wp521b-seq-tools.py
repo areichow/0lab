@@ -62,8 +62,8 @@ with tempfile.TemporaryDirectory(prefix="0lab-wp521b-seq-") as scratch:
             trial.wait(lambda: "Tracks Opened SEQTOOLS" in trial.log.read_text(), "open")
 
             # First set Note 0 probability to 80% and Note 1 probability to 50% so all 5 props are distinct.
-            # On POLY SEQ default prop is Gate (index 0); cycle 6 PARAM: Gate -> Vel -> Pitch -> Micro -> Prob (4x '6').
-            trial.keys("6", "6", "6", "6", "n", "n")  # Note 0 (step 0, pitch 60): prob 100 -> 80
+            # On POLY SEQ default prop is Gate (index 0); cycle 6 PARAM: Gate -> Vel -> Micro -> Prob -> Pitch (3x '6').
+            trial.keys("6", "6", "6", "n", "n")       # Note 0 (step 0, pitch 60): prob 100 -> 80
             trial.keys("c", "c", "c", "c")            # Move to step 4
             for _ in range(7):
                 trial.keys("f")                        # Move pitch cursor 60 -> 67

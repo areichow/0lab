@@ -40,6 +40,16 @@ struct ThemeColors {
     uint32_t red_dim = 0x4A1B1F;
     uint32_t tool = 0x60A5FA;
     uint32_t tool_dim = 0x1E3A5F;
+    uint32_t param_gate = 0xA78BFA;
+    uint32_t param_gate_dim = 0x292149;
+    uint32_t param_vel = 0xFB923C;
+    uint32_t param_vel_dim = 0x4A2714;
+    uint32_t param_micro = 0xF472B6;
+    uint32_t param_micro_dim = 0x461C34;
+    uint32_t param_prob = 0x34D399;
+    uint32_t param_prob_dim = 0x143B2E;
+    uint32_t param_pitch = 0x60A5FA;
+    uint32_t param_pitch_dim = 0x1A2E4C;
     uint32_t black_key = 0x131822;
     uint32_t white = 0xFFFFFF;
 
@@ -77,7 +87,7 @@ struct ThemeKeyDescriptor {
     uint32_t ThemeColors::* member;
 };
 
-constexpr std::size_t kThemeKeyCount = 44;
+constexpr std::size_t kThemeKeyCount = 54;
 
 const std::array<ThemeKeyDescriptor, kThemeKeyCount>& theme_key_descriptors();
 

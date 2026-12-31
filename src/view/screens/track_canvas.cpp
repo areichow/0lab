@@ -18,7 +18,10 @@ using model::Screen;
 struct Palette {
     IGfxColor bg, panel, card, cellOff, border, borderStrong, text, muted;
     IGfxColor peach, peachDim, cyan, cyanDim, mint, mintDim, purple, purpleDim;
-    IGfxColor yellow, yellowDim, red, redDim, tool, toolDim, blackKey, white, filesScrollbar;
+    IGfxColor yellow, yellowDim, red, redDim, tool, toolDim;
+    IGfxColor paramGate, paramGateDim, paramVel, paramVelDim;
+    IGfxColor paramMicro, paramMicroDim, paramProb, paramProbDim, paramPitch, paramPitchDim;
+    IGfxColor blackKey, white, filesScrollbar;
 };
 
 constexpr Palette make_palette(const model::ThemeColors& t) {
@@ -29,8 +32,48 @@ constexpr Palette make_palette(const model::ThemeColors& t) {
         IGfxColor(t.mint), IGfxColor(t.mint_dim), IGfxColor(t.purple), IGfxColor(t.purple_dim),
         IGfxColor(t.yellow), IGfxColor(t.yellow_dim), IGfxColor(t.red), IGfxColor(t.red_dim),
         IGfxColor(t.tool), IGfxColor(t.tool_dim),
+        IGfxColor(t.param_gate), IGfxColor(t.param_gate_dim),
+        IGfxColor(t.param_vel), IGfxColor(t.param_vel_dim),
+        IGfxColor(t.param_micro), IGfxColor(t.param_micro_dim),
+        IGfxColor(t.param_prob), IGfxColor(t.param_prob_dim),
+        IGfxColor(t.param_pitch), IGfxColor(t.param_pitch_dim),
         IGfxColor(t.black_key), IGfxColor(t.white), IGfxColor(t.files_scrollbar)
     };
+}
+
+constexpr IGfxColor lerp_color(IGfxColor a, IGfxColor b, int num, int den) {
+    if (den <= 0 || num <= 0) return a;
+    if (num >= den) return b;
+    const auto ca = a.color24(), cb = b.color24();
+    const auto ch = [&](int shift) -> uint32_t {
+        const int av = int((ca >> shift) & 0xff);
+        const int bv = int((cb >> shift) & 0xff);
+        return uint32_t(av + (bv - av) * num / den);
+    };
+    return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+}
+
+bool contains_icase(std::string_view hay, std::string_view needle) {
+    if (needle.empty() || hay.size() < needle.size()) return false;
+    const auto lower = [](unsigned char c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; };
+    for (size_t i = 0; i + needle.size() <= hay.size(); ++i) {
+        bool ok = true;
+        for (size_t j = 0; j < needle.size(); ++j) {
+            if (lower(hay[i + j]) != lower(needle[j])) { ok = false; break; }
+        }
+        if (ok) return true;
+    }
+    return false;
+}
+
+bool param_role_colors(const Palette& p, std::string_view name, IGfxColor& fg, IGfxColor& bg) {
+    if (contains_icase(name, "gate")) { fg = p.paramGate; bg = p.paramGateDim; return true; }
+    if (contains_icase(name, "vel")) { fg = p.paramVel; bg = p.paramVelDim; return true; }
+    if (contains_icase(name, "micro") || contains_icase(name, "timing")) { fg = p.paramMicro; bg = p.paramMicroDim; return true; }
+    if (contains_icase(name, "prob") || contains_icase(name, "chance")) { fg = p.paramProb; bg = p.paramProbDim; return true; }
+    if (contains_icase(name, "pitch")) { fg = p.paramPitch; bg = p.paramPitchDim; return true; }
+    if (contains_icase(name, "slide")) { fg = p.cyan; bg = p.cyanDim; return true; }
+    return false;
 }
 
 enum class Align { Left, Center, Right };
@@ -87,6 +130,40 @@ struct Canvas {
         gfx.fillRect(x + 2, y + 7, 3, 1, ink);
         gfx.fillRect(x + 4, y + 3, 1, 5, ink);
         label(x + gfx.textWidth("M"), y, w, " timing", ink);
+    }
+    void mu_glyph(int x, int y, IGfxColor ink) const {
+        gfx.fillRect(x + 1, y + 4, 1, 8, ink);
+        gfx.fillRect(x + 4, y + 4, 1, 6, ink);
+        gfx.fillRect(x + 2, y + 8, 2, 1, ink);
+        gfx.drawPixel(x + 2, y + 9, ink);
+    }
+    void eighth_note(int x, int y, IGfxColor ink) const {
+        gfx.fillRect(x + 3, y + 3, 1, 6, ink);
+        gfx.drawPixel(x + 4, y + 4, ink);
+        gfx.fillRect(x + 5, y + 5, 1, 3, ink);
+        gfx.fillRect(x + 1, y + 8, 3, 2, ink);
+    }
+    void seq_param_pill(int label_x, int box_x, int box_w, int y, std::string_view name,
+                        std::string_view value, IGfxColor fg, IGfxColor bg,
+                        bool active, bool strip_focused) const {
+        constexpr int h = 12;
+        const auto label_ink = active && strip_focused ? p.text : p.muted;
+        if (name == "\xc2\xb5") mu_glyph(label_x, y, label_ink);
+        else if (name == "\xe2\x99\xaa") eighth_note(label_x, y, label_ink);
+        else label(label_x, y + 1, box_x - label_x, name, label_ink);
+
+        if (active) {
+            gfx.fillRect(label_x, y, box_x + box_w - label_x, 1, fg);
+            gfx.fillRect(box_x, y + 1, box_w, h - 1, bg);
+            const int rx = box_x + box_w - 1;
+            for (int dy = 0; dy < h; ++dy) {
+                const auto col = dy <= 2 ? fg : lerp_color(fg, bg, dy - 2, h - 3);
+                gfx.drawPixel(rx, y + dy, col);
+            }
+        } else {
+            gfx.fillRect(box_x, y, box_w, h, bg);
+        }
+        label(box_x + 1, y + 1, box_w - 2, value, fg, GfxFont::kDinaCompact, Align::Center);
     }
     void play(int x, int y, IGfxColor ink) const {
         for (int i = 0; i < 4; ++i) gfx.fillRect(x + i, y + i, 1, 7 - 2 * i, ink);
@@ -418,19 +495,23 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
         c.badge(260, 20, 56, v.pager, p.card, p.borderStrong);
         return;
     }
-    int x = 4;
+    int x = v.screen == Screen::Seq ? 1 : 4;
     if (v.screen == Screen::Auto) {
-        const auto outline = focus_outline(p.peach);
+        IGfxColor active_fg = p.peach, active_bg = p.peachDim;
+        if (v.automation.valid) param_role_colors(p, v.automation.parameters[0].name, active_fg, active_bg);
+        const auto outline = focus_outline(active_fg);
         c.box(3, 19, 142, 14, p.card, v.second_pane ? p.border : outline);
         if (!v.automation.valid) c.label(8, 21, 130, "No active lane", p.muted);
         for (size_t i = 0; i < v.automation.parameters.size(); ++i) {
             const auto& param = v.automation.parameters[i];
             if (param.name.empty()) break;
             const int left = 4 + int(i) * 35;
-            if (i == 0) c.box(left + 1, 20, 34, 12, p.peachDim, v.second_pane ? p.borderStrong : outline);
-            if (param.authored) c.gfx.fillRect(left + 2, 25, 3, 3, p.peach);
+            IGfxColor pfg = p.peach, pbg = p.peachDim;
+            const bool matched = param_role_colors(p, param.name, pfg, pbg);
+            if (i == 0) c.box(left + 1, 20, 34, 12, pbg, v.second_pane ? p.borderStrong : outline);
+            if (param.authored) c.gfx.fillRect(left + 2, 25, 3, 3, pfg);
             c.label(left + (param.authored ? 7 : 2), 21, param.authored ? 28 : 32, param.name,
-                i || v.second_pane ? p.muted : p.text);
+                i == 0 ? (v.second_pane ? p.muted : (matched ? pfg : p.text)) : (matched ? pfg : p.muted));
         }
         const auto base = int(v.automation.base * 100 + .5f);
         if (v.automation.valid) c.badge(146, 20, 65, "B:" + std::to_string(base) + "%" + (v.automation.override ? " OVR" : ""),
@@ -455,15 +536,25 @@ void context(const Canvas& c, const TrackView& v, Layer top, int ribbon) {
         }
     }
     const bool notice = (v.screen == Screen::Seq || v.screen == Screen::Pat) && !v.seq_notice.empty();
-    if (v.screen == Screen::Seq && !v.property_name.empty()) {
+    if (v.screen == Screen::Seq) {
         const bool parameter = v.seq_focus == viewmodel::SeqFocus::Parameter;
         const bool bar = v.seq_focus == viewmodel::SeqFocus::Bar;
-        c.label(x, 21, 126 - x, notice ? v.seq_notice : v.context, notice ? p.peach : p.muted);
-        c.parameter(128, 21, 57, v.property_name, p.muted, Align::Right);
-        c.badge(189, 20, 49, v.property, p.cyanDim, p.cyan, parameter ? focus_outline(p.cyan) : p.cyan);
-        c.box(241, 20, 75, 12, bar ? p.cyanDim : p.card, bar ? focus_outline(p.cyan) : p.border);
-        c.label(242, 21, v.follow ? 65 : 73, v.pager, bar ? p.cyan : p.text, GfxFont::kDinaCompact, Align::Center);
-        if (v.follow) c.queue(308, 24, p.mint);
+        const bool mono_mode = v.mode == model::SeqViewMode::Mono;
+        const int ctx_right = mono_mode ? 174 : 241;
+        std::string ctx_text = notice ? v.seq_notice : v.context;
+        if (!notice && v.seq.skipped_notes > 0)
+            ctx_text += " SKP:" + std::to_string(v.seq.skipped_notes);
+        const auto ctx_ink = notice ? p.peach : (v.seq.skipped_notes > 0 ? p.yellow : p.muted);
+        c.label(x + 2, 21, std::max(0, ctx_right - (x + 2)), ctx_text, ctx_ink);
+        if (mono_mode) {
+            c.seq_param_pill(177, 209, 30, 20, "slide",
+                             v.seq.slide_text.empty() ? "off" : v.seq.slide_text,
+                             p.cyan, p.cyanDim,
+                             v.seq.active_prop == model::PropTarget::Slide, parameter);
+        }
+        c.box(244, 20, 75, 12, bar ? p.cyanDim : p.card, bar ? focus_outline(p.cyan) : p.border);
+        c.label(245, 21, v.follow ? 65 : 73, v.pager, bar ? p.cyan : p.text, GfxFont::kDinaCompact, Align::Center);
+        if (v.follow) c.queue(311, 24, p.mint);
         return;
     }
     c.label(x, 21, 210 - x, notice ? v.seq_notice : (v.context.empty() ? v.title : v.context),
@@ -747,17 +838,50 @@ std::string pitch_label(int pitch, bool short_sharp = false) {
     const auto name = pitches[pitch % 12];
     return std::string(name) + (short_sharp && name.size() == 2 ? "" : std::to_string(pitch / 12 - 1));
 }
-void loop_wall(const Canvas& c, int x, int right, int y, int height, int steps, bool count = false, int visible_steps = 16) {
+void loop_wall(const Canvas& c, int x, int right, int y, int height, int steps, int visible_steps = 16) {
     if (steps >= visible_steps || right <= x) return;
     c.gfx.fillRect(x, y, right - x, height, c.p.panel);
     for (int yy = y + 3; yy < y + height; yy += 5)
         c.gfx.fillRect(x + 3, yy, right - x - 3, 1, c.p.border);
     c.gfx.fillRect(x - 1, y, 2, height, c.p.yellow);
-    if (count && right - x >= 15) {
-        c.gfx.fillRect(x + 6, y + 42, 1, 9, c.p.yellow);
-        c.gfx.fillRect(x + 8, y + 42, 1, 9, c.p.yellow);
-        c.label(x + 2, y + 53, right - x - 2, std::to_string(steps), c.p.yellow, GfxFont::kDinaCompact, Align::Center);
+}
+
+void seq_param_strip(const Canvas& c, const TrackView& v) {
+    const auto& p = c.p;
+    const auto& seq = v.seq;
+    const bool drum = v.mode == model::SeqViewMode::Drum;
+    const bool strip_focus = v.seq_focus == viewmodel::SeqFocus::Parameter;
+    const auto active = seq.active_prop;
+    constexpr int y = 140;
+
+    if (!seq.quant_text.empty()) {
+        c.label(4, y + 1, drum ? 55 : 70, seq.quant_text, p.muted);
     }
+
+    const int gate_lx = drum ? 61 : 77;
+    const int gate_bx = drum ? 86 : 103;
+    const int vel_lx  = drum ? 123 : 141;
+    const int vel_bx  = drum ? 142 : 161;
+    const int mic_lx  = drum ? 167 : 187;
+    const int mic_bx  = drum ? 174 : 195;
+    const int prb_lx  = drum ? 205 : 227;
+    const int prb_bx  = drum ? 230 : 253;
+    const int pit_lx  = drum ? 261 : 285;
+    const int pit_bx  = drum ? 269 : 293;
+    const int pit_bw  = drum ? 50  : 26;
+
+    c.seq_param_pill(gate_lx, gate_bx, 34, y, "gate", seq.gate_text,
+                     p.paramGate, p.paramGateDim, active == model::PropTarget::Gate, strip_focus);
+    c.seq_param_pill(vel_lx, vel_bx, 22, y, "vel", seq.vel_text,
+                     p.paramVel, p.paramVelDim,
+                     active == model::PropTarget::Velocity || active == model::PropTarget::Accent, strip_focus);
+    c.seq_param_pill(mic_lx, mic_bx, 28, y, "\xc2\xb5", seq.micro_text,
+                     p.paramMicro, p.paramMicroDim, active == model::PropTarget::Micro, strip_focus);
+    c.seq_param_pill(prb_lx, prb_bx, 28, y, "prob", seq.prob_text,
+                     p.paramProb, p.paramProbDim, active == model::PropTarget::Probability, strip_focus);
+    c.seq_param_pill(pit_lx, pit_bx, pit_bw, y, "\xe2\x99\xaa", seq.pitch_text,
+                     p.paramPitch, p.paramPitchDim,
+                     active == model::PropTarget::Pitch || active == model::PropTarget::Octave, strip_focus);
 }
 
 void scope_box(const Canvas& c, const SequencerView& seq, int gx, int width, int y, int h) {
@@ -856,37 +980,26 @@ void piano(const Canvas& c, const SequencerView& seq) {
     const int top = std::max(0, high - int(seq.scope.high_pitch));
     const int bottom = std::min(rows, high - int(seq.scope.low_pitch) + 1);
     const auto steps = steps_in_view(seq);
-    loop_wall(c, gx + steps * width / visible_steps, gx + width, 36, 102, steps, false, visible_steps);
+    loop_wall(c, gx + steps * width / visible_steps, gx + width, 36, 102, steps, visible_steps);
     if (top < bottom) scope_box(c, seq, gx, width, poly_row_y(top, rows), poly_row_y(bottom, rows) - poly_row_y(top, rows));
     const int local_play = seq.play_step - first_step;
     if (seq.play_step >= 0 && local_play >= 0 && local_play < steps)
         c.gfx.fillRect(gx + local_play * width / visible_steps, 36, 1, 102, p.mint);
-    c.box(4, 140, 312, 12, p.panel, p.border);
-    std::string inspector = seq.inspector;
-    if (seq.skipped_notes > 0)
-        inspector += " [SKP:" + std::to_string(seq.skipped_notes) + "]";
-    c.label(8, 141, 205, inspector, seq.skipped_notes > 0 ? p.yellow : p.text);
-    c.label(215, 141, 97, "u:" + seq.timing, p.yellow, GfxFont::kDinaCompact, Align::Right);
 }
 
 void drums(const Canvas& c, const SequencerView& seq) {
     const auto& p = c.p;
     constexpr int gx = 36, cw = 17;
     const auto steps = steps_in_bar(seq);
-    std::array<bool, 16> accent{};
     std::array<std::array<uint8_t, 16>, 8> velocity{};
     for (const auto& note : seq.notes) {
         if (note.start < seq.first_tick || note.start >= seq.first_tick + LAB_BAR) continue;
         const auto step = (note.start - seq.first_tick) / LAB_STEP;
-        accent[step] |= note.velocity >= 100;
         for (int i = 0; i < 8 && i + seq.lane_first < seq.lane_count; ++i)
             if (seq.drums[i].pitch == note.pitch) velocity[i][step] = std::max(velocity[i][step], note.velocity);
     }
-    c.label(4, 37, 28, "ACC", p.muted);
-    for (int s = 0; s < steps; ++s)
-        c.gfx.fillRect(gx + s * cw + 6, 39, 4, 4, accent[s] ? p.peach : p.border);
     for (int i = 0; i < 8 && i + seq.lane_first < seq.lane_count; ++i) {
-        const int y = 49 + i * 25 / 2;
+        const int y = 37 + i * 12;
         const auto& lane = seq.drums[i];
         const bool selected = i + seq.lane_first == seq.lane;
         c.label(4, y, lane.muted ? 24 : 30, lane.name, selected ? p.peach : p.text);
@@ -902,12 +1015,11 @@ void drums(const Canvas& c, const SequencerView& seq) {
             if (s == play_column(seq)) c.gfx.fillRect(x, y + 9, cw - 2, 2, p.mint);
         }
     }
-    scrollbar(c, 314, 49, 100, int(seq.drums.size()), seq.lane_first, seq.lane_count, p.peach);
-    loop_wall(c, gx + steps * cw, gx + 16 * cw, 37, 113, steps, true);
-    scope_box(c, seq, gx, 16 * cw, 49, 100);
-    c.gfx.fillRect(314, 49, 3, 100, p.border);
+    loop_wall(c, gx + steps * cw, gx + 16 * cw, 37, 96, steps);
+    scope_box(c, seq, gx, 16 * cw, 37, 96);
+    c.gfx.fillRect(314, 37, 3, 96, p.border);
     const int count = std::max(8, seq.lane_count);
-    c.gfx.fillRect(314, 49 + 100 * seq.lane_first / count, 3, 800 / count, p.peach);
+    c.gfx.fillRect(314, 37 + 96 * seq.lane_first / count, 3, 768 / count, p.peach);
 }
 
 void mono(const Canvas& c, const SequencerView& seq) {
@@ -942,18 +1054,6 @@ void mono(const Canvas& c, const SequencerView& seq) {
     }
     loop_wall(c, gx + steps * cw, gx + 16 * cw, 37, 82, steps);
     scope_box(c, seq, gx, cw * 16, 37, 82);
-    const IGfxColor colors[]{p.peach, p.cyan, p.cyan, p.mint};
-    for (int i = 0; i < 4; ++i) {
-        const auto& control = seq.controls[i];
-        const int x = 6 + 78 * i;
-        const auto value = std::clamp(control.value, 0.f, 1.f);
-        c.box(x, 124, 74, 26, p.card, p.border);
-        c.label(x + 5, 125, 35, control.name, p.text, GfxFont::kDinaBold);
-        if (!control.name.empty()) c.label(x + 40, 125, 29, std::to_string(int(value * 100 + .5f)) + "%",
-                                           colors[i], GfxFont::kDinaRegular, Align::Right);
-        c.gfx.fillRect(x + 5, 141, 64, 5, p.bg);
-        c.gfx.fillRect(x + 5, 141, int(value * 64), 5, colors[i]);
-    }
 }
 
 void patterns(const Canvas& c, const TrackView& view) {
@@ -1002,7 +1102,9 @@ void patterns(const Canvas& c, const TrackView& view) {
 void automation(const Canvas& c, const TrackView& v) {
     const auto& p = c.p;
     const auto& view = v.automation;
-    const auto outline = focus_outline(p.peach);
+    IGfxColor bar_fg = p.peach, bar_bg = p.peachDim;
+    if (view.valid) param_role_colors(p, view.parameters[0].name, bar_fg, bar_bg);
+    const auto outline = focus_outline(bar_fg);
     c.box(6, 37, 308, 98, p.card, v.second_pane ? outline : p.border);
     if (!view.valid) {
         c.label(12, 45, 296, v.status.empty() ? "No active lane" : v.status, p.muted);
@@ -1014,8 +1116,8 @@ void automation(const Canvas& c, const TrackView& v) {
     for (int i = 0; i < steps; ++i) {
         const int x = step_x(i), y = yy(view.bars[i]);
         const bool selected = i == v.seq.step % 16;
-        c.gfx.fillRect(x, y, 14, 132 - y, selected ? p.peach : p.peachDim);
-        c.gfx.fillRect(x, y, 14, std::min(2, 132 - y), p.peach);
+        c.gfx.fillRect(x, y, 14, 132 - y, selected ? bar_fg : bar_bg);
+        c.gfx.fillRect(x, y, 14, std::min(2, 132 - y), bar_fg);
     }
     const int base_y = yy(view.base);
     for (int x = 10; x < 310; x += 6) c.gfx.fillRect(x, base_y, 3, 1, p.yellow);
@@ -1169,14 +1271,25 @@ void engine_cards(const Canvas& c, const EngineView& v, bool drum) {
 
 void control_chooser(const Canvas& c, const ControlChooserView& categories) {
     const auto& p = c.p;
+    const bool copy_dlg = categories.title == "COPY SETTINGS";
+    const bool param_colored = copy_dlg || categories.title == "SEQ PARAM" || categories.title == "AUTO PARAMETER";
     c.box(25, 35, 270, 117, p.panel, p.mint);
     c.badge(27, 37, 266, categories.title + "  " + std::to_string(categories.focus + 1) + "/" +
             std::to_string(categories.total), p.mintDim, p.mint);
     for (int i = 0; i < int(categories.names.size()) && !categories.names[i].empty(); ++i) {
         const int y = 50 + 11 * i;
         const bool selected = categories.first + i == categories.focus;
-        if (selected) c.box(31, y, 258, 11, p.mintDim, focus_outline(p.mint));
-        c.parameter(35, y, 250, categories.names[i], selected ? p.text : p.muted, Align::Left);
+        IGfxColor row_fg = p.mint, row_bg = p.mintDim;
+        const bool matched = param_colored && param_role_colors(p, categories.names[i], row_fg, row_bg);
+        if (selected) c.box(31, y, 258, 11, matched ? row_bg : p.mintDim, focus_outline(matched ? row_fg : p.mint));
+        if (copy_dlg && matched && categories.names[i].size() > 4 && categories.names[i][0] == '[') {
+            const bool checked = categories.names[i][1] == 'x';
+            c.label(35, y, 24, categories.names[i].substr(0, 4), checked ? row_fg : p.muted);
+            c.label(59, y, 226, categories.names[i].substr(4), row_fg);
+        } else {
+            c.parameter(35, y, 250, categories.names[i],
+                        matched ? row_fg : (selected ? p.text : p.muted), Align::Left);
+        }
     }
     scrollbar(c, 291, 50, 77, int(categories.names.size()), categories.first, categories.total, p.mint);
     c.label(33, 138, 254, "F/X Move   ENTER Select   ESC Cancel", p.muted);
@@ -2218,9 +2331,9 @@ void draw_tracks(IGfx& gfx, const TrackView& v, const model::ThemeColors& colors
             c.label(20, 66, 280, "AUDIO TRACK (STREAMED WAV)", c.p.yellow, GfxFont::kDinaBold, Align::Center);
             c.label(20, 84, 280, "Press E (ENG) to pick WAV, range & loop", c.p.text, GfxFont::kDinaCompact, Align::Center);
             c.label(20, 98, 280, "Use P (PAT), R (FX), I (MIXER), S (SONG)", c.p.muted, GfxFont::kDinaCompact, Align::Center);
-        } else if (v.mode == model::SeqViewMode::Drum) drums(c, v.seq);
-        else if (v.mode == model::SeqViewMode::Mono) mono(c, v.seq);
-        else piano(c, v.seq);
+        } else if (v.mode == model::SeqViewMode::Drum) { drums(c, v.seq); seq_param_strip(c, v); }
+        else if (v.mode == model::SeqViewMode::Mono) { mono(c, v.seq); seq_param_strip(c, v); }
+        else { piano(c, v.seq); seq_param_strip(c, v); }
     } else if (v.body_ready && v.screen == Screen::Pat) patterns(c, v);
     else if (v.body_ready && v.screen == Screen::Auto) automation(c, v);
     else if (v.tracks.visible) tracks_screen(c, v);

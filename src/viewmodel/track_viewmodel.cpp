@@ -2042,18 +2042,20 @@ TrackView TrackViewModel::snapshot() {
         v.editing_pattern = pattern_tag(pattern.id);
         v.queued_pattern = pattern_tag(cursor.queued);
         const auto eff_iq = effective_input_quantize(*s.tracks, slot);
-        v.context = std::to_string(pattern.steps) + "st" + (pattern.steps % 16 ? " ODD" : "") +
-            (eff_iq != InputQuantize::Off ? input_quantize_tag(eff_iq) : (pattern.quantized ? " Q16" : " FREE"));
-        if (v.screen == Screen::Seq && part.pcm_active) {
-            const int lane = std::clamp(lane_, 0, PCM_PADS - 1);
-            v.context = std::to_string(lane + 1) + " " + s.drum_label(slot, lane) + "  " + v.context;
+        if (v.screen == Screen::Seq) {
+            const int cur_step = std::clamp(step_, 0, std::max(0, pattern.steps - 1)) + 1;
+            const std::string zoom_pfx = (v.mode == SeqViewMode::Poly && poly_zoom_ != PolyZoom::Normal)
+                ? (std::string(poly_zoom_label(poly_zoom_)) + " ") : std::string{};
+            v.context = zoom_pfx + std::to_string(cur_step) + "/" + std::to_string(pattern.steps) +
+                (zoom_pfx.empty() ? " steps" : "st");
+        } else {
+            v.context = std::to_string(pattern.steps) + "st" + (pattern.steps % 16 ? " ODD" : "") +
+                (eff_iq != InputQuantize::Off ? input_quantize_tag(eff_iq) : (pattern.quantized ? " Q16" : " FREE"));
         }
         if (v.screen == Screen::Auto || v.screen == Screen::Seq) {
             const int page_steps = (v.screen == Screen::Seq && v.mode == SeqViewMode::Poly)
                 ? poly_zoom_steps(poly_zoom_) : 16;
             const int total_bars = (pattern.steps + 15) / 16;
-            if (v.screen == Screen::Seq && v.mode == SeqViewMode::Poly && poly_zoom_ != PolyZoom::Normal)
-                v.context = std::string(poly_zoom_label(poly_zoom_)) + " " + v.context;
             v.pager = std::string(v.screen == Screen::Seq ? "BAR " : "B") +
                 std::to_string(step_ / 16 + 1) + "/" + std::to_string(total_bars);
             v.page_back = step_ >= page_steps;

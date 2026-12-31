@@ -183,7 +183,7 @@
 - `Z / C` - Select step left / right
 - `F / X` - Move the pitch cursor up or down
 - `Enter` - Audition from this step
-- `K B N M` - Edit pitch, gate, slide, accent
+- `K B N M` - Edit the highlighted live parameter (gate, vel, u, prob, pitch, slide)
 - `Fn+K/N` - Jump to current bar start / end
 - `Ctrl+D/H` - Double (2x) / Halve (1/2x) pattern
 - `Ctrl+BS` - Open Clear options (notes / auto)
@@ -214,8 +214,8 @@
 - Pitch sets note or lane. B/M move one.
 - Chance is trigger probability per pass.
 - Chance: K/N change 10%, M/B 1% (0-100%).
-- Pitch K/N: one octave. Octave shows register.
-- Slide extends gate. Accent sets velocity >=100.
+- Pitch K/N: one octave; M/B: one semitone.
+- Slide (above grid) extends gate across steps. Accent triggers at velocity >=100.
 
 ### SEQ [Q] Drum Grid
 <!-- id: seq_drum -->
@@ -223,7 +223,7 @@
 - `F / X` - Select a drum lane
 - `Z / C` - Move step cursor left / right
 - `Enter` - Toggle drum hit at lane & step
-- `K B N M` - Edit the cyan value on this lane
+- `K B N M` - Edit the highlighted live parameter on this lane
 - `Fn+K/N` - Jump to current bar start / end
 - `Alt+Pads` - Mute or solo individual drum lanes
 - `Ctrl+D/H` - Double (2x) / Halve (1/2x) pattern

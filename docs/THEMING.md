@@ -1,6 +1,6 @@
 # 0lab themes and colors
 
-0lab uses a single resolved set of 44 semantic RGB888 colors across the 320×170 track canvas, startup splash, LVGL widget surfaces, and toasts. **Default** is the built-in dark palette and the sole built-in theme. **User** loads a complete `[theme]` block from `~/.0lab.conf` (or `/etc/0lab.conf` if the user file has no `[theme]` block).
+0lab uses a single resolved set of 54 semantic RGB888 colors across the 320×170 track canvas, startup splash, LVGL widget surfaces, and toasts. **Default** is the built-in dark palette and the sole built-in theme. **User** loads a complete `[theme]` block from `~/.0lab.conf` (or `/etc/0lab.conf` if the user file has no `[theme]` block).
 
 ## Selecting and configuring a theme
 
@@ -11,14 +11,14 @@ Under `[application]` in `~/.0lab.conf` (seeded from `$XDG_CONFIG_HOME/0lab/0lab
 
 In **SETUP `[U]`**, the `THEME` row and softkey `4 THM` toggle between `Default` and `User` with immediate redraw across all surfaces. Selecting `User` reloads the current config files from disk. Press `7 SAV` or `Ctrl+S` to persist `theme=default` or `theme=user` atomically to `~/.0lab.conf`, or `8 RST` to discard unsaved edits and restore the saved palette.
 
-- **Complete-block validation:** The selected file must contain exactly one `[theme]` section with one occurrence of each documented key, set to an RGB888 `#RRGGBB` hex color (optional trailing ` # comment` is allowed; spaces around `=` preserve the leading `#`). Existing 41- or 42-key themes may omit `filesScrollbar`, `tool`, and `toolDim` and use their Default values.
+- **Complete-block validation:** The selected file must contain exactly one `[theme]` section with one occurrence of each documented key, set to an RGB888 `#RRGGBB` hex color (optional trailing ` # comment` is allowed; spaces around `=` preserve the leading `#`). Existing 41- to 44-key themes may omit `filesScrollbar`, `tool`, `toolDim`, and `param*` roles and use their Default values.
 - **Precedence without merging:** If `~/.0lab.conf` contains a `[theme]` block (even an incomplete or malformed one), it replaces the factory `[theme]` block as a whole; partial blocks are never combined.
 - **Atomic fallback:** If `User` is requested and the `[theme]` block is absent, incomplete, malformed, duplicated, or contains unknown/invalid keys or values, 0lab falls back to the full **Default** palette, keeps the requested `User` selection (displayed as `User (Default)` in SETUP along with the failure reason), preserves the original `[theme]` text and all other valid preferences untouched on fallback or save, and re-applies the block once corrected and reloaded or re-selected.
 - **Upgrade compatibility:** The obsolete `[application] dark_mode` setting is ignored. To restore the previous Light appearance, uncomment the **Legacy Light** `[theme]` example in `~/.0lab.conf` and select `User` (or set `theme=user`).
 
 See [config/0lab.conf](../config/0lab.conf) for two ready-to-uncomment complete `[theme]` examples (Default dark and Legacy Light).
 
-## Track canvas and splash roles (25 keys)
+## Track canvas and splash roles (35 keys)
 
 Used by [track_canvas.cpp](../src/view/screens/track_canvas.cpp) and [splash_canvas.cpp](../src/view/screens/splash_canvas.cpp), backed by [theme_palette.h](../src/model/theme_palette.h). [The screen layouts](0lab-screen-layouts.html) provide the design reference.
 
@@ -47,6 +47,16 @@ Used by [track_canvas.cpp](../src/view/screens/track_canvas.cpp) and [splash_can
 | `redDim` | `#4A1B1F` | `#FFE4E6` | DUB, muted performance badges, and destructive confirmation fills |
 | `tool` | `#60A5FA` | `#2563EB` | Global tool overlays (Map Manager, MIDI Log, I2C Devices) accent and scrollbar |
 | `toolDim` | `#1E3A5F` | `#DBEAFE` | Global tool overlays active badge and selection fills |
+| `paramGate` | `#A78BFA` | `#7C3AED` | SEQ live gate parameter text and highlight, Copy Settings, AUTO |
+| `paramGateDim` | `#292149` | `#EDE9FE` | SEQ live gate parameter background fill |
+| `paramVel` | `#FB923C` | `#EA580C` | SEQ live velocity parameter text and highlight, Copy Settings, AUTO |
+| `paramVelDim` | `#4A2714` | `#FFEDD5` | SEQ live velocity parameter background fill |
+| `paramMicro` | `#F472B6` | `#DB2777` | SEQ live micro-timing parameter text and highlight, Copy Settings, AUTO |
+| `paramMicroDim` | `#461C34` | `#FCE7F3` | SEQ live micro-timing parameter background fill |
+| `paramProb` | `#34D399` | `#059669` | SEQ live probability parameter text and highlight, Copy Settings, AUTO |
+| `paramProbDim` | `#143B2E` | `#D1FAE5` | SEQ live probability parameter background fill |
+| `paramPitch` | `#60A5FA` | `#2563EB` | SEQ live pitch/drum parameter text and highlight, Copy Settings, AUTO |
+| `paramPitchDim` | `#1A2E4C` | `#DBEAFE` | SEQ live pitch/drum parameter background fill |
 | `blackKey` | `#131822` | `#E2E8F0` | Sharp pitch rows |
 | `white` | `#FFFFFF` | `#FFFFFF` | Foreground on solid red for TAKE and the critical-battery badge |
 | `splashWaveInk` | `#000000` | `#000000` | Legacy compatibility key; unused |

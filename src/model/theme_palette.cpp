@@ -92,6 +92,16 @@ const std::array<ThemeKeyDescriptor, kThemeKeyCount>& theme_key_descriptors() {
         {"redDim", &ThemeColors::red_dim},
         {"tool", &ThemeColors::tool},
         {"toolDim", &ThemeColors::tool_dim},
+        {"paramGate", &ThemeColors::param_gate},
+        {"paramGateDim", &ThemeColors::param_gate_dim},
+        {"paramVel", &ThemeColors::param_vel},
+        {"paramVelDim", &ThemeColors::param_vel_dim},
+        {"paramMicro", &ThemeColors::param_micro},
+        {"paramMicroDim", &ThemeColors::param_micro_dim},
+        {"paramProb", &ThemeColors::param_prob},
+        {"paramProbDim", &ThemeColors::param_prob_dim},
+        {"paramPitch", &ThemeColors::param_pitch},
+        {"paramPitchDim", &ThemeColors::param_pitch_dim},
         {"blackKey", &ThemeColors::black_key},
         {"white", &ThemeColors::white},
         {"splashWaveInk", &ThemeColors::splash_wave_ink},
@@ -153,6 +163,16 @@ ThemeColors legacy_light_theme_colors() {
     c.red_dim = 0xFFE4E6;
     c.tool = 0x2563EB;
     c.tool_dim = 0xDBEAFE;
+    c.param_gate = 0x7C3AED;
+    c.param_gate_dim = 0xEDE9FE;
+    c.param_vel = 0xEA580C;
+    c.param_vel_dim = 0xFFEDD5;
+    c.param_micro = 0xDB2777;
+    c.param_micro_dim = 0xFCE7F3;
+    c.param_prob = 0x059669;
+    c.param_prob_dim = 0xD1FAE5;
+    c.param_pitch = 0x2563EB;
+    c.param_pitch_dim = 0xDBEAFE;
     c.black_key = 0xE2E8F0;
     c.white = 0xFFFFFF;
     c.splash_wave_ink = 0x000000;
@@ -321,9 +341,17 @@ ThemeParseResult parse_theme_block(std::string_view text) {
     if (first_error.empty()) {
         std::size_t missing_count = 0;
         const char* first_missing = nullptr;
+        const auto is_optional_role = [](uint32_t ThemeColors::* m) {
+            return m == &ThemeColors::files_scrollbar ||
+                   m == &ThemeColors::tool || m == &ThemeColors::tool_dim ||
+                   m == &ThemeColors::param_gate || m == &ThemeColors::param_gate_dim ||
+                   m == &ThemeColors::param_vel || m == &ThemeColors::param_vel_dim ||
+                   m == &ThemeColors::param_micro || m == &ThemeColors::param_micro_dim ||
+                   m == &ThemeColors::param_prob || m == &ThemeColors::param_prob_dim ||
+                   m == &ThemeColors::param_pitch || m == &ThemeColors::param_pitch_dim;
+        };
         for (std::size_t i = 0; i < kThemeKeyCount; ++i) {
-            if (!seen[i] && keys[i].member != &ThemeColors::files_scrollbar &&
-                keys[i].member != &ThemeColors::tool && keys[i].member != &ThemeColors::tool_dim) {
+            if (!seen[i] && !is_optional_role(keys[i].member)) {
                 if (!first_missing) first_missing = keys[i].name;
                 ++missing_count;
             }
