@@ -150,11 +150,10 @@
 - `Ctrl+BS` - Open Clear options (notes / auto)
 
 #### HEADER AND SOFT BUTTONS
-- `Tab` - Focus the value. Enter lists parameters.
-- `F/X` - Browse. Enter picks. Esc cancels.
-- `C/Z` - Right to BAR, left to parameter.
-- `Enter` - On BAR type number, Enter jumps.
-- `X / Tab` - Return from either box to the grid.
+- `Tab` - Focus param strip -> BAR -> Grid.
+- `Z/C` - Cycle parameters while focused.
+- `Enter` - Type exact value (or bar number).
+- `F/X / Esc` - Return to the grid.
 - `4 MODE` - Melody tracks switch poly/mono.
 - `5 QUANT` - Quantize pattern or V selection.
 - `6 PARAM` - Cycle available parameters.
@@ -168,7 +167,7 @@
 
 #### PARAMETERS
 - `K/N` - Raise/lower. M/B for fine edits.
-- Gate is length. K/N: 1 step, M/B: 1/4.
+- Gate is length. K/N: 1/8 step, M/B: 1/32 step.
 - Set gate on a blank step for new notes.
 - Velocity is strike strength (1-127). K/N: 10.
 - Pitch sets note or lane. B/M move one.
@@ -190,11 +189,10 @@
 - `V` - Cycle Beat / Bar / Pattern scope
 
 #### HEADER AND SOFT BUTTONS
-- `Tab` - Focus the value. Enter lists parameters.
-- `F/X` - Browse. Enter picks. Esc cancels.
-- `C/Z` - Right to BAR, left to parameter.
-- `Enter` - On BAR type number, Enter jumps.
-- `X / Tab` - Return from either box to the grid.
+- `Tab` - Focus param strip -> BAR -> Grid.
+- `Z/C` - Cycle parameters while focused.
+- `Enter` - Type exact value (or bar number).
+- `F/X / Esc` - Return to the grid.
 - `4 MODE` - Switch back to poly.
 - `5 QUANT` - Quantize pattern or V selection.
 - `6 PARAM` - Cycle available parameters.
@@ -208,7 +206,7 @@
 
 #### PARAMETERS
 - `K/N` - Raise/lower. M/B for fine edits.
-- Gate is length. K/N: 1 step, M/B: 1/4.
+- Gate is length. K/N: 1/8 step, M/B: 1/32 step.
 - Set gate on a blank step for new notes.
 - Velocity is strike strength (1-127). K/N: 10.
 - Pitch sets note or lane. B/M move one.
@@ -230,11 +228,10 @@
 - `Ctrl+BS` - Open Clear options (notes / auto)
 
 #### HEADER AND SOFT BUTTONS
-- `Tab` - Focus the value. Enter lists parameters.
-- `F/X` - Browse. Enter picks. Esc cancels.
-- `C/Z` - Right to BAR, left to parameter.
-- `Enter` - On BAR type number, Enter jumps.
-- `X / Tab` - Return from either box to the grid.
+- `Tab` - Focus param strip -> BAR -> Grid.
+- `Z/C` - Cycle parameters while focused.
+- `Enter` - Type exact value (or bar number).
+- `F/X / Esc` - Return to the grid.
 - `4 MODE` - Drums stay in grid mode.
 - `5 QUANT` - Quantize pattern or V selection.
 - `6 PARAM` - Cycle available parameters.
@@ -248,7 +245,7 @@
 
 #### PARAMETERS
 - `K/N` - Raise/lower. M/B for fine edits.
-- Gate is length. K/N: 1 step, M/B: 1/4.
+- Gate is length. K/N: 1/8 step, M/B: 1/32 step.
 - Set gate on a blank step for new notes.
 - Velocity is strike strength (1-127). K/N: 10.
 - Pitch sets note or lane. B/M move one.

@@ -147,6 +147,31 @@ with tempfile.TemporaryDirectory(prefix="0lab-wp521b-seq-") as scratch:
             n14 = [n for n in notes if n["start"] // 24000 == 14][0]
             assert n14["velocity"] == 95 and n14["duration"] == 24000 and n14["prob"] == 100 and (n14["start"] % 24000) == 0, n14
 
+            # --- 3. Gate step scaling (1/8 normal, 1/32 fine) + Tab -> Z/C -> Enter direct value typing ---
+            # Move back to step 14 (cursor is on 15 after placing note at 14), focus param strip via Tab
+            trial.keys("z", "tab")
+            # Currently on Velocity; press 'z' -> Gate!
+            trial.keys("z", "k", "m")  # +1/8 step (+3000) + 1/32 step (+750) = 24000 + 3750 = 27750
+            notes = save_and_read("gate-step-scaling")
+            n14 = [n for n in notes if n["start"] // 24000 == 14][0]
+            assert n14["duration"] == 27750, n14
+
+            # Type exact Gate value via Enter (still in Tab Parameter focus on Gate): "1.5" -> 36000 ticks
+            trial.keys("return", *"1.5", "return")
+            # Press 'c' -> Velocity, type "88" -> Enter
+            trial.keys("c", "return", *"88", "return")
+            # Press 'c' -> Micro, 'c' -> Prob, 'c' -> Pitch, test Esc cancel first, then type "f#4" (66) -> Enter
+            trial.keys("c", "c", "c", "return", *"c5", "escape", "return", *"f#4", "return", "escape")
+            notes = save_and_read("direct-param-typing")
+            n14 = [n for n in notes if n["start"] // 24000 == 14][0]
+            assert n14["duration"] == 36000 and n14["velocity"] == 88 and n14["pitch"] == 66, n14
+
+            # Undo typed pitch via Ctrl+Z restores pitch 60 cleanly
+            trial.keys("ctrl+z")
+            notes = save_and_read("undo-typed-param")
+            n14 = [n for n in notes if n["start"] // 24000 == 14][0]
+            assert n14["pitch"] == 60, n14
+
             trial.keys("ctrl+q")
 
-print("WP 5.21b Sticky Parameters (New/Existing/Off) and Copy Settings selective Ctrl+C/Ctrl+V passed")
+print("WP 5.21b Sticky Parameters, Copy Settings, Gate scaling, and Tab->Z/C->Enter typing passed")

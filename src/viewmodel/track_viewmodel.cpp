@@ -667,6 +667,23 @@ void TrackViewModel::name_key(int key) {
             typed_.insert(text_cursor_++, 1, char(key));
         return;
     }
+    if (prompt_ == Prompt::SeqParam) {
+        if (key == '\n') {
+            if (typed_.empty() && prop_target_ != PropTarget::Slide) {
+                prompt_ = Prompt::None;
+                return;
+            }
+            if (apply_seq_param_text(typed_)) {
+                prompt_ = Prompt::None;
+            } else {
+                typed_.clear();
+                text_cursor_ = 0;
+            }
+        } else if (key >= 32 && key < 127 && typed_.size() < 12) {
+            typed_.insert(text_cursor_++, 1, char(key));
+        }
+        return;
+    }
     if (prompt_ == Prompt::Patch) {
         if (key == '\n') {
             auto accept = std::move(patches_.accept);
@@ -2100,15 +2117,51 @@ TrackView TrackViewModel::snapshot() {
         }
         if (naming()) {
             v.modal.kind = ModalKind::Text;
-            v.modal.title = prompt_ == Prompt::Bar ? "Go to bar (1-" + std::to_string((pattern.steps + 15) / 16) + ")" :
-                prompt_ == Prompt::PlayVelocity ? "PLAY velocity (1-127)" :
-                prompt_ == Prompt::PadName ? "Lane name (12 chars)" :
-                prompt_ == Prompt::Sample ? "Sample file path" :
-                prompt_ == Prompt::RenameSection ? "Rename section" :
-                prompt_ == Prompt::RenameFile ? "Rename " + rename_target_.path.filename().string() :
-                prompt_ == Prompt::DuplicateFile ? "Duplicate " + rename_target_.path.filename().string() :
-                prompt_ == Prompt::Open ? "Open project by name" :
-                prompt_ == Prompt::Save ? (portable_save_ ? "Save Portable .0tr" : "Save project as .0tr") : "Enter name";
+            if (prompt_ == Prompt::SeqParam) {
+                const bool drum = v.mode == SeqViewMode::Drum;
+                switch (prop_target_) {
+                    case PropTarget::Gate:
+                        v.modal.title = "Set gate (steps)";
+                        v.modal.hint = "e.g. 0.5, 1.25, 4   Esc cancels";
+                        break;
+                    case PropTarget::Velocity:
+                        v.modal.title = "Set velocity (1-127)";
+                        v.modal.hint = "Enter applies   Esc cancels";
+                        break;
+                    case PropTarget::Micro:
+                        v.modal.title = "Set micro-timing (0-99%)";
+                        v.modal.hint = "Percent of step   Esc cancels";
+                        break;
+                    case PropTarget::Probability:
+                        v.modal.title = "Set probability (0-100%)";
+                        v.modal.hint = "Percent chance   Esc cancels";
+                        break;
+                    case PropTarget::Pitch:
+                    case PropTarget::Octave:
+                        v.modal.title = drum ? "Select drum lane" : "Set pitch (note or 0-127)";
+                        v.modal.hint = drum ? "Lane # or name prefix   Esc cancels"
+                                            : "e.g. C4, F#3, Bb2, 60   Esc cancels";
+                        break;
+                    case PropTarget::Slide:
+                        v.modal.title = "Set slide (on/off)";
+                        v.modal.hint = "on/off or Enter to toggle   Esc cancels";
+                        break;
+                    default:
+                        v.modal.title = "Set parameter";
+                        v.modal.hint = "Enter applies   Esc cancels";
+                        break;
+                }
+            } else {
+                v.modal.title = prompt_ == Prompt::Bar ? "Go to bar (1-" + std::to_string((pattern.steps + 15) / 16) + ")" :
+                    prompt_ == Prompt::PlayVelocity ? "PLAY velocity (1-127)" :
+                    prompt_ == Prompt::PadName ? "Lane name (12 chars)" :
+                    prompt_ == Prompt::Sample ? "Sample file path" :
+                    prompt_ == Prompt::RenameSection ? "Rename section" :
+                    prompt_ == Prompt::RenameFile ? "Rename " + rename_target_.path.filename().string() :
+                    prompt_ == Prompt::DuplicateFile ? "Duplicate " + rename_target_.path.filename().string() :
+                    prompt_ == Prompt::Open ? "Open project by name" :
+                    prompt_ == Prompt::Save ? (portable_save_ ? "Save Portable .0tr" : "Save project as .0tr") : "Enter name";
+            }
             const auto caret = std::min(text_cursor_, typed_.size());
             v.modal.target = typed_;
             v.modal.target.insert(caret, 1, '_');

@@ -61,7 +61,7 @@ public:
     void refresh();
 private:
     enum class Browser { None, Add, EngBrowser, NativeVoice, Fx, Macro, LearnManager, I2cDevices, PatchManager };
-    enum class Prompt { None, Bar, PlayVelocity, Open, Save, RenameFile, DuplicateFile, Pattern, Duplicate, RenamePattern, PadName, RenameTrack, RenameSection, Synth, Drum, Pcm, Midi, Audio, Sample, Patch };
+    enum class Prompt { None, Bar, PlayVelocity, SeqParam, Open, Save, RenameFile, DuplicateFile, Pattern, Duplicate, RenamePattern, PadName, RenameTrack, RenameSection, Synth, Drum, Pcm, Midi, Audio, Sample, Patch };
     bool install(LabProject&, model::TrackProject, std::string name, bool clean,
                  ProgressPresenter startup_progress = {});
     void example(bool dense, bool blank = false, bool mc101 = false, bool sparse_long = false,
@@ -223,6 +223,7 @@ private:
     void softkey(int key);
     void steer(int key);
     void property(int key);
+    bool apply_seq_param_text(std::string_view text);
     void adjust_time(int field, int delta);
     void arm_take(model::PolyphonicSession&, model::TrackId, model::PatternId);
     void music_softkey(int key);

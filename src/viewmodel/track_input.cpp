@@ -189,9 +189,22 @@ void TrackViewModel::steer(int key) {
         return;
     }
     if (page_ == Screen::Seq && seq_focus_ != SeqFocus::Grid) {
-        if (key == 'z') seq_focus_ = SeqFocus::Parameter;
-        if (key == 'c') seq_focus_ = SeqFocus::Bar;
-        if (key == 'x') seq_focus_ = SeqFocus::Grid;
+        if (seq_focus_ == SeqFocus::Parameter) {
+            if (key == 'z' || key == 'c') {
+                const auto& choices = sequence_properties(seq_view_mode());
+                if (!choices.empty()) {
+                    const auto it = std::find(choices.begin(), choices.end(), prop_target_);
+                    const int idx = it == choices.end() ? 0 : int(it - choices.begin());
+                    const int n = int(choices.size());
+                    prop_target_ = choices[(idx + (key == 'c' ? 1 : n - 1)) % n];
+                }
+            } else if (key == 'x' || key == 'f') {
+                seq_focus_ = SeqFocus::Grid;
+            }
+        } else {
+            if (key == 'z') seq_focus_ = SeqFocus::Parameter;
+            else if (key == 'x') seq_focus_ = SeqFocus::Grid;
+        }
         return;
     }
     if (page_ == Screen::Pat && !second_pane_ && (key == 'f' || key == 'x')) {
@@ -279,7 +292,7 @@ void TrackViewModel::property(int key) {
         });
         if (note == pattern.notes.end() && !drum && part.voice == VoiceMode::Mono)
             note = std::find_if(pattern.notes.begin(), pattern.notes.end(), [&](const auto& n) { return n.start / LAB_STEP == unsigned(step_); });
-        const int gate_delta = delta * (coarse ? LAB_STEP : LAB_STEP / 4);
+        const int gate_delta = delta * (coarse ? LAB_STEP / 8 : LAB_STEP / 32);
         const bool update_sticky_existing = sticky_params_ == StickyParamsMode::Existing;
         const bool allow_sticky_new = sticky_params_ != StickyParamsMode::Off;
         if (note == pattern.notes.end()) {
@@ -291,7 +304,7 @@ void TrackViewModel::property(int key) {
             if (prop_target_ == PropTarget::Accent) { accent_ = delta > 0; return; }
             if (!allow_sticky_new) { seq_notice_ = "Sticky Parameters is Off"; return; }
             if (prop_target_ == PropTarget::Gate) {
-                length_ = std::clamp(length_ + gate_delta, LAB_STEP / 4, int(pattern.duration() - first));
+                length_ = std::clamp(length_ + gate_delta, LAB_STEP / 32, int(pattern.duration() - first));
                 s.set_dub_length(length_);
             } else if (prop_target_ == PropTarget::Velocity) {
                 velocity_ = std::clamp(velocity_ + amount, 1, 127);
@@ -417,11 +430,13 @@ void TrackViewModel::apply_seq_control(model::PropTarget target, bool is_relativ
                         : std::clamp(1 + int(std::lround(clamped_norm * 126.0f)), 1, 127);
                     break;
                 case PropTarget::Gate: {
-                    const int step_sz = fine ? LAB_STEP / 4 : LAB_STEP;
+                    // Unit 8Encoder emits 2 raw counts per physical detent:
+                    // normal detent = 2 * (LAB_STEP / 16) = 1/8 step; fine detent = 2 * (LAB_STEP / 64) = 1/32 step.
+                    const int step_sz = fine ? LAB_STEP / 64 : LAB_STEP / 16;
                     length_ = is_relative
-                        ? std::clamp(length_ + delta * step_sz, LAB_STEP / 4, int(pattern.duration() - first))
-                        : std::clamp(int(std::lround(float(LAB_STEP / 4) + clamped_norm * float(max_cc_gate - LAB_STEP / 4))),
-                                     LAB_STEP / 4, int(pattern.duration() - first));
+                        ? std::clamp(length_ + delta * step_sz, LAB_STEP / 32, int(pattern.duration() - first))
+                        : std::clamp(int(std::lround(float(LAB_STEP / 32) + clamped_norm * float(max_cc_gate - LAB_STEP / 32))),
+                                     LAB_STEP / 32, int(pattern.duration() - first));
                     s.set_dub_length(length_);
                     break;
                 }
@@ -470,12 +485,14 @@ void TrackViewModel::apply_seq_control(model::PropTarget target, bool is_relativ
                 break;
             }
             case PropTarget::Gate: {
-                const int step_sz = fine ? LAB_STEP / 4 : LAB_STEP;
+                // Unit 8Encoder emits 2 raw counts per physical detent:
+                // normal detent = 2 * (LAB_STEP / 16) = 1/8 step; fine detent = 2 * (LAB_STEP / 64) = 1/32 step.
+                const int step_sz = fine ? LAB_STEP / 64 : LAB_STEP / 16;
                 const int max_g = int(pattern.duration() - note->start);
                 const int cc_max = std::min(max_g, int(16u * LAB_STEP));
                 const int next_g = is_relative
                     ? std::clamp(int(note->duration) + delta * step_sz, 1, max_g)
-                    : std::clamp(int(std::lround(float(LAB_STEP / 4) + clamped_norm * float(std::max(1, cc_max - LAB_STEP / 4)))),
+                    : std::clamp(int(std::lround(float(LAB_STEP / 32) + clamped_norm * float(std::max(1, cc_max - LAB_STEP / 32)))),
                                  1, max_g);
                 if (update_sticky_existing) { length_ = next_g; s.set_dub_length(length_); }
                 if (note->duration == unsigned(next_g)) return;
@@ -512,6 +529,246 @@ void TrackViewModel::apply_seq_control(model::PropTarget target, bool is_relativ
             std::to_string(pattern.id) + "/" + std::to_string(cur_step));
         ++s.seq.revision;
     });
+}
+
+bool TrackViewModel::apply_seq_param_text(std::string_view raw) {
+    auto trim = [](std::string_view sv) {
+        while (!sv.empty() && sv.front() == ' ') sv.remove_prefix(1);
+        while (!sv.empty() && sv.back() == ' ') sv.remove_suffix(1);
+        return sv;
+    };
+    const std::string_view text = trim(raw);
+    auto parse_int = [](std::string_view sv, int& out) -> bool {
+        if (sv.empty()) return false;
+        bool neg = false;
+        if (sv.front() == '+') sv.remove_prefix(1);
+        else if (sv.front() == '-') { neg = true; sv.remove_prefix(1); }
+        if (sv.empty()) return false;
+        long v = 0;
+        for (char c : sv) {
+            if (c < '0' || c > '9') return false;
+            v = v * 10 + (c - '0');
+            if (v > 1000000) return false;
+        }
+        out = int(neg ? -v : v);
+        return true;
+    };
+    auto parse_pitch = [&](std::string_view sv, int& out) -> bool {
+        int n = 0;
+        if (parse_int(sv, n)) {
+            if (n < 0 || n > 127) return false;
+            out = n;
+            return true;
+        }
+        if (sv.size() < 2) return false;
+        const char letter = char(std::toupper(static_cast<unsigned char>(sv[0])));
+        int semi = -1;
+        switch (letter) {
+            case 'C': semi = 0; break;
+            case 'D': semi = 2; break;
+            case 'E': semi = 4; break;
+            case 'F': semi = 5; break;
+            case 'G': semi = 7; break;
+            case 'A': semi = 9; break;
+            case 'B': semi = 11; break;
+            default: return false;
+        }
+        size_t pos = 1;
+        if (pos < sv.size() && (sv[pos] == '#' || sv[pos] == 'b' || sv[pos] == 'B')) {
+            semi += sv[pos] == '#' ? 1 : -1;
+            ++pos;
+        }
+        int oct = 0;
+        if (!parse_int(sv.substr(pos), oct)) return false;
+        const int midi = (oct + 1) * 12 + semi;
+        if (midi < 0 || midi > 127) return false;
+        out = midi;
+        return true;
+    };
+
+    bool ok = false;
+    app_.with_polyphonic([&](auto& s) {
+        const int slot = lab_track_find(&s.seq.project, selected_);
+        if (slot < 0 || !s.tracks) return;
+        auto& track = s.seq.project.tracks[slot];
+        auto& part = s.tracks->parts[slot];
+        auto& pattern = *part.find(part.selected);
+        if (s.sample_pending() || s.track_transport.protects(pattern.id)) return;
+        const int cur_step = std::clamp(step_, 0, pattern.steps - 1);
+        const uint32_t first = unsigned(cur_step) * LAB_STEP;
+        const auto& d = s.descriptor(slot);
+        const bool drum = d.kind == TRACK_DRUM && d.voice_count;
+        const int focus_pitch = drum ? d.voices[std::clamp(lane_, 0, int(d.voice_count) - 1)].note : cursor_pitch_;
+        auto note = std::find_if(pattern.notes.begin(), pattern.notes.end(), [&](const auto& n) {
+            return n.start / LAB_STEP == unsigned(cur_step) && n.pitch == focus_pitch;
+        });
+        if (note == pattern.notes.end() && !drum && part.voice == VoiceMode::Mono)
+            note = std::find_if(pattern.notes.begin(), pattern.notes.end(), [&](const auto& n) {
+                return n.start / LAB_STEP == unsigned(cur_step);
+            });
+        const bool update_sticky_existing = sticky_params_ == StickyParamsMode::Existing;
+        const bool allow_sticky_new = sticky_params_ != StickyParamsMode::Off;
+        bool mutated_note = false;
+
+        switch (prop_target_) {
+            case PropTarget::Gate: {
+                if (text.empty()) return;
+                std::string buf(text);
+                char* end = nullptr;
+                const double steps_val = std::strtod(buf.c_str(), &end);
+                if (!end || *end != '\0' || !(steps_val > 0.0) || steps_val > 4096.0) return;
+                const int ticks = std::max(1, int(std::lround(steps_val * double(LAB_STEP))));
+                if (note == pattern.notes.end()) {
+                    if (!allow_sticky_new) { seq_notice_ = "Sticky Parameters is Off"; ok = true; return; }
+                    length_ = std::clamp(ticks, LAB_STEP / 32, int(pattern.duration() - first));
+                    s.set_dub_length(length_);
+                    ok = true;
+                    return;
+                }
+                const int next_g = std::clamp(ticks, 1, int(pattern.duration() - note->start));
+                if (update_sticky_existing) { length_ = next_g; s.set_dub_length(length_); }
+                if (note->duration != unsigned(next_g)) { note->duration = uint32_t(next_g); mutated_note = true; }
+                ok = true;
+                break;
+            }
+            case PropTarget::Velocity: {
+                int v = 0;
+                if (!parse_int(text, v) || v < 1 || v > 127) return;
+                if (note == pattern.notes.end()) {
+                    if (!allow_sticky_new) { seq_notice_ = "Sticky Parameters is Off"; ok = true; return; }
+                    velocity_ = v;
+                    ok = true;
+                    return;
+                }
+                if (update_sticky_existing) velocity_ = v;
+                if (note->velocity != uint8_t(v)) { note->velocity = uint8_t(v); mutated_note = true; }
+                ok = true;
+                break;
+            }
+            case PropTarget::Micro: {
+                std::string_view sv = text;
+                if (!sv.empty() && sv.back() == '%') sv.remove_suffix(1);
+                int pct = 0;
+                if (!parse_int(sv, pct) || pct < 0 || pct > 99) return;
+                const int ticks = pct * int(LAB_STEP) / 100;
+                if (note == pattern.notes.end()) {
+                    if (!allow_sticky_new) { seq_notice_ = "Sticky Parameters is Off"; ok = true; return; }
+                    const int room = int(pattern.duration()) - int(first) - std::min(length_, int(pattern.duration() - first));
+                    micro_ = std::clamp(ticks, 0, std::clamp(room, 0, int(LAB_STEP) - 1));
+                    ok = true;
+                    return;
+                }
+                const int room = int(pattern.duration()) - int(first) - int(note->duration);
+                const int next_m = std::clamp(ticks, 0, std::clamp(room, 0, int(LAB_STEP) - 1));
+                if (update_sticky_existing) micro_ = next_m;
+                if (note->start != first + unsigned(next_m)) { note->start = first + unsigned(next_m); mutated_note = true; }
+                ok = true;
+                break;
+            }
+            case PropTarget::Probability: {
+                std::string_view sv = text;
+                if (!sv.empty() && sv.back() == '%') sv.remove_suffix(1);
+                int pct = 0;
+                if (!parse_int(sv, pct) || pct < 0 || pct > 100) return;
+                if (note == pattern.notes.end()) {
+                    if (!allow_sticky_new) { seq_notice_ = "Sticky Parameters is Off"; ok = true; return; }
+                    probability_ = pct;
+                    ok = true;
+                    return;
+                }
+                if (update_sticky_existing) probability_ = pct;
+                if (note->probability != uint8_t(pct)) { note->probability = uint8_t(pct); mutated_note = true; }
+                ok = true;
+                break;
+            }
+            case PropTarget::Pitch:
+            case PropTarget::Octave: {
+                if (drum) {
+                    int chosen = -1;
+                    int idx = 0;
+                    if (parse_int(text, idx) && idx >= 1 && idx <= int(d.voice_count)) {
+                        chosen = idx - 1;
+                    } else if (!text.empty()) {
+                        std::string needle(text);
+                        std::transform(needle.begin(), needle.end(), needle.begin(),
+                                       [](unsigned char c) { return char(std::tolower(c)); });
+                        for (int i = 0; i < int(d.voice_count); ++i) {
+                            std::string hay = s.drum_label(slot, i);
+                            std::transform(hay.begin(), hay.end(), hay.begin(),
+                                           [](unsigned char c) { return char(std::tolower(c)); });
+                            if (hay.rfind(needle, 0) == 0) { chosen = i; break; }
+                        }
+                        if (chosen < 0) {
+                            for (int i = 0; i < int(d.voice_count); ++i) {
+                                std::string hay = s.drum_label(slot, i);
+                                std::transform(hay.begin(), hay.end(), hay.begin(),
+                                               [](unsigned char c) { return char(std::tolower(c)); });
+                                if (hay.find(needle) != std::string::npos) { chosen = i; break; }
+                            }
+                        }
+                    }
+                    if (chosen < 0) return;
+                    lane_ = chosen;
+                    cursor_pitch_ = d.voices[lane_].note;
+                    if (note != pattern.notes.end() && note->pitch != uint8_t(cursor_pitch_)) {
+                        note->pitch = uint8_t(cursor_pitch_);
+                        mutated_note = true;
+                    }
+                    ok = true;
+                    break;
+                }
+                int midi = 0;
+                if (!parse_pitch(text, midi)) return;
+                cursor_pitch_ = midi;
+                if (note != pattern.notes.end() && note->pitch != uint8_t(midi)) {
+                    note->pitch = uint8_t(midi);
+                    mutated_note = true;
+                }
+                ok = true;
+                break;
+            }
+            case PropTarget::Slide: {
+                std::string low(text);
+                std::transform(low.begin(), low.end(), low.begin(),
+                               [](unsigned char c) { return char(std::tolower(c)); });
+                const bool cur_on = note != pattern.notes.end() ? (note->duration > LAB_STEP) : (length_ > LAB_STEP);
+                bool turn_on = cur_on;
+                if (low.empty()) turn_on = !cur_on;
+                else if (low == "on" || low == "1" || low == "y" || low == "yes" || low == "t" || low == "true") turn_on = true;
+                else if (low == "off" || low == "0" || low == "n" || low == "no" || low == "f" || low == "false") turn_on = false;
+                else return;
+                if (note == pattern.notes.end()) {
+                    if (!allow_sticky_new) { seq_notice_ = "Sticky Parameters is Off"; ok = true; return; }
+                    const int max_g = int(pattern.duration() - first);
+                    length_ = turn_on ? std::min(max_g, int(2 * LAB_STEP)) : std::min(max_g, int(LAB_STEP));
+                    s.set_dub_length(length_);
+                    ok = true;
+                    return;
+                }
+                const auto room = pattern.duration() - note->start;
+                uint32_t next_g = note->duration;
+                if (turn_on && room > LAB_STEP)
+                    next_g = std::min(room, std::max(note->duration, first + 2 * LAB_STEP - note->start));
+                else if (!turn_on)
+                    next_g = std::min(note->duration, first + LAB_STEP - note->start);
+                if (update_sticky_existing) { length_ = int(next_g); s.set_dub_length(length_); }
+                if (note->duration != next_g) { note->duration = next_g; mutated_note = true; }
+                ok = true;
+                break;
+            }
+            default: return;
+        }
+
+        if (mutated_note) {
+            pattern.prepare();
+            if (s.playing() && s.track_transport.cursor(slot).active == pattern.id)
+                s.track_transport.refresh(*s.tracks, s.seq.project, slot);
+            s.history.describe("Set note parameter", "note/" + std::to_string(track.id) + "/" +
+                std::to_string(pattern.id) + "/" + std::to_string(cur_step));
+            ++s.seq.revision;
+        }
+    });
+    return ok;
 }
 
 void TrackViewModel::adjust_time(int field, int delta) {
@@ -2278,7 +2535,10 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
         case InputAction::Property: property(key); break;
         case InputAction::Pane:
             if (page_ == Screen::TimeDrawer) time_field_ = (time_field_ + 3) % 9;
-            else if (page_ == Screen::Seq) seq_focus_ = seq_focus_ == SeqFocus::Grid ? SeqFocus::Parameter : SeqFocus::Grid;
+            else if (page_ == Screen::Seq) {
+                seq_focus_ = seq_focus_ == SeqFocus::Grid ? SeqFocus::Parameter
+                    : seq_focus_ == SeqFocus::Parameter ? SeqFocus::Bar : SeqFocus::Grid;
+            }
             else if (page_ == Screen::Play) {
                 if (play_focus_ != PlayFocus::Keys) play_focus_ = PlayFocus::Keys;
                 else play_focus_ = seq_view_mode() == SeqViewMode::Drum ? PlayFocus::Velocity : PlayFocus::ScaleRoot;
@@ -2298,13 +2558,9 @@ void TrackViewModel::dispatch_input(app::InputCommand command) {
         case InputAction::Edit:
             if (key == '\n') {
                 if (page_ == Screen::Seq && seq_focus_ == SeqFocus::Parameter) {
-                    ToolsChooser chooser;
-                    chooser.title = "SEQ PARAM";
-                    for (auto property : sequence_properties(seq_view_mode())) {
-                        if (property == prop_target_) chooser.row = int(chooser.items.size());
-                        chooser.items.push_back({ToolAction::Parameter, property_title(property), property});
-                    }
-                    tools_chooser_ = std::move(chooser);
+                    prompt_ = Prompt::SeqParam;
+                    typed_.clear();
+                    text_cursor_ = 0;
                 } else if (page_ == Screen::Seq && seq_focus_ == SeqFocus::Bar) {
                     prompt_ = Prompt::Bar;
                     typed_.clear();
